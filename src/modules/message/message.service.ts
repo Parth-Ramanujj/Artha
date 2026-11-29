@@ -17,6 +17,7 @@ import { SendTemplateMessageDto } from './dto/send-template.dto';
 import { assertBase64WithinMediaCap, stripBase64DataUri } from './media-cap.util';
 import { inlineMediaBase64, withMediaUrls } from './message-media-url.util';
 import { MediaInput, IWhatsAppEngine, MessageResult } from '../../engine/interfaces/whatsapp-engine.interface';
+import { CloudApiAdapter } from '../../engine/adapters/cloud-api.adapter';
 import { Message, MessageDirection, MessageStatus } from './entities/message.entity';
 import { HookManager, applySendingGate } from '../../core/hooks';
 import { TemplateService } from '../template/template.service';
@@ -874,6 +875,8 @@ export class MessageService {
     if (!simulateTyping) return;
     try {
       await engine.sendChatState(chatId, 'typing');
+      // Official Cloud API carries no ban risk, so the humanising pause would only slow replies down.
+      if (engine instanceof CloudApiAdapter) return;
       const maxMs = simulateTypingMaxMs;
       const planned = Math.min(maxMs, 500 + text.length * 45);
       const jittered = Math.round(planned * (0.85 + Math.random() * 0.3)); // ±15% so it isn't metronomic

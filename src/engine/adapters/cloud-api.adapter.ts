@@ -522,6 +522,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
             const incoming = this.mapIncomingMessage(msg, contactInfo, metadata);
             if (incoming) {
               this.lastMessageIdByChat.set(incoming.chatId, incoming.id);
+              // Blue ticks + "typing…" right away, so the customer sees activity while the bot builds its reply.
+              void this.sendChatState(incoming.chatId, 'typing').catch(() => undefined);
               this.callbacks.onMessage?.(incoming);
             }
           }
@@ -1380,8 +1382,21 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     throw new EngineNotSupportedError('deleteChat');
   }
 
-  async sendChatState(_chatId: string, _state: ChatState): Promise<void> {
-    // Cloud API does not support typing indicators — no-op
+  /**
+   * Cloud API has no presence/"paused"; its typing indicator rides on a read receipt for the customer's
+   * last message and Meta clears it after 25s or when our next message is delivered.
+   */
+  async sendChatState(chatId: string, state: ChatState): Promise<void> {
+    if (state !== 'typing') return;
+    this.ensureReady();
+    const messageId = this.lastMessageIdByChat.get(chatId);
+    if (!messageId) return;
+    await this.graphRequest('POST', `/${this.phoneNumberId}/messages`, {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: messageId,
+      typing_indicator: { type: 'text' },
+    });
   }
 
   // ============================================================================

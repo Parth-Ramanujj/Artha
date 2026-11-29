@@ -22,4 +22,28 @@ describe('CloudApiAdapter incoming messages', () => {
     expect(msg).toMatchObject({ chatId: '916352701839@c.us', kind: 'individual', body: 'Hi' });
     expect(isFreshPersonalMessage(msg!, WORKFLOW_MAX_MESSAGE_AGE_MS)).toBe(true);
   });
+
+  it('typing state sends a read receipt with the typing indicator for the last customer message', async () => {
+    const adapter = new CloudApiAdapter({ sessionId: 's1', accessToken: 't', phoneNumberId: 'PN1' });
+    const a = adapter as unknown as {
+      status: string;
+      lastMessageIdByChat: Map<string, string>;
+      graphRequest: jest.Mock;
+    };
+    a.status = 'ready';
+    a.graphRequest = jest.fn().mockResolvedValue({});
+    a.lastMessageIdByChat.set('916352701839@c.us', 'wamid.1');
+
+    await adapter.sendChatState('916352701839@c.us', 'typing');
+    await adapter.sendChatState('916352701839@c.us', 'paused');
+    await adapter.sendChatState('000@c.us', 'typing');
+
+    expect(a.graphRequest).toHaveBeenCalledTimes(1);
+    expect(a.graphRequest).toHaveBeenCalledWith('POST', '/PN1/messages', {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: 'wamid.1',
+      typing_indicator: { type: 'text' },
+    });
+  });
 });
