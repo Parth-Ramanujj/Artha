@@ -9,6 +9,9 @@ import { BusinessModule } from '../business/business.module';
 import { IntegrationModule } from '../integrations/integration.module';
 import { SocialAutomationController } from './controllers/social-automation.controller';
 import { SocialWebhookController } from './controllers/social-webhook.controller';
+import { MetaAdsController } from './controllers/meta-ads.controller';
+import { MetaAdsAccount } from './entities/meta-ads.entity';
+import { MetaAdsService } from './meta-ads.service';
 import {
   SocialAccount,
   SocialCommentLog,
@@ -29,7 +32,7 @@ import { SocialInboxService } from './social-inbox.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature(
-      [SocialAccount, SocialPost, SocialCommentRule, SocialCommentLog, SocialMessage, Session],
+      [SocialAccount, SocialPost, SocialCommentRule, SocialCommentLog, SocialMessage, Session, MetaAdsAccount],
       'data',
     ),
     BusinessModule,
@@ -39,8 +42,8 @@ import { SocialInboxService } from './social-inbox.service';
     WorkflowModule,
     WebhookModule,
   ],
-  controllers: [SocialAutomationController, SocialWebhookController],
-  providers: [SocialAutomationService, MetaGraphService, SocialInboxService, SocialYoutubeService],
+  controllers: [SocialAutomationController, SocialWebhookController, MetaAdsController],
+  providers: [SocialAutomationService, MetaGraphService, SocialInboxService, SocialYoutubeService, MetaAdsService],
   exports: [SocialAutomationService, MetaGraphService],
 })
 export class SocialAutomationModule {}

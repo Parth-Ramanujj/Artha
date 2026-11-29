@@ -57,6 +57,7 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
   '/library': 'library',
   '/growth': 'growth',
   '/social-automation': 'socialAutomation',
+  '/meta-ads': 'socialAutomation',
   '/integrations': 'integrations',
   '/sync': 'integrations',
   '/commerce': 'commerce',

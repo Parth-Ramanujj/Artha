@@ -118,6 +118,7 @@ const allNavItems = [
   { to: '/library', icon: Library, key: 'library' as const, adminOnly: false },
   { to: '/growth', icon: Rocket, key: 'growth' as const, adminOnly: false },
   { to: '/social-automation', icon: Share2, key: 'socialAutomation' as const, adminOnly: false },
+  { to: '/meta-ads', icon: Megaphone, key: 'metaAds' as const, adminOnly: false },
   { to: '/leads', icon: Target, key: 'leads' as const, adminOnly: false },
   { to: '/ai-calling', icon: PhoneCall, key: 'aiCalling' as const, adminOnly: false },
   { to: '/customer-care', icon: PhoneMissed, key: 'customerCare' as const, adminOnly: false },
@@ -183,7 +184,7 @@ const navSections: { id: string; paths: string[] }[] = [
   // Reaching people in bulk and on other channels.
   {
     id: 'marketing',
-    paths: ['/campaigns', '/growth', '/library', '/social-automation', '/google-business', '/ab-testing'],
+    paths: ['/campaigns', '/growth', '/library', '/social-automation', '/meta-ads', '/google-business', '/ab-testing'],
   },
   // Rules that run by themselves.
   { id: 'automation', paths: ['/workflows', '/followup', '/assignment-rules'] },

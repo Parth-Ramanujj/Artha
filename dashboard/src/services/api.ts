@@ -36,6 +36,7 @@ import type {
   SalesProspect,
 } from '../types/salesAgent';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
+import type { AdCampaignList, AdDateRange, AdInCampaign, AdLocation, CreateAdCampaignInput, MetaAdsAccount, MetaAdsPage } from '../types/metaAds';
 import type {
   SimulateCommentResult,
   SocialAccount,
@@ -3744,6 +3745,38 @@ export const socialAutomationApi = {
     request<{ count: number }>(social('/inbox/broadcast-audience?platform=' + platform)),
   broadcast: (platform: SocialPlatform, text: string) =>
     request<{ queued: number }>(social('/inbox/broadcast'), { method: 'POST', body: JSON.stringify({ platform, text }) }),
+};
+
+export const metaAdsApi = {
+  account: () => request<MetaAdsAccount>('/social-automation/ads/account'),
+  connect: (adAccountId: string, accessToken: string) =>
+    request<MetaAdsAccount>('/social-automation/ads/account', {
+      method: 'POST',
+      body: JSON.stringify({ adAccountId, accessToken }),
+    }),
+  updateSettings: (input: { pageId?: string; instagramUserId?: string }) =>
+    request<MetaAdsAccount>('/social-automation/ads/account', { method: 'PUT', body: JSON.stringify(input) }),
+  disconnect: () => request<{ success: boolean }>('/social-automation/ads/account', { method: 'DELETE' }),
+  pages: () => request<MetaAdsPage[]>('/social-automation/ads/pages'),
+  campaigns: (range: AdDateRange) =>
+    request<AdCampaignList>(`/social-automation/ads/campaigns?range=${encodeURIComponent(range)}`),
+  create: (input: CreateAdCampaignInput) =>
+    request<{ success: boolean; campaignId: string }>('/social-automation/ads/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  setStatus: (id: string, status: 'ACTIVE' | 'PAUSED') =>
+    request<{ success: boolean }>(`/social-automation/ads/campaigns/${encodeURIComponent(id)}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    }),
+  setBudget: (id: string, dailyBudget: number) =>
+    request<{ success: boolean }>(`/social-automation/ads/campaigns/${encodeURIComponent(id)}/budget`, {
+      method: 'PUT',
+      body: JSON.stringify({ dailyBudget }),
+    }),
+  ads: (id: string) => request<AdInCampaign[]>(`/social-automation/ads/campaigns/${encodeURIComponent(id)}/ads`),
+  locations: (q: string) => request<AdLocation[]>(`/social-automation/ads/locations?q=${encodeURIComponent(q)}`),
 };
 
 // ── WhatsApp tools: ad leads, calling, invoices ──

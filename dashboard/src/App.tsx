@@ -57,6 +57,7 @@ const CustomerCare = lazy(() => import('./pages/CustomerCare').then(m => ({ defa
 const AssistantChat = lazy(() => import('./pages/AssistantChat').then(m => ({ default: m.AssistantChat })));
 const Growth = lazy(() => import('./pages/Growth').then(m => ({ default: m.Growth })));
 const SocialAutomation = lazy(() => import('./pages/SocialAutomation').then(m => ({ default: m.SocialAutomation })));
+const MetaAds = lazy(() => import('./pages/MetaAds').then(m => ({ default: m.MetaAds })));
 const GoogleBusiness = lazy(() => import('./pages/GoogleBusiness').then(m => ({ default: m.GoogleBusiness })));
 const WhatsAppFormBuilder = lazy(() =>
   import('./pages/WhatsAppFormBuilder').then(m => ({ default: m.WhatsAppFormBuilder })),
@@ -216,6 +217,7 @@ function AppContent() {
               <Route path="customer-care" element={<CustomerCare />} />
               <Route path="growth" element={<Growth />} />
               <Route path="social-automation" element={<SocialAutomation />} />
+              <Route path="meta-ads" element={<MetaAds />} />
               <Route path="ai-agents" element={<AiAgents />} />
               <Route path="commerce" element={<ShopifyCommerce />} />
               {role === 'admin' && <Route path="roles" element={<RolesManagement />} />}
