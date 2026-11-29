@@ -9,6 +9,7 @@ import {
   IsArray,
   ArrayMaxSize,
   IsBoolean,
+  IsObject,
 } from 'class-validator';
 import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
 
@@ -144,4 +145,23 @@ export class MessageResponseDto {
     example: 1706868000,
   })
   timestamp: number;
+}
+
+export class SendInteractiveMessageDto {
+  @ApiProperty({ description: 'WhatsApp chat ID', example: '628123456789@c.us' })
+  @IsString()
+  @IsNotEmpty()
+  chatId: string;
+
+  @ApiProperty({
+    description:
+      'Meta Cloud API `interactive` object (reply buttons, list, flow, cta_url). Official WhatsApp numbers only.',
+    example: {
+      type: 'button',
+      body: { text: 'Pick one' },
+      action: { buttons: [{ type: 'reply', reply: { id: '1', title: 'Register' } }] },
+    },
+  })
+  @IsObject()
+  interactive: Record<string, unknown>;
 }

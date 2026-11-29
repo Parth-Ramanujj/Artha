@@ -130,6 +130,26 @@ describe('MessageService', () => {
     });
   });
 
+  describe('sendInteractive', () => {
+    const interactive = { type: 'button', body: { text: 'Pick one' }, action: { buttons: [] } };
+
+    it('passes the interactive object to engines that support it', async () => {
+      const send = jest.fn().mockResolvedValue({ id: 'wa-int-1', timestamp: 1706868000 });
+      (mockEngine as unknown as Record<string, unknown>).sendInteractiveMessage = send;
+      const result = await service.sendInteractive('sess-1', { chatId: '628123456789@c.us', interactive });
+      expect(send).toHaveBeenCalledWith('628123456789@c.us', interactive);
+      expect(result.messageId).toBe('wa-int-1');
+      expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ body: 'Pick one' }));
+    });
+
+    it('rejects engines without interactive messages so the caller can send text', async () => {
+      delete (mockEngine as unknown as Record<string, unknown>).sendInteractiveMessage;
+      await expect(service.sendInteractive('sess-1', { chatId: '628123456789@c.us', interactive })).rejects.toThrow(
+        'official Cloud API only',
+      );
+    });
+  });
+
   describe('sendText', () => {
     it('should send text message and return messageId + timestamp', async () => {
       const result = await service.sendText('sess-1', {

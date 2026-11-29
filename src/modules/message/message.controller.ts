@@ -16,7 +16,13 @@ import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery, ApiHeader } fro
 import type { Response } from 'express';
 import { MessageService } from './message.service';
 import { BulkMessageService } from './bulk-message.service';
-import { SendTextMessageDto, SendMediaMessageDto, SendAudioMessageDto, MessageResponseDto } from './dto';
+import {
+  SendTextMessageDto,
+  SendMediaMessageDto,
+  SendAudioMessageDto,
+  SendInteractiveMessageDto,
+  MessageResponseDto,
+} from './dto';
 import { SendTemplateMessageDto } from './dto/send-template.dto';
 import { SendBulkMessageDto, BulkMessageResponseDto } from './dto/bulk-message.dto';
 import {
@@ -132,6 +138,19 @@ export class MessageController {
   @ApiResponse({ status: 404, description: 'Session not found' })
   async sendText(@Param('sessionId') sessionId: string, @Body() dto: SendTextMessageDto): Promise<MessageResponseDto> {
     return this.messageService.sendText(sessionId, dto);
+  }
+
+  @Post('send-interactive')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Send reply buttons, a list or a WhatsApp form (official Cloud API numbers only)' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiResponse({ status: 201, description: 'Message sent', type: MessageResponseDto })
+  @ApiResponse({ status: 400, description: 'Session not active, or this number cannot send interactive messages' })
+  async sendInteractive(
+    @Param('sessionId') sessionId: string,
+    @Body() dto: SendInteractiveMessageDto,
+  ): Promise<MessageResponseDto> {
+    return this.messageService.sendInteractive(sessionId, dto);
   }
 
   @Post('send-template')

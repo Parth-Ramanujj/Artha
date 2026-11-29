@@ -6,7 +6,13 @@ import { QueryDeepPartialEntity } from 'typeorm';
 import { SessionService } from '../session/session.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { MessageProjector } from '../session/message-projector.service';
-import { SendTextMessageDto, SendMediaMessageDto, SendAudioMessageDto, MessageResponseDto } from './dto';
+import {
+  SendTextMessageDto,
+  SendMediaMessageDto,
+  SendAudioMessageDto,
+  SendInteractiveMessageDto,
+  MessageResponseDto,
+} from './dto';
 import { SendTemplateMessageDto } from './dto/send-template.dto';
 import { assertBase64WithinMediaCap, stripBase64DataUri } from './media-cap.util';
 import { inlineMediaBase64, withMediaUrls } from './message-media-url.util';
@@ -98,6 +104,34 @@ export class MessageService {
     // Note: the `message:sent` hook is emitted solely by SessionService.onMessageCreate (engine
     // `message_create`) with a consistent IncomingMessage payload for ALL sends (text, media,
     // and phone-composed), so it is intentionally not fired here to avoid a double dispatch.
+    return this.persistSentState(message, result);
+  }
+
+  /**
+   * Send a Cloud API `interactive` message (buttons, list, flow). Engines without it (WhatsApp Web,
+   * Baileys) get a 400 so callers can fall back to plain text.
+   */
+  async sendInteractive(sessionId: string, dto: SendInteractiveMessageDto): Promise<MessageResponseDto> {
+    dto.chatId = ensureNeutralJid(dto.chatId);
+    const finalDto = await this.applySendingGate(sessionId, 'interactive', dto);
+    const engine = this.getEngine(sessionId) as {
+      sendInteractiveMessage?: (chatId: string, interactive: Record<string, unknown>) => Promise<MessageResult>;
+    };
+    if (typeof engine.sendInteractiveMessage !== 'function') {
+      throw new BadRequestException('This WhatsApp number cannot send buttons or forms (official Cloud API only).');
+    }
+    const bodyText = (finalDto.interactive?.body as { text?: unknown } | undefined)?.text;
+    const message = await this.saveOutgoingMessage(sessionId, {
+      chatId: finalDto.chatId,
+      body: typeof bodyText === 'string' ? bodyText : '[interactive]',
+      type: 'text',
+    });
+    let result: MessageResult;
+    try {
+      result = await engine.sendInteractiveMessage(finalDto.chatId, finalDto.interactive);
+    } catch (error) {
+      return this.failSend(sessionId, 'interactive', message, finalDto, error);
+    }
     return this.persistSentState(message, result);
   }
 
