@@ -294,6 +294,12 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
           database: configService.get<string>('dataDatabase.database', './data/openwa.sqlite'),
           synchronize,
           migrationsRun: !synchronize,
+          // WAL lets reads run during writes and NORMAL skips an fsync per commit (still crash-safe
+          // for the app; only an OS/power loss can drop the last few commits). Big win for chat bursts.
+          prepareDatabase: (db: { pragma: (sql: string) => unknown }) => {
+            db.pragma('journal_mode = WAL');
+            db.pragma('synchronous = NORMAL');
+          },
         };
       },
     }),

@@ -76,7 +76,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       maxActionsPerRun: dto.maxActionsPerRun ?? 100,
       maxExecutionSeconds: dto.maxExecutionSeconds ?? 300,
       maxRetries: dto.maxRetries ?? 3,
-      maxConcurrentRuns: dto.maxConcurrentRuns ?? 5,
+      maxConcurrentRuns: dto.maxConcurrentRuns ?? 50,
       createdBy: apiKeyId ?? null,
       updatedBy: apiKeyId ?? null,
     });
