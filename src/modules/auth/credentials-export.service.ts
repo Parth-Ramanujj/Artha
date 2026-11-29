@@ -84,6 +84,12 @@ export interface CredentialsExportResult {
       apiKey: string | null;
       source: 'database' | 'environment' | 'none';
     };
+    chariot: {
+      isConfigured: boolean;
+      apiKey: string | null;
+      voiceId: string | null;
+      source: 'database' | 'environment' | 'none';
+    };
     llm: {
       isConfigured: boolean;
       provider: string;
