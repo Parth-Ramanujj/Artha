@@ -2,7 +2,7 @@ export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' |
 export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
 export type SocialMediaType = 'IMAGE' | 'VIDEO';
 export type RuleMatchType = 'contains' | 'exact' | 'regex' | 'all';
-export type CommentLogStatus = 'success' | 'failed' | 'ignored';
+export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated';
 export type RuleAppliesTo = 'comments' | 'dms' | 'both';
 
 export interface SocialAccount {

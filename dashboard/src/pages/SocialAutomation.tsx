@@ -24,6 +24,7 @@ import {
 import { SetupGuide } from '../components/social-automation/SetupGuide';
 import { ActivityFeed } from '../components/social-automation/ActivityFeed';
 import { HealthPanel, type HealthAction } from '../components/social-automation/HealthPanel';
+import { YouTubeStudio } from '../components/social-automation/youtube/YouTubeStudio';
 import { API_BASE_URL, integrationApi, socialAutomationApi } from '../services/api';
 import { Link } from 'react-router-dom';
 import type {
@@ -155,6 +156,7 @@ const TABS = [
   { id: 'activity', label: 'Activity & Logs', icon: Radio },
   { id: 'posts', label: 'Scheduled Posts', icon: Send },
   { id: 'rules', label: 'Auto-Reply & Like Rules', icon: Sparkles },
+  { id: 'youtube', label: 'YouTube Studio', icon: Play },
   { id: 'accounts', label: 'Connected Accounts', icon: Share2 },
   { id: 'simulator', label: 'Comment Simulator', icon: Bot },
   { id: 'guide', label: 'Setup Guide', icon: BookOpen },
@@ -977,6 +979,14 @@ export function SocialAutomation() {
       )}
 
       {/* TAB 4: CONNECTED ACCOUNTS */}
+      {activeTab === 'youtube' && (
+        <YouTubeStudio
+          accounts={accounts}
+          onPostsChanged={() => void loadData()}
+          onConnect={() => setActiveTab('accounts')}
+        />
+      )}
+
       {activeTab === 'accounts' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div className="sa-panel">

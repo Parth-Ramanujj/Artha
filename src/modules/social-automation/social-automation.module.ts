@@ -4,6 +4,7 @@ import { AiModule } from '../ai/ai.module';
 import { ConversationModule } from '../conversation/conversation.module';
 import { WorkflowModule } from '../workflow/workflow.module';
 import { WebhookModule } from '../webhook/webhook.module';
+import { MessageModule } from '../message/message.module';
 import { Session } from '../session/entities/session.entity';
 import { BusinessModule } from '../business/business.module';
 import { IntegrationModule } from '../integrations/integration.module';
@@ -23,6 +24,8 @@ import { MetaGraphService } from './services/meta-graph.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { SocialAutomationService } from './social-automation.service';
 import { SocialInboxService } from './social-inbox.service';
+import { YoutubeStudioService } from './youtube-studio.service';
+import { YoutubeStudioController } from './controllers/youtube-studio.controller';
 
 /**
  * Social Media Automation Module
@@ -41,9 +44,17 @@ import { SocialInboxService } from './social-inbox.service';
     ConversationModule,
     WorkflowModule,
     WebhookModule,
+    MessageModule,
   ],
-  controllers: [SocialAutomationController, SocialWebhookController, MetaAdsController],
-  providers: [SocialAutomationService, MetaGraphService, SocialInboxService, SocialYoutubeService, MetaAdsService],
+  controllers: [SocialAutomationController, SocialWebhookController, MetaAdsController, YoutubeStudioController],
+  providers: [
+    SocialAutomationService,
+    MetaGraphService,
+    SocialInboxService,
+    SocialYoutubeService,
+    MetaAdsService,
+    YoutubeStudioService,
+  ],
   exports: [SocialAutomationService, MetaGraphService],
 })
 export class SocialAutomationModule {}

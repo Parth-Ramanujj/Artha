@@ -2,6 +2,7 @@
 // Centralized API client with TypeScript types
 
 import { warnIfInsecureHttpUrl } from '../utils/urlSecurity';
+import type { BulkReplaceResult, SplitJob, YoutubeQuota, YoutubeSettings, YoutubeStats } from '../types/youtubeStudio';
 import type {
   PublishedStudioMessage,
   StudioCapabilities,
@@ -3685,6 +3686,46 @@ export const assistantApi = {
 };
 
 const social = (path = '') => '/social-automation' + path;
+const yt = (path: string) => '/social-automation/youtube' + path;
+
+export const youtubeStudioApi = {
+  settings: (accountId: string) =>
+    request<{ settings: YoutubeSettings; quota: YoutubeQuota }>(yt(`/${encodeURIComponent(accountId)}/settings`)),
+  saveSettings: (accountId: string, settings: YoutubeSettings) =>
+    request<YoutubeSettings>(yt(`/${encodeURIComponent(accountId)}/settings`), {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  stats: (accountId: string) => request<YoutubeStats>(yt(`/${encodeURIComponent(accountId)}/stats`)),
+  sendReport: (accountId: string) =>
+    request<{ text: string }>(yt(`/${encodeURIComponent(accountId)}/report`), { method: 'POST' }),
+  playlists: (accountId: string) =>
+    request<Array<{ id: string; title: string }>>(yt(`/${encodeURIComponent(accountId)}/playlists`)),
+  resolveChannel: (accountId: string, input: string) =>
+    request<{ channelId: string; title: string }>(yt(`/${encodeURIComponent(accountId)}/resolve-channel`), {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+    }),
+  bulkReplace: (accountId: string, input: { find: string; replace: string; dryRun: boolean }) =>
+    request<BulkReplaceResult>(yt(`/${encodeURIComponent(accountId)}/bulk-replace`), {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  /** Multipart: the video "file" (optional when sourceUrl is set) plus the series fields. */
+  split: (form: FormData) => request<SplitJob>(yt('/split'), { method: 'POST', body: form }),
+  jobs: () => request<SplitJob[]>(yt('/split-jobs')),
+  aiMetadata: (notes: string, language: string) =>
+    request<{ title: string; description: string; tags: string[] }>(yt('/ai-metadata'), {
+      method: 'POST',
+      body: JSON.stringify({ notes, language }),
+    }),
+  unanswered: () => request<SocialCommentLog[]>(yt('/comments/unanswered')),
+  reply: (logId: string, text: string) =>
+    request<{ ok: boolean }>(yt(`/comments/${encodeURIComponent(logId)}/reply`), {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+};
 const socialId = (kind: string, id: string, rest = '') => social(`/${kind}/${encodeURIComponent(id)}${rest}`);
 
 export const socialAutomationApi = {

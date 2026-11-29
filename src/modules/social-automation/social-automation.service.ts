@@ -31,6 +31,8 @@ import {
 } from './entities/social-automation.entity';
 import { MetaGraphService } from './services/meta-graph.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
+import { YoutubeStudioService } from './youtube-studio.service';
+import { readYoutubeSettings, whatsappLink } from './youtube-studio.helpers';
 import { constantTimeEqual } from '../../common/security/constantTimeEqual';
 import { telegramDeleteWebhook, telegramGetMe, telegramSetWebhook } from './services/telegram.api';
 import { xCreatePost, xGetMe, type XCredentials } from './services/x.api';
@@ -100,8 +102,12 @@ const connectionMetadata = (check: {
 
 const SERVER_STARTED_AT = new Date().toISOString();
 
-const fill = (template: string, username: string, comment: string): string =>
-  template.replace(/\{username\}/gi, username).replace(/\{comment\}/gi, comment);
+/** {username} and {comment}, plus any extra placeholders (YouTube: {video_link}, {video_id}, {whatsapp_link}). */
+const fill = (template: string, username: string, comment: string, vars: Record<string, string> = {}): string =>
+  Object.entries(vars).reduce(
+    (out, [key, value]) => out.split(`{${key}}`).join(value),
+    template.replace(/\{username\}/gi, username).replace(/\{comment\}/gi, comment),
+  );
 
 /** Rule matching, kept pure so it is unit-tested directly. The first enabled rule in order wins. */
 export function findMatchingRule(
@@ -159,6 +165,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     private readonly metaGraph: MetaGraphService,
     @Optional() private readonly aiService?: AiService,
     @Optional() private readonly youtube?: SocialYoutubeService,
+    @Optional() private readonly youtubeStudio?: YoutubeStudioService,
     @Optional() @InjectRepository(Session, 'data') private readonly sessionRepo?: Repository<Session>,
     @Optional() private readonly webhooks?: WebhookService,
   ) {}
@@ -747,14 +754,14 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
       if (post.platform === 'youtube') {
         if (!this.youtube) return await finish({ status: 'failed', error: 'YouTube is not available on this server' });
-        const videoId = await this.youtube.upload(account, post.caption, post.mediaUrl);
+        const { videoId, warnings } = await this.youtube.upload(account, post);
         return await finish({
           status: 'published',
           publishedAt: new Date(),
           remotePostId: videoId,
           permalink: `https://www.youtube.com/watch?v=${videoId}`,
           accountId: account.id,
-          error: null,
+          error: warnings.length ? warnings.join('; ').slice(0, 2000) : null,
         });
       }
 
@@ -804,6 +811,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       for (const account of await this.accountRepo.find({ where: { platform: 'youtube', status: 'connected' } })) {
         try {
           for (const comment of await this.youtube.newComments(account)) await this.handleIncomingComment(comment);
+          await this.youtubeStudio?.pollExtras(account, now);
         } catch (err) {
           this.logger.warn(`YouTube poll for ${account.accountName} failed: ${errMsg(err)}`);
         }
@@ -1043,6 +1051,21 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       commentText,
     };
 
+    if (event.platform === 'youtube' && this.youtubeStudio) {
+      const reason = await this.youtubeStudio.moderate(account, event);
+      if (reason) {
+        return this.logRepo.save(
+          this.logRepo.create({
+            ...base,
+            liked: false,
+            replied: false,
+            status: 'moderated',
+            error: `Hidden: ${reason}`,
+          }),
+        );
+      }
+    }
+
     const rules = (
       await this.ruleRepo.find({ where: { businessId, enabled: true }, order: { createdAt: 'ASC' } })
     ).filter(r => r.appliesTo !== 'dms');
@@ -1073,7 +1096,15 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     let reply = await this.aiReply(rule, username, commentText);
     if (!reply && templates.length) reply = templates[Math.floor(Math.random() * templates.length)];
     if (reply) {
-      reply = fill(reply, username, commentText);
+      const vars: Record<string, string> =
+        event.platform === 'youtube'
+          ? {
+              video_id: event.postId,
+              video_link: `https://youtu.be/${event.postId}`,
+              whatsapp_link: whatsappLink(readYoutubeSettings(account.metadata).whatsappNumber, event.postId),
+            }
+          : {};
+      reply = fill(reply, username, commentText, vars);
       const res =
         event.platform === 'youtube' && this.youtube
           ? await this.youtube.reply(account, event.commentId, reply).then(

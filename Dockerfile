@@ -93,6 +93,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     procps \
     sqlite3 \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Set Puppeteer to skip automatic download during npm install (we download it explicitly below)

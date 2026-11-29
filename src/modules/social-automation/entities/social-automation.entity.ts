@@ -6,7 +6,7 @@ export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' |
 export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
 export type SocialMediaType = 'IMAGE' | 'VIDEO';
 export type RuleMatchType = 'contains' | 'exact' | 'regex' | 'all';
-export type CommentLogStatus = 'success' | 'failed' | 'ignored';
+export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated';
 export type RuleAppliesTo = 'comments' | 'dms' | 'both';
 
 /** Connected Instagram / Facebook Page Account */
@@ -109,6 +109,10 @@ export class SocialPost {
 
   @Column({ type: 'text', nullable: true })
   error: string | null;
+
+  /** YouTube upload options as JSON (tags, privacy, playlist, thumbnail, series part). */
+  @Column({ type: 'text', nullable: true })
+  options: string | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   createdBy: string | null;

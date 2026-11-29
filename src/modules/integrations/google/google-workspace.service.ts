@@ -651,7 +651,18 @@ export class GoogleWorkspaceService {
    */
   async youtubeUpload(
     integration: Integration,
-    video: { title: string; description: string; data: Buffer; mimetype: string },
+    video: {
+      title: string;
+      description: string;
+      data: Buffer;
+      mimetype: string;
+      tags?: string[];
+      categoryId?: string;
+      privacyStatus?: 'public' | 'unlisted' | 'private';
+      /** ISO time; YouTube makes the video public then (it must be uploaded as private). */
+      publishAt?: string;
+      madeForKids?: boolean;
+    },
   ): Promise<string> {
     this.requireService(integration, 'youtube');
     const token = await this.accessToken(integration);
@@ -666,8 +677,17 @@ export class GoogleWorkspaceService {
           'X-Upload-Content-Type': video.mimetype,
         },
         body: JSON.stringify({
-          snippet: { title: video.title, description: video.description },
-          status: { privacyStatus: 'public' },
+          snippet: {
+            title: video.title,
+            description: video.description,
+            ...(video.tags?.length ? { tags: video.tags } : {}),
+            ...(video.categoryId ? { categoryId: video.categoryId } : {}),
+          },
+          status: {
+            privacyStatus: video.publishAt ? 'private' : (video.privacyStatus ?? 'public'),
+            ...(video.publishAt ? { publishAt: video.publishAt } : {}),
+            ...(video.madeForKids !== undefined ? { selfDeclaredMadeForKids: video.madeForKids } : {}),
+          },
         }),
         signal: AbortSignal.timeout(30_000),
       },
@@ -698,6 +718,40 @@ export class GoogleWorkspaceService {
       snippet: { parentId, textOriginal: text },
     });
     return scalarToString(res.id);
+  }
+
+  /** Raw YouTube Data API call for the studio features (moderation, stats, playlists, video edits). */
+  async youtubeApi(
+    integration: Integration,
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    params: Record<string, string> = {},
+    body?: unknown,
+  ): Promise<Record<string, unknown>> {
+    this.requireService(integration, 'youtube');
+    const token = await this.accessToken(integration);
+    const url = new URL(`https://www.googleapis.com/youtube/v3/${path}`);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    return this.api(token, method, url.toString(), body);
+  }
+
+  /** Sets a video's custom thumbnail (50 units; the channel must be verified for custom thumbnails). */
+  async youtubeSetThumbnail(integration: Integration, videoId: string, data: Buffer, mimetype: string) {
+    this.requireService(integration, 'youtube');
+    const token = await this.accessToken(integration);
+    const res = await fetch(
+      `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': mimetype },
+        body: new Uint8Array(data),
+        signal: AbortSignal.timeout(60_000),
+      },
+    );
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      throw new BadRequestException(body.error?.message ?? `YouTube refused the thumbnail (${res.status})`);
+    }
   }
 
   private requireService(integration: Integration, service: GoogleServiceId) {
