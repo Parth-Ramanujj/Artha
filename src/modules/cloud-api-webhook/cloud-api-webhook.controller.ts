@@ -1,10 +1,14 @@
 import { Controller, ForbiddenException, Get, HttpCode, HttpStatus, Post, Query, Body, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SkipThrottle } from '@nestjs/throttler';
 import * as express from 'express';
 import { createLogger } from '../../common/services/logger.service';
 import { Public } from '../auth/decorators/auth.decorators';
 import { CloudApiWebhookService } from './cloud-api-webhook.service';
 
+// Meta delivers from a few shared IPs, so per-IP throttling would 429 real traffic bursts;
+// HMAC signature validation is the guard here.
+@SkipThrottle()
 @Controller('cloud-api/webhook')
 export class CloudApiWebhookController {
   private readonly logger = createLogger('CloudApiWebhookController');
