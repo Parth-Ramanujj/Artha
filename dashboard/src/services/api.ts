@@ -37,7 +37,15 @@ import type {
   SalesProspect,
 } from '../types/salesAgent';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
-import type { AdCampaignList, AdDateRange, AdInCampaign, AdLocation, CreateAdCampaignInput, MetaAdsAccount, MetaAdsPage } from '../types/metaAds';
+import type {
+  AdCampaignList,
+  AdDateRange,
+  AdInCampaign,
+  AdLocation,
+  CreateAdCampaignInput,
+  MetaAdsAccount,
+  MetaAdsPage,
+} from '../types/metaAds';
 import type {
   SimulateCommentResult,
   SocialAccount,
@@ -792,6 +800,17 @@ export interface SearchResults {
 // API Client
 // =============================================================================
 
+/** True only when the server refuses the key itself; a network failure never logs the user out. */
+async function apiKeyRejected(apiKey: string | null): Promise<boolean> {
+  if (!apiKey) return true;
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/validate`, { method: 'POST', headers: { 'X-API-Key': apiKey } });
+    return res.status === 401;
+  } catch {
+    return false;
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
 
@@ -808,7 +827,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   const response = await fetch(url, { ...options, headers });
 
-  if (response.status === 401) {
+  // A 401 can also come from a third party passed through (e.g. an expired Google sign-in), so only
+  // a key that /auth/validate itself refuses logs the user out; any other 401 is shown as an error.
+  if (response.status === 401 && (await apiKeyRejected(apiKey))) {
     // The stored API key is invalid/expired/revoked — clear it and return to login
     // so the user isn't stuck on a dashboard that 401s every request.
     sessionStorage.removeItem('artha_api_key');
@@ -857,7 +878,7 @@ async function requestText(endpoint: string): Promise<string> {
     headers: { ...(apiKey ? { 'X-API-Key': apiKey } : {}) },
   });
 
-  if (response.status === 401) {
+  if (response.status === 401 && (await apiKeyRejected(apiKey))) {
     sessionStorage.removeItem('artha_api_key');
     if (typeof window !== 'undefined') {
       window.location.assign('/');
@@ -886,7 +907,7 @@ async function requestBlob(endpoint: string): Promise<Blob> {
 
   const response = await fetch(url, { headers });
 
-  if (response.status === 401) {
+  if (response.status === 401 && (await apiKeyRejected(apiKey))) {
     // The stored API key is invalid/expired/revoked — clear it and return to login
     sessionStorage.removeItem('artha_api_key');
     if (typeof window !== 'undefined') {
@@ -2808,7 +2829,14 @@ export type ShopifyOverview =
       webhookUrl: string | null;
       defaultTemplate: string;
       store: ShopifyStoreInfo;
-      stats: { abandoned: number; waiting: number; sent: number; recovered: number; recoveredRevenue: number; failed: number };
+      stats: {
+        abandoned: number;
+        waiting: number;
+        sent: number;
+        recovered: number;
+        recoveredRevenue: number;
+        failed: number;
+      };
       recent: ShopifyCheckoutRow[];
     };
 
@@ -3795,7 +3823,10 @@ export const socialAutomationApi = {
   broadcastAudience: (platform: SocialPlatform) =>
     request<{ count: number }>(social('/inbox/broadcast-audience?platform=' + platform)),
   broadcast: (platform: SocialPlatform, text: string) =>
-    request<{ queued: number }>(social('/inbox/broadcast'), { method: 'POST', body: JSON.stringify({ platform, text }) }),
+    request<{ queued: number }>(social('/inbox/broadcast'), {
+      method: 'POST',
+      body: JSON.stringify({ platform, text }),
+    }),
 };
 
 export const metaAdsApi = {

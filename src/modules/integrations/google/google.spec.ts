@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { decryptSecret, encryptSecret } from './google-token-crypto';
 import { GoogleWorkspaceService } from './google-workspace.service';
 import { Integration, IntegrationType } from '../entities/integration.entity';
@@ -61,7 +61,28 @@ describe('Google Workspace sign-in', () => {
   });
 
   it('rejects a callback whose state was never issued or has expired', async () => {
-    await expect(service().completeAuth('code', 'made-up-state')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service().completeAuth('code', 'made-up-state')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  // A 401 would make the dashboard think its own API key is bad and log the user out.
+  it('reports an expired or revoked Google sign-in as 400, never 401', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }));
+    const integration = {
+      id: 'int-expired',
+      config: { refreshToken: encryptSecret('1//r'), services: ['youtube'] },
+    } as unknown as Integration;
+    try {
+      const err = (await service()
+        .accessToken(integration)
+        .catch((e: unknown) => e)) as BadRequestException;
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getStatus()).toBe(400);
+      expect(err.message).toContain('Reconnect it in Integrations');
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it('checks the stored connection before any Google call', () => {

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomBytes } from 'node:crypto';
@@ -181,7 +181,7 @@ export class GoogleWorkspaceService {
     this.prune();
     const pending = this.pending.get(state);
     this.pending.delete(state);
-    if (!pending) throw new UnauthorizedException('This sign-in link has expired. Start the connection again.');
+    if (!pending) throw new BadRequestException('This sign-in link has expired. Start the connection again.');
 
     const { clientId, clientSecret } = this.oauthConfig();
     const tokens = await this.post(TOKEN_ENDPOINT, {
@@ -246,7 +246,7 @@ export class GoogleWorkspaceService {
       grant_type: 'refresh_token',
     });
     const token = scalarToString(tokens.access_token);
-    if (!token) throw new UnauthorizedException('Google did not give an access token. Connect the account again.');
+    if (!token) throw new BadRequestException('Google did not give an access token. Connect the account again.');
     const ttlMs = (Number(tokens.expires_in) || 3600) * 1000;
     this.accessTokens.set(integration.id, { token, expiresAt: Date.now() + ttlMs });
     return token;
@@ -778,10 +778,16 @@ export class GoogleWorkspaceService {
       signal: AbortSignal.timeout(15000),
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok)
-      throw new UnauthorizedException(
-        scalarToString(body.error_description ?? body.error, `Google returned ${res.status}`),
+    // 400, never 401: a 401 tells the dashboard its own API key is bad. A Google refresh token that expired
+    // or was revoked (invalid_grant) means this connection must be signed in again.
+    if (!res.ok) {
+      const reason = scalarToString(body.error_description ?? body.error, `Google returned ${res.status}`);
+      throw new BadRequestException(
+        body.error === 'invalid_grant'
+          ? `The Google sign-in for this connection expired or was revoked. Reconnect it in Integrations. (${reason})`
+          : reason,
       );
+    }
     return body;
   }
 

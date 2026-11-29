@@ -54,7 +54,7 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
     youtubeStudioApi
       .playlists(accountId)
       .then(setPlaylists)
-      .catch(() => setPlaylists([]));
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not reach YouTube'));
   }, [accountId, loadJobs]);
 
   // Poll while a job runs; tell the page to reload posts when one finishes.
