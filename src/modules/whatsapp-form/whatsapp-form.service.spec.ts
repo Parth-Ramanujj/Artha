@@ -101,6 +101,19 @@ describe('WhatsAppFormService', () => {
     expect((await service.get('biz', form.id)).status).toBe('draft');
   });
 
+  it("reports Meta's reason when it refuses to create the flow", async () => {
+    const { service, engine } = setup();
+    engine.createFlow.mockRejectedValueOnce(new Error('Flow name already exists'));
+    const form = await service.create('biz', {
+      name: 'Lead',
+      definition: definition as unknown as Record<string, unknown>,
+    });
+
+    await expect(service.publish('biz', form.id, 'sess')).rejects.toThrow(
+      'Meta could not create the form: Flow name already exists',
+    );
+  });
+
   it('refuses to publish an incomplete definition before calling Meta', async () => {
     const { service, engine } = setup();
     const form = await service.create('biz', {

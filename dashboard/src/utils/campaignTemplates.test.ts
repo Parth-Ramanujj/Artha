@@ -124,7 +124,7 @@ test('template: named variables, header variable, extra buttons and validity', (
   assert.equal(r.value.ttlSeconds, 600);
   assert.deepEqual(r.value.buttons, [
     { type: 'COPY_CODE', text: 'Copy offer code', code: 'SAVE20' },
-    { type: 'FLOW', text: 'Register', flowId: '123456', flowScreen: 'SCREEN_1' },
+    { type: 'FLOW', text: 'Register', flowId: '123456', flowScreen: 'SCREEN_A' },
     { type: 'VOICE_CALL', text: 'Call us' },
   ]);
   assert.equal(nextVariable('Hi {{first_name}}', 'NAME'), '{{variable_2}}');

@@ -94,8 +94,10 @@ describe('buildFlowJson', () => {
   };
 
   it('names screens by position and routes each to the next', () => {
-    expect(flow.screens.map(s => s.id)).toEqual(['SCREEN_1', 'SCREEN_2']);
-    expect(flow.routing_model).toEqual({ SCREEN_1: ['SCREEN_2'] });
+    expect(flow.screens.map(s => s.id)).toEqual(['SCREEN_A', 'SCREEN_B']);
+    expect(flow.routing_model).toEqual({ SCREEN_A: ['SCREEN_B'] });
+    // Meta rejects screen ids with digits ("should only consist of alphabets and underscores").
+    expect(flow.screens.every(s => /^[A-Za-z_]+$/.test(s.id))).toBe(true);
     expect(flow.screens[1].terminal).toBe(true);
   });
 
@@ -130,7 +132,7 @@ describe('buildFlowMessage', () => {
       action: { parameters: { flow_id: string; flow_action_payload: { screen: string } } };
     };
     expect(msg.action.parameters.flow_id).toBe('123');
-    expect(msg.action.parameters.flow_action_payload.screen).toBe('SCREEN_1');
+    expect(msg.action.parameters.flow_action_payload.screen).toBe('SCREEN_A');
   });
 });
 

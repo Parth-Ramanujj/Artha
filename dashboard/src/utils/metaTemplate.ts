@@ -175,7 +175,7 @@ export function buildMetaTemplate(
               ...(b.type === 'URL' ? { url: b.value } : {}),
               ...(b.type === 'PHONE_NUMBER' ? { phone: b.value } : {}),
               ...(b.type === 'COPY_CODE' ? { code: b.value } : {}),
-              ...(b.type === 'FLOW' ? { flowId: b.flowId, flowScreen: 'SCREEN_1' } : {}),
+              ...(b.type === 'FLOW' ? { flowId: b.flowId, flowScreen: 'SCREEN_A' } : {}),
             })),
           }
         : {}),

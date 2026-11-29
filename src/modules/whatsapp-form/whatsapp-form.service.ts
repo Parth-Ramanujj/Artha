@@ -150,7 +150,9 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     }
 
     const reuse = form.metaFlowId && !form.publishedAt;
-    const metaFlowId = reuse ? form.metaFlowId! : await engine.createFlow(form.name, [form.category]);
+    const metaFlowId = reuse
+      ? form.metaFlowId!
+      : await this.fromMeta('create the form', () => engine.createFlow!(form.name, [form.category]));
     form.metaFlowId = metaFlowId;
 
     const errors = await engine.uploadFlowJson(metaFlowId, buildFlowJson(form.definition));
@@ -162,7 +164,7 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
       return { published: false, metaFlowId, errors: messages };
     }
 
-    await engine.publishFlow(metaFlowId);
+    await this.fromMeta('publish the form', () => engine.publishFlow!(metaFlowId));
     form.status = 'published';
     form.publishedAt = new Date();
     await this.forms.save(form);
@@ -267,6 +269,17 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The live engine of a session that belongs to this business. */
+  /** Meta's own reason (duplicate name, missing WABA id, token permission) as a 400, not a bare 500. */
+  private async fromMeta<T>(what: string, call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Meta refused to ${what}`, { reason });
+      throw new BadRequestException(`Meta could not ${what}: ${reason}`);
+    }
+  }
+
   private async flowEngine(businessId: string, sessionId: string): Promise<FlowEngine> {
     const session = await this.sessions.findOne({ where: { id: sessionId } });
     if (!session) throw new BadRequestException('WhatsApp number not found');

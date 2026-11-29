@@ -61,7 +61,17 @@ export interface FormDefinition {
 }
 
 const isField = (c: FormComponent): c is FieldComponent => (FIELD_TYPES as readonly string[]).includes(c.type);
-const screenId = (index: number): string => `SCREEN_${index + 1}`;
+/** SCREEN_A, SCREEN_B, ... SCREEN_AA: Meta only accepts letters and underscores in a screen id. */
+const screenId = (index: number): string => {
+  let n = index + 1;
+  let letters = '';
+  while (n > 0) {
+    n -= 1;
+    letters = String.fromCharCode(65 + (n % 26)) + letters;
+    n = Math.floor(n / 26);
+  }
+  return `SCREEN_${letters}`;
+};
 
 /** The screen a flow opens on. Send messages start here. */
 export const firstScreenId = (): string => screenId(0);
