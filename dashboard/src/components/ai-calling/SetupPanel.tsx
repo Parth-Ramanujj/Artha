@@ -25,6 +25,7 @@ import {
   type AiProviderConfig,
   type AiProvidersState,
   type AiSecretName,
+  type AiTtsProvider,
 } from '../../services/api';
 import { useRole } from '../../hooks/useRole';
 import { useToast } from '../Toast';
@@ -50,6 +51,7 @@ const KEYS_META: { name: AiSecretName; label: string; group: 'voice' | 'llm' | '
     group: 'voice',
     hint: 'From elevenlabs.io > Profile (bottom-left) > "Profile + API key". Starts with sk_ or 32-char hex. (NOT a Voice ID)',
   },
+  { name: 'CHARIOT_API_KEY', label: 'Chariot API Key (Gujarati Speech & Voice)', group: 'voice', hint: 'From chariot.in dashboard. Starts with sk_chariot_' },
   { name: 'LLM_API_KEY', label: 'Custom LLM API Key (OpenAI-compatible)', group: 'llm', hint: 'From your LLM provider' },
   { name: 'TWILIO_ACCOUNT_SID', label: 'Twilio Account SID (starts with AC)', group: 'twilio', hint: '34 chars starting with AC from twilio.com/console' },
   { name: 'TWILIO_AUTH_TOKEN', label: 'Twilio Auth Token', group: 'twilio', hint: 'From twilio.com/console' },
@@ -219,11 +221,15 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
     draft?.ttsHindi === 'elevenlabs' ||
     draft?.ttsEnglish === 'elevenlabs';
 
+  const usesChariot =
+    draft?.ttsGujarati === 'chariot' || draft?.ttsHindi === 'chariot' || draft?.ttsEnglish === 'chariot';
+
   const usesCustomLlm = draft?.llm === 'openai-compatible';
 
   // Summary labels for compact bar
-  const sttSummary = draft?.stt === 'deepgram' ? 'Deepgram' : 'Sarvam';
-  const ttsGuSummary = draft?.ttsGujarati === 'elevenlabs' ? 'ElevenLabs' : 'Sarvam';
+  const PROVIDER_NAME: Record<string, string> = { sarvam: 'Sarvam', deepgram: 'Deepgram', elevenlabs: 'ElevenLabs', chariot: 'Chariot' };
+  const sttSummary = PROVIDER_NAME[draft?.stt ?? 'sarvam'];
+  const ttsGuSummary = PROVIDER_NAME[draft?.ttsGujarati ?? 'sarvam'];
   const llmSummary = draft?.llm === 'openai-compatible' ? 'Custom LLM' : 'Groq';
 
   // ── Sleek Compact Bar when Ready and Collapsed ──
@@ -596,7 +602,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     color: 'var(--text-primary)',
                   }}
                 >
-                  Gujarati: {draft.ttsGujarati === 'elevenlabs' ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})` : (draft.sarvamGujaratiVoice || 'pooja_gu_customer')}
+                  Gujarati: {draft.ttsGujarati === 'chariot' ? 'Chariot' : draft.ttsGujarati === 'elevenlabs' ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})` : (draft.sarvamGujaratiVoice || 'pooja_gu_customer')}
                 </span>
                 <span
                   style={{
@@ -608,7 +614,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     color: 'var(--text-primary)',
                   }}
                 >
-                  Hindi: {draft.ttsHindi === 'elevenlabs' ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})` : (draft.sarvamHindiVoice || 'ritu_hi_customer_warm')}
+                  Hindi: {draft.ttsHindi === 'chariot' ? 'Chariot' : draft.ttsHindi === 'elevenlabs' ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})` : (draft.sarvamHindiVoice || 'ritu_hi_customer_warm')}
                 </span>
                 <span
                   style={{
@@ -644,10 +650,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <select
                 style={inputStyle}
                 value={draft.stt}
-                onChange={e => setDraft({ ...draft, stt: e.target.value as 'sarvam' | 'deepgram' })}
+                onChange={e => setDraft({ ...draft, stt: e.target.value as 'sarvam' | 'deepgram' | 'chariot' })}
               >
                 <option value="sarvam">Sarvam (Proven for Gujarati & Hindi)</option>
                 <option value="deepgram">Deepgram nova-3 (Multilingual)</option>
+                <option value="chariot">Chariot realtime (Gujarati, needs CHARIOT_API_KEY)</option>
               </select>
               <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
                 Sarvam is proven for Indian accents. Deepgram requires DEEPGRAM_API_KEY.
@@ -663,10 +670,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <select
                 style={inputStyle}
                 value={draft.ttsGujarati}
-                onChange={e => setDraft({ ...draft, ttsGujarati: e.target.value as 'sarvam' | 'elevenlabs' })}
+                onChange={e => setDraft({ ...draft, ttsGujarati: e.target.value as AiTtsProvider })}
               >
                 <option value="sarvam">Sarvam Bulbul (Proven natural Gujarati)</option>
                 <option value="elevenlabs">ElevenLabs (Custom cloned voice)</option>
+                <option value="chariot">Chariot (Gujarati voice)</option>
               </select>
               {draft.ttsGujarati === 'sarvam' && (
                 <div style={{ marginTop: 8 }}>
@@ -682,6 +690,19 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     <option value="pooja_gu_conversational">Pooja — Conversational (Female)</option>
                     <option value="bhavik_gu_conversation">Bhavik — Conversational (Male)</option>
                   </select>
+                </div>
+              )}
+              {usesChariot && (
+                <div style={{ marginTop: 8 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3, color: 'var(--text-secondary)' }}>
+                    Chariot Voice ID (all languages using Chariot):
+                  </label>
+                  <input
+                    style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
+                    value={draft.chariotVoiceId ?? ''}
+                    placeholder="voice id from chariot.in"
+                    onChange={e => setDraft({ ...draft, chariotVoiceId: e.target.value })}
+                  />
                 </div>
               )}
               {draft.ttsGujarati === 'elevenlabs' && (
@@ -701,10 +722,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <select
                 style={inputStyle}
                 value={draft.ttsHindi}
-                onChange={e => setDraft({ ...draft, ttsHindi: e.target.value as 'sarvam' | 'elevenlabs' })}
+                onChange={e => setDraft({ ...draft, ttsHindi: e.target.value as AiTtsProvider })}
               >
                 <option value="sarvam">Sarvam Bulbul (Default)</option>
                 <option value="elevenlabs">ElevenLabs (Custom cloned voice)</option>
+                <option value="chariot">Chariot (Gujarati voice)</option>
               </select>
               {draft.ttsHindi === 'sarvam' && (
                 <div style={{ marginTop: 8 }}>
@@ -736,10 +758,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <select
                 style={inputStyle}
                 value={draft.ttsEnglish}
-                onChange={e => setDraft({ ...draft, ttsEnglish: e.target.value as 'sarvam' | 'elevenlabs' })}
+                onChange={e => setDraft({ ...draft, ttsEnglish: e.target.value as AiTtsProvider })}
               >
                 <option value="sarvam">Sarvam Bulbul (Default)</option>
                 <option value="elevenlabs">ElevenLabs (Custom cloned voice)</option>
+                <option value="chariot">Chariot (Gujarati voice)</option>
               </select>
             </div>
 

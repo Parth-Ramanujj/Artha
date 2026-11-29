@@ -1,6 +1,6 @@
 /** Which engine handles each part of an AI call. Stored in the database, changed from the dashboard. */
-export type SttProvider = 'sarvam' | 'deepgram';
-export type TtsProvider = 'sarvam' | 'elevenlabs';
+export type SttProvider = 'sarvam' | 'deepgram' | 'chariot';
+export type TtsProvider = 'sarvam' | 'elevenlabs' | 'chariot';
 export type LlmProvider = 'groq' | 'openai-compatible';
 export type TwilioCallMode = 'auto' | 'stream' | 'gather';
 
@@ -22,6 +22,8 @@ export interface ProviderConfig {
   elevenModel: string;
   /** Telephony audio. ulaw_8000 is what Twilio plays; change only if the engine needs something else. */
   elevenOutputFormat: string;
+  /** Chariot voice id, used wherever Chariot is chosen for text-to-speech. */
+  chariotVoiceId: string;
   llm: LlmProvider;
   /** Groq model name when Groq is used (e.g. llama-3.3-70b-versatile or openai/gpt-oss-120b). */
   groqModel: string;
@@ -42,6 +44,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig = {
   elevenVoiceId: '',
   elevenModel: 'eleven_turbo_v2_5',
   elevenOutputFormat: 'ulaw_8000',
+  chariotVoiceId: '',
   llm: 'groq',
   groqModel: 'llama-3.3-70b-versatile',
   llmBaseUrl: '',
@@ -53,6 +56,7 @@ export const SECRET_NAMES = [
   'SARVAM_API_KEY',
   'DEEPGRAM_API_KEY',
   'ELEVENLABS_API_KEY',
+  'CHARIOT_API_KEY',
   'LLM_API_KEY',
   'TWILIO_ACCOUNT_SID',
   'TWILIO_AUTH_TOKEN',
@@ -65,6 +69,7 @@ export const SECRET_ENV: Record<SecretName, string> = {
   SARVAM_API_KEY: 'SARVAM_API_KEY',
   DEEPGRAM_API_KEY: 'DEEPGRAM_API_KEY',
   ELEVENLABS_API_KEY: 'ELEVENLABS_API_KEY',
+  CHARIOT_API_KEY: 'CHARIOT_API_KEY',
   LLM_API_KEY: 'LLM_API_KEY',
   TWILIO_ACCOUNT_SID: 'TWILIO_ACCOUNT_SID',
   TWILIO_AUTH_TOKEN: 'TWILIO_AUTH_TOKEN',
@@ -73,10 +78,10 @@ export const SECRET_ENV: Record<SecretName, string> = {
 
 const ENUMS: Record<'twilioMode' | 'stt' | 'ttsGujarati' | 'ttsHindi' | 'ttsEnglish' | 'llm', readonly string[]> = {
   twilioMode: ['auto', 'stream', 'gather'],
-  stt: ['sarvam', 'deepgram'],
-  ttsGujarati: ['sarvam', 'elevenlabs'],
-  ttsHindi: ['sarvam', 'elevenlabs'],
-  ttsEnglish: ['sarvam', 'elevenlabs'],
+  stt: ['sarvam', 'deepgram', 'chariot'],
+  ttsGujarati: ['sarvam', 'elevenlabs', 'chariot'],
+  ttsHindi: ['sarvam', 'elevenlabs', 'chariot'],
+  ttsEnglish: ['sarvam', 'elevenlabs', 'chariot'],
   llm: ['groq', 'openai-compatible'],
 };
 

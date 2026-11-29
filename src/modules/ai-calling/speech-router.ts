@@ -1,9 +1,17 @@
 import { EventEmitter } from 'events';
 import { createLogger } from '../../common/services/logger.service';
+import { ChariotStt, chariotTts } from './chariot';
 import { DeepgramStt } from './deepgram-stt';
 import { elevenTts } from './elevenlabs-tts';
 import { ProviderConfig, ttsProviderFor } from './provider-settings';
-import { sarvamSpeech, type SpeechFactory, type SttOptions, type TtsOptions, type TtsStream, type VoiceStyle } from './sarvam';
+import {
+  sarvamSpeech,
+  type SpeechFactory,
+  type SttOptions,
+  type TtsOptions,
+  type TtsStream,
+  type VoiceStyle,
+} from './sarvam';
 import { aiCallingLog } from './ai-calling-log.service';
 
 const log = createLogger('AiCallSpeech');
@@ -12,6 +20,7 @@ export interface SpeechKeys {
   sarvam: string | null;
   deepgram: string | null;
   elevenlabs: string | null;
+  chariot?: string | null;
 }
 
 /**
@@ -108,8 +117,9 @@ export function speechFactoryFor(
   return {
     stt(options: SttOptions) {
       if (config.stt === 'deepgram' && keys.deepgram) return new DeepgramStt({ ...options, apiKey: keys.deepgram });
-      if (config.stt === 'deepgram') {
-        const warn = 'Deepgram chosen but DEEPGRAM_API_KEY is missing; using Sarvam';
+      if (config.stt === 'chariot' && keys.chariot) return new ChariotStt({ ...options, apiKey: keys.chariot });
+      if (config.stt !== 'sarvam') {
+        const warn = `${config.stt === 'chariot' ? 'Chariot' : 'Deepgram'} chosen but its API key is missing; using Sarvam`;
         log.warn(warn);
         aiCallingLog.warn('stt', warn);
         onWarning?.(warn);
@@ -141,6 +151,26 @@ export function speechFactoryFor(
             onWarning?.(`ElevenLabs TTS failed (${err.message}). Using Sarvam TTS.`);
           },
         );
+      }
+      if (engine === 'chariot' && keys.chariot && config.chariotVoiceId) {
+        return new ResilientTtsStream(
+          chariotTts({ ...options, apiKey: keys.chariot }, config.chariotVoiceId),
+          () => sarvamSpeech.tts({ ...options, apiKey: sarvamKey }),
+          err => {
+            const warnMsg = `Chariot text-to-speech failed (${err.message}); falling back to Sarvam TTS`;
+            log.warn(warnMsg);
+            aiCallingLog.warn('tts', warnMsg, {
+              details: { voiceId: config.chariotVoiceId, language: options.languageCode },
+            });
+            onWarning?.(warnMsg);
+          },
+        );
+      }
+      if (engine === 'chariot') {
+        const warn = `Chariot chosen for ${options.languageCode} but CHARIOT_API_KEY or the voice id is missing; using Sarvam`;
+        log.warn(warn);
+        aiCallingLog.warn('tts', warn);
+        onWarning?.(warn);
       }
       if (engine === 'elevenlabs') {
         const warn = `ElevenLabs chosen for ${options.languageCode} but the key or voice id is missing; using Sarvam`;

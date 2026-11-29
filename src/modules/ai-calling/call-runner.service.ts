@@ -72,10 +72,17 @@ export class CallRunnerService {
     const callId = this.tokens.verify(token);
     if (!callId || this.isLive(callId)) {
       const targetCallId = callId || fallbackCallId || token?.split('.')[0];
-      const reason = !callId ? 'Stream rejected: invalid or expired stream token' : 'Stream rejected: call is already live';
+      const reason = !callId
+        ? 'Stream rejected: invalid or expired stream token'
+        : 'Stream rejected: call is already live';
       logger.warn(`${reason}${targetCallId ? ` (call ${targetCallId})` : ''}`);
       aiCallingLog.error('media', reason, { callId: targetCallId ?? null, channel: expectedChannel });
-      if (targetCallId && /^[0-9a-f-]{36}$/i.test(targetCallId) && !callId && typeof this.callRepo?.update === 'function') {
+      if (
+        targetCallId &&
+        /^[0-9a-f-]{36}$/i.test(targetCallId) &&
+        !callId &&
+        typeof this.callRepo?.update === 'function'
+      ) {
         await this.callRepo.update({ id: targetCallId }, { error: reason }).catch(() => undefined);
       }
       transport.hangup();
@@ -112,7 +119,9 @@ export class CallRunnerService {
     const call = await this.callRepo.findOne({ where: { id: callId } });
     const startable = [AiCallStatus.DIALING, AiCallStatus.RINGING, AiCallStatus.IN_PROGRESS];
     if (!call || call.channel !== expectedChannel || !startable.includes(call.status)) {
-      const reason = !call ? 'Call record not found' : `Call cannot start from channel ${call.channel} / status ${call.status}`;
+      const reason = !call
+        ? 'Call record not found'
+        : `Call cannot start from channel ${call.channel} / status ${call.status}`;
       logger.warn(`Call ${callId} not started: ${reason}`);
       aiCallingLog.warn('call', `Call ${callId} not started: ${reason}`, {
         callId,
@@ -128,13 +137,17 @@ export class CallRunnerService {
     const resolved = this.providers ? await this.providers.resolve() : null;
     const sarvamApiKey = resolved ? resolved.secrets.SARVAM_API_KEY : (process.env.SARVAM_API_KEY?.trim() ?? null);
 
-    const needsSarvamStt = !resolved || resolved.config.stt === 'sarvam' || !resolved.secrets.DEEPGRAM_API_KEY;
-    const needsSarvamTts =
-      !resolved ||
-      !resolved.secrets.ELEVENLABS_API_KEY ||
-      !resolved.config.elevenVoiceId ||
-      resolved.config.ttsGujarati === 'sarvam' ||
-      resolved.config.ttsHindi === 'sarvam';
+    const sttKey = {
+      sarvam: null,
+      deepgram: resolved?.secrets.DEEPGRAM_API_KEY,
+      chariot: resolved?.secrets.CHARIOT_API_KEY,
+    };
+    const needsSarvamStt = !resolved || !sttKey[resolved.config.stt];
+    const ttsReady = (p: string) =>
+      p === 'elevenlabs'
+        ? Boolean(resolved?.secrets.ELEVENLABS_API_KEY && resolved.config.elevenVoiceId)
+        : p === 'chariot' && Boolean(resolved?.secrets.CHARIOT_API_KEY && resolved.config.chariotVoiceId);
+    const needsSarvamTts = !resolved || !ttsReady(resolved.config.ttsGujarati) || !ttsReady(resolved.config.ttsHindi);
     const missingSpeechKey =
       (needsSarvamStt || needsSarvamTts) && !sarvamApiKey
         ? 'SARVAM_API_KEY is not set (Sarvam is needed for Gujarati/Hindi voice or speech-to-text)'
@@ -199,6 +212,7 @@ export class CallRunnerService {
               sarvam: sarvamApiKey,
               deepgram: resolved.secrets.DEEPGRAM_API_KEY,
               elevenlabs: resolved.secrets.ELEVENLABS_API_KEY,
+              chariot: resolved.secrets.CHARIOT_API_KEY,
             },
             warnMsg => {
               transport.notify?.({ type: 'warning', message: warnMsg });
@@ -207,7 +221,9 @@ export class CallRunnerService {
         : this.speech);
     const llmEndpoint =
       isOverrideActive &&
-      resolved?.config.llm === 'openai-compatible' && resolved.config.llmBaseUrl && resolved.secrets.LLM_API_KEY
+      resolved?.config.llm === 'openai-compatible' &&
+      resolved.config.llmBaseUrl &&
+      resolved.secrets.LLM_API_KEY
         ? {
             baseUrl: resolved.config.llmBaseUrl,
             apiKey: resolved.secrets.LLM_API_KEY,

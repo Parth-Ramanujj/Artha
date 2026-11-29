@@ -194,11 +194,9 @@ export class AiCallingLogService {
   async getRecentFailedCalls(businessId?: string, limit = 20): Promise<FailedCallSummary[]> {
     if (!this.callRepo) return [];
     try {
-      const qb = this.callRepo
-        .createQueryBuilder('c')
-        .where('(c.status IN (:...statuses) OR c.error IS NOT NULL)', {
-          statuses: [AiCallStatus.FAILED, AiCallStatus.CANCELED],
-        });
+      const qb = this.callRepo.createQueryBuilder('c').where('(c.status IN (:...statuses) OR c.error IS NOT NULL)', {
+        statuses: [AiCallStatus.FAILED, AiCallStatus.CANCELED],
+      });
       if (businessId) {
         qb.andWhere('c.businessId = :businessId', { businessId });
       }
@@ -284,6 +282,9 @@ export class AiCallingLogService {
       }
     }
 
+    const chariotKey = secrets.CHARIOT_API_KEY || process.env.CHARIOT_API_KEY?.trim();
+    if (sttEngine === 'chariot') items.push(await chariotProbe('stt', chariotKey, live));
+
     // 2. TTS Diagnostics (Gujarati / Hindi / English)
     const ttsGu = config?.ttsGujarati ?? 'sarvam';
     const ttsHi = config?.ttsHindi ?? 'sarvam';
@@ -366,6 +367,20 @@ export class AiCallingLogService {
             message: `Could not reach ElevenLabs: ${err instanceof Error ? err.message : String(err)}`,
           });
         }
+      }
+    }
+
+    if (ttsGu === 'chariot' || ttsHi === 'chariot' || ttsEn === 'chariot') {
+      if (chariotKey && !config?.chariotVoiceId) {
+        items.push({
+          key: 'tts_chariot',
+          name: 'Text-to-Speech (Chariot)',
+          subsystem: 'tts',
+          status: 'warning',
+          message: 'Chariot Voice ID is not set. Calls will use Sarvam until it is.',
+        });
+      } else {
+        items.push(await chariotProbe('tts', chariotKey, live, config?.chariotVoiceId));
       }
     }
 
@@ -556,6 +571,38 @@ export class AiCallingLogService {
       return (fromEnv || '').replace(/\/+$/, '') || null;
     }
   }
+}
+
+/** Key check and a live socket probe for one Chariot engine. */
+async function chariotProbe(
+  kind: 'stt' | 'tts',
+  apiKey: string | null | undefined,
+  live: boolean,
+  voiceId?: string,
+): Promise<AiDiagnosticItem> {
+  const name = kind === 'stt' ? 'Speech-to-Text (Chariot)' : 'Text-to-Speech (Chariot)';
+  const base = { key: `${kind}_chariot`, name, subsystem: kind } as const;
+  if (!apiKey) {
+    return { ...base, status: 'error', message: 'CHARIOT_API_KEY is missing. Calls will fall back to Sarvam.' };
+  }
+  if (!live) return { ...base, status: 'ok', message: 'Chariot key is configured.' };
+  const probe =
+    kind === 'stt'
+      ? await probeWebSocket('wss://api.chariot.in/v1/asr/ws?model_type=chariot-1-asr-realtime&language=none', {
+          'chariotai-api-key': apiKey,
+        })
+      : await probeWebSocket(
+          `wss://api.chariot.in/v1/tts/ws?${new URLSearchParams({ voice_id: voiceId ?? '', model_type: 'chariot-v0', response_format: 'pcm', api_key: apiKey })}`,
+          {},
+        );
+  return {
+    ...base,
+    status: probe.ok ? 'ok' : 'error',
+    message: probe.ok
+      ? `Chariot ${kind.toUpperCase()} WebSocket connected (${probe.latencyMs}ms).`
+      : `Chariot ${kind.toUpperCase()} WebSocket failed: ${probe.detail}`,
+    latencyMs: probe.latencyMs,
+  };
 }
 
 async function probeWebSocket(

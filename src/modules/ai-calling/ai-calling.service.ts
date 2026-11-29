@@ -101,10 +101,13 @@ export class AiCallingService {
       );
 
     const isOverrideActive = Boolean(resolved.config.overrideAgentSettings ?? true);
-    const sttReady = isOverrideActive && resolved.config.stt === 'deepgram' ? deepgramKey : sarvamKey;
+    const chariotKey = Boolean(resolved.secrets.CHARIOT_API_KEY || process.env.CHARIOT_API_KEY?.trim());
+    const chariotTtsKey = chariotKey && Boolean(resolved.config.chariotVoiceId);
+    const sttKeys = { sarvam: sarvamKey, deepgram: deepgramKey, chariot: chariotKey };
+    const ttsKeys = { sarvam: sarvamKey, elevenlabs: elevenKey, chariot: chariotTtsKey };
+    const sttReady = isOverrideActive ? sttKeys[resolved.config.stt] : sarvamKey;
     const ttsReady = isOverrideActive
-      ? (resolved.config.ttsGujarati === 'elevenlabs' ? elevenKey : sarvamKey) &&
-        (resolved.config.ttsHindi === 'elevenlabs' ? elevenKey : sarvamKey)
+      ? ttsKeys[resolved.config.ttsGujarati] && ttsKeys[resolved.config.ttsHindi]
       : sarvamKey;
     const speechReady = sttReady && ttsReady;
 

@@ -433,6 +433,7 @@ export class TwilioGatherService implements OnModuleDestroy {
               sarvam: sarvamKey,
               deepgram: resolved.secrets.DEEPGRAM_API_KEY,
               elevenlabs: resolved.secrets.ELEVENLABS_API_KEY,
+              chariot: resolved.secrets.CHARIOT_API_KEY,
             })
           : sarvamKey
             ? speechFactoryFor(
@@ -520,7 +521,9 @@ export class TwilioGatherService implements OnModuleDestroy {
     this.sessions.delete(state.callId);
     const endedAt = new Date();
     const safeDuration =
-      durationSeconds > 0 ? durationSeconds : Math.max(1, Math.round((endedAt.getTime() - state.startedAt.getTime()) / 1000));
+      durationSeconds > 0
+        ? durationSeconds
+        : Math.max(1, Math.round((endedAt.getTime() - state.startedAt.getTime()) / 1000));
     await this.callRepo
       .update(state.callId, {
         status: AiCallStatus.COMPLETED,
@@ -531,10 +534,14 @@ export class TwilioGatherService implements OnModuleDestroy {
         error: null,
       })
       .catch(err => this.logger.warn(`Could not finalize Gather call ${state.callId}: ${String(err)}`));
-    aiCallingLog.info('call', `Twilio Speech Gather call completed (${state.transcript.length} turns, ${safeDuration}s)`, {
-      callId: state.callId,
-      channel: 'phone',
-    });
+    aiCallingLog.info(
+      'call',
+      `Twilio Speech Gather call completed (${state.transcript.length} turns, ${safeDuration}s)`,
+      {
+        callId: state.callId,
+        channel: 'phone',
+      },
+    );
     await this.outcome
       .process(state.callId, state.customerSpoke)
       .catch(err => this.logger.warn(`Could not process outcome for Gather call ${state.callId}: ${String(err)}`));

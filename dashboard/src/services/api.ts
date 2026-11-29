@@ -265,6 +265,12 @@ export interface AllCredentialsExport {
       apiKey: string | null;
       source: 'database' | 'environment' | 'none';
     };
+    chariot?: {
+      isConfigured: boolean;
+      apiKey: string | null;
+      voiceId: string | null;
+      source: 'database' | 'environment' | 'none';
+    };
     llm: {
       isConfigured: boolean;
       provider: string;
@@ -1893,18 +1899,21 @@ export interface CallContact {
   name: string | null;
 }
 
+export type AiTtsProvider = 'sarvam' | 'elevenlabs' | 'chariot';
+
 export interface AiProviderConfig {
   overrideAgentSettings: boolean;
   twilioMode?: 'auto' | 'stream' | 'gather';
-  stt: 'sarvam' | 'deepgram';
-  ttsGujarati: 'sarvam' | 'elevenlabs';
-  ttsHindi: 'sarvam' | 'elevenlabs';
-  ttsEnglish: 'sarvam' | 'elevenlabs';
+  stt: 'sarvam' | 'deepgram' | 'chariot';
+  ttsGujarati: AiTtsProvider;
+  ttsHindi: AiTtsProvider;
+  ttsEnglish: AiTtsProvider;
   sarvamGujaratiVoice?: string;
   sarvamHindiVoice?: string;
   elevenVoiceId: string;
   elevenModel: string;
   elevenOutputFormat: string;
+  chariotVoiceId?: string;
   llm: 'groq' | 'openai-compatible';
   groqModel?: string;
   llmBaseUrl: string;
@@ -1915,6 +1924,7 @@ export type AiSecretName =
   | 'SARVAM_API_KEY'
   | 'DEEPGRAM_API_KEY'
   | 'ELEVENLABS_API_KEY'
+  | 'CHARIOT_API_KEY'
   | 'LLM_API_KEY'
   | 'TWILIO_ACCOUNT_SID'
   | 'TWILIO_AUTH_TOKEN'

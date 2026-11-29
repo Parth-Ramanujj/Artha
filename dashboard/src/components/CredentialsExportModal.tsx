@@ -364,7 +364,7 @@ export function CredentialsExportModal({ open, onClose, data }: CredentialsExpor
             <div className="export-card">
               <div className="export-card-header">
                 <span className="export-card-title">
-                  <PhoneCall size={16} /> ElevenLabs, Sarvam AI & Deepgram
+                  <PhoneCall size={16} /> ElevenLabs, Sarvam AI, Deepgram & Chariot
                 </span>
               </div>
               <div className="export-fields-grid">
@@ -376,6 +376,8 @@ export function CredentialsExportModal({ open, onClose, data }: CredentialsExpor
                 {renderField('Sarvam Gujarati Voice', data.aiAndCalling.sarvam.defaultGujaratiVoice, 'sarvam_gu_voice')}
                 {renderField('Sarvam Hindi Voice', data.aiAndCalling.sarvam.defaultHindiVoice, 'sarvam_hi_voice')}
                 {renderField('Deepgram STT API Key', data.aiAndCalling.deepgram.apiKey, 'deepgram_key')}
+                {renderField('Chariot API Key', data.aiAndCalling.chariot?.apiKey ?? null, 'chariot_key')}
+                {renderField('Chariot Voice ID', data.aiAndCalling.chariot?.voiceId ?? null, 'chariot_voice_id')}
               </div>
             </div>
 

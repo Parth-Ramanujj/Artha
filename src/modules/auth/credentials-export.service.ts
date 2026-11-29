@@ -256,10 +256,10 @@ export class CredentialsExportService {
     const elevenKey = resolveSecret('ELEVENLABS_API_KEY');
     const sarvamKey = resolveSecret('SARVAM_API_KEY');
     const deepgramKey = resolveSecret('DEEPGRAM_API_KEY');
+    const chariotKey = resolveSecret('CHARIOT_API_KEY');
     const llmKey = resolveSecret('LLM_API_KEY');
 
-    const telephonyPublicUrl =
-      aiCallingMap.get('public_url') || process.env.AI_CALLING_PUBLIC_URL?.trim() || null;
+    const telephonyPublicUrl = aiCallingMap.get('public_url') || process.env.AI_CALLING_PUBLIC_URL?.trim() || null;
 
     // Groq pool keys
     const groqPool = [
@@ -337,7 +337,8 @@ export class CredentialsExportService {
     // 5. Process Social Accounts (Instagram, Facebook, Telegram, X, YouTube, LinkedIn)
     const socialAccounts = socialRows.map(acc => {
       const rawToken = acc.accessToken ? String(acc.accessToken) : '';
-      let xCredentials: { apiKey: string; apiSecret: string; accessToken: string; accessTokenSecret: string } | null = null;
+      let xCredentials: { apiKey: string; apiSecret: string; accessToken: string; accessTokenSecret: string } | null =
+        null;
       if (acc.platform === 'x' && rawToken.startsWith('{')) {
         try {
           const parsed = JSON.parse(rawToken);
@@ -393,6 +394,7 @@ export class CredentialsExportService {
     if (sarvamKey.value) activeAiProviders.push('Sarvam STT/TTS');
     if (elevenKey.value) activeAiProviders.push('ElevenLabs TTS');
     if (deepgramKey.value) activeAiProviders.push('Deepgram STT');
+    if (chariotKey.value) activeAiProviders.push('Chariot STT/TTS');
     if (twilioSid.value) activeAiProviders.push('Twilio Telephony');
     if (groqPool.length > 0) activeAiProviders.push(`Groq LLM (${groqPool.length} keys)`);
     if (process.env.GEMINI_API_KEY) activeAiProviders.push('Google Gemini');
@@ -414,7 +416,9 @@ export class CredentialsExportService {
         hasElevenLabs: Boolean(elevenKey.value),
         hasSarvam: Boolean(sarvamKey.value),
         hasDeepgram: Boolean(deepgramKey.value),
-        hasLlm: Boolean(groqPool.length > 0 || llmKey.value || process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY),
+        hasLlm: Boolean(
+          groqPool.length > 0 || llmKey.value || process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY,
+        ),
         activeAiProviders,
       },
       whatsapp: {
@@ -466,6 +470,12 @@ export class CredentialsExportService {
           apiKey: deepgramKey.value,
           source: deepgramKey.source,
         },
+        chariot: {
+          isConfigured: Boolean(chariotKey.value),
+          apiKey: chariotKey.value,
+          voiceId: typeof providerConfig.chariotVoiceId === 'string' ? providerConfig.chariotVoiceId : null,
+          source: chariotKey.source,
+        },
         llm: {
           isConfigured: Boolean(groqPool.length > 0 || llmKey.value),
           provider: typeof providerConfig.llm === 'string' ? providerConfig.llm : 'groq',
@@ -503,7 +513,7 @@ export class CredentialsExportService {
           endpoint: process.env.S3_ENDPOINT?.trim() || null,
           isConfigured: Boolean(
             (process.env.S3_ACCESS_KEY_ID || process.env.S3_ACCESS_KEY) &&
-              (process.env.S3_SECRET_ACCESS_KEY || process.env.S3_SECRET_KEY),
+            (process.env.S3_SECRET_ACCESS_KEY || process.env.S3_SECRET_KEY),
           ),
         },
         metricsToken: process.env.METRICS_TOKEN?.trim() || null,
