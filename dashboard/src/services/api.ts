@@ -3691,6 +3691,7 @@ export const socialAutomationApi = {
   accounts: () => request<SocialAccount[]>(social('/accounts')),
   /** LinkedIn sign-in link; the browser goes there and comes back to Social Automation. */
   linkedinConnect: () => request<{ url: string }>(social('/linkedin/connect')),
+  instagramConnect: () => request<{ url: string }>(social('/instagram/connect')),
   createAccount: (input: SocialAccountInput) =>
     request<SocialAccount>(social('/accounts'), { method: 'POST', body: JSON.stringify(input) }),
   updateAccount: (id: string, input: Partial<SocialAccountInput> & { status?: 'connected' | 'disconnected' }) =>

@@ -260,10 +260,11 @@ export function SocialAutomation() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const result = params.get('linkedin');
+    const name = params.has('instagram') ? 'Instagram' : 'LinkedIn';
+    const result = params.get('instagram') ?? params.get('linkedin');
     if (!result) return;
-    if (result === 'connected') setNotice('LinkedIn profile connected.');
-    else setError(`LinkedIn sign-in failed: ${params.get('message') || 'unknown error'}`);
+    if (result === 'connected') setNotice(`${name} account connected.`);
+    else setError(`${name} sign-in failed: ${params.get('message') || 'unknown error'}`);
     window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
@@ -1675,6 +1676,30 @@ export function SocialAutomation() {
               <option value="youtube">YouTube Channel (comment replies)</option>
             </select>
           </div>
+
+          {newAccount.platform === 'instagram' && !editingAccount && (
+            <div className="social-form-group">
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ background: 'linear-gradient(45deg,#f58529,#dd2a7b,#8134af)', border: 0 }}
+                onClick={async () => {
+                  setAccountError(null);
+                  try {
+                    window.location.href = (await socialAutomationApi.instagramConnect()).url;
+                  } catch (err) {
+                    setAccountError(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              >
+                Continue with Instagram
+              </button>
+              <span className="sa-help">
+                One click: log in to Instagram and allow access. Needs a Business or Creator account. Or fill in the IDs
+                below by hand.
+              </span>
+            </div>
+          )}
 
           <div className="social-form-group">
             <label>Account Label / Display Name</label>

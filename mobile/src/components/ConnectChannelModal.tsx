@@ -9,6 +9,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  Linking,
 } from 'react-native';
 import {
   X,
@@ -114,6 +115,19 @@ export const ConnectChannelModal: React.FC<ConnectChannelModalProps> = ({
     } else {
       setErrorMsg(res.error || 'Failed to verify WhatsApp Cloud credentials.');
     }
+  };
+
+  const handleInstagramLogin = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    const res = await api.instagramConnectUrl();
+    setLoading(false);
+    if (!res.success || !res.data?.url) {
+      setErrorMsg(res.error || 'Could not start Instagram login.');
+      return;
+    }
+    await Linking.openURL(res.data.url);
+    setSuccessMsg('Finish the Instagram login in your browser, then come back and refresh.');
   };
 
   const handleConnectMeta = async () => {
@@ -419,6 +433,16 @@ export const ConnectChannelModal: React.FC<ConnectChannelModalProps> = ({
             {/* INSTAGRAM & FACEBOOK FORM */}
             {activeTab === 'instagram' && (
               <View style={styles.formGroup}>
+                <TouchableOpacity
+                  style={[styles.submitBtn, { backgroundColor: Colors.instagramPink }]}
+                  activeOpacity={0.85}
+                  disabled={loading}
+                  onPress={handleInstagramLogin}
+                >
+                  <Text style={styles.submitBtnText}>Continue with Instagram</Text>
+                </TouchableOpacity>
+                <Text style={styles.fieldLabel}>Or connect a Facebook Page manually:</Text>
+
                 <View style={styles.fieldItem}>
                   <Text style={styles.fieldLabel}>Facebook Page ID</Text>
                   <TextInput

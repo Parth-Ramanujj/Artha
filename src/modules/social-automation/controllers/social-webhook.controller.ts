@@ -138,6 +138,8 @@ export function extractTelegramMessage(update: Obj, botId: string): IncomingMess
 export class SocialWebhookController {
   private readonly logger = new Logger(SocialWebhookController.name);
   private readonly appSecret: string;
+  /** Webhooks for "Business Login for Instagram" accounts are signed with the Instagram app secret. */
+  private readonly instagramSecret: string;
 
   constructor(
     private readonly socialService: SocialAutomationService,
@@ -146,6 +148,7 @@ export class SocialWebhookController {
     config: ConfigService,
   ) {
     this.appSecret = (config.get<string>('META_APP_SECRET') || config.get<string>('CLOUD_API_APP_SECRET') || '').trim();
+    this.instagramSecret = (config.get<string>('INSTAGRAM_APP_SECRET') || '').trim();
   }
 
   @Public()
@@ -211,6 +214,30 @@ export class SocialWebhookController {
     }
   }
 
+  /** Instagram sends the browser here after the user allows access; the one-time state ties it to the business. */
+  @Public()
+  @Get('instagram/callback')
+  async instagramCallback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error_description') error: string | undefined,
+    @Req() req: express.Request,
+    @Res() res: express.Response,
+  ): Promise<void> {
+    const back = (base: string, query: string) => res.redirect(`${base}/social-automation?${query}`);
+    const fallback = dashboardBaseFor(req);
+    if (error || !code || !state) {
+      return back(fallback, `instagram=error&message=${encodeURIComponent(error ?? 'Sign-in was cancelled')}`);
+    }
+    try {
+      // Instagram appends "#_" to the code.
+      const { returnTo } = await this.socialService.completeInstagram(code.replace(/#_$/, ''), state);
+      return back(returnTo || fallback, 'instagram=connected');
+    } catch (err) {
+      return back(fallback, `instagram=error&message=${encodeURIComponent((err as Error).message)}`);
+    }
+  }
+
   /** Telegram delivery for one connected bot; authenticated by the secret set with setWebhook. */
   @Public()
   @Post('telegram/:accountId')
@@ -241,8 +268,11 @@ export class SocialWebhookController {
       return process.env.NODE_ENV !== 'production';
     }
     if (!rawBody || !signature) return false;
-    const expected = 'sha256=' + createHmac('sha256', this.appSecret).update(rawBody).digest('hex');
-    return constantTimeEqual(signature, expected);
+    return [this.appSecret, this.instagramSecret].some(
+      secret =>
+        !!secret &&
+        constantTimeEqual(signature, 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex')),
+    );
   }
 
   @Public()

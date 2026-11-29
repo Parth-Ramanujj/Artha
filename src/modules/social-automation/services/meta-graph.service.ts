@@ -20,6 +20,9 @@ export interface MetaReplyResult {
 type GraphResponse = Record<string, unknown> & { id?: string; error?: { message?: string; code?: number } };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
+const IG_GRAPH = 'https://graph.instagram.com/v21.0';
+/** Tokens from "Business Login for Instagram" start with IG and only work on graph.instagram.com. */
+export const isInstagramLoginToken = (token: string): boolean => token.startsWith('IG');
 const REQUEST_TIMEOUT_MS = 20_000;
 // Reels containers transcode before they can be published; Meta suggests polling status_code.
 const VIDEO_POLL_MS = 5_000;
@@ -45,7 +48,7 @@ export class MetaGraphService {
     jsonBody?: unknown,
   ): Promise<GraphResponse> {
     const qs = new URLSearchParams({ ...params, access_token: accessToken });
-    const res = await fetch(`${GRAPH}/${path}?${qs.toString()}`, {
+    const res = await fetch(`${isInstagramLoginToken(accessToken) ? IG_GRAPH : GRAPH}/${path}?${qs.toString()}`, {
       method,
       headers: jsonBody ? { 'Content-Type': 'application/json' } : undefined,
       body: jsonBody ? JSON.stringify(jsonBody) : undefined,
@@ -118,6 +121,17 @@ export class MetaGraphService {
   }> {
     const check = await this.verifyAccountToken(platform, accountId, accessToken);
     if (!check.valid || !pageId || this.isTestToken(accessToken)) return check;
+
+    if (isInstagramLoginToken(accessToken)) {
+      // No Page here: the Instagram account itself subscribes to comment and DM webhooks.
+      try {
+        await this.graph('POST', 'me/subscribed_apps', accessToken, { subscribed_fields: 'comments,messages' });
+        return check;
+      } catch (err) {
+        this.logger.warn(`Subscribing Instagram ${accountId} to webhooks failed: ${errMsg(err)}`);
+        return { ...check, webhookError: errMsg(err) };
+      }
+    }
 
     let pageToken = check.pageAccessToken;
     if (!pageToken && platform === 'instagram') {

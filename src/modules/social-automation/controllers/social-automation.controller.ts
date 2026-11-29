@@ -91,6 +91,17 @@ export class SocialAutomationController {
     );
   }
 
+  @Get('instagram/connect')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Instagram sign-in link: one-click connect for a Business / Creator account' })
+  async instagramConnect(@CurrentApiKey() apiKey: ApiKey, @Req() req: Request) {
+    return this.socialService.instagramConnectUrl(
+      await this.businessId(apiKey),
+      serverOriginFor(req),
+      dashboardBaseFor(req),
+    );
+  }
+
   @Post('accounts/:id/test')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Verify account token and connection' })

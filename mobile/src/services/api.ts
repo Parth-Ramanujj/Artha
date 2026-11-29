@@ -240,6 +240,17 @@ class ApiService {
     }
   }
 
+  /** Instagram's own login page; after "Allow" the server saves the account. */
+  async instagramConnectUrl(): Promise<ApiResponse<{ url: string }>> {
+    try {
+      const res = await fetch(`${this.serverUrl}/api/social-automation/instagram/connect`, { headers: this.getHeaders() });
+      const data = await res.json();
+      return { success: res.ok, data, error: !res.ok ? data?.message || 'Failed' : undefined };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  }
+
   async connectMetaSocial(payload: {
     pageId: string;
     pageAccessToken: string;

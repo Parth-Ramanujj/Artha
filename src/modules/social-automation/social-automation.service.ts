@@ -41,6 +41,7 @@ import {
   linkedinPost,
   type LinkedinApp,
 } from './services/linkedin.api';
+import { instagramAuthorizeUrl, instagramExchangeCode, type InstagramApp } from './services/instagram-login.api';
 import { Session } from '../session/entities/session.entity';
 import { WebhookService } from '../webhook/webhook.service';
 
@@ -411,10 +412,28 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   // ── LinkedIn sign-in ──
 
   // shortcut: sign-in states live in memory (one API instance, 10 minutes); move to the DB if the API is scaled out.
-  private readonly linkedinPending = new Map<
+  private readonly oauthPending = new Map<
     string,
-    { businessId: string; returnTo: string; redirectUri: string; expiresAt: number }
+    { platform: 'linkedin' | 'instagram'; businessId: string; returnTo: string; redirectUri: string; expiresAt: number }
   >();
+
+  private startOAuth(platform: 'linkedin' | 'instagram', businessId: string, returnTo: string, redirectUri: string) {
+    const now = Date.now();
+    for (const [key, v] of this.oauthPending) if (v.expiresAt <= now) this.oauthPending.delete(key);
+    const state = randomBytes(24).toString('base64url');
+    this.oauthPending.set(state, { platform, businessId, returnTo, redirectUri, expiresAt: now + 10 * 60_000 });
+    return state;
+  }
+
+  private takeOAuth(platform: 'linkedin' | 'instagram', state: string) {
+    const pending = this.oauthPending.get(state);
+    this.oauthPending.delete(state);
+    if (!pending || pending.platform !== platform || pending.expiresAt <= Date.now()) {
+      const name = platform === 'linkedin' ? 'LinkedIn' : 'Instagram';
+      throw new BadRequestException(`This ${name} sign-in link has expired. Start the connection again.`);
+    }
+    return pending;
+  }
 
   private linkedinApp(redirectUri: string): LinkedinApp {
     const clientId = process.env.LINKEDIN_CLIENT_ID?.trim();
@@ -430,20 +449,12 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const redirectUri =
       process.env.LINKEDIN_REDIRECT_URI?.trim() || `${serverOrigin}/api/social-automation/webhook/linkedin/callback`;
     const app = this.linkedinApp(redirectUri);
-    const now = Date.now();
-    for (const [key, v] of this.linkedinPending) if (v.expiresAt <= now) this.linkedinPending.delete(key);
-    const state = randomBytes(24).toString('base64url');
-    this.linkedinPending.set(state, { businessId, returnTo, redirectUri, expiresAt: now + 10 * 60_000 });
-    return { url: linkedinAuthorizeUrl(app, state) };
+    return { url: linkedinAuthorizeUrl(app, this.startOAuth('linkedin', businessId, returnTo, redirectUri)) };
   }
 
   /** Finishes the sign-in: one LinkedIn member per business; signing in again renews its 60-day token. */
   async completeLinkedin(code: string, state: string): Promise<{ returnTo: string }> {
-    const pending = this.linkedinPending.get(state);
-    this.linkedinPending.delete(state);
-    if (!pending || pending.expiresAt <= Date.now()) {
-      throw new BadRequestException('This LinkedIn sign-in link has expired. Start the connection again.');
-    }
+    const pending = this.takeOAuth('linkedin', state);
     const { accessToken, expiresAt } = await linkedinExchangeCode(this.linkedinApp(pending.redirectUri), code);
     const me = await linkedinMe(accessToken);
     const existing = await this.accountRepo.findOne({ where: { platform: 'linkedin', accountId: me.sub } });
@@ -464,6 +475,58 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         status: 'connected',
         tokenExpiresAt: expiresAt,
         metadata: JSON.stringify({ name: me.name, profilePictureUrl: me.picture || undefined }),
+      }),
+    );
+    return { returnTo: pending.returnTo };
+  }
+
+  // ── Instagram sign-in (Business Login for Instagram) ──
+
+  private instagramApp(redirectUri: string): InstagramApp {
+    const clientId = process.env.INSTAGRAM_APP_ID?.trim();
+    const clientSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
+    if (!clientId || !clientSecret) {
+      throw new BadRequestException('Set INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET on the server first');
+    }
+    return { clientId, clientSecret, redirectUri };
+  }
+
+  /** The instagram.com login + permissions page; the callback lands on this server, then returns to returnTo. */
+  instagramConnectUrl(businessId: string, serverOrigin: string, returnTo: string): { url: string } {
+    const redirectUri =
+      process.env.INSTAGRAM_REDIRECT_URI?.trim() || `${serverOrigin}/api/social-automation/webhook/instagram/callback`;
+    const app = this.instagramApp(redirectUri);
+    return { url: instagramAuthorizeUrl(app, this.startOAuth('instagram', businessId, returnTo, redirectUri)) };
+  }
+
+  /** Finishes the sign-in: saves the account, subscribes it to comment/DM webhooks. Signing in again renews it. */
+  async completeInstagram(code: string, state: string): Promise<{ returnTo: string }> {
+    const pending = this.takeOAuth('instagram', state);
+    const { accessToken, userId, expiresAt } = await instagramExchangeCode(
+      this.instagramApp(pending.redirectUri),
+      code,
+    );
+    const existing = await this.accountRepo.findOne({ where: { platform: 'instagram', accountId: userId } });
+    if (existing && existing.businessId !== pending.businessId) {
+      throw new ConflictException('This Instagram account is already connected to another business');
+    }
+    // pageId = the Instagram id: DMs go to /<IG_ID>/messages on graph.instagram.com.
+    const check = await this.metaGraph.connectAccount('instagram', userId, accessToken, userId);
+    if (!check.valid) throw new BadRequestException(check.error || 'Instagram rejected the sign-in');
+    await this.accountRepo.save(
+      this.accountRepo.create({
+        ...(existing ?? {}),
+        businessId: pending.businessId,
+        platform: 'instagram',
+        accountName: existing?.accountName || check.name || 'Instagram',
+        accountId: userId,
+        accessToken,
+        pageId: userId,
+        webhookVerifyToken: existing?.webhookVerifyToken ?? null,
+        aiAutoReply: existing?.aiAutoReply ?? false,
+        status: 'connected',
+        tokenExpiresAt: expiresAt,
+        metadata: JSON.stringify({ name: check.name, profilePictureUrl: check.profilePictureUrl }),
       }),
     );
     return { returnTo: pending.returnTo };
