@@ -16,7 +16,7 @@ export function GuideTab({ onGoToSetup }: { onGoToSetup: () => void }) {
         Instagram and WhatsApp from this page.
       </p>
 
-      <ol className="sa-list">
+      <ol className="sa-list sa-steps">
         <li>
           <b>Have a Facebook Page and an ad account with a payment method.</b> Open{' '}
           <Ext href="https://business.facebook.com/settings/ad-accounts">Business Settings → Ad accounts</Ext>. If you
@@ -55,7 +55,7 @@ export function GuideTab({ onGoToSetup }: { onGoToSetup: () => void }) {
       </ol>
 
       <h3>What you can do here</h3>
-      <ul className="sa-list">
+      <ul className="sa-list sa-steps">
         <li>Create ads that open a WhatsApp chat, or send people to your website.</li>
         <li>
           Run them on Facebook, Instagram, or both. &quot;Automatic&quot; also lets Meta use Messenger and WhatsApp
@@ -67,7 +67,7 @@ export function GuideTab({ onGoToSetup }: { onGoToSetup: () => void }) {
       </ul>
 
       <h3>What still happens on Meta</h3>
-      <ul className="sa-list">
+      <ul className="sa-list sa-steps">
         <li>Adding a card/UPI and paying bills, and creating a new ad account.</li>
         <li>Ad review (Meta approves every ad, usually within 24 hours) and appeals.</li>
         <li>Account bans or limits (Meta support only).</li>

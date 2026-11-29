@@ -317,3 +317,9 @@
 .sa-page .sa-inline .sa-grow {
   flex: 3 1 260px;
 }
+
+/* Numbered / bulleted guide lists (Meta Ads "How to start"). */
+.sa-page .sa-list.sa-steps {
+  list-style: revert;
+  padding-left: 1.4rem;
+}
