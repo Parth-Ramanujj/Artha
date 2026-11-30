@@ -38,9 +38,15 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
           {error}
         </p>
       )}
-      {rows?.length === 0 && <p className="sa-help">No conversations yet. They start when a prospect is contacted.</p>}
+      {rows?.length === 0 && (
+        <p className="sa-empty">No conversations yet. They start when a prospect replies to a message.</p>
+      )}
       <ul className="sa-list">
-        {rows?.map(c => (
+        {/* Replies that need a person first. */}
+        {rows
+          ?.slice()
+          .sort((a, b) => Number(b.status === 'needs_human') - Number(a.status === 'needs_human'))
+          .map(c => (
           <li key={c.id} className={`sa-card ${c.status === 'needs_human' ? 'attention' : ''}`}>
             <div className="sa-card-head">
               <strong>{who(c.prospect)}</strong>

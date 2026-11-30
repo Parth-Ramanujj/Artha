@@ -4,14 +4,23 @@ import { salesAgentApi } from '../../services/api';
 import type { SalesOutboxItem } from '../../types/salesAgent';
 import { Modal } from '../Modal';
 import { who } from './format';
+import { FilterPills } from './FilterPills';
 
 const FILTERS = [
   { value: 'pending_review', label: 'Waiting for approval' },
-  { value: 'approved', label: 'Approved (scheduled)' },
+  { value: 'approved', label: 'Scheduled' },
   { value: 'sent', label: 'Sent' },
   { value: 'failed', label: 'Failed' },
   { value: '', label: 'All' },
 ];
+
+const EMPTY: Record<string, string> = {
+  pending_review: 'Nothing to approve. New messages appear here after the agent writes them (use Run now to write them sooner).',
+  approved: 'Nothing scheduled to send.',
+  sent: 'Nothing sent yet.',
+  failed: 'No failed messages.',
+  '': 'No messages yet. Find businesses first, then the agent writes to them.',
+};
 
 export function OutboxTab({ onChange }: { onChange: () => void }) {
   const [status, setStatus] = useState('pending_review');
@@ -41,16 +50,17 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
   return (
     <section className="sa-panel">
       <div className="sa-toolbar">
-        <select className="input" aria-label="Filter outbox" value={status} onChange={e => setStatus(e.target.value)}>
-          {FILTERS.map(f => (
-            <option key={f.value} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </select>
+        <FilterPills label="Show messages" options={FILTERS} value={status} onChange={setStatus} />
         {status === 'pending_review' && !!rows?.length && (
-          <button className="btn btn-primary" onClick={() => run(() => salesAgentApi.approveAll())}>
-            <CheckCheck size={14} /> Approve all
+          <button
+            className="btn btn-primary sa-push-right"
+            onClick={() => {
+              if (window.confirm(`Approve all ${rows.length} messages? They will be sent on schedule.`)) {
+                void run(() => salesAgentApi.approveAll());
+              }
+            }}
+          >
+            <CheckCheck size={14} /> Approve all ({rows.length})
           </button>
         )}
       </div>
@@ -59,7 +69,7 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
           {error}
         </p>
       )}
-      {rows?.length === 0 && <p className="sa-help">Nothing here.</p>}
+      {rows?.length === 0 && <p className="sa-empty">{EMPTY[status]}</p>}
       <ul className="sa-list">
         {rows?.map(r => (
           <li key={r.id} className="sa-card">
@@ -82,7 +92,12 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
                 <button className="btn btn-secondary btn-sm" onClick={() => setEditing(r)}>
                   <Pencil size={14} /> Edit
                 </button>
-                <button className="btn btn-danger btn-sm" onClick={() => run(() => salesAgentApi.reject(r.id))}>
+                <button
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    if (window.confirm('Reject this message? It will not be sent.')) void run(() => salesAgentApi.reject(r.id));
+                  }}
+                >
                   <X size={14} /> Reject
                 </button>
               </div>

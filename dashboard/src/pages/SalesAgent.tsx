@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pause, Play, RefreshCw } from 'lucide-react';
+import { MessagesSquare, Pause, Play, RefreshCw, Search, Send, Settings, Users } from 'lucide-react';
 import { salesAgentApi } from '../services/api';
 import type { SalesOverview } from '../types/salesAgent';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -12,17 +12,39 @@ import { SettingsTab } from '../components/sales-agent/SettingsTab';
 import './SalesAgent.css';
 
 const TABS = [
-  { id: 'outbox', label: 'Outbox' },
-  { id: 'conversations', label: 'Conversations' },
-  { id: 'prospects', label: 'Prospects' },
-  { id: 'discover', label: 'Find businesses' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'discover', label: 'Find businesses', icon: Search },
+  { id: 'prospects', label: 'Prospects', icon: Users },
+  { id: 'outbox', label: 'Outbox', icon: Send },
+  { id: 'conversations', label: 'Conversations', icon: MessagesSquare },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
+const TAB_KEY = 'sa-tab';
+
+/** "Run now" result in words, e.g. "Read 2 replies, wrote 5 messages, sent 3." */
+function cycleSummary(res: unknown): string {
+  const r = (res ?? {}) as Record<string, unknown>;
+  if (r.skipped) return 'A cycle is already running. Try again in a minute.';
+  const parts = [
+    r.replies ? `read ${String(r.replies)} replies` : '',
+    r.profiled ? `checked ${String(r.profiled)} websites` : '',
+    r.written ? `wrote ${String(r.written)} messages` : '',
+    r.sent ? `sent ${String(r.sent)}` : '',
+  ].filter(Boolean);
+  const done = parts.length ? `Done: ${parts.join(', ')}.` : 'Done: nothing new to do right now.';
+  return r.quiet ? `${done} Quiet hours, so nothing was sent.` : done;
+}
 
 export function SalesAgent() {
   useDocumentTitle('Sales Agent');
-  const [tab, setTab] = useState<TabId>('outbox');
+  const [tab, setTabState] = useState<TabId>(() => {
+    const saved = localStorage.getItem(TAB_KEY);
+    return TABS.some(t => t.id === saved) ? (saved as TabId) : 'discover';
+  });
+  const setTab = (t: TabId) => {
+    setTabState(t);
+    localStorage.setItem(TAB_KEY, t);
+  };
   const [overview, setOverview] = useState<SalesOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,12 +58,13 @@ export function SalesAgent() {
   }, []);
   useEffect(refresh, [refresh]);
 
-  const act = async (fn: () => Promise<unknown>, done?: string) => {
+  const act = async (fn: () => Promise<unknown>, done?: (res: unknown) => string) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const res = await fn();
-      if (done) setNotice(done === 'run' ? `Cycle finished: ${JSON.stringify(res)}` : done);
+      if (done) setNotice(done(res));
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -51,11 +74,16 @@ export function SalesAgent() {
   };
 
   const o = overview;
+  const badge: Partial<Record<TabId, number>> = {
+    outbox: o?.outbox.pending_review,
+    conversations: o?.needsHuman,
+  };
+  const totalProspects = o ? Object.values(o.prospects).reduce((n, v) => n + v, 0) : 0;
   return (
     <div className="sa-page">
       <PageHeader
         title="Sales Agent"
-        subtitle="Finds businesses, writes personal outreach, sends it over WhatsApp or email, and answers replies"
+        subtitle="Finds businesses, writes personal messages, sends them on WhatsApp or email, and answers replies"
         actions={
           <div className="sa-actions">
             {o && (
@@ -68,8 +96,13 @@ export function SalesAgent() {
                 {o.sendingPaused ? 'Resume sending' : 'Pause sending'}
               </button>
             )}
-            <button className="btn btn-primary" disabled={busy} onClick={() => act(() => salesAgentApi.run(), 'run')}>
-              <RefreshCw size={14} /> Run now
+            <button
+              className="btn btn-primary"
+              disabled={busy}
+              title="Read replies, check websites, write and send messages now instead of waiting for the next cycle"
+              onClick={() => act(() => salesAgentApi.run(), cycleSummary)}
+            >
+              <RefreshCw size={14} className={busy ? 'sa-spin' : undefined} /> {busy ? 'Working…' : 'Run now'}
             </button>
           </div>
         }
@@ -86,22 +119,58 @@ export function SalesAgent() {
         </p>
       )}
 
+      {o && (!o.enabled || totalProspects === 0) && (
+        <section className="sa-start" aria-label="Getting started">
+          <h3>Get started in 3 steps</h3>
+          <ol>
+            <li className={o.companies > 0 ? 'done' : ''}>
+              <button type="button" onClick={() => setTab('discover')}>
+                Find businesses
+              </button>{' '}
+              to sell to, by type and area.
+            </li>
+            <li className={o.enabled ? 'done' : ''}>
+              <button type="button" onClick={() => setTab('settings')}>
+                Set up the agent
+              </button>{' '}
+              : what you sell, WhatsApp or email, then switch it on.
+            </li>
+            <li>
+              <button type="button" onClick={() => setTab('outbox')}>
+                Approve messages
+              </button>{' '}
+              the agent writes before they go out.
+            </li>
+          </ol>
+        </section>
+      )}
+
       {o && (
         <section className="sa-stats" aria-label="Pipeline">
-          <Stat label="Agent" value={o.enabled ? 'On' : 'Off'} tone={o.enabled ? 'ok' : 'muted'} />
-          <Stat label="Mode" value={o.requireApproval ? 'Approval' : 'Autopilot'} tone={o.requireApproval ? 'ok' : 'warn'} />
-          <Stat label="Waiting for you" value={o.outbox.pending_review} tone={o.outbox.pending_review ? 'warn' : 'muted'} />
-          <Stat label="Needs a person" value={o.needsHuman} tone={o.needsHuman ? 'warn' : 'muted'} />
-          <Stat label="New prospects" value={o.prospects.new} />
-          <Stat label="Contacted" value={o.prospects.contacted} />
-          <Stat label="Replied" value={o.prospects.replied} />
-          <Stat label="Opted out" value={o.prospects.opted_out} />
+          <Stat label="Agent" value={o.enabled ? 'On' : 'Off'} tone={o.enabled ? 'ok' : 'muted'} onClick={() => setTab('settings')} />
+          <Stat
+            label="Waiting for your approval"
+            value={o.outbox.pending_review}
+            tone={o.outbox.pending_review ? 'warn' : 'muted'}
+            onClick={() => setTab('outbox')}
+          />
+          <Stat
+            label="Replies that need you"
+            value={o.needsHuman}
+            tone={o.needsHuman ? 'warn' : 'muted'}
+            onClick={() => setTab('conversations')}
+          />
+          <Stat label="Businesses found" value={o.companies} onClick={() => setTab('discover')} />
+          <Stat label="New prospects" value={o.prospects.new} onClick={() => setTab('prospects')} />
+          <Stat label="Contacted" value={o.prospects.contacted} onClick={() => setTab('prospects')} />
+          <Stat label="Replied" value={o.prospects.replied} tone={o.prospects.replied ? 'ok' : undefined} onClick={() => setTab('conversations')} />
           {o.channels.map(c => (
             <Stat
               key={c.name}
-              label={c.name === 'whatsapp' ? 'WhatsApp today' : 'Email today'}
-              value={c.ready ? `${o.sentToday[c.name] ?? 0} / ${c.dailyCap}` : 'Off'}
+              label={c.name === 'whatsapp' ? 'WhatsApp sent today' : 'Emails sent today'}
+              value={c.ready ? `${o.sentToday[c.name] ?? 0} / ${c.dailyCap}` : 'Not set up'}
               tone={c.ready ? undefined : 'muted'}
+              onClick={() => setTab('settings')}
             />
           ))}
         </section>
@@ -110,17 +179,26 @@ export function SalesAgent() {
       {o?.quietNow && <p className="sa-banner">Quiet hours right now: the agent reads replies but does not send.</p>}
 
       <div className="sa-tabs" role="tablist">
-        {TABS.map(t => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? 'sa-tab active' : 'sa-tab'}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
+        {TABS.map(t => {
+          const Icon = t.icon;
+          const count = badge[t.id];
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              className={tab === t.id ? 'sa-tab active' : 'sa-tab'}
+              onClick={() => setTab(t.id)}
+            >
+              <Icon size={15} aria-hidden /> {t.label}
+              {!!count && (
+                <span className="sa-badge" aria-label={`${count} waiting`}>
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <div role="tabpanel">
@@ -134,11 +212,21 @@ export function SalesAgent() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string | number; tone?: 'ok' | 'warn' | 'muted' }) {
+function Stat({
+  label,
+  value,
+  tone,
+  onClick,
+}: {
+  label: string;
+  value: string | number;
+  tone?: 'ok' | 'warn' | 'muted';
+  onClick?: () => void;
+}) {
   return (
-    <div className={`sa-stat ${tone ?? ''}`}>
+    <button type="button" className={`sa-stat ${tone ?? ''}`} onClick={onClick}>
       <span className="sa-stat-value">{value}</span>
       <span className="sa-stat-label">{label}</span>
-    </div>
+    </button>
   );
 }

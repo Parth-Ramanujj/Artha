@@ -5,7 +5,7 @@ import type { SalesCompany, SalesSearch } from '../../types/salesAgent';
 const ALL = 'all';
 
 function title(s: SalesSearch): string {
-  return [s.business || s.query, s.place].filter(Boolean).join(' — ');
+  return [s.business || s.query, s.place].filter(Boolean).join(' — ') || 'Search (no details saved)';
 }
 
 /**

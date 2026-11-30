@@ -38,6 +38,24 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 12px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+
+.sa-page .sa-stat:hover {
+  border-color: var(--primary, #25d366);
+  transform: translateY(-1px);
+}
+
+.sa-page .sa-stat:focus-visible,
+.sa-page .sa-tab:focus-visible,
+.sa-page .sa-pill:focus-visible {
+  outline: 2px solid var(--primary, #25d366);
+  outline-offset: 2px;
 }
 
 .sa-page .sa-stat-value {
@@ -80,6 +98,9 @@
 }
 
 .sa-page .sa-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   padding: 0.6rem 0.9rem;
   border: none;
   border-bottom: 2px solid transparent;
@@ -160,6 +181,7 @@
   margin-right: 0.25rem;
   border-radius: 999px;
   font-size: 0.75rem;
+  white-space: nowrap;
   background: var(--bg-card);
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -362,11 +384,163 @@
   min-width: 0;
 }
 
-@media (max-width: 760px) {
+/* The business table needs room: name and address stay readable instead of wrapping word by word. */
+.sa-page .sa-history-detail .sa-table td:first-child {
+  min-width: 220px;
+}
+
+.sa-page .sa-history-detail .sa-table td:first-child .sa-muted {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 1100px) {
   .sa-page .sa-history {
     grid-template-columns: 1fr;
   }
   .sa-page .sa-history-list {
     max-height: 240px;
+  }
+}
+
+/* Page: getting started, tab badges. */
+.sa-page .sa-start {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--primary, #25d366);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.sa-page .sa-start h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.sa-page .sa-start ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+}
+
+.sa-page .sa-start li.done {
+  opacity: 0.6;
+}
+
+.sa-page .sa-start li.done::marker {
+  content: '✓  ';
+  color: var(--primary, #25d366);
+}
+
+.sa-page .sa-start button {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--primary, #25d366);
+  cursor: pointer;
+}
+
+.sa-page .sa-badge {
+  min-width: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: #d97706;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.sa-page .sa-spin {
+  animation: sa-spin 1s linear infinite;
+}
+
+@keyframes sa-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Filters as buttons, empty states, folded options. */
+.sa-page .sa-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sa-page .sa-pill {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.sa-page .sa-pill.active {
+  border-color: var(--primary, #25d366);
+  background: var(--primary, #25d366);
+  color: #fff;
+}
+
+.sa-page .sa-push-right {
+  margin-left: auto;
+}
+
+.sa-page .sa-search {
+  width: auto;
+  min-width: 220px;
+}
+
+.sa-page .sa-empty {
+  margin: 0;
+  padding: 2rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.sa-page .sa-more {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem;
+}
+
+.sa-page .sa-more summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sa-page .sa-more[open] summary {
+  margin-bottom: 0.75rem;
+}
+
+.sa-page .sa-inline .sa-narrow {
+  flex: 0 1 140px;
+}
+
+@media (max-width: 760px) {
+  .sa-page .sa-push-right {
+    margin-left: 0;
+  }
+  .sa-page .sa-search {
+    width: 100%;
   }
 }

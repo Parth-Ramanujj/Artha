@@ -112,29 +112,19 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
   };
 
   const placePicked = !!loc.region || (eachSubArea && loc.children.length > 0);
+  const extras = [grid && `grid ${cellKm} km`, expand && 'similar words', areas.trim() && 'area list'].filter(Boolean);
   return (
     <section className="sa-panel">
       <form className="sa-form" onSubmit={discover}>
         <div className="sa-form sa-inline">
           <label className="sa-grow">
-            {placePicked ? 'What (in the picked area)' : areas.trim() ? 'What (areas below)' : 'What and where'}
+            What kind of business?
             <input
               className="input"
               required
-              placeholder={placePicked || areas.trim() ? 'insurance agent' : 'insurance agent ahmedabad'}
+              placeholder={placePicked || areas.trim() ? 'e.g. insurance agent' : 'e.g. insurance agent ahmedabad'}
               value={query}
               onChange={e => setQuery(e.target.value)}
-            />
-          </label>
-          <label>
-            Radius (km){placePicked ? ' — auto' : ''}
-            <input
-              className="input"
-              type="number"
-              min={1}
-              disabled={placePicked}
-              value={radiusKm}
-              onChange={e => setRadiusKm(Number(e.target.value))}
             />
           </label>
           <label>
@@ -148,7 +138,7 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
             </select>
           </label>
           {running ? (
-            <button className="btn" type="button" onClick={stop}>
+            <button className="btn btn-secondary" type="button" onClick={stop}>
               <Square size={14} /> Stop
             </button>
           ) : (
@@ -157,57 +147,82 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
             </button>
           )}
         </div>
-        <div className="sa-form sa-inline">
-          <label className="sa-check">
-            <input type="checkbox" checked={grid} onChange={e => setGrid(e.target.checked)} /> Grid search: split the
-            radius into cells of
-          </label>
-          <input
-            className="input"
-            type="number"
-            min={1}
-            aria-label="Grid cell size in km"
-            style={{ width: 70 }}
-            value={cellKm}
-            disabled={!grid}
-            onChange={e => setCellKm(Number(e.target.value))}
-          />
-          <span>km</span>
-          <label className="sa-check">
-            <input type="checkbox" checked={expand} onChange={e => setExpand(e.target.checked)} /> Also search similar
-            words (LIC agent, bima agent…)
-          </label>
-        </div>
-        <LocationPicker value={loc} onChange={setLoc} />
-        <label className="sa-check">
-          <input
-            type="checkbox"
-            checked={eachSubArea}
-            disabled={!loc.children.length}
-            onChange={e => setEachSubArea(e.target.checked)}
-          />{' '}
-          Search each of the {loc.children.length || ''} areas under{' '}
-          {loc.region?.name ?? 'the country'} one by one (most complete)
-        </label>
-        <label>
-          Areas or pincodes to sweep (optional, one per line or comma separated)
-          <textarea
-            className="input"
-            rows={2}
-            placeholder={'Bopal, Satellite, Naranpura\n380015\nSurat'}
-            value={areas}
-            onChange={e => setAreas(e.target.value)}
-          />
-        </label>
+
+        <fieldset>
+          <legend>Where?</legend>
+          <LocationPicker value={loc} onChange={setLoc} />
+          <div className="sa-form sa-inline">
+            {!placePicked && (
+              <label className="sa-narrow">
+                Radius (km)
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  value={radiusKm}
+                  onChange={e => setRadiusKm(Number(e.target.value))}
+                />
+              </label>
+            )}
+            {loc.children.length > 0 && (
+              <label className="sa-check">
+                <input type="checkbox" checked={eachSubArea} onChange={e => setEachSubArea(e.target.checked)} />
+                Search each of the {loc.children.length} areas in {loc.region?.name ?? 'the country'} one by one (finds
+                the most)
+              </label>
+            )}
+          </div>
+          <p className="sa-help">
+            {placePicked
+              ? 'The picked area sets the size of the search, no radius needed.'
+              : 'Pick a state, district or town above, or just type the place in the box: "dentist in Bopal".'}
+          </p>
+        </fieldset>
+
+        <details className="sa-more">
+          <summary>
+            More options{extras.length ? `: ${extras.join(', ')}` : ''}
+          </summary>
+          <div className="sa-form">
+            <div className="sa-form sa-inline">
+              <label className="sa-check">
+                <input type="checkbox" checked={grid} onChange={e => setGrid(e.target.checked)} />
+                Grid search: split the area into small cells (finds far more, uses more searches)
+              </label>
+              <label className="sa-narrow">
+                Cell size (km)
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  value={cellKm}
+                  disabled={!grid}
+                  onChange={e => setCellKm(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <label className="sa-check">
+              <input type="checkbox" checked={expand} onChange={e => setExpand(e.target.checked)} />
+              Also search similar words (insurance agent → LIC agent, bima agent)
+            </label>
+            <label>
+              Areas or pincodes, one after another (one per line or comma separated)
+              <textarea
+                className="input"
+                rows={2}
+                placeholder={'Bopal, Satellite, Naranpura\n380015'}
+                value={areas}
+                onChange={e => setAreas(e.target.value)}
+              />
+            </label>
+            <p className="sa-help">
+              "All sources" tries every source and moves on when one runs out. "Google web search" finds businesses
+              with a website but no map listing. A business already found is never added twice.
+            </p>
+          </div>
+        </details>
       </form>
-      <p className="sa-help">
-        Pick a country, then narrow down to a state, district, taluka/county or town; the search then covers that
-        area by itself (no radius needed). Or leave it at the country and type the place: "insurance agent
-        ahmedabad". "All sources" tries every source, biggest free allowance first, and moves on when one is out of quota.
-        Grid search finds far more (each source caps results per search) but uses one search per cell. "Google web
-        search" finds businesses with a website but no map listing. A business already in the list (same place,
-        website, phone or name) is never added twice. Searches run in the background; you can leave this page.
-      </p>
+      <p className="sa-help">Searches run in the background, so you can leave this page and come back.</p>
       {job && (job.running || job.result) && <p className="sa-notice">{summary(job)}</p>}
       {(error || job?.error) && (
         <p className="sa-error" role="alert">
