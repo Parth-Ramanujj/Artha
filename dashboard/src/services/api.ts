@@ -3391,6 +3391,13 @@ export const salesAgentApi = {
   companies: () => request<SalesCompany[]>('/sales-agent/companies'),
   searches: () => request<SalesSearch[]>('/sales-agent/searches'),
   searchCompanies: (id: string) => request<SalesCompany[]>(`/sales-agent/searches/${encodeURIComponent(id)}/companies`),
+  exportSearches: (id?: string) =>
+    requestBlob(`/sales-agent/searches/export${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  deleteSearches: (id?: string) =>
+    request<{ searches: number; companies: number; prospects: number }>(
+      `/sales-agent/searches${id ? `/${encodeURIComponent(id)}` : ''}`,
+      { method: 'DELETE' },
+    ),
   discover: (input: DiscoverInput) =>
     request<DiscoverJob>('/sales-agent/discover', { method: 'POST', body: JSON.stringify(input) }),
   regions: (country: string, parent?: string) =>

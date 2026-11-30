@@ -10,7 +10,9 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -78,6 +80,35 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Discover searches, newest first' })
   async searches(@CurrentApiKey() apiKey: ApiKey) {
     return this.agent.listSearches(await this.businessId(apiKey));
+  }
+
+  @Get('searches/export')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Download searches as one .xlsx, a sheet per search (all, or ?id= for one)' })
+  async exportSearches(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Res() res: Response,
+    @Query('id', new ParseUUIDPipe({ optional: true })) id?: string,
+  ) {
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="businesses-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    });
+    await this.agent.exportSearches(await this.businessId(apiKey), res, id);
+  }
+
+  @Delete('searches')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Delete every finished search and the businesses it found' })
+  async deleteSearches(@CurrentApiKey() apiKey: ApiKey) {
+    return this.agent.deleteSearches(await this.businessId(apiKey));
+  }
+
+  @Delete('searches/:id')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Delete one search and the businesses it found' })
+  async deleteSearch(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.agent.deleteSearches(await this.businessId(apiKey), id);
   }
 
   @Get('searches/:id/companies')

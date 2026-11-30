@@ -8,6 +8,8 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import ExcelJS from 'exceljs';
+import type { Writable } from 'stream';
 import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { HookManager } from '../../core/hooks';
 import type { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
@@ -34,6 +36,23 @@ import type { DiscoverDto, ProspectInputDto, UpdateSalesAgentConfigDto } from '.
 const TICK_MS = 60_000;
 const WRITES_PER_CYCLE = 5;
 const PROFILES_PER_CYCLE = 10;
+const EXPORT_PAGE = 1000;
+
+/** Excel sheet name for a search: "business — place", max 31 chars, no []:*?/\, unique in the book. */
+export function sheetName(details: Record<string, unknown> | null | undefined, used: Set<string>): string {
+  const d = details ?? {};
+  const label = [d.business || d.query, d.place].filter(Boolean).join(' - ');
+  const base = (
+    String(label)
+      .replace(/[[\]:*?/\\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || 'Search'
+  ).slice(0, 31);
+  let name = base;
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 31 - ` (${n})`.length)} (${n})`;
+  used.add(name.toLowerCase());
+  return name;
+}
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v: unknown, min: number, max: number, fallback: number) => {
@@ -398,6 +417,113 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   /** The businesses one search added (repeats of earlier finds stay with the search that found them). */
   searchCompanies(businessId: string, searchId: string) {
     return this.companies.find({ where: { businessId, searchId }, order: { createdAt: 'ASC' }, take: 5000 });
+  }
+
+  /** Searches to export or delete: one by id, or all of them. */
+  private async findSearches(businessId: string, id?: string) {
+    const rows = await this.activity.find({
+      where: { businessId, type: 'discover', ...(id ? { id } : {}) },
+      order: { createdAt: 'DESC' },
+    });
+    if (id && !rows.length) throw new NotFoundException('Search not found');
+    return rows;
+  }
+
+  /**
+   * Writes one .xlsx to `out`, a sheet per search. Streams rows a page at a time,
+   * so a big export never holds the whole sheet (or table) in memory.
+   */
+  async exportSearches(businessId: string, out: Writable, id?: string): Promise<void> {
+    const searches = await this.findSearches(businessId, id);
+    const book = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useStyles: false, useSharedStrings: false });
+    const names = new Set<string>();
+    for (const s of searches) {
+      const sheet = book.addWorksheet(sheetName(s.details, names));
+      sheet
+        .addRow(['Business', 'Phone', 'Email', 'Website', 'Location', 'Industry', 'Signals', 'Status', 'Found on'])
+        .commit();
+      for (let skip = 0; ; skip += EXPORT_PAGE) {
+        const rows = await this.companies.find({
+          where: { businessId, searchId: s.id },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            website: true,
+            location: true,
+            industry: true,
+            signals: true,
+            createdAt: true,
+          },
+          order: { createdAt: 'ASC', id: 'ASC' },
+          skip,
+          take: EXPORT_PAGE,
+        });
+        if (!rows.length) break;
+        const prospects = await this.prospects.find({
+          where: { businessId, companyId: In(rows.map(r => r.id)) },
+          select: { companyId: true, email: true, phone: true, status: true },
+        });
+        const byCompany = new Map(prospects.map(p => [p.companyId, p]));
+        for (const c of rows) {
+          const p = byCompany.get(c.id);
+          const phone = c.phone || p?.phone;
+          sheet
+            .addRow([
+              c.name,
+              phone ? `+${phone}` : '',
+              p?.email ?? '',
+              c.website,
+              c.location,
+              c.industry,
+              c.signals.map(x => x.code.toLowerCase().replace(/_/g, ' ')).join(', '),
+              p?.status ?? '',
+              c.createdAt,
+            ])
+            .commit();
+        }
+        if (rows.length < EXPORT_PAGE) break;
+      }
+      sheet.commit();
+    }
+    if (!searches.length) book.addWorksheet('No searches').commit();
+    await book.commit();
+  }
+
+  /**
+   * Deletes searches (one, or all) with the businesses they found, to keep the database small.
+   * Prospects not contacted yet go too; ones already messaged stay (their chats and replies matter), just unlinked.
+   */
+  async deleteSearches(businessId: string, id?: string) {
+    const searches = await this.findSearches(businessId, id);
+    const live = this.discovery.jobStatus(businessId)?.running;
+    let removed = 0;
+    let companies = 0;
+    let prospects = 0;
+    for (const s of searches) {
+      if (live && s.details?.running) {
+        if (id) throw new BadRequestException('This search is still running. Stop it first.');
+        continue;
+      }
+      for (;;) {
+        // Batches keep each query small; the loop ends when the search has no companies left.
+        const ids = (
+          await this.companies.find({ where: { businessId, searchId: s.id }, select: { id: true }, take: 500 })
+        ).map(c => c.id);
+        if (!ids.length) break;
+        const gone = await this.prospects.delete({
+          businessId,
+          companyId: In(ids),
+          status: In(['new', 'write_failed']),
+        });
+        prospects += gone.affected ?? 0;
+        await this.prospects.update({ businessId, companyId: In(ids) }, { companyId: null });
+        companies += (await this.companies.delete({ businessId, id: In(ids) })).affected ?? 0;
+      }
+      await this.activity.delete({ businessId, id: s.id });
+      removed++;
+    }
+    return { searches: removed, companies, prospects };
   }
 
   listCompanies(businessId: string) {

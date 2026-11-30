@@ -17,6 +17,9 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
   const [picked, setPicked] = useState<string>(ALL);
   const [companies, setCompanies] = useState<SalesCompany[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     salesAgentApi
@@ -32,12 +35,59 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
   useEffect(() => {
     const load = picked === ALL ? salesAgentApi.companies() : salesAgentApi.searchCompanies(picked);
     load.then(setCompanies).catch((err: Error) => setError(err.message));
-  }, [picked, refreshKey]);
+  }, [picked, refreshKey, reload]);
+
+  useEffect(() => {
+    if (reload) salesAgentApi.searches().then(setSearches).catch((err: Error) => setError(err.message));
+  }, [reload]);
+
+  /** Downloads all searches (or just `id`) as one .xlsx, a sheet per search. */
+  const download = async (id?: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const url = URL.createObjectURL(await salesAgentApi.exportSearches(id));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `businesses-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id?: string) => {
+    const what = id ? 'this search and the businesses it found' : 'ALL finished searches and the businesses they found';
+    if (!window.confirm(`Delete ${what}? Download the Excel first — this cannot be undone.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await salesAgentApi.deleteSearches(id);
+      setNotice(`Deleted ${r.searches} search(es), ${r.companies} businesses, ${r.prospects} uncontacted prospects.`);
+      setPicked(ALL);
+      setReload(n => n + 1);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const current = searches?.find(s => s.id === picked);
   return (
     <div className="sa-history">
       <nav className="sa-history-list" aria-label="Searches">
+        <div className="sa-actions">
+          <button className="btn" type="button" disabled={busy || !searches?.length} onClick={() => download()}>
+            Export all (.xlsx)
+          </button>
+          <button className="btn" type="button" disabled={busy || !searches?.length} onClick={() => remove()}>
+            Delete all
+          </button>
+        </div>
         <button
           type="button"
           className={`sa-history-item${picked === ALL ? ' active' : ''}`}
@@ -71,6 +121,17 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
             that search.
           </p>
         )}
+        {current && (
+          <div className="sa-actions">
+            <button className="btn" type="button" disabled={busy} onClick={() => download(current.id)}>
+              Export (.xlsx)
+            </button>
+            <button className="btn" type="button" disabled={busy || current.running} onClick={() => remove(current.id)}>
+              Delete
+            </button>
+          </div>
+        )}
+        {notice && <p className="sa-muted">{notice}</p>}
         {error && (
           <p className="sa-error" role="alert">
             {error}
