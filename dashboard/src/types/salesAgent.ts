@@ -123,6 +123,7 @@ export type DiscoverSource =
   | 'foursquare'
   | 'serpapi'
   | 'apify'
+  | 'web'
   | 'outscraper'
   | 'all';
 
@@ -130,7 +131,38 @@ export interface DiscoverResult {
   found: number;
   added: number;
   understood: { business: string; nameWords: string[]; place: string; radiusKm: number; source: DiscoverSource };
-  sources: Array<{ source: DiscoverSource; found: number; added: number; error?: string }>;
+  sources: DiscoverSourceRun[];
+  skippedAreas: string[];
+}
+
+export interface DiscoverSourceRun {
+  source: DiscoverSource;
+  found: number;
+  added: number;
+  error?: string;
+}
+
+export interface DiscoverJob {
+  running: boolean;
+  progress: string;
+  found: number;
+  added: number;
+  sources: DiscoverSourceRun[];
+  startedAt: string;
+  error?: string;
+  result?: DiscoverResult;
+}
+
+export interface DiscoverInput {
+  query: string;
+  location?: string;
+  radiusKm?: number;
+  limit?: number;
+  source?: DiscoverSource;
+  grid?: boolean;
+  cellKm?: number;
+  expand?: boolean;
+  areas?: string[];
 }
 
 export interface NewProspect {

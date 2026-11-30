@@ -81,9 +81,24 @@ export class SalesAgentController {
   @Post('discover')
   @HttpCode(HttpStatus.OK)
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Find businesses on OpenStreetMap (free) and add them as companies' })
+  @ApiOperation({ summary: 'Start finding businesses (runs in the background) and add the new ones as companies' })
   async discover(@CurrentApiKey() apiKey: ApiKey, @Body() dto: DiscoverDto) {
     return this.agent.discover(await this.businessId(apiKey), dto);
+  }
+
+  @Get('discover/status')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Progress of the running (or last) search' })
+  async discoverStatus(@CurrentApiKey() apiKey: ApiKey) {
+    return this.agent.discoverStatus(await this.businessId(apiKey));
+  }
+
+  @Post('discover/stop')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Stop the running search; what it already found is kept' })
+  async stopDiscover(@CurrentApiKey() apiKey: ApiKey) {
+    return this.agent.stopDiscover(await this.businessId(apiKey));
   }
 
   @Get('prospects')

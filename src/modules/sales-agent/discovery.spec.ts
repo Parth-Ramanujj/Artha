@@ -1,5 +1,5 @@
 import type { Repository } from 'typeorm';
-import { SalesDiscoveryService } from './discovery.service';
+import { SalesDiscoveryService, expandQueries, gridCells } from './discovery.service';
 import type { SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
 
 /** In-memory repo: enough of TypeORM for discover(). */
@@ -38,11 +38,17 @@ describe('sales discovery sources', () => {
     const s = svc as unknown as Record<string, unknown>;
     s.splitQuery = () =>
       Promise.resolve({ what: 'insurance agent', place: { lat: 23, lng: 72.5, label: 'Ahmedabad' } });
-    s.fetchListings = (source: string) => {
+    s.geocode = (area: string) =>
+      area === 'nowhere'
+        ? Promise.reject(new Error('not found'))
+        : Promise.resolve({ lat: 23, lng: 72.5, label: area });
+    const calls: string[] = [];
+    s.fetchListings = (source: string, word: string, _b: unknown, at: { label: string; lat: number; lng: number }) => {
+      calls.push(`${source}|${word}|${at.label}|${at.lat.toFixed(3)},${at.lng.toFixed(3)}`);
       const r = bySource[source];
       return r instanceof Error ? Promise.reject(r) : Promise.resolve(r ?? []);
     };
-    return { svc, companies };
+    return { svc, companies, calls };
   }
 
   it("'all' skips a failing source and never stores the same business twice", async () => {
@@ -71,6 +77,7 @@ describe('sales discovery sources', () => {
       ['foursquare', 0, false],
       ['serpapi', 1, false],
       ['apify', 0, true],
+      ['web', 0, false],
       ['outscraper', 0, false],
     ]);
   });
@@ -80,5 +87,44 @@ describe('sales discovery sources', () => {
     await expect(svc.discover('biz', { query: 'insurance agent ahmedabad', source: 'serpapi' })).rejects.toThrow(
       'out of searches',
     );
+  });
+
+  it('sweeps every area, every similar word and every grid cell', async () => {
+    const { svc, calls } = setup({});
+    const res = await svc.discover('biz', {
+      query: 'insurance agent',
+      source: 'tomtom',
+      areas: ['Bopal', 'nowhere', '380015'],
+      expand: true,
+      grid: true,
+      radiusKm: 10,
+      cellKm: 5,
+    });
+    const cells = gridCells(23, 72.5, 10, 5).length;
+    const words = expandQueries('insurance agent', ['insurance', 'bima', 'lic', 'policy']).length;
+    expect(res.skippedAreas).toEqual(['nowhere']);
+    expect(calls).toHaveLength(2 * words * cells);
+    expect(new Set(calls).size).toBe(calls.length);
+  });
+});
+
+describe('search helpers', () => {
+  it('grid cells cover the whole circle', () => {
+    expect(gridCells(23, 72.5, 3, 5)).toEqual([{ lat: 23, lng: 72.5, radiusKm: 3 }]);
+    const cells = gridCells(23, 72.5, 50, 5);
+    expect(cells.length).toBeGreaterThan(50);
+    // A point on the edge of the 50 km circle is inside some 5 km cell.
+    const edge = { lat: 23 + 50 / 111, lng: 72.5 };
+    const km = (c: { lat: number; lng: number }) =>
+      Math.hypot((c.lat - edge.lat) * 111, (c.lng - edge.lng) * 111 * Math.cos((23 * Math.PI) / 180));
+    expect(Math.min(...cells.map(km))).toBeLessThanOrEqual(5);
+  });
+
+  it('expands a query with the other words of its category', () => {
+    expect(expandQueries('insurance agent', ['insurance', 'bima', 'lic'])).toEqual([
+      'insurance agent',
+      'bima agent',
+      'lic agent',
+    ]);
   });
 });

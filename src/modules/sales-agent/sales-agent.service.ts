@@ -432,14 +432,23 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
 
   // ---------------------------------------------------------------- dashboard actions
 
+  /** Starts the search in the background; the dashboard polls discoverStatus(). */
   async discover(businessId: string, dto: DiscoverDto) {
     const config = await this.getConfig(businessId);
-    return this.discovery.discover(businessId, {
+    return this.discovery.startDiscover(businessId, {
       ...dto,
       // Without a place in the query, the first target place from settings is used.
       location: dto.location || config.icp.geography[0],
       countryCode: config.whatsapp.defaultCountryCode || '91',
     });
+  }
+
+  discoverStatus(businessId: string) {
+    return this.discovery.jobStatus(businessId);
+  }
+
+  stopDiscover(businessId: string) {
+    return this.discovery.stopDiscover(businessId);
   }
 
   async addProspects(businessId: string, input: ProspectInputDto[]) {

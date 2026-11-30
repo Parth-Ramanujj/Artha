@@ -53,7 +53,32 @@ export class DiscoverDto {
   @IsOptional()
   @IsIn(DISCOVER_CHOICES)
   source?: DiscoverChoice;
-  @ApiPropertyOptional({ default: 100 }) @IsOptional() @IsInt() @Min(1) @Max(300) limit?: number;
+  @ApiPropertyOptional({ default: 300, description: 'Stop after this many new businesses' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  limit?: number;
+  @ApiPropertyOptional({ description: 'Split the radius into cells and search each' })
+  @IsOptional()
+  @IsBoolean()
+  grid?: boolean;
+  @ApiPropertyOptional({ default: 5, description: 'Radius of one grid cell (km)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  cellKm?: number;
+  @ApiPropertyOptional({ description: 'Also search other words for the same kind of business' })
+  @IsOptional()
+  @IsBoolean()
+  expand?: boolean;
+  @ApiPropertyOptional({ type: [String], description: 'Areas or pincodes to sweep; then the query needs no place' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  areas?: string[];
 }
 
 export class ProspectInputDto {

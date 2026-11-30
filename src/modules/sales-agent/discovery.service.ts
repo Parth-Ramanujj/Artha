@@ -43,6 +43,27 @@ export interface DiscoverInput {
   source?: DiscoverChoice;
   /** Prepended to local phone numbers in listings. */
   countryCode?: string;
+  /** Split the radius into small cells and search each: sources cap results per search, cells don't. */
+  grid?: boolean;
+  /** Search radius of one grid cell. */
+  cellKm?: number;
+  /** Also search the category's other words ("insurance agent" -> "lic agent", "bima agent"). */
+  expand?: boolean;
+  /** Areas or pincodes to sweep one after another; the query then needs no place. */
+  areas?: string[];
+}
+
+/** Live state of a background search, polled by the dashboard. */
+export interface DiscoverJob {
+  running: boolean;
+  progress: string;
+  found: number;
+  added: number;
+  sources: SourceRun[];
+  startedAt: string;
+  error?: string;
+  result?: DiscoverResult;
+  stop?: boolean;
 }
 
 /**
@@ -57,6 +78,7 @@ export const DISCOVER_SOURCES = [
   'foursquare',
   'serpapi',
   'apify',
+  'web',
   'outscraper',
 ] as const;
 export type DiscoverSource = (typeof DISCOVER_SOURCES)[number];
@@ -96,7 +118,38 @@ export interface DiscoverResult {
   understood: { business: string; nameWords: string[]; place: string; radiusKm: number; source: DiscoverChoice };
   /** One row per source tried. */
   sources: SourceRun[];
+  /** Areas from the sweep list that could not be found. */
+  skippedAreas: string[];
 }
+
+/** Circle centres covering a circle of `radiusKm` with circles of `cellKm` (square grid, spacing r*sqrt2). */
+export function gridCells(lat: number, lng: number, radiusKm: number, cellKm: number) {
+  const r = Math.max(cellKm, 1);
+  if (radiusKm <= r) return [{ lat, lng, radiusKm }];
+  const step = r * Math.SQRT2;
+  const n = Math.ceil(radiusKm / step);
+  const kmPerLng = 111 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
+  const cells: Array<{ lat: number; lng: number; radiusKm: number }> = [];
+  for (let i = -n; i <= n; i++) {
+    for (let j = -n; j <= n; j++) {
+      const [dy, dx] = [i * step, j * step];
+      // Keep cells that touch the search circle.
+      if (Math.hypot(dx, dy) - r > radiusKm) continue;
+      cells.push({ lat: lat + dy / 111, lng: lng + dx / kmPerLng, radiusKm: r });
+    }
+  }
+  return cells;
+}
+
+/** "insurance agent" with keywords [insurance, lic, bima] -> insurance agent, lic agent, bima agent. */
+export function expandQueries(what: string, keywords: string[]): string[] {
+  const rest = tokenize(what).filter(t => !keywords.some(k => closeEnough(t, k)));
+  return [...new Set([what.trim(), ...keywords.map(k => [k, ...rest].join(' '))])];
+}
+
+/** Sites that list other businesses; a web search hit on them is not a business. */
+const DIRECTORY_SITES =
+  /(^|\.)(justdial|indiamart|sulekha|tradeindia|exportersindia|yellowpages|asklaila|grotal|facebook|instagram|linkedin|youtube|twitter|x|wikipedia|quora|reddit|google|practo|zomato|swiggy|magicbricks|99acres|housing|naukri|indeed|glassdoor|amazon|flipkart|policybazaar|mouthshut|yelp|tripadvisor|pinterest|medium)\./i;
 
 /** Map zoom that roughly shows `radiusKm` around a point (for SerpApi's `ll`). */
 export function zoomFor(radiusKm: number): number {
@@ -198,24 +251,78 @@ export class SalesDiscoveryService {
     @InjectRepository(SalesActivity, 'data') private readonly activity: Repository<SalesActivity>,
   ) {}
 
-  /** Finds businesses in India from the chosen source (or all of them in turn) and stores only the new ones. */
-  async discover(businessId: string, input: DiscoverInput): Promise<DiscoverResult> {
-    const { what, place } = await this.splitQuery(input.query, input.location);
+  private readonly jobs = new Map<string, DiscoverJob>();
+
+  /** Starts a search in the background (grid and area sweeps can take a long time); poll with jobStatus(). */
+  startDiscover(businessId: string, input: DiscoverInput): DiscoverJob {
+    if (this.jobs.get(businessId)?.running) {
+      throw new BadRequestException('A search is already running. Wait for it to finish or stop it.');
+    }
+    const job: DiscoverJob = {
+      running: true,
+      progress: 'Starting…',
+      found: 0,
+      added: 0,
+      sources: [],
+      startedAt: new Date().toISOString(),
+    };
+    this.jobs.set(businessId, job);
+    this.discover(businessId, input, job)
+      .then(result => Object.assign(job, { result, progress: job.stop ? 'Stopped' : 'Done' }))
+      .catch(err => Object.assign(job, { error: err instanceof Error ? err.message : String(err) }))
+      .finally(() => (job.running = false));
+    return job;
+  }
+
+  jobStatus(businessId: string): DiscoverJob | null {
+    return this.jobs.get(businessId) ?? null;
+  }
+
+  stopDiscover(businessId: string): DiscoverJob | null {
+    const job = this.jobs.get(businessId);
+    if (job?.running) job.stop = true;
+    return job ?? null;
+  }
+
+  /**
+   * Finds businesses in India and stores only the new ones. For each source (or all of them in turn):
+   * every area x every query word x every grid cell. `job`, when given, gets live progress and can stop it.
+   */
+  async discover(businessId: string, input: DiscoverInput, job?: DiscoverJob): Promise<DiscoverResult> {
+    const areas = [...new Set((input.areas ?? []).map(a => a.trim()).filter(Boolean))];
+    const skippedAreas: string[] = [];
+    let what = input.query.trim();
+    const places: Place[] = [];
+    if (areas.length) {
+      for (const area of areas) {
+        try {
+          places.push(await this.geocode(area));
+        } catch {
+          skippedAreas.push(area);
+        }
+      }
+      if (!places.length) throw new BadRequestException(`None of the areas were found in India: ${areas.join(', ')}`);
+    } else {
+      const split = await this.splitQuery(input.query, input.location);
+      what = split.what;
+      places.push(split.place);
+    }
     const business = parseBusiness(what);
     if (!business.category && !business.nameWords.length) {
       throw new BadRequestException(
-        `Say what kind of business to find, e.g. "insurance agent ${place.label.split(',')[0]}"`,
+        `Say what kind of business to find, e.g. "insurance agent ${places[0].label.split(',')[0]}"`,
       );
     }
     // No upper cap: a big radius is just slower (and OpenStreetMap may time out).
     const radiusKm = Math.max(input.radiusKm ?? 10, 1);
-    const limit = Math.min(Math.max(input.limit ?? 100, 1), 300);
+    const limit = Math.max(input.limit ?? 300, 1);
     const choice = input.source ?? 'osm';
+    const queries = input.expand && business.category ? expandQueries(what, business.category.keywords) : [what];
     const industry = (business.category?.label ?? business.nameWords.join(' ')).slice(0, 100);
     const understood = {
       business: industry,
       nameWords: business.nameWords,
-      place: place.label,
+      place: places.map(p => p.label.split(',')[0]).join(', '),
       radiusKm,
       source: choice,
     };
@@ -224,24 +331,48 @@ export class SalesDiscoveryService {
     const sources: SourceRun[] = [];
     let added = 0;
     for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
-      if (added >= limit) break; // 'all' stops once enough new businesses are in
+      if (added >= limit || job?.stop) break; // 'all' stops once enough new businesses are in
+      const run: SourceRun = { source, found: 0, added: 0 };
+      sources.push(run);
       try {
-        const listings = await this.fetchListings(source, what, business, place, radiusKm, limit);
-        const n = await this.store(businessId, listings, industry, place, input.countryCode ?? '', seen);
-        sources.push({ source, found: listings.length, added: n });
-        added += n;
+        // OSM searches by category tags, so other words of the same category find nothing new there.
+        const words = source === 'osm' ? [what] : queries;
+        for (const [pi, place] of places.entries()) {
+          // Web search has no map area: one search per area and word is all it can do.
+          const cells =
+            input.grid && source !== 'web'
+              ? gridCells(place.lat, place.lng, radiusKm, input.cellKm ?? 5)
+              : [{ lat: place.lat, lng: place.lng, radiusKm }];
+          for (const [wi, word] of words.entries()) {
+            for (const [ci, cell] of cells.entries()) {
+              if (added >= limit || job?.stop) break;
+              if (job) {
+                job.progress =
+                  `${source}: area ${pi + 1}/${places.length}, word ${wi + 1}/${words.length} "${word}", ` +
+                  `cell ${ci + 1}/${cells.length}`;
+              }
+              const at = { ...place, lat: cell.lat, lng: cell.lng };
+              const listings = await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit);
+              const n = await this.store(businessId, listings, industry, place, input.countryCode ?? '', seen);
+              run.found += listings.length;
+              run.added += n;
+              added += n;
+              if (job) Object.assign(job, { found: job.found + listings.length, added, sources });
+            }
+          }
+        }
       } catch (err) {
         if (choice !== 'all') throw err;
-        // Out of quota, no key or down: note it and move on to the next source.
-        sources.push({ source, found: 0, added: 0, error: err instanceof Error ? err.message : String(err) });
+        // Out of quota, no key or down: keep what it found and move on to the next source.
+        run.error = err instanceof Error ? err.message : String(err);
       }
     }
-    if (sources.every(r => r.error)) {
+    if (sources.length && sources.every(r => r.error && !r.added)) {
       throw new BadRequestException(`Every source failed. ${sources.map(r => `${r.source}: ${r.error}`).join(' | ')}`);
     }
     const found = sources.reduce((n, r) => n + r.found, 0);
-    await this.log(businessId, 'discover', { query: input.query, ...understood, sources, found, added });
-    return { found, added, understood, sources };
+    await this.log(businessId, 'discover', { query: input.query, ...understood, sources, found, added, skippedAreas });
+    return { found, added, understood, sources, skippedAreas };
   }
 
   /** Everything already stored that a new listing could repeat: ids, websites, phones, names. */
@@ -286,6 +417,8 @@ export class SalesDiscoveryService {
         return this.fromGoogle(what, place, radiusKm, limit);
       case 'serpapi':
         return this.fromSerpApi(what, place, radiusKm, limit);
+      case 'web':
+        return this.fromWeb(what, place, limit);
       case 'outscraper':
         return this.fromOutscraper(what, place, limit);
       case 'apify':
@@ -598,6 +731,48 @@ export class SalesDiscoveryService {
         street: r.location?.formatted_address ?? '',
         city: r.location?.locality ?? '',
       }));
+  }
+
+  /**
+   * Plain Google web search through SerpApi: finds businesses with a website but no map listing.
+   * Directory sites are dropped; each hit's website is read later for phone and email.
+   */
+  private async fromWeb(what: string, place: Place, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('SERPAPI_API_KEY', 'Web search (SerpApi)');
+    const city = place.label.split(',')[0];
+    const out: Listing[] = [];
+    const domains = new Set<string>();
+    for (let start = 0; out.length < limit && start < 100; start += 10) {
+      const params = new URLSearchParams({
+        engine: 'google',
+        q: `"${what}" "${city}" contact`,
+        gl: 'in',
+        hl: 'en',
+        start: String(start),
+        api_key: key,
+      });
+      const body = await this.getJson<{ organic_results?: Array<{ link?: string; title?: string; snippet?: string }> }>(
+        'Web search',
+        `https://serpapi.com/search.json?${params}`,
+        {},
+      );
+      const rows = body.organic_results ?? [];
+      for (const r of rows) {
+        const domain = r.link ? domainOf(r.link) : '';
+        if (!domain || DIRECTORY_SITES.test(domain) || domains.has(domain)) continue;
+        domains.add(domain);
+        out.push({
+          externalId: `web:${domain}`,
+          name: (r.title ?? domain).split(/\s[|\-–—:]\s/)[0].trim(),
+          website: `https://${domain}`,
+          phone: /(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/.exec(r.snippet ?? '')?.[0] ?? '',
+          street: '',
+          city,
+        });
+      }
+      if (rows.length < 10) break;
+    }
+    return out.slice(0, limit);
   }
 
   /** Google Maps through SerpApi (100 free searches a month); up to 120 results in pages of 20. */
