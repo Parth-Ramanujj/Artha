@@ -91,9 +91,7 @@ export interface Region {
   radiusKm: number;
 }
 
-/** Region trees shipped with the app (e.g. IN.json): instant, no Overpass call. Key '' = states. */
-const BUNDLED_REGIONS_DIR = path.join(__dirname, 'regions');
-/** Lists fetched live are kept here so each is slow only once. */
+/** Each area list is fetched live the first time it is picked, then kept here (key '' = states). */
 const REGION_CACHE_DIR = path.join(DEFAULT_DATA_DIR, 'region-cache');
 
 const PLACE_RADIUS_KM: Record<string, number> = {
@@ -1022,14 +1020,14 @@ export class SalesDiscoveryService {
     return body as T;
   }
 
-  /** Per country: parent id ('' = states) -> its areas. Filled from the bundled file, the disk cache, then live. */
+  /** Per country: parent id ('' = states) -> its areas. Filled from the disk cache, then live. */
   private readonly regionTrees = new Map<string, Record<string, Region[]>>();
   private readonly regionsInFlight = new Map<string, Promise<Region[]>>();
 
   /**
    * The areas one level below `parent` (an `r<id>` from an earlier call), or a country's states when no
    * parent is given. Below the smallest boundary come its cities, towns, suburbs and villages.
-   * Bundled and cached lists answer at once; only a list never seen before goes to Overpass.
+   * A list picked before answers at once; only a list never seen before goes to Overpass.
    */
   async regions(country: string, parent?: string): Promise<Region[]> {
     const cc = country.toUpperCase();
@@ -1062,14 +1060,11 @@ export class SalesDiscoveryService {
     return this.topLevel(els.map(regionOf).filter((r): r is Region => !!r));
   }
 
-  /** Bundled tree merged with what was cached on disk earlier (disk wins: it may hold newer lists). */
+  /** The lists of this country fetched earlier, read from disk once. */
   private regionTree(cc: string): Record<string, Region[]> {
     let tree = this.regionTrees.get(cc);
     if (tree) return tree;
-    tree = {
-      ...this.readJson(path.join(BUNDLED_REGIONS_DIR, `${cc}.json`)),
-      ...this.readJson(this.regionCacheFile(cc)),
-    };
+    tree = this.readJson(this.regionCacheFile(cc));
     this.regionTrees.set(cc, tree);
     return tree;
   }
