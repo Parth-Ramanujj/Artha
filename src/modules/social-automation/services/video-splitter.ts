@@ -7,7 +7,7 @@ const ffmpeg = () => process.env.FFMPEG_PATH || 'ffmpeg';
 const ffprobe = () => process.env.FFPROBE_PATH || 'ffprobe';
 
 /** Runs a binary with an argument array (never a shell); rejects with the tail of stderr on failure. */
-function run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+export function run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { windowsHide: true });
     let out = '';

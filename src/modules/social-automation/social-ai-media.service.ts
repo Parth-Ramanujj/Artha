@@ -1,7 +1,22 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { AiService } from '../ai/ai.service';
 import { fence, UNTRUSTED_RULE } from '../sales-agent/sales-rules';
 import type { SocialPlatform } from './entities/social-automation.entity';
+import { run } from './services/video-splitter';
+import { ChatMessage, firstWorking, GeneratedImage, imageProviders, textProviders } from './social-ai-providers';
+
+/** Free AI videos and images from key-only providers live here and are served by SocialWebhookController (GET ai-media/:file). */
+export const AI_MEDIA_DIR = path.resolve(DEFAULT_DATA_DIR, 'media', 'social-ai');
+export const AI_MEDIA_FILE = /^[0-9a-f-]{36}\.(mp4|jpg|png|webp)$/;
+const AI_MEDIA_KEEP_MS = 30 * 24 * 3600_000; // long enough for posts scheduled weeks ahead
+const FREE_VIDEO_SECONDS = 6;
+const FREE_VIDEO_SIZE = { '9:16': [720, 1280], '16:9': [1280, 720], '1:1': [720, 720] } as const;
+type AspectRatio = keyof typeof FREE_VIDEO_SIZE;
+type VideoJob = { status: 'pending' | 'done' | 'failed'; url?: string; error?: string };
 
 const CAPTION_SHAPE: Record<SocialPlatform, string> = {
   instagram:
@@ -22,57 +37,89 @@ export type ImageShape = keyof typeof IMAGE_SIZE;
 /** AI caption, image and video for a social post. Media comes back as a public HTTPS URL, which is what Meta and YouTube fetch. */
 @Injectable()
 export class SocialAiMediaService {
+  private readonly logger = new Logger(SocialAiMediaService.name);
+  // shortcut: jobs live in memory, so a restart mid-render loses the job; fine for a few-second render.
+  private readonly freeJobs = new Map<string, VideoJob>();
+  /** fal jobs we started, so a failed one can be remade free under the same id. */
+  private readonly falJobs = new Map<string, { prompt: string; aspectRatio: AspectRatio; origin: string }>();
+
   constructor(private readonly ai: AiService) {}
 
-  async caption(platform: SocialPlatform, topic: string, language = 'English'): Promise<{ text: string }> {
-    const { content } = await this.ai.complete(
-      [
-        {
-          role: 'system',
-          content: [
-            `You write social media posts for a small business. Write in ${language}${language === 'English' ? '' : ' script'}.`,
-            'Never invent prices, discounts, guarantees, statistics or contact details. No fake urgency.',
-            UNTRUSTED_RULE,
-          ].join('\n'),
-        },
-        {
-          role: 'user',
-          content: `Write ${CAPTION_SHAPE[platform]} about:\n${fence(topic, 'owner-topic')}\nReturn ONLY the post text.`,
-        },
-      ],
-      { maxTokens: 700, temperature: 0.8 },
+  async caption(
+    platform: SocialPlatform,
+    topic: string,
+    language = 'English',
+  ): Promise<{ text: string; provider: string }> {
+    const messages: ChatMessage[] = [
+      {
+        role: 'system',
+        content: [
+          `You write social media posts for a small business. Write in ${language}${language === 'English' ? '' : ' script'}.`,
+          'Never invent prices, discounts, guarantees, statistics or contact details. No fake urgency.',
+          UNTRUSTED_RULE,
+        ].join('\n'),
+      },
+      {
+        role: 'user',
+        content: `Write ${CAPTION_SHAPE[platform]} about:\n${fence(topic, 'owner-topic')}\nReturn ONLY the post text.`,
+      },
+    ];
+    const groq = {
+      name: 'Groq',
+      ready: () => true,
+      run: async () => (await this.ai.complete(messages, { maxTokens: 700, temperature: 0.8 })).content,
+    };
+    const { value, provider } = await firstWorking('caption', [groq, ...textProviders(messages)], m =>
+      this.logger.warn(m),
     );
-    return { text: content.trim().slice(0, 2200) }; // Instagram's caption limit, the tightest of the media platforms
+    return { text: value.trim().slice(0, 2200), provider }; // Instagram's caption limit, the tightest of the media platforms
+  }
+
+  /** AI image as a public URL: the provider's own (Pollinations) or ours for providers that return bytes. */
+  async image(prompt: string, shape: ImageShape = 'square', origin = ''): Promise<{ url: string; provider: string }> {
+    const [width, height] = IMAGE_SIZE[shape];
+    const { value, provider } = await this.renderImage(prompt, width, height);
+    if (value.url) return { url: value.url, provider };
+    const ext = value.mimetype === 'image/png' ? 'png' : value.mimetype === 'image/webp' ? 'webp' : 'jpg';
+    const file = `${randomUUID()}.${ext}`;
+    await this.saveMedia(file, value.data);
+    return { url: this.mediaUrl(file, origin), provider };
+  }
+
+  private renderImage(prompt: string, width: number, height: number) {
+    return firstWorking<GeneratedImage>('image', imageProviders(prompt, width, height), m => this.logger.warn(m));
+  }
+
+  private mediaUrl(file: string, origin: string): string {
+    const base = ((process.env.BASE_URL || '').trim() || origin).replace(/\/+$/, '');
+    if (!base) throw new BadRequestException('Set BASE_URL on the server so AI media gets a public link.');
+    return `${base}/api/social-automation/webhook/ai-media/${file}`;
+  }
+
+  private async saveMedia(file: string, data: Buffer): Promise<void> {
+    await fs.mkdir(AI_MEDIA_DIR, { recursive: true });
+    await this.pruneOldMedia();
+    await fs.writeFile(path.join(AI_MEDIA_DIR, file), data);
   }
 
   /**
-   * Text-to-image via Pollinations (free, no key). The URL is deterministic per prompt+seed, so we fetch it once here:
-   * that renders and caches the image, so Instagram's own fetch later is instant, and a failure shows up now, not at publish.
+   * Real AI video on fal.ai when FAL_KEY is set (1 to 5 minutes; the dashboard polls videoStatus). Without a key,
+   * or when fal refuses or fails the job, the free animated-image video is made instead.
    */
-  async image(prompt: string, shape: ImageShape = 'square'): Promise<{ url: string }> {
-    const [width, height] = IMAGE_SIZE[shape];
-    const seed = Math.floor(Math.random() * 1_000_000_000);
-    const url =
-      `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.trim())}` +
-      `?width=${width}&height=${height}&seed=${seed}&nologo=true&model=flux`;
-    let res: Response;
+  async startVideo(prompt: string, aspectRatio: AspectRatio = '9:16', origin = ''): Promise<{ requestId: string }> {
+    this.mediaUrl('x', origin); // fail now, not after the render, when there is no address to serve from
+    if (!process.env.FAL_KEY?.trim()) return this.startFreeVideo(prompt, aspectRatio, origin);
     try {
-      res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-    } catch {
-      throw new ServiceUnavailableException('The image generator did not answer in time. Try again.');
+      const requestId = await this.startFalVideo(prompt, aspectRatio);
+      this.falJobs.set(requestId, { prompt, aspectRatio, origin });
+      return { requestId };
+    } catch (err) {
+      this.logger.warn(`fal.ai video failed, making the free video instead: ${(err as Error).message}`);
+      return this.startFreeVideo(prompt, aspectRatio, origin);
     }
-    const type = res.headers.get('content-type') ?? '';
-    if (!res.ok || !type.startsWith('image/')) {
-      throw new ServiceUnavailableException(
-        `The image generator failed (HTTP ${res.status}). Try again or change the prompt.`,
-      );
-    }
-    await res.arrayBuffer(); // drain so the render completes and is cached
-    return { url };
   }
 
-  /** Starts a text-to-video job on fal.ai (needs FAL_KEY). Video takes 1 to 5 minutes, so the dashboard polls videoStatus. */
-  async startVideo(prompt: string, aspectRatio: '16:9' | '9:16' | '1:1' = '9:16'): Promise<{ requestId: string }> {
+  private async startFalVideo(prompt: string, aspectRatio: AspectRatio): Promise<string> {
     const res = await fetch(`https://queue.fal.run/${this.videoModel()}`, {
       method: 'POST',
       headers: { Authorization: `Key ${this.falKey()}`, 'Content-Type': 'application/json' },
@@ -85,13 +132,28 @@ export class SocialAiMediaService {
         `Video generator refused the job (HTTP ${res.status}): ${JSON.stringify(data.detail ?? data)}`,
       );
     }
-    return { requestId: data.request_id };
+    return data.request_id;
   }
 
   async videoStatus(
     requestId: string,
   ): Promise<{ status: 'pending' | 'done' | 'failed'; url?: string; error?: string }> {
     if (!/^[\w-]{8,64}$/.test(requestId)) throw new BadRequestException('Bad video job id');
+    const free = this.freeJobs.get(requestId);
+    if (free) return free;
+    if (requestId.startsWith('free-')) {
+      return { status: 'failed', error: 'Video job not found (the server restarted?). Try again.' };
+    }
+    const fal = await this.falStatus(requestId);
+    const job = this.falJobs.get(requestId);
+    if (fal.status !== 'failed' || !job) return fal;
+    this.logger.warn(`fal.ai video ${requestId} failed (${fal.error}); making the free video instead`);
+    this.falJobs.delete(requestId);
+    this.startFreeVideo(job.prompt, job.aspectRatio, job.origin, requestId);
+    return { status: 'pending' };
+  }
+
+  private async falStatus(requestId: string): Promise<VideoJob> {
     // fal's queue status lives under the app id (owner/app), not the full model path.
     const base = `https://queue.fal.run/${this.videoModel().split('/').slice(0, 2).join('/')}/requests/${requestId}`;
     const headers = { Authorization: `Key ${this.falKey()}` };
@@ -108,6 +170,54 @@ export class SocialAiMediaService {
       : { status: 'failed', error: `No video in the result: ${JSON.stringify(out.detail ?? out).slice(0, 300)}` };
   }
 
+  /**
+   * Free video, no API: an AI image animated with a slow zoom by ffmpeg, plus a silent AAC track
+   * (Instagram rejects Reels with no audio stream). Saved to disk and served from our own public URL.
+   */
+  private startFreeVideo(
+    prompt: string,
+    aspectRatio: AspectRatio,
+    origin: string,
+    requestId = `free-${randomUUID()}`,
+  ): { requestId: string } {
+    this.freeJobs.set(requestId, { status: 'pending' });
+    void this.renderFreeVideo(prompt, aspectRatio)
+      .then(file => this.freeJobs.set(requestId, { status: 'done', url: this.mediaUrl(file, origin) }))
+      .catch((err: Error) => {
+        this.logger.warn(`Free AI video failed: ${err.message}`);
+        this.freeJobs.set(requestId, { status: 'failed', error: err.message });
+      });
+    return { requestId };
+  }
+
+  private async renderFreeVideo(prompt: string, aspectRatio: AspectRatio): Promise<string> {
+    const [w, h] = FREE_VIDEO_SIZE[aspectRatio];
+    const { data } = (await this.renderImage(prompt, w, h)).value;
+    const id = randomUUID();
+    const image = path.join(AI_MEDIA_DIR, `${id}.src`);
+    const file = `${id}.mp4`;
+    await this.saveMedia(`${id}.src`, data);
+    try {
+      await run(
+        process.env.FFMPEG_PATH || 'ffmpeg',
+        freeVideoArgs(image, path.join(AI_MEDIA_DIR, file), w, h),
+        300_000,
+      );
+    } finally {
+      await fs.rm(image, { force: true });
+    }
+    return file;
+  }
+
+  private async pruneOldMedia(): Promise<void> {
+    const cutoff = Date.now() - AI_MEDIA_KEEP_MS;
+    for (const name of await fs.readdir(AI_MEDIA_DIR)) {
+      const full = path.join(AI_MEDIA_DIR, name);
+      const st = await fs.stat(full).catch(() => null);
+      if (st && st.mtimeMs < cutoff) await fs.rm(full, { force: true });
+    }
+  }
+
   private falKey(): string {
     const key = process.env.FAL_KEY?.trim();
     if (!key)
@@ -120,4 +230,40 @@ export class SocialAiMediaService {
   private videoModel(): string {
     return process.env.FAL_VIDEO_MODEL?.trim() || 'fal-ai/kling-video/v2.1/standard/text-to-video';
   }
+}
+
+/** ffmpeg arguments: one still image -> a slow centre zoom over FREE_VIDEO_SECONDS, H.264 + silent AAC, web-ready. */
+export function freeVideoArgs(image: string, out: string, w: number, h: number): string[] {
+  const fps = 30;
+  const frames = FREE_VIDEO_SECONDS * fps;
+  // Upscale 2x first: zoompan rounds to whole pixels, and zooming a small frame makes the picture jitter.
+  const vf =
+    `scale=${w * 2}:${h * 2},zoompan=z='min(zoom+0.0007,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'` +
+    `:d=${frames}:s=${w}x${h}:fps=${fps},format=yuv420p`;
+  return [
+    '-y',
+    '-i',
+    image,
+    '-f',
+    'lavfi',
+    '-i',
+    'anullsrc=r=44100:cl=stereo',
+    '-vf',
+    vf,
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '23',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '64k',
+    '-t',
+    String(FREE_VIDEO_SECONDS),
+    '-movflags',
+    '+faststart',
+    out,
+  ];
 }

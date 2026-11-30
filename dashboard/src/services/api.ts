@@ -3796,9 +3796,9 @@ export const socialAutomationApi = {
       },
     ),
   aiCaption: (input: { platform: SocialPostInput['platform']; topic: string; language: string }) =>
-    request<{ text: string }>(social('/ai/caption'), { method: 'POST', body: JSON.stringify(input) }),
+    request<{ text: string; provider: string }>(social('/ai/caption'), { method: 'POST', body: JSON.stringify(input) }),
   aiImage: (input: { prompt: string; shape: 'square' | 'portrait' | 'story' }) =>
-    request<{ url: string }>(social('/ai/image'), { method: 'POST', body: JSON.stringify(input) }),
+    request<{ url: string; provider: string }>(social('/ai/image'), { method: 'POST', body: JSON.stringify(input) }),
   aiVideo: (input: { prompt: string; aspectRatio: '16:9' | '9:16' | '1:1' }) =>
     request<{ requestId: string }>(social('/ai/video'), { method: 'POST', body: JSON.stringify(input) }),
   aiVideoStatus: (requestId: string) =>

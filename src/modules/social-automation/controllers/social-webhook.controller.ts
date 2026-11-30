@@ -22,6 +22,7 @@ import { Public } from '../../auth/decorators/auth.decorators';
 import { dashboardBaseFor } from '../../integrations/google/google.controller';
 import type { SocialPlatform } from '../entities/social-automation.entity';
 import { MetaGraphService } from '../services/meta-graph.service';
+import { AI_MEDIA_DIR, AI_MEDIA_FILE } from '../social-ai-media.service';
 import { IncomingComment, SocialAutomationService } from '../social-automation.service';
 import { IncomingMessage, SocialInboxService } from '../social-inbox.service';
 
@@ -189,6 +190,20 @@ export class SocialWebhookController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=900');
     res.status(HttpStatus.OK).send(data);
+  }
+
+  /** Free AI videos made in the post form; Meta and YouTube download them from here. Names are random UUIDs. */
+  @Public()
+  @Get('ai-media/:file')
+  aiMedia(@Param('file') file: string, @Res() res: express.Response): void {
+    if (!AI_MEDIA_FILE.test(file)) {
+      res.status(HttpStatus.NOT_FOUND).send('Not found');
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(file, { root: AI_MEDIA_DIR, maxAge: '1d' }, err => {
+      if (err && !res.headersSent) res.status(HttpStatus.NOT_FOUND).send('Not found');
+    });
   }
 
   /** LinkedIn sends the browser here after the member approves; the one-time state ties it to the business. */

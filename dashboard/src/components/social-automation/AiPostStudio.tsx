@@ -36,7 +36,9 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
 
   const caption = () =>
     run('caption', async () => {
-      onCaption((await socialAutomationApi.aiCaption({ platform, topic: idea, language })).text);
+      const res = await socialAutomationApi.aiCaption({ platform, topic: idea, language });
+      onCaption(res.text);
+      setNote(`Written by ${res.provider}`);
       setBusy(null);
     });
 
@@ -44,8 +46,9 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
     run('image', async () => {
       setNote('Drawing the image, about 10 to 40 seconds…');
       const shape = platform === 'instagram' ? 'portrait' : 'square';
-      onMedia((await socialAutomationApi.aiImage({ prompt: idea, shape })).url, 'IMAGE');
-      setNote(null);
+      const res = await socialAutomationApi.aiImage({ prompt: idea, shape });
+      onMedia(res.url, 'IMAGE');
+      setNote(`Made by ${res.provider}`);
       setBusy(null);
     });
 
@@ -55,7 +58,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
         prompt: idea,
         aspectRatio: platform === 'youtube' ? '16:9' : '9:16',
       });
-      setNote('Making the video, usually 1 to 5 minutes. You can keep editing the post.');
+      setNote('Making the video, usually under a minute (free mode) or 1 to 5 minutes with a paid AI video key. You can keep editing the post.');
       const poll = async () => {
         try {
           const st = await socialAutomationApi.aiVideoStatus(requestId);

@@ -125,15 +125,17 @@ export class SocialAutomationController {
   @Post('ai/image')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI image from a prompt; returns a public HTTPS URL usable as the post media' })
-  aiImage(@Body() dto: SocialAiImageDto) {
-    return this.aiMedia.image(dto.prompt, dto.shape);
+  aiImage(@Body() dto: SocialAiImageDto, @Req() req: Request) {
+    return this.aiMedia.image(dto.prompt, dto.shape, serverOriginFor(req));
   }
 
   @Post('ai/video')
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Start an AI video job (fal.ai, needs FAL_KEY); poll ai/video/:id' })
-  aiVideo(@Body() dto: SocialAiVideoDto) {
-    return this.aiMedia.startVideo(dto.prompt, dto.aspectRatio);
+  @ApiOperation({
+    summary: 'Start an AI video job (fal.ai with FAL_KEY, else a free animated AI image); poll ai/video/:id',
+  })
+  aiVideo(@Body() dto: SocialAiVideoDto, @Req() req: Request) {
+    return this.aiMedia.startVideo(dto.prompt, dto.aspectRatio, serverOriginFor(req));
   }
 
   @Get('ai/video/:id')
