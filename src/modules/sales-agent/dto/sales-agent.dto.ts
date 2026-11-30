@@ -15,6 +15,8 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  Matches,
+  IsNumber,
 } from 'class-validator';
 import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
 
@@ -31,6 +33,13 @@ export class UpdateSalesAgentConfigDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() whatsapp?: Record<string, unknown>;
   @ApiPropertyOptional() @IsOptional() @IsObject() email?: Record<string, unknown>;
   @ApiPropertyOptional() @IsOptional() @IsObject() schedule?: Record<string, unknown>;
+}
+
+export class DiscoverPlaceDto {
+  @ApiProperty() @IsString() @MaxLength(200) name: string;
+  @ApiProperty() @IsNumber() @Min(-90) @Max(90) lat: number;
+  @ApiProperty() @IsNumber() @Min(-180) @Max(180) lng: number;
+  @ApiProperty() @IsNumber() @Min(0.1) @Max(5000) radiusKm: number;
 }
 
 export class DiscoverDto {
@@ -79,6 +88,25 @@ export class DiscoverDto {
   @IsString({ each: true })
   @MaxLength(100, { each: true })
   areas?: string[];
+  @ApiPropertyOptional({ example: 'IN', description: 'ISO country code; default IN' })
+  @IsOptional()
+  @Matches(/^[A-Za-z]{2}$/)
+  country?: string;
+  @ApiPropertyOptional({ type: () => [DiscoverPlaceDto], description: 'Picked regions to search (from /regions)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @ValidateNested({ each: true })
+  @Type(() => DiscoverPlaceDto)
+  places?: DiscoverPlaceDto[];
+}
+
+export class RegionsQueryDto {
+  @ApiProperty({ example: 'IN' }) @Matches(/^[A-Za-z]{2}$/) country: string;
+  @ApiPropertyOptional({ example: 'r1949080', description: 'A region id from an earlier call' })
+  @IsOptional()
+  @Matches(/^r\d{1,12}$/)
+  parent?: string;
 }
 
 export class ProspectInputDto {

@@ -27,6 +27,7 @@ import type {
 import type {
   DiscoverInput,
   DiscoverJob,
+  Region,
   NewProspect,
   SalesActivity,
   SalesAgentConfig,
@@ -3389,6 +3390,10 @@ export const salesAgentApi = {
   companies: () => request<SalesCompany[]>('/sales-agent/companies'),
   discover: (input: DiscoverInput) =>
     request<DiscoverJob>('/sales-agent/discover', { method: 'POST', body: JSON.stringify(input) }),
+  regions: (country: string, parent?: string) =>
+    request<Region[]>(
+      `/sales-agent/regions?country=${encodeURIComponent(country)}${parent ? `&parent=${encodeURIComponent(parent)}` : ''}`,
+    ),
   discoverStatus: () => request<DiscoverJob | null>('/sales-agent/discover/status'),
   stopDiscover: () => request<DiscoverJob | null>('/sales-agent/discover/stop', { method: 'POST' }),
   prospects: (status?: string) => request<SalesProspect[]>(`/sales-agent/prospects${statusQuery(status)}`),

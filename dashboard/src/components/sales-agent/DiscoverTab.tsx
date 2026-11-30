@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Search, Square } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
 import type { DiscoverJob, DiscoverSource, SalesCompany } from '../../types/salesAgent';
+import { LocationPicker, type PickedLocation } from './LocationPicker';
 
 const SOURCES: Array<{ value: DiscoverSource; label: string }> = [
   { value: 'all', label: 'All sources (one after another)' },
@@ -39,6 +40,8 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
   const [cellKm, setCellKm] = useState(5);
   const [expand, setExpand] = useState(false);
   const [areas, setAreas] = useState('');
+  const [loc, setLoc] = useState<PickedLocation>({ country: 'IN', region: null, children: [] });
+  const [eachSubArea, setEachSubArea] = useState(false);
   const [job, setJob] = useState<DiscoverJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [companies, setCompanies] = useState<SalesCompany[] | null>(null);
@@ -85,6 +88,8 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
         .split(/[\n,]/)
         .map(a => a.trim())
         .filter(Boolean);
+      // A picked area (or each area under it) is searched with its own size; otherwise the text says where.
+      const picked = eachSubArea && loc.children.length ? loc.children : loc.region ? [loc.region] : [];
       setJob(
         await salesAgentApi.discover({
           query,
@@ -93,7 +98,11 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
           grid,
           cellKm,
           expand,
-          areas: areaList.length ? areaList : undefined,
+          country: loc.country,
+          areas: !picked.length && areaList.length ? areaList : undefined,
+          places: picked.length
+            ? picked.map(r => ({ name: r.name, lat: r.lat, lng: r.lng, radiusKm: Math.max(r.radiusKm, 0.5) }))
+            : undefined,
         }),
       );
     } catch (err) {
@@ -108,26 +117,28 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
       .catch((err: Error) => setError(err.message));
   };
 
+  const placePicked = !!loc.region || (eachSubArea && loc.children.length > 0);
   return (
     <section className="sa-panel">
       <form className="sa-form" onSubmit={discover}>
         <div className="sa-form sa-inline">
           <label className="sa-grow">
-            {areas.trim() ? 'What (areas below)' : 'What and where (India)'}
+            {placePicked ? 'What (in the picked area)' : areas.trim() ? 'What (areas below)' : 'What and where'}
             <input
               className="input"
               required
-              placeholder={areas.trim() ? 'insurance agent' : 'insurance agent ahmedabad'}
+              placeholder={placePicked || areas.trim() ? 'insurance agent' : 'insurance agent ahmedabad'}
               value={query}
               onChange={e => setQuery(e.target.value)}
             />
           </label>
           <label>
-            Radius (km)
+            Radius (km){placePicked ? ' — auto' : ''}
             <input
               className="input"
               type="number"
               min={1}
+              disabled={placePicked}
               value={radiusKm}
               onChange={e => setRadiusKm(Number(e.target.value))}
             />
@@ -173,6 +184,17 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
             words (LIC agent, bima agent…)
           </label>
         </div>
+        <LocationPicker value={loc} onChange={setLoc} />
+        <label className="sa-check">
+          <input
+            type="checkbox"
+            checked={eachSubArea}
+            disabled={!loc.children.length}
+            onChange={e => setEachSubArea(e.target.checked)}
+          />{' '}
+          Search each of the {loc.children.length || ''} areas under{' '}
+          {loc.region?.name ?? 'the country'} one by one (most complete)
+        </label>
         <label>
           Areas or pincodes to sweep (optional, one per line or comma separated)
           <textarea
@@ -185,8 +207,9 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
         </label>
       </form>
       <p className="sa-help">
-        Type it the way you would say it: "insurance agent ahmedabad", "dentist in South Bopal". Searches only inside
-        India. "All sources" tries every source, biggest free allowance first, and moves on when one is out of quota.
+        Pick a country, then narrow down to a state, district, taluka/county or town; the search then covers that
+        area by itself (no radius needed). Or leave it at the country and type the place: "insurance agent
+        ahmedabad". "All sources" tries every source, biggest free allowance first, and moves on when one is out of quota.
         Grid search finds far more (each source caps results per search) but uses one search per cell. "Google web
         search" finds businesses with a website but no map listing. A business already in the list (same place,
         website, phone or name) is never added twice. Searches run in the background; you can leave this page.

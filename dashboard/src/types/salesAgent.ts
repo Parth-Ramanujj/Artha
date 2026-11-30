@@ -163,6 +163,19 @@ export interface DiscoverInput {
   cellKm?: number;
   expand?: boolean;
   areas?: string[];
+  country?: string;
+  places?: Array<{ name: string; lat: number; lng: number; radiusKm: number }>;
+}
+
+/** A state, district, taluka/county, or a city/town/village inside the smallest one. */
+export interface Region {
+  id: string;
+  name: string;
+  /** 4 = state, 5 = district, 6 = taluka/county…; 99 = city/town/village. */
+  level: number;
+  lat: number;
+  lng: number;
+  radiusKm: number;
 }
 
 export interface NewProspect {

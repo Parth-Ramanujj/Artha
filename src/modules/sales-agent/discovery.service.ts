@@ -14,8 +14,88 @@ const OVERPASS_MIRRORS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 const MAX_PAGE_BYTES = 1_500_000;
-/** Search is limited to India: west, south, east, north. */
-const INDIA_BBOX = [68.1, 6.5, 97.4, 35.7] as const;
+/**
+ * Dial codes for numbers listed without one.
+ * shortcut: common countries only; elsewhere local numbers stay as listed. Add a country here when needed.
+ */
+const DIAL_CODES: Record<string, string> = {
+  IN: '91',
+  US: '1',
+  CA: '1',
+  GB: '44',
+  AU: '61',
+  NZ: '64',
+  AE: '971',
+  SA: '966',
+  QA: '974',
+  KW: '965',
+  OM: '968',
+  BH: '973',
+  SG: '65',
+  MY: '60',
+  ID: '62',
+  PH: '63',
+  TH: '66',
+  VN: '84',
+  JP: '81',
+  KR: '82',
+  CN: '86',
+  HK: '852',
+  PK: '92',
+  BD: '880',
+  LK: '94',
+  NP: '977',
+  ZA: '27',
+  NG: '234',
+  KE: '254',
+  EG: '20',
+  TR: '90',
+  IL: '972',
+  DE: '49',
+  FR: '33',
+  IT: '39',
+  ES: '34',
+  NL: '31',
+  BE: '32',
+  CH: '41',
+  AT: '43',
+  SE: '46',
+  NO: '47',
+  DK: '45',
+  FI: '358',
+  IE: '353',
+  PT: '351',
+  PL: '48',
+  RU: '7',
+  BR: '55',
+  MX: '52',
+  AR: '54',
+  CO: '57',
+  CL: '56',
+  PE: '51',
+};
+
+/** A pickable area: a state, district, taluka/county, or a city/town/village inside the smallest one. */
+export interface Region {
+  /** `r<id>` for an OSM boundary relation, `n<id>` for a place node. */
+  id: string;
+  name: string;
+  /** OSM admin_level (4 = state, 5 = district, 6 = taluka/county...); 99 for places. */
+  level: number;
+  lat: number;
+  lng: number;
+  /** Covers the area: half its bounding-box diagonal, or a size by place type. */
+  radiusKm: number;
+}
+
+const PLACE_RADIUS_KM: Record<string, number> = {
+  city: 12,
+  town: 5,
+  suburb: 2,
+  quarter: 1.5,
+  neighbourhood: 1,
+  village: 2,
+};
 /** Photon results that are places (cities, areas, districts), not shops or streets. */
 const PLACE_KEYS = new Set(['place', 'boundary']);
 
@@ -51,6 +131,10 @@ export interface DiscoverInput {
   expand?: boolean;
   /** Areas or pincodes to sweep one after another; the query then needs no place. */
   areas?: string[];
+  /** ISO country code for geocoding, phone numbers and source filters. Default IN. */
+  country?: string;
+  /** Picked regions (from regions()) to search, each with its own centre and radius. */
+  places?: Array<{ name: string; lat: number; lng: number; radiusKm: number }>;
 }
 
 /** Live state of a background search, polled by the dashboard. */
@@ -165,10 +249,17 @@ interface Place {
   lat: number;
   lng: number;
   label: string;
+  /** ISO 3166-1 alpha-2, e.g. IN, US. */
+  country: string;
+  /** Set for picked regions: searches this far instead of the form's radius. */
+  radiusKm?: number;
 }
 
-export function inIndia(lat: number, lng: number): boolean {
-  return lng >= INDIA_BBOX[0] && lng <= INDIA_BBOX[2] && lat >= INDIA_BBOX[1] && lat <= INDIA_BBOX[3];
+interface Bounds {
+  minlat: number;
+  minlon: number;
+  maxlat: number;
+  maxlon: number;
 }
 
 interface OverpassElement {
@@ -177,7 +268,28 @@ interface OverpassElement {
   lat?: number;
   lon?: number;
   center?: { lat: number; lon: number };
+  bounds?: Bounds;
   tags?: Record<string, string>;
+}
+
+/** A boundary relation as a Region: centre of its box, radius half the box diagonal. */
+export function regionOf(el: OverpassElement): Region | null {
+  const b = el.bounds;
+  const name = el.tags?.['name:en'] || el.tags?.name;
+  if (!b || !name) return null;
+  const lat = (b.minlat + b.maxlat) / 2;
+  const lng = (b.minlon + b.maxlon) / 2;
+  const kmPerLng = 111 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
+  const radiusKm = Math.hypot((b.maxlat - b.minlat) * 111, (b.maxlon - b.minlon) * kmPerLng) / 2;
+  return { id: `r${el.id}`, name, level: Number(el.tags?.admin_level) || 0, lat, lng, radiusKm };
+}
+
+/** Share of `inner`'s box that lies inside `outer`'s box (0..1). */
+export function boxOverlap(inner: Bounds, outer: Bounds): number {
+  const w = Math.max(0, Math.min(inner.maxlon, outer.maxlon) - Math.max(inner.minlon, outer.minlon));
+  const h = Math.max(0, Math.min(inner.maxlat, outer.maxlat) - Math.max(inner.minlat, outer.minlat));
+  const area = (inner.maxlon - inner.minlon) * (inner.maxlat - inner.minlat);
+  return area > 0 ? (w * h) / area : 0;
 }
 
 interface PhotonFeature {
@@ -289,21 +401,27 @@ export class SalesDiscoveryService {
    * every area x every query word x every grid cell. `job`, when given, gets live progress and can stop it.
    */
   async discover(businessId: string, input: DiscoverInput, job?: DiscoverJob): Promise<DiscoverResult> {
+    const country = (input.country || 'IN').toUpperCase();
     const areas = [...new Set((input.areas ?? []).map(a => a.trim()).filter(Boolean))];
     const skippedAreas: string[] = [];
     let what = input.query.trim();
     const places: Place[] = [];
-    if (areas.length) {
+    if (input.places?.length) {
+      for (const p of input.places)
+        places.push({ lat: p.lat, lng: p.lng, label: p.name, country, radiusKm: p.radiusKm });
+    } else if (areas.length) {
       for (const area of areas) {
         try {
-          places.push(await this.geocode(area));
+          places.push(await this.geocode(area, country));
         } catch {
           skippedAreas.push(area);
         }
       }
-      if (!places.length) throw new BadRequestException(`None of the areas were found in India: ${areas.join(', ')}`);
+      if (!places.length) {
+        throw new BadRequestException(`None of the areas were found in ${country}: ${areas.join(', ')}`);
+      }
     } else {
-      const split = await this.splitQuery(input.query, input.location);
+      const split = await this.splitQuery(input.query, country, input.location);
       what = split.what;
       places.push(split.place);
     }
@@ -339,10 +457,11 @@ export class SalesDiscoveryService {
         const words = source === 'osm' ? [what] : queries;
         for (const [pi, place] of places.entries()) {
           // Web search has no map area: one search per area and word is all it can do.
+          const r = place.radiusKm ?? radiusKm;
           const cells =
             input.grid && source !== 'web'
-              ? gridCells(place.lat, place.lng, radiusKm, input.cellKm ?? 5)
-              : [{ lat: place.lat, lng: place.lng, radiusKm }];
+              ? gridCells(place.lat, place.lng, r, input.cellKm ?? 5)
+              : [{ lat: place.lat, lng: place.lng, radiusKm: r }];
           for (const [wi, word] of words.entries()) {
             for (const [ci, cell] of cells.entries()) {
               if (added >= limit || job?.stop) break;
@@ -353,7 +472,8 @@ export class SalesDiscoveryService {
               }
               const at = { ...place, lat: cell.lat, lng: cell.lng };
               const listings = await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit);
-              const n = await this.store(businessId, listings, industry, place, input.countryCode ?? '', seen);
+              const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');
+              const n = await this.store(businessId, listings, industry, place, dial, seen);
               run.found += listings.length;
               run.added += n;
               added += n;
@@ -474,22 +594,17 @@ export class SalesDiscoveryService {
   ): Promise<Listing[]> {
     const query = buildOverpassQuery(business, place.lat, place.lng, Math.round(radiusKm * 1000), limit);
     const elements = await this.overpass(query);
-    return elements
-      .filter(el => {
-        const at = el.center ?? { lat: el.lat, lon: el.lon };
-        return at.lat === undefined || at.lon === undefined || inIndia(at.lat, at.lon);
-      })
-      .map(el => {
-        const t = el.tags ?? {};
-        return {
-          externalId: `osm:${el.type}/${el.id}`,
-          name: t.name ?? '',
-          website: t.website || t['contact:website'] || '',
-          phone: t['contact:whatsapp'] || t.phone || t['contact:phone'] || '',
-          street: t['addr:street'] ?? '',
-          city: t['addr:city'] ?? '',
-        };
-      });
+    return elements.map(el => {
+      const t = el.tags ?? {};
+      return {
+        externalId: `osm:${el.type}/${el.id}`,
+        name: t.name ?? '',
+        website: t.website || t['contact:website'] || '',
+        phone: t['contact:whatsapp'] || t.phone || t['contact:phone'] || '',
+        street: t['addr:street'] ?? '',
+        city: t['addr:city'] ?? '',
+      };
+    });
   }
 
   /**
@@ -520,7 +635,7 @@ export class SalesDiscoveryService {
           },
           body: JSON.stringify({
             textQuery: what,
-            regionCode: 'IN',
+            regionCode: place.country,
             pageSize: 20,
             pageToken,
             locationRestriction: { rectangle: rect },
@@ -635,7 +750,7 @@ export class SalesDiscoveryService {
         radius: String(Math.round(radiusKm * 1000)),
         limit: '100',
         ofs: String(ofs),
-        countrySet: 'IN',
+        countrySet: place.country,
         idxSet: 'POI',
         language: 'en-GB',
       });
@@ -746,7 +861,7 @@ export class SalesDiscoveryService {
       const params = new URLSearchParams({
         engine: 'google',
         q: `"${what}" "${city}" contact`,
-        gl: 'in',
+        gl: place.country.toLowerCase(),
         hl: 'en',
         start: String(start),
         api_key: key,
@@ -786,7 +901,7 @@ export class SalesDiscoveryService {
         q: what,
         ll: `@${place.lat},${place.lng},${zoomFor(radiusKm)}z`,
         hl: 'en',
-        gl: 'in',
+        gl: place.country.toLowerCase(),
         start: String(start),
         api_key: key,
       });
@@ -824,7 +939,7 @@ export class SalesDiscoveryService {
       limit: String(limit),
       async: 'false',
       language: 'en',
-      region: 'IN',
+      region: place.country,
     });
     const body = await this.getJson<{ data?: Array<Array<Record<string, string | undefined>>> }>(
       'Outscraper',
@@ -899,63 +1014,137 @@ export class SalesDiscoveryService {
     return body as T;
   }
 
+  private readonly regionCache = new Map<string, Region[]>();
+
   /**
-   * Separates the business from the place. "X in/near/at Y" and "X, Y" split there; otherwise the
-   * longest tail of the query (up to 3 words) that is a real place in India is the place.
+   * The areas one level below `parent` (an `r<id>` from an earlier call), or a country's states when no
+   * parent is given. Below the smallest boundary come its cities, towns, suburbs and villages.
    */
-  private async splitQuery(query: string, location?: string): Promise<{ what: string; place: Place }> {
-    const explicit = explicitSplit(query);
-    if (explicit) return { what: explicit.what, place: await this.geocode(explicit.where) };
-    const tokens = tokenize(query);
-    for (let n = Math.min(3, tokens.length - 1); n >= 1; n--) {
-      const place = await this.findPlace(tokens.slice(-n).join(' '));
-      if (place) return { what: tokens.slice(0, -n).join(' '), place };
+  async regions(country: string, parent?: string): Promise<Region[]> {
+    const cc = country.toUpperCase();
+    const key = `${cc}:${parent ?? ''}`;
+    const cached = this.regionCache.get(key);
+    if (cached) return cached;
+    let found: Region[];
+    if (!parent) {
+      // States/provinces carry an ISO 3166-2 code like IN-GJ; a tag search is much faster than an area query.
+      const els = await this.overpass(
+        `[out:json][timeout:90];rel["boundary"="administrative"]["admin_level"~"^[345]$"]["ISO3166-2"~"^${cc}-"];out tags bb;`,
+      );
+      found = this.topLevel(els.map(regionOf).filter((r): r is Region => !!r));
+    } else {
+      found = await this.childRegions(Number(parent.slice(1)));
     }
-    if (await this.findPlace(query)) {
-      throw new BadRequestException(`Add what kind of business to find, e.g. "insurance agent ${query.trim()}"`);
-    }
-    if (location?.trim()) return { what: query, place: await this.geocode(location) };
-    throw new BadRequestException(`Add a city or area in India, e.g. "${query} ahmedabad"`);
+    found.sort((a, b) => a.name.localeCompare(b.name));
+    this.regionCache.set(key, found);
+    return found;
   }
 
-  private async geocode(text: string): Promise<Place> {
+  /** Keeps only the highest admin level present (states, not their districts that also carry codes). */
+  private topLevel(regions: Region[]): Region[] {
+    const level = Math.min(...regions.map(r => r.level));
+    return regions.filter(r => r.level === level);
+  }
+
+  private async childRegions(id: number): Promise<Region[]> {
+    const [parent] = await this.overpass(`[out:json][timeout:60];rel(${id});out tags bb;`);
+    if (!parent?.bounds) return [];
+    const parentLevel = Number(parent.tags?.admin_level) || 2;
+    // The parent's own list of sub-areas, when mappers filled it in.
+    const subs = await this.overpass(
+      `[out:json][timeout:60];rel(${id});rel(r:"subarea")["boundary"="administrative"];out tags bb;`,
+    ).catch(() => [] as OverpassElement[]); // the area query below covers it
+    let children = subs.map(regionOf).filter((r): r is Region => !!r && r.level > parentLevel);
+    if (!children.length) {
+      const levels = [1, 2, 3, 4].map(n => parentLevel + n).filter(l => l <= 10);
+      const els = levels.length
+        ? await this.overpass(
+            `[out:json][timeout:90];rel(${id});map_to_area->.a;` +
+              `rel(area.a)["boundary"="administrative"]["admin_level"~"^(${levels.join('|')})$"];out tags bb;`,
+          )
+        : [];
+      // An area query also returns neighbours that share a border; keep areas mostly inside the parent.
+      children = els
+        .filter(el => el.id !== id && el.bounds && boxOverlap(el.bounds, parent.bounds!) >= 0.6)
+        .map(regionOf)
+        .filter((r): r is Region => !!r);
+    }
+    if (children.length) return this.topLevel(children);
+    // Smallest boundary reached: list the places inside it.
+    const nodes = await this.overpass(
+      `[out:json][timeout:90];rel(${id});map_to_area->.a;` +
+        `node(area.a)["place"~"^(city|town|suburb|quarter|neighbourhood|village)$"]["name"];out tags;`,
+    );
+    return nodes
+      .filter(n => n.lat !== undefined && n.lon !== undefined)
+      .map(n => ({
+        id: `n${n.id}`,
+        name: n.tags?.['name:en'] || n.tags?.name || '',
+        level: 99,
+        lat: n.lat!,
+        lng: n.lon!,
+        radiusKm: PLACE_RADIUS_KM[n.tags?.place ?? ''] ?? 2,
+      }));
+  }
+
+  /**
+   * Separates the business from the place. "X in/near/at Y" and "X, Y" split there; otherwise the
+   * longest tail of the query (up to 3 words) that is a real place in the country is the place.
+   */
+  private async splitQuery(query: string, country: string, location?: string): Promise<{ what: string; place: Place }> {
+    const explicit = explicitSplit(query);
+    if (explicit) return { what: explicit.what, place: await this.geocode(explicit.where, country) };
+    const tokens = tokenize(query);
+    for (let n = Math.min(3, tokens.length - 1); n >= 1; n--) {
+      const place = await this.findPlace(tokens.slice(-n).join(' '), country);
+      if (place) return { what: tokens.slice(0, -n).join(' '), place };
+    }
+    if (await this.findPlace(query, country)) {
+      throw new BadRequestException(`Add what kind of business to find, e.g. "insurance agent ${query.trim()}"`);
+    }
+    if (location?.trim()) return { what: query, place: await this.geocode(location, country) };
+    throw new BadRequestException(`Add a city or area (or pick a location), e.g. "${query} ahmedabad"`);
+  }
+
+  private async geocode(text: string, country: string): Promise<Place> {
     const coords = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
     if (coords) {
       const [lat, lng] = [Number(coords[1]), Number(coords[2])];
-      if (!inIndia(lat, lng)) throw new BadRequestException('Those coordinates are outside India');
-      return { lat, lng, label: `${lat}, ${lng}` };
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new BadRequestException('Those are not valid coordinates');
+      return { lat, lng, label: `${lat}, ${lng}`, country };
     }
-    const place = await this.findPlace(text);
-    if (!place) throw new BadRequestException(`Could not find "${text}" in India`);
+    const place = await this.findPlace(text, country);
+    if (!place) throw new BadRequestException(`Could not find "${text}" in ${country}`);
     return place;
   }
 
   /**
-   * A city/area/district in India matching `text`, typo-tolerant (Photon), with Nominatim as backup.
+   * A city/area/district in the country matching `text`, typo-tolerant (Photon), with Nominatim as backup.
    * Every typed word must resemble the place's name, city, district or state, so "agent ahmedabad"
    * is not mistaken for a shop called "Agent".
    */
-  private async findPlace(text: string): Promise<Place | null> {
+  private async findPlace(text: string, country: string): Promise<Place | null> {
     const key = text.trim().toLowerCase();
     if (!key) return null;
-    const cached = this.geoCache.get(key);
+    const cacheKey = `${country}:${key}`;
+    const cached = this.geoCache.get(cacheKey);
     if (cached) return cached;
     const typed = tokenize(key);
     const resembles = (known: string[]) => typed.every(t => known.some(k => closeEnough(t, k)));
     let place: Place | null = null;
     try {
-      const url = `https://photon.komoot.io/api/?limit=8&lang=en&bbox=${INDIA_BBOX.join(',')}&q=${encodeURIComponent(key)}`;
+      const url = `https://photon.komoot.io/api/?limit=15&lang=en&q=${encodeURIComponent(key)}`;
       const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) });
       const body = res.ok ? ((await res.json()) as { features?: PhotonFeature[] }) : {};
       const hit = (body.features ?? []).find(f => {
         const p = f.properties;
-        if (p.countrycode !== 'IN' || !PLACE_KEYS.has(p.osm_key)) return false;
+        if (p.countrycode?.toUpperCase() !== country || !PLACE_KEYS.has(p.osm_key)) return false;
         return resembles(tokenize([p.name, p.city, p.district, p.county, p.state].filter(Boolean).join(' ')));
       });
       if (hit) {
         const p = hit.properties;
         const label = [...new Set([p.name, p.city, p.state].filter(Boolean))].join(', ');
-        place = { lng: hit.geometry.coordinates[0], lat: hit.geometry.coordinates[1], label };
+        place = { lng: hit.geometry.coordinates[0], lat: hit.geometry.coordinates[1], label, country };
       }
     } catch (err) {
       this.logger.debug(`Photon lookup failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -963,20 +1152,20 @@ export class SalesDiscoveryService {
     if (!place) {
       try {
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(key)}`,
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=${country.toLowerCase()}&q=${encodeURIComponent(key)}`,
           { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) },
         );
         const rows = res.ok ? ((await res.json()) as Array<{ lat: string; lon: string; display_name: string }>) : [];
         const row = rows[0];
         if (row && resembles(tokenize(row.display_name))) {
           const label = row.display_name.split(',').slice(0, 2).join(',');
-          place = { lat: Number(row.lat), lng: Number(row.lon), label };
+          place = { lat: Number(row.lat), lng: Number(row.lon), label, country };
         }
       } catch (err) {
         this.logger.debug(`Nominatim lookup failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    if (place) this.geoCache.set(key, place);
+    if (place) this.geoCache.set(cacheKey, place);
     return place;
   }
 

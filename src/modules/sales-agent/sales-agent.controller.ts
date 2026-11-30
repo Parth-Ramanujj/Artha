@@ -21,6 +21,7 @@ import {
   AddProspectsDto,
   ConversationStatusDto,
   DiscoverDto,
+  RegionsQueryDto,
   EditOutboxDto,
   UpdateSalesAgentConfigDto,
 } from './dto/sales-agent.dto';
@@ -84,6 +85,13 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Start finding businesses (runs in the background) and add the new ones as companies' })
   async discover(@CurrentApiKey() apiKey: ApiKey, @Body() dto: DiscoverDto) {
     return this.agent.discover(await this.businessId(apiKey), dto);
+  }
+
+  @Get('regions')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: "A country's states, or the districts/talukas/places inside a region" })
+  regions(@Query() q: RegionsQueryDto) {
+    return this.agent.regions(q.country, q.parent);
   }
 
   @Get('discover/status')

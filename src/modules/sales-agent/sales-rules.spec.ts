@@ -10,7 +10,7 @@ import {
   preSendProblems,
   stripQuotedReply,
 } from './sales-rules';
-import { inIndia, readSignals } from './discovery.service';
+import { boxOverlap, readSignals, regionOf } from './discovery.service';
 import { buildOverpassQuery, explicitSplit, parseBusiness } from './search-query';
 
 describe('sales rules', () => {
@@ -105,9 +105,13 @@ describe('discovery helpers', () => {
     expect(unknown).toContain('nwr["name"~"(^|[^a-z])(ceramic|showroom)([^a-z]|$)",i]');
   });
 
-  it('keeps the search inside India', () => {
-    expect(inIndia(23.02, 72.57)).toBe(true); // Ahmedabad
-    expect(inIndia(40.71, -74.0)).toBe(false); // New York
+  it('turns a boundary into a centre and radius, and spots neighbours', () => {
+    const gujarat = { minlat: 20, minlon: 68, maxlat: 24.7, maxlon: 74.5 };
+    const r = regionOf({ type: 'relation', id: 7, bounds: gujarat, tags: { name: 'Gujarat', admin_level: '4' } });
+    expect(r).toMatchObject({ id: 'r7', name: 'Gujarat', level: 4, lat: 22.35, lng: 71.25 });
+    expect(r!.radiusKm).toBeGreaterThan(400);
+    expect(boxOverlap({ minlat: 22, minlon: 72, maxlat: 23, maxlon: 73 }, gujarat)).toBe(1); // a district inside
+    expect(boxOverlap({ minlat: 24, minlon: 74, maxlat: 26, maxlon: 76 }, gujarat)).toBeLessThan(0.2); // a neighbour
   });
 
   it('reads free signals and on-domain contacts from a homepage', () => {

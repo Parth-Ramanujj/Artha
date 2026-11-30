@@ -443,6 +443,10 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  regions(country: string, parent?: string) {
+    return this.discovery.regions(country, parent);
+  }
+
   discoverStatus(businessId: string) {
     return this.discovery.jobStatus(businessId);
   }
