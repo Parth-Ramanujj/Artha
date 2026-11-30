@@ -169,7 +169,20 @@ export class MessageCostsService {
     const sessionIds = await this.sessionIdsFor(scope);
     const since = new Date(Date.now() - days * DAY);
     const rows = sessionIds.length
-      ? await this.charges.find({ where: { sessionId: In(sessionIds), createdAt: MoreThanOrEqual(since) } })
+      ? await this.charges.find({
+          where: { sessionId: In(sessionIds), createdAt: MoreThanOrEqual(since) },
+          // Only the columns totalled below: one row per message, so full entities cost real RAM.
+          select: {
+            id: true,
+            category: true,
+            estimatedInr: true,
+            billable: true,
+            createdAt: true,
+            campaignId: true,
+            chatId: true,
+            status: true,
+          },
+        })
       : [];
 
     const byCategory: Record<string, { messages: number; paid: number; free: number; inr: number }> = {};

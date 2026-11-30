@@ -584,7 +584,7 @@ function doPost(e) {
               <pre
                 style={{
                   background: 'var(--bg-tertiary, #0f172a)',
-                  color: '#f8fafc',
+                  color: 'var(--text-primary)',
                   padding: 14,
                   borderRadius: 8,
                   fontSize: 12,
@@ -1031,7 +1031,7 @@ function doPost(e) {
               <pre
                 style={{
                   background: 'var(--bg-tertiary, #0f172a)',
-                  color: '#f8fafc',
+                  color: 'var(--text-primary)',
                   padding: 14,
                   borderRadius: 8,
                   fontSize: 12,

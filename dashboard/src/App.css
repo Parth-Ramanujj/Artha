@@ -31,6 +31,25 @@
   --primary-gradient: linear-gradient(135deg, #2fe07a 0%, #18b85a 100%);
   --ring: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Aliases pages already reference — they were undefined, so backgrounds went transparent and
+     colours fell back to light-only hex values in dark mode. Same element as the theme tokens,
+     so they follow light/dark automatically. */
+  --bg-primary: var(--bg-white);
+  --color-bg-primary: var(--bg-white);
+  --bg-selected: var(--primary-soft);
+  --surface-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --text-tertiary: var(--text-muted);
+  --color-muted: var(--text-muted);
+  --color-surface-muted: var(--bg-tertiary);
+  --border-color: var(--border);
+  --accent-color: var(--primary);
+  --danger: var(--error);
+  --color-danger: var(--error);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --success-bg: color-mix(in srgb, var(--success) 14%, transparent);
+  --warning-bg: color-mix(in srgb, var(--warning) 14%, transparent);
 }
 
 /* Dark Mode */

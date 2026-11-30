@@ -89,7 +89,7 @@ const TYPE_CONFIG: Record<
     label: 'System Notification',
     icon: '🔔',
     bg: 'rgba(107, 114, 128, 0.12)',
-    color: '#4b5563',
+    color: 'var(--text-secondary)',
   },
 };
 
@@ -274,7 +274,7 @@ export function Notifications() {
               label: item.type,
               icon: '🔔',
               bg: 'rgba(107, 114, 128, 0.12)',
-              color: '#4b5563',
+              color: 'var(--text-secondary)',
             };
             // /sync only exists for admins; for others the link would silently land on the dashboard.
             const cfg = base.route === '/sync' && !isAdmin ? { ...base, route: undefined } : base;

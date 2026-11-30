@@ -85,7 +85,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       void this.checkScheduledJobs().catch(err =>
         this.logger.error('Error during scheduled jobs check', err instanceof Error ? err.message : String(err)),
       );
-    }, 20_000);
+    }, 60_000); // 60s like the other schedulers: fewer idle DB hits on a small host
   }
 
   onModuleDestroy(): void {
@@ -737,15 +737,24 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     const campaign = await this.campaignRepo.findOne({ where: { id: campaignId, businessId } });
     if (!campaign) throw new NotFoundException('Campaign not found');
 
-    const recipients = await this.recipientRepo.find({ where: { campaignId } });
+    // Count in SQL: large campaigns have thousands of recipients, no need to load them.
+    const counts = await this.recipientRepo
+      .createQueryBuilder('r')
+      .select('r.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .where('r.campaignId = :campaignId', { campaignId })
+      .groupBy('r.status')
+      .getRawMany<{ status: string; count: string | number }>();
     const statusBreakdown: Record<string, number> = {};
-    for (const r of recipients) {
-      statusBreakdown[r.status] = (statusBreakdown[r.status] || 0) + 1;
+    let totalRecipients = 0;
+    for (const { status, count } of counts) {
+      statusBreakdown[status] = Number(count);
+      totalRecipients += Number(count);
     }
 
     return {
       campaign: { id: campaign.id, name: campaign.name, status: campaign.status },
-      totalRecipients: recipients.length,
+      totalRecipients,
       statusBreakdown,
       sentCount: campaign.sentCount ?? 0,
       deliveredCount: campaign.deliveredCount ?? 0,

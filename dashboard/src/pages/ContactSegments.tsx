@@ -576,7 +576,7 @@ export function ContactSegments() {
               <pre
                 style={{
                   background: 'var(--bg-tertiary, #0f172a)',
-                  color: '#f8fafc',
+                  color: 'var(--text-primary)',
                   padding: 12,
                   borderRadius: 8,
                   fontSize: 12,
