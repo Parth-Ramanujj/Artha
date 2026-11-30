@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { DISCOVER_CHOICES, type DiscoverChoice } from '../discovery.service';
 import {
   ArrayMaxSize,
   IsArray,
@@ -43,7 +44,15 @@ export class DiscoverDto {
   @IsString()
   @MaxLength(200)
   location?: string;
-  @ApiPropertyOptional({ default: 10 }) @IsOptional() @IsInt() @Min(1) @Max(50) radiusKm?: number;
+  @ApiPropertyOptional({ default: 10, description: 'Any size; big ones are slower' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  radiusKm?: number;
+  @ApiPropertyOptional({ enum: DISCOVER_CHOICES, default: 'osm', description: "'all' tries every source in turn" })
+  @IsOptional()
+  @IsIn(DISCOVER_CHOICES)
+  source?: DiscoverChoice;
   @ApiPropertyOptional({ default: 100 }) @IsOptional() @IsInt() @Min(1) @Max(300) limit?: number;
 }
 

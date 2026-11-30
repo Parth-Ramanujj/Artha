@@ -26,6 +26,7 @@ import type {
 } from '../types/whatsappForm';
 import type {
   DiscoverResult,
+  DiscoverSource,
   NewProspect,
   SalesActivity,
   SalesAgentConfig,
@@ -3386,7 +3387,13 @@ export const salesAgentApi = {
     request<SalesAgentConfig>('/sales-agent/config', { method: 'PUT', body: JSON.stringify(input) }),
   run: () => request<Record<string, unknown>>('/sales-agent/run', { method: 'POST' }),
   companies: () => request<SalesCompany[]>('/sales-agent/companies'),
-  discover: (input: { query: string; location?: string; radiusKm?: number; limit?: number }) =>
+  discover: (input: {
+    query: string;
+    location?: string;
+    radiusKm?: number;
+    limit?: number;
+    source?: DiscoverSource;
+  }) =>
     request<DiscoverResult>('/sales-agent/discover', { method: 'POST', body: JSON.stringify(input) }),
   prospects: (status?: string) => request<SalesProspect[]>(`/sales-agent/prospects${statusQuery(status)}`),
   addProspects: (prospects: NewProspect[]) =>

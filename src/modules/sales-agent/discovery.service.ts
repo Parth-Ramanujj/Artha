@@ -39,15 +39,73 @@ export interface DiscoverInput {
   location?: string;
   radiusKm?: number;
   limit?: number;
+  /** Where to look; 'all' tries every source in order and skips one that fails or is out of quota. */
+  source?: DiscoverChoice;
   /** Prepended to local phone numbers in listings. */
   countryCode?: string;
+}
+
+/**
+ * Biggest free allowance first: 'all' walks this order. google/serpapi/apify/outscraper all read
+ * Google Maps and share Google place ids; the rest have their own map data.
+ */
+export const DISCOVER_SOURCES = [
+  'osm',
+  'tomtom',
+  'here',
+  'google',
+  'foursquare',
+  'serpapi',
+  'apify',
+  'outscraper',
+] as const;
+export type DiscoverSource = (typeof DISCOVER_SOURCES)[number];
+export const DISCOVER_CHOICES = [...DISCOVER_SOURCES, 'all'] as const;
+export type DiscoverChoice = (typeof DISCOVER_CHOICES)[number];
+
+export interface SourceRun {
+  source: DiscoverSource;
+  found: number;
+  added: number;
+  error?: string;
+}
+
+/** One business from any source, before it is stored. */
+interface Listing {
+  externalId: string;
+  name: string;
+  website: string;
+  phone: string;
+  street: string;
+  city: string;
+}
+
+interface GooglePlace {
+  id: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  internationalPhoneNumber?: string;
+  nationalPhoneNumber?: string;
+  websiteUri?: string;
 }
 
 export interface DiscoverResult {
   found: number;
   added: number;
   /** How the query was read, shown back so a wrong guess is obvious. */
-  understood: { business: string; nameWords: string[]; place: string; radiusKm: number };
+  understood: { business: string; nameWords: string[]; place: string; radiusKm: number; source: DiscoverChoice };
+  /** One row per source tried. */
+  sources: SourceRun[];
+}
+
+/** Map zoom that roughly shows `radiusKm` around a point (for SerpApi's `ll`). */
+export function zoomFor(radiusKm: number): number {
+  return Math.min(Math.max(Math.round(14 - Math.log2(radiusKm / 2)), 3), 21);
+}
+
+/** Same business across sources: "Shree Ganesh Traders." == "shree ganesh traders". */
+export function nameKey(name: string): string {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 interface Place {
@@ -140,7 +198,7 @@ export class SalesDiscoveryService {
     @InjectRepository(SalesActivity, 'data') private readonly activity: Repository<SalesActivity>,
   ) {}
 
-  /** Finds businesses in India on OpenStreetMap (free, no key) from a free-text query and stores the new ones. */
+  /** Finds businesses in India from the chosen source (or all of them in turn) and stores only the new ones. */
   async discover(businessId: string, input: DiscoverInput): Promise<DiscoverResult> {
     const { what, place } = await this.splitQuery(input.query, input.location);
     const business = parseBusiness(what);
@@ -149,48 +207,121 @@ export class SalesDiscoveryService {
         `Say what kind of business to find, e.g. "insurance agent ${place.label.split(',')[0]}"`,
       );
     }
-    const radiusKm = Math.min(Math.max(input.radiusKm ?? 10, 1), 50);
+    // No upper cap: a big radius is just slower (and OpenStreetMap may time out).
+    const radiusKm = Math.max(input.radiusKm ?? 10, 1);
     const limit = Math.min(Math.max(input.limit ?? 100, 1), 300);
-    const query = buildOverpassQuery(business, place.lat, place.lng, Math.round(radiusKm * 1000), limit);
-    const elements = (await this.overpass(query)).filter(el => {
-      const at = el.center ?? { lat: el.lat, lon: el.lon };
-      return at.lat === undefined || at.lon === undefined || inIndia(at.lat, at.lon);
-    });
-    const industry = business.category?.label ?? business.nameWords.join(' ');
-    const understood = { business: industry, nameWords: business.nameWords, place: place.label, radiusKm };
+    const choice = input.source ?? 'osm';
+    const industry = (business.category?.label ?? business.nameWords.join(' ')).slice(0, 100);
+    const understood = {
+      business: industry,
+      nameWords: business.nameWords,
+      place: place.label,
+      radiusKm,
+      source: choice,
+    };
+    const seen = await this.seenKeys(businessId);
 
+    const sources: SourceRun[] = [];
     let added = 0;
-    for (const el of elements) {
-      const t = el.tags ?? {};
-      if (!t.name) continue;
-      const externalId = `osm:${el.type}/${el.id}`;
-      const website = t.website || t['contact:website'] || '';
-      const domain = website ? domainOf(website) : '';
-      const exists = await this.companies.findOne({
-        where: domain
-          ? [
-              { businessId, externalId },
-              { businessId, domain },
-            ]
-          : { businessId, externalId },
-      });
-      if (exists) continue;
+    for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
+      if (added >= limit) break; // 'all' stops once enough new businesses are in
+      try {
+        const listings = await this.fetchListings(source, what, business, place, radiusKm, limit);
+        const n = await this.store(businessId, listings, industry, place, input.countryCode ?? '', seen);
+        sources.push({ source, found: listings.length, added: n });
+        added += n;
+      } catch (err) {
+        if (choice !== 'all') throw err;
+        // Out of quota, no key or down: note it and move on to the next source.
+        sources.push({ source, found: 0, added: 0, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (sources.every(r => r.error)) {
+      throw new BadRequestException(`Every source failed. ${sources.map(r => `${r.source}: ${r.error}`).join(' | ')}`);
+    }
+    const found = sources.reduce((n, r) => n + r.found, 0);
+    await this.log(businessId, 'discover', { query: input.query, ...understood, sources, found, added });
+    return { found, added, understood, sources };
+  }
+
+  /** Everything already stored that a new listing could repeat: ids, websites, phones, names. */
+  private async seenKeys(businessId: string): Promise<Set<string>> {
+    const rows = await this.companies.find({
+      where: { businessId },
+      select: { externalId: true, domain: true, phone: true, name: true, industry: true },
+    });
+    const seen = new Set<string>();
+    for (const r of rows) for (const k of this.keysOf(r)) seen.add(k);
+    return seen;
+  }
+
+  private keysOf(c: Pick<SalesCompany, 'externalId' | 'domain' | 'phone' | 'name' | 'industry'>): string[] {
+    return [
+      c.externalId && `id:${c.externalId}`,
+      c.domain && `domain:${c.domain}`,
+      c.phone && `phone:${c.phone}`,
+      // Same name in the same line of business: catches OSM vs Google copies with no phone or site.
+      c.name && `name:${c.industry.toLowerCase()}:${nameKey(c.name)}`,
+    ].filter((k): k is string => !!k);
+  }
+
+  private fetchListings(
+    source: DiscoverSource,
+    what: string,
+    business: ReturnType<typeof parseBusiness>,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+  ): Promise<Listing[]> {
+    switch (source) {
+      case 'osm':
+        return this.fromOsm(business, place, radiusKm, limit);
+      case 'tomtom':
+        return this.fromTomTom(what, place, radiusKm, limit);
+      case 'here':
+        return this.fromHere(what, place, radiusKm, limit);
+      case 'foursquare':
+        return this.fromFoursquare(what, place, radiusKm, limit);
+      case 'google':
+        return this.fromGoogle(what, place, radiusKm, limit);
+      case 'serpapi':
+        return this.fromSerpApi(what, place, radiusKm, limit);
+      case 'outscraper':
+        return this.fromOutscraper(what, place, limit);
+      case 'apify':
+        return this.fromApify(what, place, radiusKm, limit);
+    }
+  }
+
+  /** Saves listings not seen before (by id, website, phone or name); returns how many were new. */
+  private async store(
+    businessId: string,
+    listings: Listing[],
+    industry: string,
+    place: Place,
+    countryCode: string,
+    seen: Set<string>,
+  ): Promise<number> {
+    let added = 0;
+    for (const l of listings) {
+      if (!l.name || !l.externalId) continue;
+      const website = l.website.slice(0, 300);
+      const draft = {
+        businessId,
+        name: l.name.slice(0, 200),
+        website,
+        domain: website ? domainOf(website) : '',
+        phone: normalizePhone(l.phone, countryCode).slice(0, 20),
+        industry,
+        location: [l.street, l.city || place.label.split(',')[0]].filter(Boolean).join(', ').slice(0, 200),
+        externalId: l.externalId.slice(0, 100),
+      };
+      const keys = this.keysOf(draft);
+      if (keys.some(k => seen.has(k))) continue;
+      keys.forEach(k => seen.add(k));
       const company = await this.companies.save(
         this.companies.create({
-          businessId,
-          name: t.name.slice(0, 200),
-          website: website.slice(0, 300),
-          domain,
-          phone: normalizePhone(
-            t['contact:whatsapp'] || t.phone || t['contact:phone'] || '',
-            input.countryCode ?? '',
-          ).slice(0, 20),
-          industry: industry.slice(0, 100),
-          location: [t['addr:street'], t['addr:city'] || place.label.split(',')[0]]
-            .filter(Boolean)
-            .join(', ')
-            .slice(0, 200),
-          externalId,
+          ...draft,
           signals: website ? [] : [{ code: 'NO_WEBSITE', detail: 'Listed with no website' }],
           profiledAt: null,
         }),
@@ -199,8 +330,84 @@ export class SalesDiscoveryService {
       // No website to read, so the listing is all there is: a phone is enough to reach them.
       if (!website) await this.ensureProspect(company, '', '');
     }
-    await this.log(businessId, 'discover', { query: input.query, ...understood, found: elements.length, added });
-    return { found: elements.length, added, understood };
+    return added;
+  }
+
+  private async fromOsm(
+    business: ReturnType<typeof parseBusiness>,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+  ): Promise<Listing[]> {
+    const query = buildOverpassQuery(business, place.lat, place.lng, Math.round(radiusKm * 1000), limit);
+    const elements = await this.overpass(query);
+    return elements
+      .filter(el => {
+        const at = el.center ?? { lat: el.lat, lon: el.lon };
+        return at.lat === undefined || at.lon === undefined || inIndia(at.lat, at.lon);
+      })
+      .map(el => {
+        const t = el.tags ?? {};
+        return {
+          externalId: `osm:${el.type}/${el.id}`,
+          name: t.name ?? '',
+          website: t.website || t['contact:website'] || '',
+          phone: t['contact:whatsapp'] || t.phone || t['contact:phone'] || '',
+          street: t['addr:street'] ?? '',
+          city: t['addr:city'] ?? '',
+        };
+      });
+  }
+
+  /**
+   * Google Maps via the official Places API (Text Search). Results are kept inside a box around the
+   * place, so any radius works. Google returns at most 60 per search (3 pages of 20).
+   */
+  private async fromGoogle(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('GOOGLE_PLACES_API_KEY', 'Google Maps');
+    const dLat = radiusKm / 111;
+    const dLng = radiusKm / (111 * Math.max(Math.cos((place.lat * Math.PI) / 180), 0.01));
+    const rect = {
+      low: { latitude: Math.max(place.lat - dLat, -90), longitude: Math.max(place.lng - dLng, -180) },
+      high: { latitude: Math.min(place.lat + dLat, 90), longitude: Math.min(place.lng + dLng, 180) },
+    };
+    const out: Listing[] = [];
+    let pageToken: string | undefined;
+    do {
+      const body = await this.getJson<{ places?: GooglePlace[]; nextPageToken?: string }>(
+        'Google Maps',
+        'https://places.googleapis.com/v1/places:searchText',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': key,
+            'X-Goog-FieldMask':
+              'places.id,places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.nationalPhoneNumber,places.websiteUri,nextPageToken',
+          },
+          body: JSON.stringify({
+            textQuery: what,
+            regionCode: 'IN',
+            pageSize: 20,
+            pageToken,
+            locationRestriction: { rectangle: rect },
+          }),
+        },
+        30_000,
+      );
+      for (const p of body.places ?? []) {
+        out.push({
+          externalId: `google:${p.id}`,
+          name: p.displayName?.text ?? '',
+          website: p.websiteUri ?? '',
+          phone: p.internationalPhoneNumber || p.nationalPhoneNumber || '',
+          street: p.formattedAddress ?? '',
+          city: '',
+        });
+      }
+      pageToken = body.nextPageToken;
+    } while (pageToken && out.length < limit);
+    return out.slice(0, limit);
   }
 
   /** Reads websites of companies not profiled yet and turns each into a reachable prospect. */
@@ -243,7 +450,7 @@ export class SalesDiscoveryService {
         phone,
         email,
         status: 'new',
-        source: 'discover:osm',
+        source: `discover:${company.externalId.split(':')[0] || 'osm'}`,
         notes: [company.industry, company.location, company.website, facts].filter(Boolean).join(' | ').slice(0, 1000),
       }),
     );
@@ -276,6 +483,245 @@ export class SalesDiscoveryService {
       this.logger.debug(`Profile fetch failed for ${target}: ${err instanceof Error ? err.message : String(err)}`);
       return '';
     }
+  }
+
+  /** TomTom Search (2,500 free requests a day); 100 per page. */
+  private async fromTomTom(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('TOMTOM_API_KEY', 'TomTom');
+    type Row = {
+      id: string;
+      poi?: { name?: string; phone?: string; url?: string };
+      address?: { freeformAddress?: string; municipality?: string };
+    };
+    const out: Listing[] = [];
+    for (let ofs = 0; out.length < limit && ofs < 1900; ofs += 100) {
+      const params = new URLSearchParams({
+        key,
+        lat: String(place.lat),
+        lon: String(place.lng),
+        radius: String(Math.round(radiusKm * 1000)),
+        limit: '100',
+        ofs: String(ofs),
+        countrySet: 'IN',
+        idxSet: 'POI',
+        language: 'en-GB',
+      });
+      const body = await this.getJson<{ results?: Row[] }>(
+        'TomTom',
+        `https://api.tomtom.com/search/2/search/${encodeURIComponent(what)}.json?${params}`,
+        {},
+      );
+      const rows = body.results ?? [];
+      for (const r of rows) {
+        out.push({
+          externalId: `tomtom:${r.id}`,
+          name: r.poi?.name ?? '',
+          website: r.poi?.url ?? '',
+          phone: r.poi?.phone ?? '',
+          street: r.address?.freeformAddress ?? '',
+          city: r.address?.municipality ?? '',
+        });
+      }
+      if (rows.length < 100) break;
+    }
+    return out.slice(0, limit);
+  }
+
+  /** HERE Discover (free monthly allowance); one call, up to 100 results inside the circle. */
+  private async fromHere(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('HERE_API_KEY', 'HERE');
+    type Row = {
+      id: string;
+      title?: string;
+      address?: { label?: string; city?: string };
+      contacts?: Array<{
+        phone?: Array<{ value?: string }>;
+        mobile?: Array<{ value?: string }>;
+        www?: Array<{ value?: string }>;
+      }>;
+    };
+    const params = new URLSearchParams({
+      q: what,
+      in: `circle:${place.lat},${place.lng};r=${Math.round(radiusKm * 1000)}`,
+      limit: String(Math.min(limit, 100)),
+      lang: 'en',
+      apiKey: key,
+    });
+    const body = await this.getJson<{ items?: Row[] }>(
+      'HERE',
+      `https://discover.search.hereapi.com/v1/discover?${params}`,
+      {},
+    );
+    return (body.items ?? []).map(r => {
+      const c = r.contacts?.[0];
+      return {
+        externalId: `here:${r.id}`,
+        name: r.title ?? '',
+        website: c?.www?.[0]?.value ?? '',
+        phone: c?.mobile?.[0]?.value ?? c?.phone?.[0]?.value ?? '',
+        street: r.address?.label ?? '',
+        city: r.address?.city ?? '',
+      };
+    });
+  }
+
+  /** Foursquare Places (free monthly calls). Foursquare caps the radius at 100 km and a page at 50. */
+  private async fromFoursquare(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('FOURSQUARE_API_KEY', 'Foursquare');
+    type Row = {
+      fsq_place_id?: string;
+      fsq_id?: string;
+      name?: string;
+      tel?: string;
+      website?: string;
+      location?: { formatted_address?: string; locality?: string };
+    };
+    const params = new URLSearchParams({
+      query: what,
+      ll: `${place.lat},${place.lng}`,
+      radius: String(Math.min(Math.round(radiusKm * 1000), 100_000)),
+      limit: String(Math.min(limit, 50)),
+      fields: 'fsq_place_id,name,tel,website,location',
+    });
+    const body = await this.getJson<{ results?: Row[] }>(
+      'Foursquare',
+      `https://places-api.foursquare.com/places/search?${params}`,
+      { headers: { Authorization: `Bearer ${key}`, 'X-Places-Api-Version': '2025-06-17', Accept: 'application/json' } },
+    );
+    return (body.results ?? [])
+      .filter(r => r.fsq_place_id || r.fsq_id)
+      .map(r => ({
+        externalId: `fsq:${r.fsq_place_id ?? r.fsq_id}`,
+        name: r.name ?? '',
+        website: r.website ?? '',
+        phone: r.tel ?? '',
+        street: r.location?.formatted_address ?? '',
+        city: r.location?.locality ?? '',
+      }));
+  }
+
+  /** Google Maps through SerpApi (100 free searches a month); up to 120 results in pages of 20. */
+  private async fromSerpApi(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('SERPAPI_API_KEY', 'SerpApi');
+    const out: Listing[] = [];
+    for (let start = 0; out.length < limit && start < 120; start += 20) {
+      const params = new URLSearchParams({
+        engine: 'google_maps',
+        type: 'search',
+        q: what,
+        ll: `@${place.lat},${place.lng},${zoomFor(radiusKm)}z`,
+        hl: 'en',
+        gl: 'in',
+        start: String(start),
+        api_key: key,
+      });
+      const body = await this.getJson<{ local_results?: Array<Record<string, string | undefined>> }>(
+        'SerpApi',
+        `https://serpapi.com/search.json?${params}`,
+        {},
+      );
+      const rows = body.local_results ?? [];
+      for (const r of rows) {
+        const id = r.place_id || r.data_id;
+        if (!id) continue;
+        out.push({
+          externalId: `google:${id}`,
+          name: r.title ?? '',
+          website: r.website ?? '',
+          phone: r.phone ?? '',
+          street: r.address ?? '',
+          city: '',
+        });
+      }
+      if (rows.length < 20) break;
+    }
+    return out.slice(0, limit);
+  }
+
+  /**
+   * Google Maps through Outscraper (free monthly records).
+   * shortcut: searches "<what>, <place>" and ignores the radius; Outscraper has no radius filter.
+   */
+  private async fromOutscraper(what: string, place: Place, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('OUTSCRAPER_API_KEY', 'Outscraper');
+    const params = new URLSearchParams({
+      query: `${what}, ${place.label}`,
+      limit: String(limit),
+      async: 'false',
+      language: 'en',
+      region: 'IN',
+    });
+    const body = await this.getJson<{ data?: Array<Array<Record<string, string | undefined>>> }>(
+      'Outscraper',
+      `https://api.app.outscraper.com/maps/search-v3?${params}`,
+      { headers: { 'X-API-KEY': key } },
+      300_000,
+    );
+    return (body.data ?? [])
+      .flat()
+      .filter(r => r.place_id)
+      .map(r => ({
+        externalId: `google:${r.place_id}`,
+        name: r.name ?? '',
+        website: r.site ?? r.website ?? '',
+        phone: r.phone ?? '',
+        street: r.full_address ?? r.address ?? '',
+        city: r.city ?? '',
+      }));
+  }
+
+  /** Google Maps through Apify's Google Maps Scraper ($5 free credit a month). */
+  private async fromApify(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const key = this.keyFor('APIFY_TOKEN', 'Apify');
+    const rows = await this.getJson<Array<Record<string, string | undefined>>>(
+      'Apify',
+      'https://api.apify.com/v2/acts/compass~crawler-google-places/run-sync-get-dataset-items?timeout=280',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          searchStringsArray: [what],
+          customGeolocation: { type: 'Point', coordinates: [place.lng, place.lat], radiusKm },
+          maxCrawledPlacesPerSearch: limit,
+          language: 'en',
+          skipClosedPlaces: true,
+        }),
+      },
+      300_000,
+    );
+    return (Array.isArray(rows) ? rows : [])
+      .filter(r => r.placeId)
+      .map(r => ({
+        externalId: `google:${r.placeId}`,
+        name: r.title ?? '',
+        website: r.website ?? '',
+        phone: r.phone ?? r.phoneUnformatted ?? '',
+        street: r.address ?? '',
+        city: r.city ?? '',
+      }));
+  }
+
+  private keyFor(env: string, label: string): string {
+    const key = process.env[env];
+    if (!key) throw new BadRequestException(`${label} is not set up: add ${env} on the server.`);
+    return key;
+  }
+
+  /** JSON from a paid API; any error (bad key, out of quota) becomes a readable message. */
+  private async getJson<T>(label: string, url: string, init: RequestInit, timeoutMs = 60_000): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      throw new BadRequestException(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const e = body?.error ?? body?.errorMessage;
+    if (!res.ok || (e && !Array.isArray(body))) {
+      const msg = typeof e === 'string' ? e : ((e as { message?: string })?.message ?? `HTTP ${res.status}`);
+      throw new BadRequestException(`${label}: ${msg}`);
+    }
+    return body as T;
   }
 
   /**

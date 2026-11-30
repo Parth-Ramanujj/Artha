@@ -115,10 +115,22 @@ export interface SalesActivity {
   createdAt: string;
 }
 
+export type DiscoverSource =
+  | 'osm'
+  | 'tomtom'
+  | 'here'
+  | 'google'
+  | 'foursquare'
+  | 'serpapi'
+  | 'apify'
+  | 'outscraper'
+  | 'all';
+
 export interface DiscoverResult {
   found: number;
   added: number;
-  understood: { business: string; nameWords: string[]; place: string; radiusKm: number };
+  understood: { business: string; nameWords: string[]; place: string; radiusKm: number; source: DiscoverSource };
+  sources: Array<{ source: DiscoverSource; found: number; added: number; error?: string }>;
 }
 
 export interface NewProspect {
