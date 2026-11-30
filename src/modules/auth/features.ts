@@ -75,6 +75,8 @@ export const CORE_CONTROLLER_PATHS = [
   'wa-business',
   'provisioning',
   'platforms',
+  // Public price list for the brochure; saving it is admin-only.
+  'ai-workforce',
 ] as const;
 
 const FEATURE_BY_PATH = new Map<string, FeatureId | 'core'>([

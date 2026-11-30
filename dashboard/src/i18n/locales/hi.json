@@ -118,8 +118,10 @@
       "support": "सपोर्ट और गुणवत्ता",
       "analytics": "एनालिटिक्स",
       "integrations": "इंटीग्रेशन",
-      "admin": "एडमिनिस्ट्रेशन"
-    }
+      "admin": "एडमिनिस्ट्रेशन",
+      "aiWorkforce": "AI एजेंट बेचें"
+    },
+    "aiWorkforce": "AI वर्कफ़ोर्स"
   },
   "chats": {
     "media": {

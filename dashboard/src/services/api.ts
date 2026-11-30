@@ -2,6 +2,7 @@
 // Centralized API client with TypeScript types
 
 import { warnIfInsecureHttpUrl } from '../utils/urlSecurity';
+import type { WorkforceCatalog } from '../components/ai-workforce/agents';
 import type { BulkReplaceResult, SplitJob, YoutubeQuota, YoutubeSettings, YoutubeStats } from '../types/youtubeStudio';
 import type {
   PublishedStudioMessage,
@@ -1141,6 +1142,13 @@ export const apiKeyApi = {
   delete: (id: string) => request<void>(`/auth/api-keys/${id}`, { method: 'DELETE' }),
   revoke: (id: string) => request<ApiKey>(`/auth/api-keys/${id}/revoke`, { method: 'POST' }),
   exportAll: () => request<AllCredentialsExport>('/auth/api-keys/export-all'),
+};
+
+/** AI Workforce price list: public read (for the brochure), super-admin save. */
+export const workforceApi = {
+  getCatalog: () => request<{ catalog: WorkforceCatalog | null }>('/ai-workforce/public/catalog'),
+  saveCatalog: (catalog: WorkforceCatalog) =>
+    request<WorkforceCatalog>('/ai-workforce/catalog', { method: 'PUT', body: JSON.stringify(catalog) }),
 };
 
 // =============================================================================

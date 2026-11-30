@@ -38,6 +38,8 @@ export const PUBLIC_PATHS = [
   '/api/assistant/{token}/voice',
   // Razorpay payment webhook: every request must carry Razorpay's HMAC signature.
   '/api/wallet/razorpay/webhook',
+  // AI Workforce brochure: agent prices and plans only (no costs, no customer data).
+  '/api/ai-workforce/public/catalog',
 ];
 
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head', 'trace', 'search'] as const;

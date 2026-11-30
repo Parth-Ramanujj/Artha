@@ -52,6 +52,7 @@ import {
   Palette,
   IndianRupee,
   Sparkles,
+  BriefcaseBusiness,
   ShoppingBag,
   ShieldAlert,
   BadgeCheck,
@@ -123,6 +124,7 @@ const allNavItems = [
   { to: '/ai-calling', icon: PhoneCall, key: 'aiCalling' as const, adminOnly: false },
   { to: '/customer-care', icon: PhoneMissed, key: 'customerCare' as const, adminOnly: false },
   { to: '/ai-agents', icon: Sparkles, key: 'aiAgents' as const, adminOnly: false },
+  { to: '/ai-workforce', icon: BriefcaseBusiness, key: 'aiWorkforce' as const, adminOnly: true },
   { to: '/commerce', icon: ShoppingBag, key: 'commerce' as const, adminOnly: false },
   { to: '/roles', icon: ShieldAlert, key: 'roles' as const, adminOnly: true },
   { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: false },
@@ -150,6 +152,7 @@ const NAV_HINTS: Record<string, string> = {
   '/wallet': 'Your prepaid balance: recharge with Razorpay and see every charge',
   '/chatbot-training': 'Teach the AI about your business and let it reply to chats',
   '/ai-agents': 'Separate AI agents with their own instructions and voice',
+  '/ai-workforce': 'Sell named AI agents to customers on monthly or yearly plans',
   '/sales-agent': 'Finds new business prospects and messages them',
   '/growth': 'QR code, website chat button, greetings and daily summary',
   '/library': 'Posts for WhatsApp Status and chats',
@@ -190,6 +193,8 @@ const navSections: { id: string; paths: string[] }[] = [
   { id: 'automation', paths: ['/workflows', '/followup', '/assignment-rules'] },
   // /chatbot-training is the full AI assistant page; /ai edits the same settings, so only one is listed.
   { id: 'ai', paths: ['/chatbot-training', '/ai-agents'] },
+  // Agents you sell to customers, each hire with its own plan and API key.
+  { id: 'aiWorkforce', paths: ['/ai-workforce'] },
   { id: 'calling', paths: ['/ai-calling', '/customer-care'] },
   { id: 'support', paths: ['/sla', '/advisor-alerts', '/feedback'] },
   { id: 'analytics', paths: ['/message-costs', '/campaign-analytics', '/workflow-analytics'] },

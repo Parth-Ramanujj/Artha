@@ -48,6 +48,7 @@ const dataEntities = [
   sourceGlob('..', 'modules', 'growth', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'social-automation', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'commerce', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'ai-workforce', '**', '*.entity{.ts,.js}'),
 ];
 const dataMigrations = [sourceGlob('migrations', '*{.ts,.js}')];
 

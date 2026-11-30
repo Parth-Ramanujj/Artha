@@ -1,0 +1,220 @@
+import type { FeatureId } from '../../utils/features.ts';
+
+/** One AI agent you sell. `features` are the API features its hire key is approved for. */
+export interface WorkforceAgent {
+  id: string;
+  name: string;
+  role: string;
+  tagline: string;
+  emoji: string;
+  color: string;
+  features: FeatureId[];
+  /** What the customer gets — printed on the brochure. */
+  highlights: string[];
+  /** Suggested price per month, INR, before GST. */
+  monthlyPrice: number;
+  /** Rough running cost per month (AI tokens, APIs, server share) — admin-only, for the profit view. */
+  estMonthlyCost: number;
+  /** Usage included in the price, shown on the brochure. */
+  includes?: string;
+}
+
+export const WORKFORCE_AGENTS: WorkforceAgent[] = [
+  {
+    id: 'whatsapp',
+    name: 'Saarthi',
+    role: 'WhatsApp Agent',
+    tagline: 'Answers every WhatsApp chat in seconds, day and night.',
+    emoji: '💬',
+    color: '#25D366',
+    features: ['ai', 'templates', 'messageStudio', 'whatsappForms', 'workflows', 'webhooks'],
+    highlights: [
+      'AI replies trained on your business',
+      'Approved templates, buttons and lists',
+      'WhatsApp forms to collect details',
+      'Automatic workflows and follow-ups',
+    ],
+    monthlyPrice: 1999,
+    estMonthlyCost: 600,
+    includes: 'Up to 3,000 AI replies / month',
+  },
+  {
+    id: 'social',
+    name: 'Mira',
+    role: 'Social Media Agent',
+    tagline: 'Plans, designs and posts your content on every channel.',
+    emoji: '📣',
+    color: '#E1306C',
+    features: ['socialAutomation', 'library', 'growth'],
+    highlights: [
+      'Instagram, Facebook and YouTube posting',
+      'AI captions, images and short videos',
+      'Ready-made post library and calendar',
+      'Comment and DM auto-replies',
+    ],
+    monthlyPrice: 2499,
+    estMonthlyCost: 900,
+    includes: 'Up to 60 AI posts / month',
+  },
+  {
+    id: 'sales',
+    name: 'Arjun',
+    role: 'Sales Agent',
+    tagline: 'Finds new customers and follows up until they buy.',
+    emoji: '🎯',
+    color: '#F59E0B',
+    features: ['salesAgent', 'campaigns', 'followup'],
+    highlights: [
+      'Finds businesses by area and category',
+      'Personalised outreach messages',
+      'Bulk campaigns with delivery reports',
+      'Automatic follow-ups on quiet leads',
+    ],
+    monthlyPrice: 2999,
+    estMonthlyCost: 900,
+    includes: 'Up to 1,000 new leads / month',
+  },
+  {
+    id: 'calling',
+    name: 'Vani',
+    role: 'Calling Agent',
+    tagline: 'Makes and answers phone calls in a natural human voice.',
+    emoji: '📞',
+    color: '#6366F1',
+    features: ['aiCalling', 'customerCare'],
+    highlights: [
+      'AI voice calls in Hindi, Gujarati and English',
+      'Batch calling with call recordings',
+      'Missed-call follow-up on WhatsApp',
+      'Call summaries and lead scoring',
+    ],
+    monthlyPrice: 4999,
+    // ~₹3.5/min telephony + voice AI for the 300 included minutes, plus server share.
+    estMonthlyCost: 1300,
+    includes: '300 call minutes / month, then ₹8 per minute',
+  },
+  {
+    id: 'crm',
+    name: 'Smriti',
+    role: 'CRM Agent',
+    tagline: 'Remembers every customer, deal and promise for you.',
+    emoji: '🗂️',
+    color: '#0EA5E9',
+    features: ['conversations', 'support', 'followup', 'integrations'],
+    highlights: [
+      'Team inbox with chat assignment',
+      'Deals, reminders and contact segments',
+      'SLA tracking and customer feedback',
+      'Sync with Google Sheets and other CRMs',
+    ],
+    monthlyPrice: 1499,
+    estMonthlyCost: 300,
+  },
+  {
+    id: 'google',
+    name: 'Kirti',
+    role: 'Google Business Agent',
+    tagline: 'Grows your Google rating and keeps your profile fresh.',
+    emoji: '⭐',
+    color: '#EA4335',
+    features: ['googleBusiness'],
+    highlights: [
+      'AI replies to every Google review',
+      'Asks happy customers for reviews',
+      'Regular Google posts and offers',
+      'Covers all your business locations',
+    ],
+    monthlyPrice: 999,
+    estMonthlyCost: 250,
+  },
+];
+
+/** All six agents together, priced about 30% below buying them one by one. */
+export const TEAM_BUNDLE: WorkforceAgent = {
+  id: 'team',
+  name: 'Full AI Team',
+  role: 'All 6 agents',
+  tagline: 'Saarthi, Mira, Arjun, Vani, Smriti and Kirti working together.',
+  emoji: '🚀',
+  color: '#8B5CF6',
+  features: [...new Set(WORKFORCE_AGENTS.flatMap(a => a.features))],
+  highlights: ['Every agent above', 'One API key for your whole business', 'Priority setup and support'],
+  monthlyPrice: 9999,
+  estMonthlyCost: WORKFORCE_AGENTS.reduce((sum, a) => sum + a.estMonthlyCost, 0),
+};
+
+export const DEFAULT_HIREABLE: WorkforceAgent[] = [...WORKFORCE_AGENTS, TEAM_BUNDLE];
+
+export const GST_RATE = 0.18;
+const DAYS_PER_MONTH = 30;
+
+/** A billing period the admin can rename, lengthen or re-discount from the Price list tab. */
+export interface WorkforcePlan {
+  label: string;
+  days: number;
+  discountPct: number;
+}
+
+/** The admin-editable price list, saved on the server. Costs and features stay in code. */
+export interface WorkforceCatalog {
+  setupFee: number;
+  agents: { id: string; monthlyPrice: number; includes?: string }[];
+  plans: WorkforcePlan[];
+}
+
+export const DEFAULT_CATALOG: WorkforceCatalog = {
+  setupFee: 1999,
+  agents: DEFAULT_HIREABLE.map(a => ({ id: a.id, monthlyPrice: a.monthlyPrice, includes: a.includes })),
+  plans: [
+    { label: 'Monthly', days: 30, discountPct: 0 },
+    { label: 'Quarterly', days: 90, discountPct: 5 },
+    { label: 'Half-yearly', days: 180, discountPct: 10 },
+    { label: 'Annual', days: 365, discountPct: 17 },
+  ],
+};
+
+/** The agents with the saved prices applied; agents missing from the saved list keep their defaults. */
+export function applyCatalog(catalog: WorkforceCatalog): WorkforceAgent[] {
+  return DEFAULT_HIREABLE.map(a => {
+    const saved = catalog.agents.find(s => s.id === a.id);
+    return saved ? { ...a, monthlyPrice: saved.monthlyPrice, includes: saved.includes || undefined } : a;
+  });
+}
+
+/** Discount of the longest plan the period reaches, so a custom 200-day hire gets the half-yearly rate. */
+export function discountFor(days: number, plans: WorkforcePlan[]): number {
+  const reached = plans.filter(p => p.days <= days).sort((a, b) => b.days - a.days)[0];
+  return (reached?.discountPct ?? 0) / 100;
+}
+
+/** Suggested price for the whole period (a month = 30 days), rounded to ₹10, before GST. */
+export function suggestedPrice(monthlyPrice: number, days: number, plans: WorkforcePlan[]): number {
+  return Math.round(((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans)) / 10) * 10;
+}
+
+/** Running cost for the period, from the per-month estimate. */
+export const costFor = (estMonthlyCost: number, days: number) => (estMonthlyCost * days) / DAYS_PER_MONTH;
+
+export function planLabel(days: number, plans: WorkforcePlan[]): string {
+  return plans.find(p => p.days === days)?.label ?? `${days} days`;
+}
+
+export function addDays(from: Date, days: number): Date {
+  const d = new Date(from);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+export const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+/** A hire, saved on the customer workspace under settings.agentHires. Its id is the API key id. */
+export interface AgentHire {
+  id: string;
+  agentId: string;
+  keyPrefix: string;
+  days: number;
+  price: number;
+  setupFee: number;
+  startsAt: string;
+  endsAt: string;
+}

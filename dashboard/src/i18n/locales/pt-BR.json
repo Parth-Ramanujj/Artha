@@ -117,9 +117,11 @@
       "support": "Suporte e qualidade",
       "analytics": "Análises",
       "integrations": "Integrações",
-      "admin": "Administração"
+      "admin": "Administração",
+      "aiWorkforce": "Sell AI Agents"
     },
-    "templates": "Modelos"
+    "templates": "Modelos",
+    "aiWorkforce": "AI Workforce"
   },
   "chats": {
     "media": {

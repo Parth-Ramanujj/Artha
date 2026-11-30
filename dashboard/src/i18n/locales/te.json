@@ -118,8 +118,10 @@
       "support": "సపోర్ట్ & నాణ్యత",
       "analytics": "విశ్లేషణలు",
       "integrations": "ఇంటిగ్రేషన్లు",
-      "admin": "నిర్వహణ"
-    }
+      "admin": "నిర్వహణ",
+      "aiWorkforce": "Sell AI Agents"
+    },
+    "aiWorkforce": "AI Workforce"
   },
   "chats": {
     "media": {

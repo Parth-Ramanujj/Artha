@@ -118,8 +118,10 @@
       "support": "સપોર્ટ અને ગુણવત્તા",
       "analytics": "એનાલિટિક્સ",
       "integrations": "ઇન્ટિગ્રેશન",
-      "admin": "એડમિનિસ્ટ્રેશન"
-    }
+      "admin": "એડમિનિસ્ટ્રેશન",
+      "aiWorkforce": "AI એજન્ટ વેચો"
+    },
+    "aiWorkforce": "AI વર્કફોર્સ"
   },
   "chats": {
     "media": {

@@ -118,8 +118,10 @@
       "support": "Support & Qualität",
       "analytics": "Analysen",
       "integrations": "Integrationen",
-      "admin": "Verwaltung"
-    }
+      "admin": "Verwaltung",
+      "aiWorkforce": "Sell AI Agents"
+    },
+    "aiWorkforce": "AI Workforce"
   },
   "chats": {
     "media": {

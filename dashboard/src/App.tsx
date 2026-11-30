@@ -66,6 +66,10 @@ const MessageComposer = lazy(() => import('./pages/MessageComposer').then(m => (
 const AiCalling = lazy(() => import('./pages/AiCalling').then(m => ({ default: m.AiCalling })));
 const SalesPipeline = lazy(() => import('./pages/SalesPipeline').then(m => ({ default: m.SalesPipeline })));
 const AiAgents = lazy(() => import('./pages/AiAgents').then(m => ({ default: m.AiAgents })));
+const AiWorkforce = lazy(() => import('./pages/AiWorkforce').then(m => ({ default: m.AiWorkforce })));
+const PublicBrochure = lazy(() =>
+  import('./components/ai-workforce/Brochure').then(m => ({ default: m.PublicBrochure })),
+);
 const ShopifyCommerce = lazy(() => import('./pages/ShopifyCommerce').then(m => ({ default: m.ShopifyCommerce })));
 const WaPricingRules = lazy(() => import('./pages/WaPricingRules').then(m => ({ default: m.WaPricingRules })));
 const RolesManagement = lazy(() => import('./pages/RolesManagement').then(m => ({ default: m.RolesManagement })));
@@ -219,6 +223,7 @@ function AppContent() {
               <Route path="social-automation" element={<SocialAutomation />} />
               <Route path="meta-ads" element={<MetaAds />} />
               <Route path="ai-agents" element={<AiAgents />} />
+              {role === 'admin' && <Route path="ai-workforce" element={<AiWorkforce />} />}
               <Route path="commerce" element={<ShopifyCommerce />} />
               {role === 'admin' && <Route path="roles" element={<RolesManagement />} />}
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -233,7 +238,17 @@ function AppContent() {
 /** Token of the public assistant page (/assistant/:token), which customers open without logging in. */
 const assistantToken = /^\/assistant\/([\w-]{10,64})\/?$/.exec(window.location.pathname)?.[1];
 
+/** The agents brochure is marketing material, shared with customers without a login. */
+const isBrochure = /^\/brochure\/?$/.test(window.location.pathname);
+
 function App() {
+  if (isBrochure) {
+    return (
+      <Suspense fallback={null}>
+        <PublicBrochure />
+      </Suspense>
+    );
+  }
   if (assistantToken) {
     return (
       <ErrorBoundary>

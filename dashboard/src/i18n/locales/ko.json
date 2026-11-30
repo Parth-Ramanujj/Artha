@@ -118,8 +118,10 @@
       "support": "지원 및 품질",
       "analytics": "분석",
       "integrations": "연동",
-      "admin": "관리"
-    }
+      "admin": "관리",
+      "aiWorkforce": "Sell AI Agents"
+    },
+    "aiWorkforce": "AI Workforce"
   },
   "chats": {
     "media": {
