@@ -43,13 +43,32 @@ export function LocationPicker({ value, onChange }: { value: PickedLocation; onC
   const [error, setError] = useState<string | null>(null);
 
   const load = (parent: Region | null, keep: Level[]) => {
+    const show = (options: Region[]) => {
+      setLevels(options.length ? [...keep, { options, selected: null }] : keep);
+      onChange({ country: value.country, region: parent, children: options });
+    };
+    // Area lists hardly ever change: a list seen before opens instantly from this browser.
+    const cacheKey = `sa-regions:${value.country}:${parent?.id ?? ''}`;
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      try {
+        show(JSON.parse(cached) as Region[]);
+        return;
+      } catch {
+        localStorage.removeItem(cacheKey);
+      }
+    }
     setLoading(true);
     setError(null);
     salesAgentApi
       .regions(value.country, parent?.id)
       .then(options => {
-        setLevels(options.length ? [...keep, { options, selected: null }] : keep);
-        onChange({ country: value.country, region: parent, children: options });
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(options));
+        } catch {
+          // Storage full: it just loads from the server next time.
+        }
+        show(options);
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));

@@ -1,7 +1,10 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import * as path from 'path';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, withSafeFetch } from '../../common/security/ssrf-guard';
+import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { CompanySignal, SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
 import { normalizePhone } from './sales-rules';
 import { buildOverpassQuery, closeEnough, explicitSplit, parseBusiness, tokenize } from './search-query';
@@ -87,6 +90,11 @@ export interface Region {
   /** Covers the area: half its bounding-box diagonal, or a size by place type. */
   radiusKm: number;
 }
+
+/** Region trees shipped with the app (e.g. IN.json): instant, no Overpass call. Key '' = states. */
+const BUNDLED_REGIONS_DIR = path.join(__dirname, 'regions');
+/** Lists fetched live are kept here so each is slow only once. */
+const REGION_CACHE_DIR = path.join(DEFAULT_DATA_DIR, 'region-cache');
 
 const PLACE_RADIUS_KM: Record<string, number> = {
   city: 12,
@@ -1014,30 +1022,79 @@ export class SalesDiscoveryService {
     return body as T;
   }
 
-  private readonly regionCache = new Map<string, Region[]>();
+  /** Per country: parent id ('' = states) -> its areas. Filled from the bundled file, the disk cache, then live. */
+  private readonly regionTrees = new Map<string, Record<string, Region[]>>();
+  private readonly regionsInFlight = new Map<string, Promise<Region[]>>();
 
   /**
    * The areas one level below `parent` (an `r<id>` from an earlier call), or a country's states when no
    * parent is given. Below the smallest boundary come its cities, towns, suburbs and villages.
+   * Bundled and cached lists answer at once; only a list never seen before goes to Overpass.
    */
   async regions(country: string, parent?: string): Promise<Region[]> {
     const cc = country.toUpperCase();
-    const key = `${cc}:${parent ?? ''}`;
-    const cached = this.regionCache.get(key);
-    if (cached) return cached;
-    let found: Region[];
-    if (!parent) {
-      // States/provinces carry an ISO 3166-2 code like IN-GJ; a tag search is much faster than an area query.
-      const els = await this.overpass(
-        `[out:json][timeout:90];rel["boundary"="administrative"]["admin_level"~"^[345]$"]["ISO3166-2"~"^${cc}-"];out tags bb;`,
-      );
-      found = this.topLevel(els.map(regionOf).filter((r): r is Region => !!r));
-    } else {
-      found = await this.childRegions(Number(parent.slice(1)));
+    const tree = this.regionTree(cc);
+    const key = parent ?? '';
+    if (tree[key]) return tree[key];
+    // Two people opening the same list share one Overpass query.
+    const flightKey = `${cc}:${key}`;
+    let flight = this.regionsInFlight.get(flightKey);
+    if (!flight) {
+      flight = this.fetchRegions(cc, parent)
+        .then(found => {
+          found.sort((x, y) => x.name.localeCompare(y.name));
+          tree[key] = found;
+          this.saveRegionTree(cc, tree);
+          return found;
+        })
+        .finally(() => this.regionsInFlight.delete(flightKey));
+      this.regionsInFlight.set(flightKey, flight);
     }
-    found.sort((a, b) => a.name.localeCompare(b.name));
-    this.regionCache.set(key, found);
-    return found;
+    return flight;
+  }
+
+  private async fetchRegions(cc: string, parent?: string): Promise<Region[]> {
+    if (parent) return this.childRegions(Number(parent.slice(1)));
+    // States/provinces carry an ISO 3166-2 code like IN-GJ; a tag search is much faster than an area query.
+    const els = await this.overpass(
+      `[out:json][timeout:90];rel["boundary"="administrative"]["admin_level"~"^[345]$"]["ISO3166-2"~"^${cc}-"];out tags bb;`,
+    );
+    return this.topLevel(els.map(regionOf).filter((r): r is Region => !!r));
+  }
+
+  /** Bundled tree merged with what was cached on disk earlier (disk wins: it may hold newer lists). */
+  private regionTree(cc: string): Record<string, Region[]> {
+    let tree = this.regionTrees.get(cc);
+    if (tree) return tree;
+    tree = {
+      ...this.readJson(path.join(BUNDLED_REGIONS_DIR, `${cc}.json`)),
+      ...this.readJson(this.regionCacheFile(cc)),
+    };
+    this.regionTrees.set(cc, tree);
+    return tree;
+  }
+
+  private regionCacheFile(cc: string): string {
+    return path.join(REGION_CACHE_DIR, `${cc}.json`);
+  }
+
+  private readJson(file: string): Record<string, Region[]> {
+    try {
+      return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Region[]>) : {};
+    } catch (err) {
+      this.logger.warn(`Ignoring unreadable region file ${file}: ${err instanceof Error ? err.message : String(err)}`);
+      return {};
+    }
+  }
+
+  private saveRegionTree(cc: string, tree: Record<string, Region[]>): void {
+    try {
+      mkdirSync(REGION_CACHE_DIR, { recursive: true });
+      writeFileSync(this.regionCacheFile(cc), JSON.stringify(tree));
+    } catch (err) {
+      // Only a cache: the next request simply asks Overpass again.
+      this.logger.warn(`Could not save region cache: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Keeps only the highest admin level present (states, not their districts that also carry codes). */

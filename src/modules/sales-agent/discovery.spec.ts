@@ -128,3 +128,25 @@ describe('search helpers', () => {
     ]);
   });
 });
+
+describe('region lists', () => {
+  it('asks Overpass once per list, even when two people open it together', async () => {
+    const svc = new SalesDiscoveryService(
+      repo() as unknown as Repository<SalesCompany>,
+      repo() as unknown as Repository<SalesProspect>,
+      repo() as unknown as Repository<SalesActivity>,
+    );
+    const s = svc as unknown as Record<string, unknown>;
+    let calls = 0;
+    s.saveRegionTree = () => undefined; // keep the test off the disk
+    s.fetchRegions = () => {
+      calls++;
+      return Promise.resolve([{ id: 'r2', name: 'B', level: 4, lat: 0, lng: 0, radiusKm: 1 }]);
+    };
+    const [a, b] = await Promise.all([svc.regions('zz', 'r1'), svc.regions('ZZ', 'r1')]);
+    const again = await svc.regions('ZZ', 'r1');
+    expect(calls).toBe(1);
+    expect(a).toBe(b);
+    expect(again).toBe(a);
+  });
+});
