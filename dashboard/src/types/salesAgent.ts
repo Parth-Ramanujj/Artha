@@ -108,6 +108,21 @@ export interface SalesCompany {
   profiledAt: string | null;
 }
 
+/** One Discover search, as listed in the Searches panel. */
+export interface SalesSearch {
+  id: string;
+  createdAt: string;
+  query: string;
+  business?: string;
+  place?: string;
+  radiusKm?: number;
+  source?: string;
+  found?: number;
+  added?: number;
+  running?: boolean;
+  error?: string;
+}
+
 export interface SalesActivity {
   id: string;
   type: string;

@@ -73,6 +73,20 @@ export class SalesAgentController {
     return this.agent.runNow(await this.businessId(apiKey));
   }
 
+  @Get('searches')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Discover searches, newest first' })
+  async searches(@CurrentApiKey() apiKey: ApiKey) {
+    return this.agent.listSearches(await this.businessId(apiKey));
+  }
+
+  @Get('searches/:id/companies')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'The businesses one search found' })
+  async searchCompanies(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.agent.searchCompanies(await this.businessId(apiKey), id);
+  }
+
   @Get('companies')
   @RequireRole(ApiKeyRole.OPERATOR)
   async companies(@CurrentApiKey() apiKey: ApiKey) {

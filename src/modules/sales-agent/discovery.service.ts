@@ -451,53 +451,80 @@ export class SalesDiscoveryService {
       source: choice,
     };
     const seen = await this.seenKeys(businessId);
+    // One activity row per search: the Searches list shows it, and each company it finds points at it.
+    const search = await this.activity.save(
+      this.activity.create({
+        businessId,
+        type: 'discover',
+        details: { query: input.query, ...understood, running: true },
+      }),
+    );
 
     const sources: SourceRun[] = [];
     let added = 0;
-    for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
-      if (added >= limit || job?.stop) break; // 'all' stops once enough new businesses are in
-      const run: SourceRun = { source, found: 0, added: 0 };
-      sources.push(run);
-      try {
-        // OSM searches by category tags, so other words of the same category find nothing new there.
-        const words = source === 'osm' ? [what] : queries;
-        for (const [pi, place] of places.entries()) {
-          // Web search has no map area: one search per area and word is all it can do.
-          const r = place.radiusKm ?? radiusKm;
-          const cells =
-            input.grid && source !== 'web'
-              ? gridCells(place.lat, place.lng, r, input.cellKm ?? 5)
-              : [{ lat: place.lat, lng: place.lng, radiusKm: r }];
-          for (const [wi, word] of words.entries()) {
-            for (const [ci, cell] of cells.entries()) {
-              if (added >= limit || job?.stop) break;
-              if (job) {
-                job.progress =
-                  `${source}: area ${pi + 1}/${places.length}, word ${wi + 1}/${words.length} "${word}", ` +
-                  `cell ${ci + 1}/${cells.length}`;
+    let failure: string | undefined;
+    try {
+      for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
+        if (added >= limit || job?.stop) break; // 'all' stops once enough new businesses are in
+        const run: SourceRun = { source, found: 0, added: 0 };
+        sources.push(run);
+        try {
+          // OSM searches by category tags, so other words of the same category find nothing new there.
+          const words = source === 'osm' ? [what] : queries;
+          for (const [pi, place] of places.entries()) {
+            // Web search has no map area: one search per area and word is all it can do.
+            const r = place.radiusKm ?? radiusKm;
+            const cells =
+              input.grid && source !== 'web'
+                ? gridCells(place.lat, place.lng, r, input.cellKm ?? 5)
+                : [{ lat: place.lat, lng: place.lng, radiusKm: r }];
+            for (const [wi, word] of words.entries()) {
+              for (const [ci, cell] of cells.entries()) {
+                if (added >= limit || job?.stop) break;
+                if (job) {
+                  job.progress =
+                    `${source}: area ${pi + 1}/${places.length}, word ${wi + 1}/${words.length} "${word}", ` +
+                    `cell ${ci + 1}/${cells.length}`;
+                }
+                const at = { ...place, lat: cell.lat, lng: cell.lng };
+                const listings = await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit);
+                const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');
+                const n = await this.store(businessId, listings, industry, place, dial, seen, search.id);
+                run.found += listings.length;
+                run.added += n;
+                added += n;
+                if (job) Object.assign(job, { found: job.found + listings.length, added, sources });
               }
-              const at = { ...place, lat: cell.lat, lng: cell.lng };
-              const listings = await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit);
-              const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');
-              const n = await this.store(businessId, listings, industry, place, dial, seen);
-              run.found += listings.length;
-              run.added += n;
-              added += n;
-              if (job) Object.assign(job, { found: job.found + listings.length, added, sources });
             }
           }
+        } catch (err) {
+          if (choice !== 'all') throw err;
+          // Out of quota, no key or down: keep what it found and move on to the next source.
+          run.error = err instanceof Error ? err.message : String(err);
         }
-      } catch (err) {
-        if (choice !== 'all') throw err;
-        // Out of quota, no key or down: keep what it found and move on to the next source.
-        run.error = err instanceof Error ? err.message : String(err);
       }
-    }
-    if (sources.length && sources.every(r => r.error && !r.added)) {
-      throw new BadRequestException(`Every source failed. ${sources.map(r => `${r.source}: ${r.error}`).join(' | ')}`);
+      if (sources.length && sources.every(r => r.error && !r.added)) {
+        throw new BadRequestException(
+          `Every source failed. ${sources.map(r => `${r.source}: ${r.error}`).join(' | ')}`,
+        );
+      }
+    } catch (err) {
+      failure = err instanceof Error ? err.message : String(err);
+      throw err;
+    } finally {
+      search.details = {
+        query: input.query,
+        ...understood,
+        sources,
+        found: sources.reduce((n, r) => n + r.found, 0),
+        added,
+        skippedAreas,
+        running: false,
+        ...(failure ? { error: failure } : {}),
+      };
+      await this.activity.save(search);
     }
     const found = sources.reduce((n, r) => n + r.found, 0);
-    await this.log(businessId, 'discover', { query: input.query, ...understood, sources, found, added, skippedAreas });
     return { found, added, understood, sources, skippedAreas };
   }
 
@@ -560,6 +587,7 @@ export class SalesDiscoveryService {
     place: Place,
     countryCode: string,
     seen: Set<string>,
+    searchId: string | null = null,
   ): Promise<number> {
     let added = 0;
     for (const l of listings) {
@@ -574,6 +602,7 @@ export class SalesDiscoveryService {
         industry,
         location: [l.street, l.city || place.label.split(',')[0]].filter(Boolean).join(', ').slice(0, 200),
         externalId: l.externalId.slice(0, 100),
+        searchId,
       };
       const keys = this.keysOf(draft);
       if (keys.some(k => seen.has(k))) continue;
@@ -1267,9 +1296,5 @@ export class SalesDiscoveryService {
       clearTimeout(timer);
       abort.abort(); // stop the slower mirrors
     }
-  }
-
-  private async log(businessId: string, type: string, details: Record<string, unknown>) {
-    await this.activity.save(this.activity.create({ businessId, type, details }));
   }
 }

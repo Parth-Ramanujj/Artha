@@ -139,6 +139,10 @@ export class SalesCompany {
   @Column({ type: 'varchar', length: 100, default: '' })
   externalId: string;
 
+  /** The Discover search (a `discover` activity row) that found it; null for older or manual ones. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  searchId: string | null;
+
   @Column({ type: jsonColumnType() })
   signals: CompanySignal[];
 

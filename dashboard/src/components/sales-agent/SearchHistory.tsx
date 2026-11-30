@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react';
+import { salesAgentApi } from '../../services/api';
+import type { SalesCompany, SalesSearch } from '../../types/salesAgent';
+
+const ALL = 'all';
+
+function title(s: SalesSearch): string {
+  return [s.business || s.query, s.place].filter(Boolean).join(' — ');
+}
+
+/**
+ * Every Discover search on the left; the businesses the picked one found on the right.
+ * `refreshKey` changes while a search runs, so its list fills in live.
+ */
+export function SearchHistory({ refreshKey }: { refreshKey: number }) {
+  const [searches, setSearches] = useState<SalesSearch[] | null>(null);
+  const [picked, setPicked] = useState<string>(ALL);
+  const [companies, setCompanies] = useState<SalesCompany[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    salesAgentApi
+      .searches()
+      .then(list => {
+        setSearches(list);
+        // Open the newest search the first time, so a fresh search shows its own results.
+        setPicked(p => (p === ALL && list[0] && refreshKey > 0 ? list[0].id : p));
+      })
+      .catch((err: Error) => setError(err.message));
+  }, [refreshKey]);
+
+  useEffect(() => {
+    const load = picked === ALL ? salesAgentApi.companies() : salesAgentApi.searchCompanies(picked);
+    load.then(setCompanies).catch((err: Error) => setError(err.message));
+  }, [picked, refreshKey]);
+
+  const current = searches?.find(s => s.id === picked);
+  return (
+    <div className="sa-history">
+      <nav className="sa-history-list" aria-label="Searches">
+        <button
+          type="button"
+          className={`sa-history-item${picked === ALL ? ' active' : ''}`}
+          onClick={() => setPicked(ALL)}
+        >
+          <strong>All businesses</strong>
+          <span className="sa-muted">latest 500</span>
+        </button>
+        {searches?.map(s => (
+          <button
+            key={s.id}
+            type="button"
+            className={`sa-history-item${picked === s.id ? ' active' : ''}`}
+            onClick={() => setPicked(s.id)}
+          >
+            <strong>{title(s)}</strong>
+            <span className="sa-muted">
+              {new Date(s.createdAt).toLocaleString()} ·{' '}
+              {s.running ? 'running…' : s.error ? 'failed' : `${s.added ?? 0} new of ${s.found ?? 0}`}
+            </span>
+          </button>
+        ))}
+        {searches?.length === 0 && <p className="sa-muted">No searches yet.</p>}
+      </nav>
+      <div className="sa-history-detail">
+        {current && (
+          <p className="sa-muted">
+            "{current.query}" · {current.source ?? 'osm'}
+            {current.radiusKm ? ` · ${current.radiusKm} km` : ''}
+            {current.error ? ` · ${current.error}` : ''}. Businesses already found by an earlier search stay under
+            that search.
+          </p>
+        )}
+        {error && (
+          <p className="sa-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sa-table-wrap">
+          <table className="sa-table">
+            <thead>
+              <tr>
+                <th>Business</th>
+                <th>Phone</th>
+                <th>Website</th>
+                <th>Signals</th>
+              </tr>
+            </thead>
+            <tbody>
+              {companies?.map(c => (
+                <tr key={c.id}>
+                  <td>
+                    {c.name}
+                    <div className="sa-muted">{c.location}</div>
+                  </td>
+                  <td>{c.phone ? `+${c.phone}` : ''}</td>
+                  <td className="sa-ellipsis">{c.website}</td>
+                  <td>
+                    {c.profiledAt || !c.website ? (
+                      c.signals.map(s => (
+                        <span key={s.code} className="sa-chip" title={s.detail}>
+                          {s.code.toLowerCase().replace(/_/g, ' ')}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="sa-muted">not read yet</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {companies?.length === 0 && <p className="sa-muted">No businesses in this search.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -323,3 +323,50 @@
   list-style: revert;
   padding-left: 1.4rem;
 }
+
+/* Discover: searches on the left, the picked search's businesses on the right. */
+.sa-page .sa-history {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) 1fr;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.sa-page .sa-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.sa-page .sa-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.sa-page .sa-history-item.active {
+  border-color: var(--primary, #25d366);
+  background: var(--bg-secondary);
+}
+
+.sa-page .sa-history-detail {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .sa-page .sa-history {
+    grid-template-columns: 1fr;
+  }
+  .sa-page .sa-history-list {
+    max-height: 240px;
+  }
+}

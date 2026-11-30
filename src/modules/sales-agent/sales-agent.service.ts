@@ -385,6 +385,21 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Discover searches, newest first, with what each looked for and found. */
+  async listSearches(businessId: string) {
+    const rows = await this.activity.find({
+      where: { businessId, type: 'discover' },
+      order: { createdAt: 'DESC' },
+      take: 200,
+    });
+    return rows.map(r => ({ ...r.details, id: r.id, createdAt: r.createdAt }));
+  }
+
+  /** The businesses one search added (repeats of earlier finds stay with the search that found them). */
+  searchCompanies(businessId: string, searchId: string) {
+    return this.companies.find({ where: { businessId, searchId }, order: { createdAt: 'ASC' }, take: 5000 });
+  }
+
   listCompanies(businessId: string) {
     return this.companies.find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 500 });
   }

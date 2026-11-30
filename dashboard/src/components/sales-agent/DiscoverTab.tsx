@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, Square } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
-import type { DiscoverJob, DiscoverSource, SalesCompany } from '../../types/salesAgent';
+import type { DiscoverJob, DiscoverSource } from '../../types/salesAgent';
 import { LocationPicker, type PickedLocation } from './LocationPicker';
+import { SearchHistory } from './SearchHistory';
 
 const SOURCES: Array<{ value: DiscoverSource; label: string }> = [
   { value: 'all', label: 'All sources (one after another)' },
@@ -44,25 +45,18 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
   const [eachSubArea, setEachSubArea] = useState(false);
   const [job, setJob] = useState<DiscoverJob | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [companies, setCompanies] = useState<SalesCompany[] | null>(null);
-
-  const load = useCallback(() => {
-    salesAgentApi
-      .companies()
-      .then(setCompanies)
-      .catch((err: Error) => setError(err.message));
-  }, []);
+  // Bumped while a search runs, so the Searches panel reloads.
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const running = !!job?.running;
 
   useEffect(() => {
-    load();
     // Picks up a search that is still running (or just ended) from an earlier visit.
     salesAgentApi
       .discoverStatus()
       .then(setJob)
       .catch(() => undefined);
-  }, [load]);
+  }, []);
 
   // While a search runs in the background, refresh its progress and the list every 3 seconds.
   useEffect(() => {
@@ -72,13 +66,13 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
         .discoverStatus()
         .then(j => {
           setJob(j);
-          load();
+          setRefreshKey(k => k + 1);
           if (!j?.running) onChange();
         })
         .catch((err: Error) => setError(err.message));
     }, 3000);
     return () => window.clearInterval(id);
-  }, [running, load, onChange]);
+  }, [running, onChange]);
 
   const discover = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,41 +214,7 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
           {error || job?.error}
         </p>
       )}
-      <div className="sa-table-wrap">
-        <table className="sa-table">
-          <thead>
-            <tr>
-              <th>Business</th>
-              <th>Phone</th>
-              <th>Website</th>
-              <th>Signals</th>
-            </tr>
-          </thead>
-          <tbody>
-            {companies?.map(c => (
-              <tr key={c.id}>
-                <td>
-                  {c.name}
-                  <div className="sa-muted">{c.location}</div>
-                </td>
-                <td>{c.phone ? `+${c.phone}` : ''}</td>
-                <td className="sa-ellipsis">{c.website}</td>
-                <td>
-                  {c.profiledAt || !c.website ? (
-                    c.signals.map(s => (
-                      <span key={s.code} className="sa-chip" title={s.detail}>
-                        {s.code.toLowerCase().replace(/_/g, ' ')}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="sa-muted">not read yet</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <SearchHistory refreshKey={refreshKey} />
     </section>
   );
 }

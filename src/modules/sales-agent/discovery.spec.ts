@@ -10,8 +10,9 @@ function repo<T extends object>(rows: T[] = []) {
     findOne: () => Promise.resolve(null),
     create: (x: T) => x,
     save: (x: T) => {
-      rows.push({ id: String(rows.length + 1), ...x });
-      return Promise.resolve(x);
+      const row = { id: String(rows.length + 1), ...x };
+      rows.push(row);
+      return Promise.resolve(row);
     },
   };
 }
@@ -30,10 +31,11 @@ describe('sales discovery sources', () => {
     const companies = repo<Partial<SalesCompany>>([
       { externalId: 'google:A', name: 'Old One', industry: 'insurance', domain: '', phone: '' },
     ]);
+    const activity = repo<Partial<SalesActivity>>();
     const svc = new SalesDiscoveryService(
       companies as unknown as Repository<SalesCompany>,
       repo() as unknown as Repository<SalesProspect>,
-      repo() as unknown as Repository<SalesActivity>,
+      activity as unknown as Repository<SalesActivity>,
     );
     const s = svc as unknown as Record<string, unknown>;
     s.splitQuery = () =>
@@ -48,11 +50,11 @@ describe('sales discovery sources', () => {
       const r = bySource[source];
       return r instanceof Error ? Promise.reject(r) : Promise.resolve(r ?? []);
     };
-    return { svc, companies, calls };
+    return { svc, companies, calls, activity };
   }
 
   it("'all' skips a failing source and never stores the same business twice", async () => {
-    const { svc, companies } = setup({
+    const { svc, companies, activity } = setup({
       osm: [listing('osm:node/1', 'Shree Insurance', '+91 98250 11111')],
       google: new Error('Google Maps: quota exceeded'),
       serpapi: [
@@ -69,6 +71,10 @@ describe('sales discovery sources', () => {
 
     expect(res.added).toBe(2);
     expect(companies.rows.map(c => c.name)).toEqual(['Old One', 'Shree Insurance', 'New Agent']);
+    // The search is one activity row, finished with its totals, and both new businesses point at it.
+    const search = activity.rows[0];
+    expect(search).toMatchObject({ type: 'discover', details: { added: 2, running: false } });
+    expect(companies.rows.slice(1).map(c => c.searchId)).toEqual([search.id, search.id]);
     expect(res.sources.map(r => [r.source, r.added, !!r.error])).toEqual([
       ['osm', 1, false],
       ['tomtom', 0, false],
