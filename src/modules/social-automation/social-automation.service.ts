@@ -47,7 +47,7 @@ import { instagramAuthorizeUrl, instagramExchangeCode, type InstagramApp } from 
 import { Session } from '../session/entities/session.entity';
 import { WebhookService } from '../webhook/webhook.service';
 
-const SCHEDULER_INTERVAL_MS = 30_000;
+const SCHEDULER_INTERVAL_MS = 60_000; // 60s: scheduled posts go out within a minute; halves idle DB polling.
 const YOUTUBE_POLL_MS = 5 * 60_000;
 const DUE_BATCH = 10;
 // A post left in 'publishing' this long (process crashed mid-publish) is failed so it never sticks.

@@ -8,7 +8,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, MoreThan, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, ObjectLiteral, Repository } from 'typeorm';
 import {
   WorkflowDefinition,
   WorkflowStatus,
@@ -340,7 +340,13 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   }
 
   findWaitingRuns(limit = 500): Promise<WorkflowRun[]> {
-    return this.runRepo.find({ where: { status: RunStatus.WAITING }, order: { updatedAt: 'ASC' }, take: limit });
+    // Only id + triggerData are read by the wake poll; skip the heavy steps JSON.
+    return this.runRepo.find({
+      select: { id: true, triggerData: true, updatedAt: true },
+      where: { status: RunStatus.WAITING },
+      order: { updatedAt: 'ASC' },
+      take: limit,
+    });
   }
 
   /** Atomically wakes a sleeping run; false when another timer, poll or instance already took it. */
@@ -449,15 +455,27 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   // ── Analytics ──
 
   async getAnalyticsSummary(businessId: string) {
-    const definitions = await this.workflowRepo.find({ where: { businessId } });
-    const total = definitions.length;
-    const published = definitions.filter(d => d.status === WorkflowStatus.PUBLISHED).length;
-    const draft = definitions.filter(d => d.status === WorkflowStatus.DRAFT).length;
-
-    const runs = await this.runRepo.find({ where: { businessId } });
-    const totalRuns = runs.length;
-    const completedRuns = runs.filter(r => r.status === RunStatus.COMPLETED).length;
-    const failedRuns = runs.filter(r => r.status === RunStatus.FAILED).length;
+    // Count in SQL: loading every run (with its steps JSON) just to count could exhaust a small instance.
+    const countBy = async <T extends ObjectLiteral>(repo: Repository<T>) => {
+      const rows = await repo
+        .createQueryBuilder('x')
+        .select('x.status', 'status')
+        .addSelect('COUNT(*)', 'c')
+        .where('x.businessId = :businessId', { businessId })
+        .groupBy('x.status')
+        .getRawMany<{ status: string; c: string | number }>();
+      const by: Record<string, number> = {};
+      for (const r of rows) by[r.status] = Number(r.c);
+      return { by, total: Object.values(by).reduce((a, n) => a + n, 0) };
+    };
+    const defs = await countBy(this.workflowRepo);
+    const runCounts = await countBy(this.runRepo);
+    const total = defs.total;
+    const published = defs.by[WorkflowStatus.PUBLISHED] ?? 0;
+    const draft = defs.by[WorkflowStatus.DRAFT] ?? 0;
+    const totalRuns = runCounts.total;
+    const completedRuns = runCounts.by[RunStatus.COMPLETED] ?? 0;
+    const failedRuns = runCounts.by[RunStatus.FAILED] ?? 0;
 
     return {
       totalWorkflows: total,
@@ -474,7 +492,13 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     const definition = await this.workflowRepo.findOne({ where: { id: workflowId, businessId } });
     if (!definition) throw new NotFoundException('Workflow not found');
 
-    const runs = await this.runRepo.find({ where: { workflowId } });
+    // shortcut: stats over the latest 1000 runs only, aggregate in SQL if exact all-time numbers are needed.
+    const runs = await this.runRepo.find({
+      select: { id: true, steps: true, createdAt: true, updatedAt: true },
+      where: { workflowId },
+      order: { createdAt: 'DESC' },
+      take: 1000,
+    });
     const actionCounts: Record<string, number> = {};
     for (const run of runs) {
       if (run.steps && Array.isArray(run.steps)) {

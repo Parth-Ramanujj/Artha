@@ -2,19 +2,12 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import en from './locales/en.json';
-import de from './locales/de.json';
-import es from './locales/es.json';
-import he from './locales/he.json';
-import zhCN from './locales/zh-CN.json';
-import zhHK from './locales/zh-HK.json';
-import ar from './locales/ar.json';
-import te from './locales/te.json';
-import fr from './locales/fr.json';
-import it from './locales/it.json';
-import ptBR from './locales/pt-BR.json';
-import ko from './locales/ko.json';
-import gu from './locales/gu.json';
-import hi from './locales/hi.json';
+
+// Only English is bundled up front; every other catalog is its own chunk, fetched when selected.
+const localeLoaders = import.meta.glob<{ default: Record<string, unknown> }>([
+  './locales/*.json',
+  '!./locales/en.json',
+]);
 
 export const supportedLanguages = [
   'en',
@@ -73,22 +66,8 @@ void i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: {
-      en: { translation: en },
-      de: { translation: de },
-      es: { translation: es },
-      he: { translation: he },
-      'zh-CN': { translation: zhCN },
-      'zh-HK': { translation: zhHK },
-      ar: { translation: ar },
-      te: { translation: te },
-      fr: { translation: fr },
-      it: { translation: it },
-      'pt-BR': { translation: ptBR },
-      ko: { translation: ko },
-      gu: { translation: gu },
-      hi: { translation: hi },
-    },
+    resources: { en: { translation: en } },
+    partialBundledLanguages: true,
     fallbackLng: 'en',
     supportedLngs: supportedLanguages as unknown as string[],
     nonExplicitSupportedLngs: false,
@@ -99,7 +78,8 @@ void i18n
       caches: ['localStorage'],
       convertDetectedLanguage: (lang: string) => resolveSupportedLanguage(lang),
     },
-    react: { useSuspense: false },
+    // 'added' re-renders components when a lazily fetched catalog arrives.
+    react: { useSuspense: false, bindI18nStore: 'added' },
   });
 
 function applyDirection(lang: string) {
@@ -111,7 +91,39 @@ function applyDirection(lang: string) {
   }
 }
 
-applyDirection(i18n.language);
-i18n.on('languageChanged', applyDirection);
+const RTL_FONTS: Partial<Record<SupportedLanguage, string>> = {
+  he: 'Heebo:wght@400;500;600;700',
+  ar: 'Noto+Sans+Arabic:wght@400;500;600;700',
+};
+
+function loadRtlFont(lang: SupportedLanguage) {
+  const family = RTL_FONTS[lang];
+  if (!family || typeof document === 'undefined' || document.getElementById(`font-${lang}`)) return;
+  const link = document.createElement('link');
+  link.id = `font-${lang}`;
+  link.rel = 'stylesheet';
+  link.href = `https://fonts.googleapis.com/css2?family=${family}&display=swap`;
+  document.head.appendChild(link);
+}
+
+async function ensureLocale(lang: string) {
+  const resolved = resolveSupportedLanguage(lang);
+  loadRtlFont(resolved);
+  if (resolved === 'en' || i18n.hasResourceBundle(resolved, 'translation')) return;
+  const load = localeLoaders[`./locales/${resolved}.json`];
+  if (!load) return;
+  const mod = await load();
+  i18n.addResourceBundle(resolved, 'translation', mod.default, true, true);
+  // resolvedLanguage stayed 'en' while the catalog was missing; re-apply so it (and pickers) update.
+  if (resolveSupportedLanguage(i18n.language) === resolved) void i18n.changeLanguage(resolved);
+}
+
+function onLanguage(lang: string) {
+  applyDirection(lang);
+  void ensureLocale(lang);
+}
+
+onLanguage(i18n.language);
+i18n.on('languageChanged', onLanguage);
 
 export default i18n;

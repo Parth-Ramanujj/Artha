@@ -1,5 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap');
+/* Heebo / Noto Sans Arabic are loaded on demand by i18n/index.ts when an RTL language is active. */
 
 :root {
   font-family: 'Plus Jakarta Sans', system-ui, Avenir, Helvetica, Arial, sans-serif;
@@ -684,4 +683,138 @@ code {
   cursor: pointer;
   transition: all 0.2s ease;
   text-decoration: none;
+}
+
+/* ───────────── Premium layer ─────────────
+   Shared polish for every page: gradient CTAs, lifted cards, crisp inputs, calmer tables.
+   Tokens live in App.css; keep this block token-driven so light/dark both follow. */
+[data-theme='dark'] body,
+:root:not([data-theme='light']) body {
+  background:
+    radial-gradient(1200px 600px at 100% -10%, color-mix(in srgb, var(--primary) 6%, transparent), transparent 60%),
+    var(--bg-light);
+  background-attachment: fixed;
+}
+
+.btn-primary,
+.btn-success {
+  background: var(--primary-gradient);
+  box-shadow:
+    0 6px 16px -6px color-mix(in srgb, var(--primary) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.2);
+  border-radius: 10px;
+  transition:
+    transform 0.15s var(--ease),
+    box-shadow 0.2s var(--ease),
+    filter 0.2s;
+}
+.btn-primary:hover:not(:disabled),
+.btn-success:hover:not(:disabled) {
+  background: var(--primary-gradient);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 22px -8px color-mix(in srgb, var(--primary) 65%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-danger:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-secondary {
+  border-radius: 10px;
+  background: var(--bg-white);
+  box-shadow: var(--shadow-sm);
+}
+.btn-secondary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+.btn-danger {
+  border-radius: 10px;
+}
+
+.card,
+.table-container,
+.stat-card {
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  transition:
+    box-shadow 0.25s var(--ease),
+    border-color 0.25s var(--ease),
+    transform 0.25s var(--ease);
+}
+.stat-card:hover,
+.card:hover {
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+  box-shadow: var(--shadow-md);
+}
+.stat-card:hover {
+  transform: translateY(-2px);
+}
+
+.input,
+.modal-body input,
+textarea,
+select {
+  border-radius: 10px;
+}
+.input:focus,
+.modal-body input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--primary);
+  box-shadow: var(--ring);
+}
+
+.modal-overlay {
+  background: rgb(2 6 23 / 0.6);
+  backdrop-filter: blur(8px);
+}
+.modal {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  animation: slideUp 0.28s var(--ease);
+}
+
+.data-table thead tr th {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+}
+.data-table tbody tr {
+  transition: background 0.15s;
+}
+.data-table tbody tr:hover {
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+}
+
+.empty-state svg {
+  color: var(--primary);
+  opacity: 0.85;
+  padding: 14px;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--primary-soft);
+}
+
+/* Slim, theme-aware scrollbars instead of chunky OS defaults. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

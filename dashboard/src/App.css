@@ -1,10 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap');
+/* Fonts are linked from index.html (parallel load, not a render-blocking @import). */
 
 :root {
   --primary: #25d366;
   --primary-hover: #1da851;
   --primary-soft: rgba(37, 211, 102, 0.12);
-  --bg-light: #f8fafc;
+  --bg-light: #f5f7fb;
   --bg-white: #ffffff;
   --bg-card: #ffffff;
   --bg-secondary: #f8fafc;
@@ -19,15 +19,18 @@
   --text-primary: #0f172a; /* Slate 900 */
   --text-secondary: #475569; /* Slate 600 */
   --text-muted: #94a3b8; /* Slate 400 */
-  --border: #e2e8f0; /* Slate 200 */
+  --border: #e4e9f1;
   --error: #ef4444;
   --success: #22c55e;
   --warning: #f59e0b;
   --info: #2563eb; /* Blue 600 — info/permission/log badges + qr-ready pill */
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-  --radius: 10px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.04);
+  --shadow-md: 0 8px 24px -8px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.04);
+  --shadow-lg: 0 24px 48px -16px rgb(15 23 42 / 0.2), 0 4px 12px rgb(15 23 42 / 0.05);
+  --radius: 12px;
+  --primary-gradient: linear-gradient(135deg, #2fe07a 0%, #18b85a 100%);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* Dark Mode */
@@ -36,27 +39,27 @@
      app theme, not just the OS preference — otherwise toggling dark while the OS is light left
      native dropdowns rendered in the light scheme (#249). */
   color-scheme: dark;
-  --bg-light: #0f172a; /* Slate 900 */
-  --bg-white: #1e293b; /* Slate 800 */
-  --bg-card: #1e293b;
-  --bg-secondary: #1e293b;
-  --bg-tertiary: #0f172a;
-  --color-bg-secondary: #1e293b;
-  --color-border: #334155;
+  --bg-light: #0b1120; /* Slate 900 */
+  --bg-white: #131c2e; /* Slate 800 */
+  --bg-card: #131c2e;
+  --bg-secondary: #172238;
+  --bg-tertiary: #0e1627;
+  --color-bg-secondary: #131c2e;
+  --color-border: #22304a;
   --color-text: #f1f5f9;
   --color-text-secondary: #cbd5e1;
   --color-primary: #25d366;
-  --glass-bg: rgba(30, 41, 59, 0.85);
-  --glass-border: rgba(51, 65, 85, 0.8);
+  --glass-bg: rgba(19, 28, 46, 0.78);
+  --glass-border: rgba(148, 163, 184, 0.12);
   --text-primary: #f1f5f9; /* Slate 100 */
   --text-secondary: #cbd5e1; /* Slate 300 */
-  --text-muted: #64748b; /* Slate 500 */
-  --border: #334155; /* Slate 700 */
+  --text-muted: #7c8aa3; /* Slate 500 */
+  --border: #22304a; /* Slate 700 */
   --info: #60a5fa; /* Blue 400 — lighter so it reads over the dark translucent-blue tints */
   --primary-soft: color-mix(in srgb, var(--primary) 18%, transparent);
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-md: 0 8px 24px -6px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 
 /* Explicit light toggle: keep native controls light even if the OS prefers dark. */
@@ -71,27 +74,27 @@
        The Login screen never sets data-theme, so it relies solely on this block — without an
        explicit color-scheme the popup rendered light, leaving the light option text illegible (#249). */
     color-scheme: dark;
-    --bg-light: #0f172a;
-    --bg-white: #1e293b;
-    --bg-card: #1e293b;
-    --bg-secondary: #1e293b;
-    --bg-tertiary: #0f172a;
-    --color-bg-secondary: #1e293b;
-    --color-border: #334155;
+    --bg-light: #0b1120;
+    --bg-white: #131c2e;
+    --bg-card: #131c2e;
+    --bg-secondary: #172238;
+    --bg-tertiary: #0e1627;
+    --color-bg-secondary: #131c2e;
+    --color-border: #22304a;
     --color-text: #f1f5f9;
     --color-text-secondary: #cbd5e1;
     --color-primary: #25d366;
-    --glass-bg: rgba(30, 41, 59, 0.85);
-    --glass-border: rgba(51, 65, 85, 0.8);
+    --glass-bg: rgba(19, 28, 46, 0.78);
+    --glass-border: rgba(148, 163, 184, 0.12);
     --text-primary: #f1f5f9;
     --text-secondary: #cbd5e1;
-    --text-muted: #64748b;
-    --border: #334155;
+    --text-muted: #7c8aa3;
+    --border: #22304a;
     --info: #60a5fa;
     --primary-soft: color-mix(in srgb, var(--primary) 18%, transparent);
-    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
-    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
-    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.03);
+    --shadow-md: 0 8px 24px -6px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.04);
+    --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.05);
   }
 }
 

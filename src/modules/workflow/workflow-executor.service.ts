@@ -289,7 +289,8 @@ interface WakePoint {
 }
 
 // Catches runs whose in-process timer is gone (restart, another instance) and keeps lateness small.
-const WAKE_POLL_MS = 30_000;
+// In-process timers handle punctual wakes; this poll is only a restart/multi-instance backstop.
+const WAKE_POLL_MS = 120_000;
 const MAX_WAIT_SECONDS = 300;
 
 @Injectable()

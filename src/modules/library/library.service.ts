@@ -27,7 +27,7 @@ import {
 import { LibraryAutomation, LibraryItem, LibraryRun, LibrarySchedule } from './entities/library.entity';
 import { nextRunAt, scheduleProblem, toChatId } from './library-rules';
 
-const TICK_MS = 30_000;
+const TICK_MS = 60_000; // 60s: scheduled posts go out within a minute; halves idle DB polling.
 const MAX_AUTOMATIONS_PER_BUSINESS = 200;
 /** Gap between chat sends so a long list does not look like a spam burst to WhatsApp. */
 const SEND_GAP_MS = 1500;

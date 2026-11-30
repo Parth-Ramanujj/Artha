@@ -191,6 +191,11 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
           synchronize,
           migrationsRun: !synchronize,
           logging: configService.get<boolean>('database.logging', false),
+          // Same pragmas as the data connection: audit rows are written per request here.
+          prepareDatabase: (db: { pragma: (sql: string) => unknown }) => {
+            db.pragma('journal_mode = WAL');
+            db.pragma('synchronous = NORMAL');
+          },
         };
       },
     }),

@@ -15,7 +15,8 @@ import { telephonyFrom } from './telephony';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 
-const TICK_MS = 5000;
+// 15s keeps an idle free-tier instance quiet; queued calls start at most 15s late.
+const TICK_MS = 15_000;
 // A call still marked active this long after it started belonged to a process that died.
 const STALE_ACTIVE_MS = 20 * 60 * 1000;
 // A browser test whose microphone link never opened (its token lives 60 s) is abandoned.
@@ -298,11 +299,13 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
    * "dialing" and block the agent's line; ask Twilio for the real status of calls that went quiet.
    */
   private async reconcileWithTwilio(now: Date): Promise<void> {
-    const telephony = telephonyFrom(await this.calling.twilioConfig());
-    if (!telephony) return;
+    // Cheap query first: resolving the Twilio config costs ~9 settings reads + decrypts per tick.
     const open = await this.callRepo.find({
       where: { status: In(ACTIVE_CALL_STATUSES), channel: 'phone', twilioCallSid: Not(IsNull()) },
     });
+    if (!open.length) return;
+    const telephony = telephonyFrom(await this.calling.twilioConfig());
+    if (!telephony) return;
     const client = telephony;
     for (const call of open) {
       const quietFor = now.getTime() - call.updatedAt.getTime();
