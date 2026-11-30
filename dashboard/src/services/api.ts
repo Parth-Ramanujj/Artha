@@ -1313,6 +1313,18 @@ export const healthApi = {
 };
 
 export const infraApi = {
+  dbSwitchStatus: () =>
+    request<{
+      enabled: boolean;
+      active: 'render' | 'supabase';
+      reason: string;
+      expiresAt: string | null;
+      autoSwitchAt: string | null;
+      showBanner: boolean;
+      switching: boolean;
+      lastError: string | null;
+    }>('/infra/db-switch'),
+  dbSwitchNow: () => request<{ message: string }>('/infra/db-switch', { method: 'POST' }),
   getStatus: () => request<InfraStatus>('/infra/status'),
   getConfig: () => request<SavedConfig>('/infra/config'),
   updateConfig: (config: Partial<InfraStatus>) =>

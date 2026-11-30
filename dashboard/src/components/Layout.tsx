@@ -67,6 +67,7 @@ import { type UserRole } from '../hooks/useRole';
 import { languageOptions, resolveSupportedLanguage, rtlLanguages, type SupportedLanguage } from '../i18n';
 import { healthApi } from '../services/api';
 import { TopConnectionBar } from './TopConnectionBar';
+import { DbSwitchBanner } from './DbSwitchBanner';
 import { isRouteAllowed } from '../utils/features';
 import './Layout.css';
 
@@ -530,6 +531,7 @@ export function Layout({ onLogout, userRole, allowedFeatures }: LayoutProps) {
 
       <main className={`main-content ${isCollapsed ? 'expanded' : ''} ${isMobile ? 'mobile' : ''}`}>
         <TopConnectionBar />
+        {userRole === 'admin' && <DbSwitchBanner />}
         <Outlet />
       </main>
     </div>

@@ -1,6 +1,7 @@
 import { Module, DynamicModule, Type } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { isMainPostgres } from './common/utils/column-types';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ServerResponse } from 'http';
@@ -177,14 +178,42 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
         // (MAIN_DATABASE_SYNCHRONIZE=false), the main-owned migrations create the
         // api_keys/audit_logs schema instead — never both at once.
         const synchronize = configService.get<boolean>('database.synchronize', true);
+        const mainEntities = [
+          __dirname + '/modules/auth/**/*.entity{.ts,.js}',
+          __dirname + '/modules/audit/**/*.entity{.ts,.js}',
+        ];
+        // Opt-in (MAIN_DATABASE_TYPE=postgres): keep api_keys/audit_logs in the data Postgres so they
+        // survive hosts that wipe ./data on restart (Render). Two small tables, so synchronize manages
+        // them; the main migrations are SQLite-only and are not run here.
+        if (isMainPostgres()) {
+          const schema = configService.get<string>('dataDatabase.schema', 'public');
+          return {
+            name: 'main',
+            type: 'postgres' as const,
+            schema,
+            host: configService.get<string>('dataDatabase.host'),
+            port: configService.get<number>('dataDatabase.port'),
+            username: configService.get<string>('dataDatabase.username'),
+            password: configService.get<string>('dataDatabase.password'),
+            database: configService.get<string>('dataDatabase.name', 'openwa'),
+            ssl: configService.get<boolean>('dataDatabase.ssl', false)
+              ? { rejectUnauthorized: configService.get<boolean>('dataDatabase.sslRejectUnauthorized', true) }
+              : false,
+            entities: mainEntities,
+            synchronize: true,
+            migrationsRun: false,
+            logging: configService.get<boolean>('database.logging', false),
+            extra: {
+              max: 3,
+              ...(schema && schema !== 'public' ? { options: `-c search_path=${schema},public` } : {}),
+            },
+          };
+        }
         return {
           name: 'main',
           type: 'better-sqlite3' as const,
           database: configService.get<string>('database.database', './data/main.sqlite'),
-          entities: [
-            __dirname + '/modules/auth/**/*.entity{.ts,.js}',
-            __dirname + '/modules/audit/**/*.entity{.ts,.js}',
-          ],
+          entities: mainEntities,
           // Dedicated migrations dir for the main connection only (must NOT run the
           // data-connection migrations, which target session/webhook/message tables).
           migrations: [__dirname + '/database/migrations-main/*{.ts,.js}'],

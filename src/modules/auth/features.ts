@@ -61,6 +61,7 @@ export const CORE_CONTROLLER_PATHS = [
   'docs-spec',
   'metrics',
   'infra',
+  'infra/db-switch',
   'plugins',
   'settings',
   'audit',
