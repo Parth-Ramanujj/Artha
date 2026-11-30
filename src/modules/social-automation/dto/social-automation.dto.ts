@@ -345,3 +345,48 @@ export class SendSocialMessageDto {
   @MaxLength(1000)
   text: string;
 }
+
+const LANGUAGES = ['English', 'Hindi', 'Gujarati'] as const;
+
+export class SocialAiCaptionDto {
+  @ApiProperty({ enum: ['instagram', 'facebook', 'youtube', 'x', 'linkedin'] })
+  @IsIn(['instagram', 'facebook', 'youtube', 'x', 'linkedin'])
+  platform: SocialPlatform;
+
+  @ApiProperty({ example: 'Diwali sale on all sarees this week' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  topic: string;
+
+  @ApiPropertyOptional({ enum: LANGUAGES })
+  @IsOptional()
+  @IsIn(LANGUAGES)
+  language?: string;
+}
+
+export class SocialAiImageDto {
+  @ApiProperty({ example: 'Festive Diwali sale banner, sarees, warm lights, no text' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  prompt: string;
+
+  @ApiPropertyOptional({ enum: ['square', 'portrait', 'story'] })
+  @IsOptional()
+  @IsIn(['square', 'portrait', 'story'])
+  shape?: 'square' | 'portrait' | 'story';
+}
+
+export class SocialAiVideoDto {
+  @ApiProperty({ example: 'Slow pan over a shop full of colourful sarees, diya lights' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1500)
+  prompt: string;
+
+  @ApiPropertyOptional({ enum: ['16:9', '9:16', '1:1'] })
+  @IsOptional()
+  @IsIn(['16:9', '9:16', '1:1'])
+  aspectRatio?: '16:9' | '9:16' | '1:1';
+}

@@ -3795,6 +3795,16 @@ export const socialAutomationApi = {
         method: 'POST',
       },
     ),
+  aiCaption: (input: { platform: SocialPostInput['platform']; topic: string; language: string }) =>
+    request<{ text: string }>(social('/ai/caption'), { method: 'POST', body: JSON.stringify(input) }),
+  aiImage: (input: { prompt: string; shape: 'square' | 'portrait' | 'story' }) =>
+    request<{ url: string }>(social('/ai/image'), { method: 'POST', body: JSON.stringify(input) }),
+  aiVideo: (input: { prompt: string; aspectRatio: '16:9' | '9:16' | '1:1' }) =>
+    request<{ requestId: string }>(social('/ai/video'), { method: 'POST', body: JSON.stringify(input) }),
+  aiVideoStatus: (requestId: string) =>
+    request<{ status: 'pending' | 'done' | 'failed'; url?: string; error?: string }>(
+      social(`/ai/video/${encodeURIComponent(requestId)}`),
+    ),
   posts: () => request<SocialPost[]>(social('/posts')),
   createPost: (input: SocialPostInput) =>
     request<SocialPost>(social('/posts'), { method: 'POST', body: JSON.stringify(input) }),

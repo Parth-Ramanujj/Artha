@@ -25,6 +25,7 @@ import { SetupGuide } from '../components/social-automation/SetupGuide';
 import { ActivityFeed } from '../components/social-automation/ActivityFeed';
 import { HealthPanel, type HealthAction } from '../components/social-automation/HealthPanel';
 import { YouTubeStudio } from '../components/social-automation/youtube/YouTubeStudio';
+import { AiPostStudio } from '../components/social-automation/AiPostStudio';
 import { API_BASE_URL, integrationApi, socialAutomationApi } from '../services/api';
 import { Link } from 'react-router-dom';
 import type {
@@ -1389,6 +1390,12 @@ export function SocialAutomation() {
             </div>
           </div>
 
+          <AiPostStudio
+            platform={newPost.platform}
+            onCaption={caption => setNewPost(p => ({ ...p, caption }))}
+            onMedia={(mediaUrl, mediaType) => setNewPost(p => ({ ...p, mediaUrl, mediaType }))}
+          />
+
           {newPost.platform !== 'x' && newPost.platform !== 'linkedin' && (
           <div className="social-form-group">
             <label>{newPost.platform === 'youtube' ? 'Public HTTPS Video URL' : 'Public HTTPS Media URL'}</label>
@@ -1405,7 +1412,16 @@ export function SocialAutomation() {
                 caption becomes the title, the rest the description. YouTube allows 100 uploads a day per project.
               </span>
             )}
-            {newPost.mediaUrl && newPost.platform !== 'youtube' && (
+            {newPost.mediaUrl && newPost.mediaType === 'VIDEO' && (
+              <video
+                src={newPost.mediaUrl}
+                controls
+                muted
+                playsInline
+                style={{ marginTop: '0.5rem', width: '100%', maxHeight: 240, borderRadius: 8 }}
+              />
+            )}
+            {newPost.mediaUrl && newPost.mediaType !== 'VIDEO' && newPost.platform !== 'youtube' && (
               <div style={{ marginTop: '0.5rem', maxHeight: 150, overflow: 'hidden', borderRadius: 8 }}>
                 <img
                   src={newPost.mediaUrl}

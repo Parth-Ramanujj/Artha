@@ -13,6 +13,9 @@ import {
   SendSocialMediaDto,
   SocialBroadcastDto,
   SendSocialMessageDto,
+  SocialAiCaptionDto,
+  SocialAiImageDto,
+  SocialAiVideoDto,
   SimulateCommentDto,
   ToggleCommentRuleDto,
   UpdateCommentRuleDto,
@@ -21,6 +24,7 @@ import {
 } from '../dto/social-automation.dto';
 import { SocialAutomationService } from '../social-automation.service';
 import { SocialInboxService } from '../social-inbox.service';
+import { SocialAiMediaService } from '../social-ai-media.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
 
 @ApiTags('social-automation')
@@ -32,6 +36,7 @@ export class SocialAutomationController {
     private readonly socialService: SocialAutomationService,
     private readonly businessService: BusinessService,
     private readonly inbox: SocialInboxService,
+    private readonly aiMedia: SocialAiMediaService,
   ) {}
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
@@ -107,6 +112,35 @@ export class SocialAutomationController {
   @ApiOperation({ summary: 'Verify account token and connection' })
   async testAccount(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
     return this.socialService.testAccountConnection(await this.businessId(apiKey), id);
+  }
+
+  // --- AI POST STUDIO (caption, image, video) ---
+  @Post('ai/caption')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'AI caption for a social post, shaped for the platform' })
+  aiCaption(@Body() dto: SocialAiCaptionDto) {
+    return this.aiMedia.caption(dto.platform, dto.topic, dto.language);
+  }
+
+  @Post('ai/image')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'AI image from a prompt; returns a public HTTPS URL usable as the post media' })
+  aiImage(@Body() dto: SocialAiImageDto) {
+    return this.aiMedia.image(dto.prompt, dto.shape);
+  }
+
+  @Post('ai/video')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Start an AI video job (fal.ai, needs FAL_KEY); poll ai/video/:id' })
+  aiVideo(@Body() dto: SocialAiVideoDto) {
+    return this.aiMedia.startVideo(dto.prompt, dto.aspectRatio);
+  }
+
+  @Get('ai/video/:id')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'AI video job status; url is set when done' })
+  aiVideoStatus(@Param('id') id: string) {
+    return this.aiMedia.videoStatus(id);
   }
 
   // --- POSTS ---
