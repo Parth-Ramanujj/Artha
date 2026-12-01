@@ -1145,10 +1145,71 @@ export const apiKeyApi = {
 };
 
 /** AI Workforce price list: public read (for the brochure), super-admin save. */
+export interface WorkforceHireRow {
+  id: string;
+  partnerId: string | null;
+  customerBusinessId: string;
+  customerName: string | null;
+  agentId: string;
+  agentName: string;
+  keyPrefix: string;
+  days: number;
+  price: number;
+  setupFee: number;
+  wholesaleCharged: number;
+  startsAt: string;
+  endsAt: string;
+  stoppedAt: string | null;
+  status: 'active' | 'expired' | 'stopped';
+}
+
+export interface WorkforcePartnerInput {
+  name?: string;
+  contact?: string | null;
+  maxCustomers?: number;
+  discountPct?: number;
+  agentPrices?: Record<string, number> | null;
+  allowedAgents?: string[] | null;
+  isActive?: boolean;
+}
+
+export interface WorkforcePartnerRow extends Required<WorkforcePartnerInput> {
+  id: string;
+  businessId: string;
+  createdAt: string;
+  walletBalance: number;
+  customerCount: number;
+  activeHires: number;
+}
+
+export interface IssuedKey {
+  id: string;
+  key: string;
+  keyPrefix: string;
+}
+
+const jsonBody = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
+
 export const workforceApi = {
   getCatalog: () => request<{ catalog: WorkforceCatalog | null }>('/ai-workforce/public/catalog'),
-  saveCatalog: (catalog: WorkforceCatalog) =>
-    request<WorkforceCatalog>('/ai-workforce/catalog', { method: 'PUT', body: JSON.stringify(catalog) }),
+  saveCatalog: (catalog: WorkforceCatalog) => request<WorkforceCatalog>('/ai-workforce/catalog', jsonBody('PUT', catalog)),
+
+  getBilling: () => request<{ enabled: boolean }>('/ai-workforce/billing'),
+  setBilling: (enabled: boolean) => request<{ enabled: boolean }>('/ai-workforce/billing', jsonBody('PUT', { enabled })),
+  hires: () => request<WorkforceHireRow[]>('/ai-workforce/hires'),
+  hire: (data: { customerId: string; agentId: string; days: number; price: number; setupFee: number }) =>
+    request<{ hire: WorkforceHireRow; apiKey: string }>('/ai-workforce/hires', jsonBody('POST', data)),
+  editHire: (id: string, data: { price?: number; endsAt?: string }) =>
+    request<WorkforceHireRow>(`/ai-workforce/hires/${id}`, jsonBody('PUT', data)),
+  renewHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/renew`, { method: 'POST' }),
+  stopHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/stop`, { method: 'POST' }),
+
+  partners: () => request<WorkforcePartnerRow[]>('/ai-workforce/partners'),
+  createPartner: (data: WorkforcePartnerInput & { name: string }) =>
+    request<{ partner: WorkforcePartnerRow; apiKey: IssuedKey }>('/ai-workforce/partners', jsonBody('POST', data)),
+  updatePartner: (id: string, data: WorkforcePartnerInput) =>
+    request<WorkforcePartnerRow>(`/ai-workforce/partners/${id}`, jsonBody('PUT', data)),
+  newPartnerKey: (id: string) => request<IssuedKey>(`/ai-workforce/partners/${id}/keys`, { method: 'POST' }),
 };
 
 // =============================================================================

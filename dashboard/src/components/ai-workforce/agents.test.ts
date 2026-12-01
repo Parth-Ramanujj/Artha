@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FEATURE_IDS } from '../../utils/features.ts';
 import {
   DEFAULT_CATALOG,
   DEFAULT_HIREABLE,
@@ -36,10 +35,9 @@ test('applyCatalog uses saved prices and keeps defaults for agents not in the li
   assert.equal(agents.length, DEFAULT_HIREABLE.length);
 });
 
-test('every agent sells at a profit and uses real feature ids', () => {
+test('every agent sells at a profit', () => {
   for (const a of DEFAULT_HIREABLE) {
     assert.ok(a.monthlyPrice > a.estMonthlyCost * 2, `${a.name} margin too thin`);
-    for (const f of a.features) assert.ok(FEATURE_IDS.includes(f), `${a.name}: unknown feature ${f}`);
   }
   assert.equal(WORKFORCE_AGENTS.length, 6);
   assert.ok(TEAM_BUNDLE.monthlyPrice < WORKFORCE_AGENTS.reduce((s, a) => s + a.monthlyPrice, 0));

@@ -8,13 +8,22 @@ import { Brochure } from '../components/ai-workforce/Brochure';
 import { PriceListTab } from '../components/ai-workforce/PriceListTab';
 import { useCatalog } from '../components/ai-workforce/useCatalog';
 import { inr, type WorkforceAgent } from '../components/ai-workforce/agents';
-import { apiKeyApi, businessApi, type ApiKey, type Business } from '../services/api';
+import { PartnersTab } from '../components/ai-workforce/PartnersTab';
+import { BillingSwitch } from '../components/ai-workforce/BillingSwitch';
+import {
+  businessApi,
+  workforceApi,
+  type Business,
+  type WorkforceHireRow,
+  type WorkforcePartnerRow,
+} from '../services/api';
 import '../components/ai-workforce/workforce.css';
 
-type Tab = 'agents' | 'hired' | 'prices' | 'brochure';
+type Tab = 'agents' | 'hired' | 'partners' | 'prices' | 'brochure';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'agents', label: 'Agents' },
   { id: 'hired', label: 'Hired' },
+  { id: 'partners', label: 'Partners' },
   { id: 'prices', label: 'Price list' },
   { id: 'brochure', label: 'Brochure' },
 ];
@@ -23,15 +32,19 @@ export function AiWorkforce() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('agents');
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [hires, setHires] = useState<WorkforceHireRow[]>([]);
+  const [partners, setPartners] = useState<WorkforcePartnerRow[]>([]);
   const [hiring, setHiring] = useState<WorkforceAgent | null>(null);
   const { catalog, agents, loaded, setCatalog } = useCatalog();
 
   const load = useCallback(() => {
-    Promise.all([businessApi.list(), apiKeyApi.list()])
-      .then(([b, k]) => {
-        setBusinesses(b);
-        setKeys(k);
+    Promise.all([businessApi.list(), workforceApi.hires(), workforceApi.partners()])
+      .then(([b, h, p]) => {
+        // Partner and partner-customer workspaces are managed through the partner API, not hired directly.
+        const managed = new Set(p.map(x => x.businessId));
+        setBusinesses(b.filter(x => !managed.has(x.id) && x.plan !== 'partner-customer'));
+        setHires(h);
+        setPartners(p);
       })
       .catch(err => toast.error('Could not load customers', err instanceof Error ? err.message : String(err)));
   }, [toast]);
@@ -42,11 +55,13 @@ export function AiWorkforce() {
     <div className="ai-workforce">
       <PageHeader
         title="AI Workforce"
-        subtitle="Sell named AI agents to your customers: hire one for a workspace, set the plan and price, and hand over its API key"
+        subtitle="Sell named AI agents directly or through partners: each hire is an API key for one agent, valid for its plan"
         action={
           tab === 'brochure' ? { label: 'Print / Save PDF', icon: <Printer size={16} />, onClick: () => window.print() } : undefined
         }
       />
+
+      <BillingSwitch />
 
       <div className="aw-tabs" role="tablist">
         {TABS.map(t => (
@@ -92,8 +107,9 @@ export function AiWorkforce() {
       )}
 
       {tab === 'hired' && (
-        <HiredTab businesses={businesses} keys={keys} agents={agents} plans={catalog.plans} onChanged={load} />
+        <HiredTab hires={hires} partners={partners} agents={agents} plans={catalog.plans} onChanged={load} />
       )}
+      {tab === 'partners' && <PartnersTab partners={partners} agents={agents} onChanged={load} />}
       {/* Mounted only once the saved list is in, so the editor never starts from the defaults by mistake. */}
       {tab === 'prices' && loaded && <PriceListTab catalog={catalog} onSaved={setCatalog} />}
       {tab === 'brochure' && <Brochure agents={agents} catalog={catalog} />}

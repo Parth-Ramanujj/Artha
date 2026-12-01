@@ -78,6 +78,8 @@ export const CORE_CONTROLLER_PATHS = [
   'platforms',
   // Public price list for the brochure; saving it is admin-only.
   'ai-workforce',
+  // Reseller API: the service checks the key belongs to a partner, and scopes everything to it.
+  'ai-workforce/partner',
 ] as const;
 
 const FEATURE_BY_PATH = new Map<string, FeatureId | 'core'>([

@@ -1,0 +1,115 @@
+import type { FeatureId } from '../auth/features';
+
+/**
+ * The AI agents sold to customers. The server owns what each agent can reach (its API features) and
+ * what it costs, so a hire's key and its charge can never be decided by the caller. Names, pictures
+ * and selling points for display live in the dashboard (components/ai-workforce/agents.ts).
+ */
+export interface CatalogAgent {
+  id: string;
+  name: string;
+  role: string;
+  features: FeatureId[];
+  monthlyPrice: number;
+}
+
+const AGENTS: CatalogAgent[] = [
+  {
+    id: 'whatsapp',
+    name: 'Saarthi',
+    role: 'WhatsApp Agent',
+    features: ['ai', 'templates', 'messageStudio', 'whatsappForms', 'workflows', 'webhooks'],
+    monthlyPrice: 1999,
+  },
+  {
+    id: 'social',
+    name: 'Mira',
+    role: 'Social Media Agent',
+    features: ['socialAutomation', 'library', 'growth'],
+    monthlyPrice: 2499,
+  },
+  {
+    id: 'sales',
+    name: 'Arjun',
+    role: 'Sales Agent',
+    features: ['salesAgent', 'campaigns', 'followup'],
+    monthlyPrice: 2999,
+  },
+  { id: 'calling', name: 'Vani', role: 'Calling Agent', features: ['aiCalling', 'customerCare'], monthlyPrice: 4999 },
+  {
+    id: 'crm',
+    name: 'Smriti',
+    role: 'CRM Agent',
+    features: ['conversations', 'support', 'followup', 'integrations'],
+    monthlyPrice: 1499,
+  },
+  { id: 'google', name: 'Kirti', role: 'Google Business Agent', features: ['googleBusiness'], monthlyPrice: 999 },
+];
+
+export const CATALOG_AGENTS: CatalogAgent[] = [
+  ...AGENTS,
+  {
+    id: 'team',
+    name: 'Full AI Team',
+    role: 'All 6 agents',
+    features: [...new Set(AGENTS.flatMap(a => a.features))],
+    monthlyPrice: 9999,
+  },
+];
+
+export interface CatalogPlan {
+  label: string;
+  days: number;
+  discountPct: number;
+}
+
+/** The price list as the super admin saved it; anything missing falls back to the defaults. */
+export interface SavedCatalog {
+  setupFee: number;
+  agents: { id: string; monthlyPrice: number; includes?: string }[];
+  plans: CatalogPlan[];
+}
+
+export const DEFAULT_CATALOG: SavedCatalog = {
+  setupFee: 1999,
+  agents: CATALOG_AGENTS.map(a => ({ id: a.id, monthlyPrice: a.monthlyPrice })),
+  plans: [
+    { label: 'Monthly', days: 30, discountPct: 0 },
+    { label: 'Quarterly', days: 90, discountPct: 5 },
+    { label: 'Half-yearly', days: 180, discountPct: 10 },
+    { label: 'Annual', days: 365, discountPct: 17 },
+  ],
+};
+
+/** Partners pay this share below retail unless the super admin sets their own discount or prices. */
+export const DEFAULT_PARTNER_DISCOUNT_PCT = 40;
+
+const DAYS_PER_MONTH = 30;
+
+export const findAgent = (id: string) => CATALOG_AGENTS.find(a => a.id === id);
+
+export function retailMonthly(catalog: SavedCatalog, agentId: string): number {
+  return catalog.agents.find(a => a.id === agentId)?.monthlyPrice ?? findAgent(agentId)?.monthlyPrice ?? 0;
+}
+
+/** Discount of the longest plan the period reaches, so a custom 200-day hire gets the half-yearly rate. */
+export function discountFor(days: number, plans: CatalogPlan[]): number {
+  const reached = plans.filter(p => p.days <= days).sort((a, b) => b.days - a.days)[0];
+  return (reached?.discountPct ?? 0) / 100;
+}
+
+/** Price for the whole period (a month = 30 days) after the plan discount, rounded to ₹10. */
+export function periodPrice(monthlyPrice: number, days: number, plans: CatalogPlan[]): number {
+  return Math.round((((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans))) / 10) * 10;
+}
+
+/** A partner's monthly cost for an agent: their fixed price if set, else retail minus their discount. */
+export function wholesaleMonthly(
+  catalog: SavedCatalog,
+  agentId: string,
+  partner: { discountPct: number; agentPrices: Record<string, number> | null },
+): number {
+  const fixed = partner.agentPrices?.[agentId];
+  if (fixed !== undefined) return fixed;
+  return Math.round(retailMonthly(catalog, agentId) * (1 - partner.discountPct / 100));
+}

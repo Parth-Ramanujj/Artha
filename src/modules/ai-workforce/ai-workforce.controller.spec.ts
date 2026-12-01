@@ -1,35 +1,35 @@
+import { randomUUID } from 'crypto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { AiWorkforceController } from './ai-workforce.controller';
-import { WorkforceCatalogDto } from './ai-workforce.dto';
-import type { AiWorkforceSetting } from './ai-workforce-setting.entity';
-import type { Repository } from 'typeorm';
+import { DataSource } from 'typeorm';
+import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
+import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
+import { AddAiWorkforceSettings1790600000000 } from '../../database/migrations/1790600000000-AddAiWorkforceSettings';
+import { AddWorkforcePartners1790700000000 } from '../../database/migrations/1790700000000-AddWorkforcePartners';
+import { Wallet } from '../wallet/entities/wallet.entity';
+import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
+import { WalletSettings } from '../wallet/entities/wallet-settings.entity';
+import { WalletService } from '../wallet/wallet.service';
+import { AiWorkforceSetting } from './ai-workforce-setting.entity';
+import { WorkforcePartner } from './entities/workforce-partner.entity';
+import { WorkforceCustomer } from './entities/workforce-customer.entity';
+import { WorkforceHire } from './entities/workforce-hire.entity';
+import { AiWorkforceService } from './ai-workforce.service';
+import { CreatePartnerDto, WorkforceCatalogDto } from './ai-workforce.dto';
+import { DEFAULT_CATALOG, periodPrice, wholesaleMonthly } from './workforce-catalog';
 
-const valid = {
-  setupFee: 1999,
-  agents: [{ id: 'sales', monthlyPrice: 2999, includes: 'Up to 1,000 leads' }],
-  plans: [{ label: 'Monthly', days: 30, discountPct: 0 }],
-};
+const errorsOf = async (cls: new () => object, body: unknown) =>
+  (await validate(plainToInstance(cls, body), { whitelist: true, forbidNonWhitelisted: true })).length;
 
-const errorsOf = async (body: unknown) =>
-  (await validate(plainToInstance(WorkforceCatalogDto, body), { whitelist: true, forbidNonWhitelisted: true })).length;
-
-describe('AiWorkforceController', () => {
-  it('saves the price list and reads it back', async () => {
-    const rows = new Map<string, AiWorkforceSetting>();
-    const repo = {
-      findOne: ({ where }: { where: { key: string } }) => Promise.resolve(rows.get(where.key) ?? null),
-      save: (row: AiWorkforceSetting) => Promise.resolve(rows.set(row.key, row).get(row.key)),
-    } as unknown as Repository<AiWorkforceSetting>;
-    const controller = new AiWorkforceController(repo);
-
-    expect(await controller.getCatalog()).toEqual({ catalog: null });
-    await controller.saveCatalog(valid as WorkforceCatalogDto);
-    expect(await controller.getCatalog()).toEqual({ catalog: valid });
-  });
+describe('AI Workforce DTOs', () => {
+  const valid = {
+    setupFee: 1999,
+    agents: [{ id: 'sales', monthlyPrice: 2999, includes: 'Up to 1,000 leads' }],
+    plans: [{ label: 'Monthly', days: 30, discountPct: 0 }],
+  };
 
   it('accepts a valid price list', async () => {
-    expect(await errorsOf(valid)).toBe(0);
+    expect(await errorsOf(WorkforceCatalogDto, valid)).toBe(0);
   });
 
   it.each([
@@ -39,7 +39,287 @@ describe('AiWorkforceController', () => {
     ['no plans', { ...valid, plans: [] }],
     ['bad agent id', { ...valid, agents: [{ id: '<script>', monthlyPrice: 1 }] }],
     ['cost field smuggled in', { ...valid, agents: [{ id: 'sales', monthlyPrice: 1, estMonthlyCost: 5 }] }],
-  ])('rejects %s', async (_name, body) => {
-    expect(await errorsOf(body)).toBeGreaterThan(0);
+  ])('rejects a price list with %s', async (_name, body) => {
+    expect(await errorsOf(WorkforceCatalogDto, body)).toBeGreaterThan(0);
+  });
+
+  it('needs a name to create a partner', async () => {
+    expect(await errorsOf(CreatePartnerDto, {})).toBeGreaterThan(0);
+    expect(await errorsOf(CreatePartnerDto, { name: 'Shah Digital' })).toBe(0);
+  });
+});
+
+describe('AiWorkforceService (partners)', () => {
+  let ds: DataSource;
+  let service: AiWorkforceService;
+  let wallet: WalletService;
+  const keys = new Map<string, { expiresAt?: string; revoked?: boolean; businessId?: string }>();
+  const auth = {
+    findAll: jest.fn(() =>
+      Promise.resolve([...keys].map(([id, k]) => ({ id, businessId: k.businessId, isActive: !k.revoked }))),
+    ),
+    createApiKey: jest.fn((dto: { expiresAt?: string; businessId?: string }) => {
+      const id = randomUUID();
+      keys.set(id, { expiresAt: dto.expiresAt, businessId: dto.businessId });
+      return Promise.resolve({ apiKey: { id, keyPrefix: 'owa_test', ...dto }, rawKey: `raw-${id}` });
+    }),
+    delete: jest.fn((id: string) => Promise.resolve(void keys.delete(id))),
+    update: jest.fn((id: string, dto: { expiresAt?: string }) =>
+      Promise.resolve(void Object.assign(keys.get(id)!, dto)),
+    ),
+    revoke: jest.fn((id: string) => Promise.resolve(void Object.assign(keys.get(id)!, { revoked: true }))),
+  };
+  const businesses = {
+    create: jest.fn(({ name }: { name: string }) => Promise.resolve({ id: randomUUID(), name })),
+    remove: jest.fn(),
+    findOne: jest.fn((id: string) => Promise.resolve({ id, name: 'Direct customer' })),
+    findAll: jest.fn(() => Promise.resolve([])),
+  };
+
+  beforeEach(async () => {
+    keys.clear();
+    jest.clearAllMocks();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [
+        Wallet,
+        WalletTransaction,
+        WalletSettings,
+        AiWorkforceSetting,
+        WorkforcePartner,
+        WorkforceCustomer,
+        WorkforceHire,
+      ],
+    });
+    await ds.initialize();
+    const qr = ds.createQueryRunner();
+    await new AddWallet1789000000000().up(qr);
+    await new AddShopifyCommerce1790000000000().up(qr);
+    await new AddAiWorkforceSettings1790600000000().up(qr);
+    await new AddWorkforcePartners1790700000000().up(qr);
+    await qr.release();
+    wallet = new WalletService(
+      ds.getRepository(Wallet),
+      ds.getRepository(WalletTransaction),
+      ds.getRepository(WalletSettings),
+      {} as never,
+      { findOne: jest.fn().mockResolvedValue({ id: 'x' }) } as never,
+      { insert: jest.fn() } as never,
+      ds,
+    );
+    service = new AiWorkforceService(
+      ds.getRepository(AiWorkforceSetting),
+      ds.getRepository(WorkforcePartner),
+      ds.getRepository(WorkforceCustomer),
+      ds.getRepository(WorkforceHire),
+      auth as never,
+      wallet,
+      businesses as never,
+    );
+  });
+  afterEach(() => ds.destroy());
+
+  const balanceOf = async (p: WorkforcePartner) => (await wallet.getWallet(p.businessId)).balancePaise / 100;
+  const newPartner = async (extra: Partial<WorkforcePartner> = {}) => {
+    const { partner, apiKey } = await service.createPartner({ name: `P ${randomUUID().slice(0, 4)}`, maxCustomers: 2 });
+    expect(apiKey.key).toMatch(/^raw-/);
+    return service.updatePartner(partner.id, extra);
+  };
+
+  it('charges the wholesale price, issues an expiring agent key and refuses what the wallet cannot cover', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 5000, 'Partner paid by UPI');
+    const customer = await service.createCustomer(partner, { name: 'Shree Ganesh Traders', externalId: 'c-1' });
+
+    const expected = periodPrice(wholesaleMonthly(DEFAULT_CATALOG, 'sales', partner), 30, DEFAULT_CATALOG.plans);
+    expect(expected).toBe(1800); // 2999 retail at the default 40% partner discount
+    const { hire, apiKey } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 },
+      partner,
+    );
+    expect(apiKey).toMatch(/^raw-/);
+    expect(hire).toMatchObject({ status: 'active', wholesaleCharged: 1800, customerName: 'Shree Ganesh Traders' });
+    expect(auth.createApiKey).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        businessId: customer.businessId,
+        allowedFeatures: ['salesAgent', 'campaigns', 'followup'],
+      }),
+    );
+    expect(await balanceOf(partner)).toBe(3200);
+
+    // Vani costs 3000 a month at wholesale: more than the 3200 left for 60 days.
+    await expect(
+      service.hire({ customerBusinessId: customer.businessId, agentId: 'calling', days: 60 }, partner),
+    ).rejects.toThrow('Not enough wallet balance');
+    expect(await balanceOf(partner)).toBe(3200);
+    expect(keys.size).toBe(2); // partner key + the first hire: the refused hire's key was removed again
+    expect(await service.listHires(partner)).toHaveLength(1);
+  });
+
+  it('charges a double renewal of an expired hire only once', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 10000, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 },
+      partner,
+    );
+    const repo = ds.getRepository(WorkforceHire);
+    await repo.update(hire.id, { endsAt: new Date(Date.now() - 86_400_000) });
+    const stale = await repo.findOneByOrFail({ id: hire.id });
+    // Both calls read the hire before either saves, as two racing requests would.
+    jest.spyOn(repo, 'findOne').mockImplementation(() => Promise.resolve(repo.create({ ...stale })));
+
+    await service.renew(hire.id, partner);
+    await expect(service.renew(hire.id, partner)).rejects.toThrow();
+    expect(await balanceOf(partner)).toBe(10000 - 1800 * 2);
+  });
+
+  it('a new partner key revokes the old ones', async () => {
+    const partner = await newPartner();
+    const [oldId] = [...keys.keys()];
+    const fresh = await service.newPartnerKey(partner.id);
+    expect(keys.get(oldId)?.revoked).toBe(true);
+    expect(keys.get(fresh.id)?.revoked).toBeUndefined();
+  });
+
+  it('lists partners with customer and active-hire counts', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 5000, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    await service.hire({ customerBusinessId: customer.businessId, agentId: 'sales', days: 30 }, partner);
+    expect(await service.listPartners()).toEqual([
+      expect.objectContaining({ id: partner.id, customerCount: 1, activeHires: 1, walletBalance: 3200 }),
+    ]);
+  });
+
+  it('renews by the hire length and stops for good', async () => {
+    const partner = await newPartner({ agentPrices: { google: 500 } });
+    await wallet.adjust(partner.businessId, 2000, 'top-up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'google', days: 30 },
+      partner,
+    );
+    expect(hire.wholesaleCharged).toBe(500); // fixed partner price beats the discount
+
+    const renewed = await service.renew(hire.id, partner);
+    expect(renewed.endsAt.getTime() - hire.endsAt.getTime()).toBe(30 * 86_400_000);
+    expect(keys.get(hire.id)?.expiresAt).toBe(renewed.endsAt.toISOString());
+    expect(await balanceOf(partner)).toBe(1000);
+
+    expect((await service.stop(hire.id, partner)).status).toBe('stopped');
+    expect(keys.get(hire.id)?.revoked).toBe(true);
+    await expect(service.renew(hire.id, partner)).rejects.toThrow('cannot be renewed');
+  });
+
+  it('keeps partners apart and enforces every live limit', async () => {
+    const a = await newPartner({ allowedAgents: ['google'] });
+    const b = await newPartner();
+    await wallet.adjust(a.businessId, 10_000, 'top-up');
+    const mine = await service.createCustomer(a, { name: 'Mine' });
+    const theirs = await service.createCustomer(b, { name: 'Theirs' });
+
+    await expect(
+      service.hire({ customerBusinessId: theirs.businessId, agentId: 'google', days: 30 }, a),
+    ).rejects.toThrow('Customer not found');
+    await expect(service.hire({ customerBusinessId: mine.businessId, agentId: 'sales', days: 30 }, a)).rejects.toThrow(
+      'not set up to sell',
+    );
+    const { hire } = await service.hire({ customerBusinessId: mine.businessId, agentId: 'google', days: 30 }, a);
+    await expect(service.stop(hire.id, b)).rejects.toThrow('Hire not found');
+
+    await service.createCustomer(a, { name: 'Second' });
+    await expect(service.createCustomer(a, { name: 'Third' })).rejects.toThrow('Customer limit reached (2)');
+    const roomy = await service.updatePartner(b.id, { maxCustomers: 5 });
+    await service.createCustomer(roomy, { name: 'Dup', externalId: 'x' });
+    await expect(service.createCustomer(roomy, { name: 'Dup', externalId: 'x' })).rejects.toThrow('already exists');
+
+    const paused = await service.updatePartner(a.id, { isActive: false, maxCustomers: 5 });
+    await expect(service.createCustomer(paused, { name: 'Late' })).rejects.toThrow('paused');
+    await expect(service.renew(hire.id, paused)).rejects.toThrow('paused');
+    await expect(service.updatePartner(a.id, { agentPrices: { nope: 1 } })).rejects.toThrow('Unknown agent id');
+    await expect(service.updatePartner(a.id, { agentPrices: { google: -5 } })).rejects.toThrow('Agent prices');
+  });
+
+  it('pricing off = free test hires and renewals; switching it on charges again', async () => {
+    expect(await service.billingEnabled()).toBe(true); // on unless the admin switches it off
+    const partner = await newPartner();
+    const customer = await service.createCustomer(partner, { name: 'Test shop' });
+
+    await service.setBilling(false);
+    expect((await service.partnerOverview(partner)).billingEnabled).toBe(false);
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'calling', days: 365 },
+      partner,
+    );
+    expect(hire.wholesaleCharged).toBe(0);
+    await service.renew(hire.id, partner);
+    expect(await balanceOf(partner)).toBe(0);
+
+    await service.setBilling(true);
+    await expect(service.renew(hire.id, partner)).rejects.toThrow('Not enough wallet balance');
+  });
+
+  it('only a partner business key is a partner', async () => {
+    const partner = await newPartner();
+    await expect(service.partnerForKey({ businessId: partner.businessId } as never)).resolves.toMatchObject({
+      id: partner.id,
+    });
+    await expect(service.partnerForKey({ businessId: randomUUID() } as never)).rejects.toThrow('not a partner key');
+    await expect(service.partnerForKey({ businessId: null } as never)).rejects.toThrow('not a partner key');
+  });
+
+  it('admin hires are free and record the customer price', async () => {
+    const id = randomUUID();
+    const { hire } = await service.hire(
+      { customerBusinessId: id, agentId: 'team', days: 365, price: 99_990, setupFee: 1999 },
+      null,
+    );
+    expect(hire).toMatchObject({
+      partnerId: null,
+      price: 99_990,
+      setupFee: 1999,
+      wholesaleCharged: 0,
+      customerName: 'Direct customer',
+    });
+    const edited = await service.editHire(hire.id, { price: 90_000, endsAt: '2030-01-01T00:00:00.000Z' });
+    expect(edited.price).toBe(90_000);
+    expect(keys.get(hire.id)?.expiresAt).toBe('2030-01-01T00:00:00.000Z');
+  });
+});
+
+describe('AddWorkforcePartners migration', () => {
+  it('copies hires the dashboard kept in business settings', async () => {
+    const ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [WorkforceHire] });
+    await ds.initialize();
+    await ds.query('CREATE TABLE businesses (id varchar PRIMARY KEY, settings text)');
+    const old = {
+      id: randomUUID(),
+      agentId: 'sales',
+      keyPrefix: 'owa_ab',
+      months: 3,
+      price: 8550,
+      setupFee: 0,
+      startsAt: '2026-11-30T10:00:00.000Z',
+      endsAt: '2027-02-28T10:00:00.000Z',
+    };
+    await ds.query('INSERT INTO businesses (id, settings) VALUES (?, ?), (?, ?), (?, ?)', [
+      'b1',
+      JSON.stringify({ agentHires: [old], theme: 'dark' }),
+      'b2',
+      null,
+      'b3',
+      '{broken',
+    ]);
+    const qr = ds.createQueryRunner();
+    await new AddWorkforcePartners1790700000000().up(qr);
+    await qr.release();
+    const rows = await ds.getRepository(WorkforceHire).find();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: old.id, customerBusinessId: 'b1', days: 90, price: 8550, partnerId: null });
+    expect(rows[0].endsAt.toISOString()).toBe(old.endsAt);
+    await ds.destroy();
   });
 });

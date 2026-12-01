@@ -1,40 +1,30 @@
 import { useState } from 'react';
 import { Modal } from '../Modal';
 import { useToast } from '../Toast';
-import { apiKeyApi, businessApi, type ApiKey, type Business } from '../../services/api';
-import { addDays, inr, planLabel, type AgentHire, type WorkforceAgent, type WorkforcePlan } from './agents';
+import { workforceApi, type WorkforceHireRow, type WorkforcePartnerRow } from '../../services/api';
+import { inr, planLabel, type WorkforceAgent, type WorkforcePlan } from './agents';
 
 interface HiredTabProps {
-  businesses: Business[];
-  keys: ApiKey[];
+  hires: WorkforceHireRow[];
+  partners: WorkforcePartnerRow[];
   agents: WorkforceAgent[];
   plans: WorkforcePlan[];
   onChanged: () => void;
 }
 
-type Row = { business: Business; hire: AgentHire };
-
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const hiresOf = (b: Business) =>
-  Array.isArray(b.settings?.agentHires) ? (b.settings.agentHires as AgentHire[]) : [];
-// Hires from the first version stored months instead of days.
-const daysOf = (h: AgentHire) => h.days || ((h as { months?: number }).months ?? 1) * 30;
 const dateInput = (iso: string) => iso.slice(0, 10);
+const STATUS_LABEL = { active: 'Active', expired: 'Expired', stopped: 'Stopped' } as const;
 
-export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTabProps) {
+/** Every hire: yours and your partners'. Renew, edit or stop; the agent's API key follows each change. */
+export function HiredTab({ hires, partners, agents, plans, onChanged }: HiredTabProps) {
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Row | null>(null);
+  const [editing, setEditing] = useState<WorkforceHireRow | null>(null);
   const [editPrice, setEditPrice] = useState(0);
   const [editEnd, setEditEnd] = useState('');
 
-  const rows: Row[] = businesses.flatMap(b => hiresOf(b).map(h => ({ business: b, hire: h })));
-  if (rows.length === 0) return <p className="aw-muted">No agent hired yet. Pick an agent and click Hire.</p>;
-
-  const saveHire = (b: Business, next: AgentHire) =>
-    businessApi.update(b.id, {
-      settings: { ...b.settings, agentHires: hiresOf(b).map(h => (h.id === next.id ? next : h)) },
-    });
+  if (hires.length === 0) return <p className="aw-muted">No agent hired yet. Pick an agent and click Hire.</p>;
 
   const run = async (id: string, work: () => Promise<unknown>, ok: string) => {
     setBusyId(id);
@@ -51,35 +41,19 @@ export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTa
     }
   };
 
-  // The key's expiry is what actually stops the agent, so it always changes together with the record.
-  const setEnd = (b: Business, h: AgentHire, endsAt: string, price: number, ok: string) =>
-    run(
-      h.id,
-      async () => {
-        await apiKeyApi.update(h.id, { expiresAt: endsAt });
-        await saveHire(b, { ...h, endsAt, price });
-      },
-      ok,
-    );
-
-  // Renewing starts from today if the plan already ran out, otherwise extends the current end date.
-  const renew = (b: Business, h: AgentHire) => {
-    const base = new Date(Math.max(Date.now(), new Date(h.endsAt).getTime()));
-    const endsAt = addDays(base, daysOf(h)).toISOString();
-    return setEnd(b, h, endsAt, h.price, `Renewed until ${new Date(endsAt).toLocaleDateString('en-IN')}`);
-  };
-
-  const openEdit = (row: Row) => {
-    setEditing(row);
-    setEditPrice(row.hire.price);
-    setEditEnd(dateInput(row.hire.endsAt));
+  const openEdit = (h: WorkforceHireRow) => {
+    setEditing(h);
+    setEditPrice(h.price);
+    setEditEnd(dateInput(h.endsAt));
   };
 
   const saveEdit = async () => {
     if (!editing || !editEnd) return;
     // End of the chosen day, local time, so the agent works through that whole day.
     const endsAt = new Date(`${editEnd}T23:59:59`).toISOString();
-    if (await setEnd(editing.business, editing.hire, endsAt, editPrice, 'Hire updated')) setEditing(null);
+    if (await run(editing.id, () => workforceApi.editHire(editing.id, { price: editPrice, endsAt }), 'Hire updated')) {
+      setEditing(null);
+    }
   };
 
   return (
@@ -88,6 +62,7 @@ export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTa
         <thead>
           <tr>
             <th>Customer</th>
+            <th>Sold by</th>
             <th>Agent</th>
             <th>Plan</th>
             <th>Price</th>
@@ -97,32 +72,46 @@ export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTa
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => {
-            const { business: b, hire: h } = row;
+          {hires.map(h => {
             const agent = agents.find(a => a.id === h.agentId);
-            const key = keys.find(k => k.id === h.id);
-            const expired = new Date(h.endsAt).getTime() < Date.now();
-            const status = !key ? 'Key deleted' : !key.isActive ? 'Stopped' : expired ? 'Expired' : 'Active';
+            const partner = partners.find(p => p.id === h.partnerId);
             return (
               <tr key={h.id}>
-                <td>{b.name}</td>
+                <td>{h.customerName ?? h.customerBusinessId}</td>
+                <td>{h.partnerId ? (partner?.name ?? 'Partner') : 'You'}</td>
                 <td>
-                  {agent ? `${agent.emoji} ${agent.name} · ${agent.role}` : h.agentId}
+                  {agent ? `${agent.emoji} ${agent.name} · ${agent.role}` : h.agentName}
                   <div className="aw-muted">Key {h.keyPrefix}…</div>
                 </td>
-                <td>{planLabel(daysOf(h), plans)}</td>
-                <td>{inr(h.price)}</td>
+                <td>{planLabel(h.days, plans)}</td>
+                <td>
+                  {h.partnerId ? (
+                    <>
+                      {inr(h.wholesaleCharged)} <span className="aw-muted">wholesale</span>
+                    </>
+                  ) : (
+                    inr(h.price)
+                  )}
+                </td>
                 <td>{new Date(h.endsAt).toLocaleDateString('en-IN')}</td>
                 <td>
-                  <span className={`aw-status aw-status-${status === 'Active' ? 'ok' : 'off'}`}>{status}</span>
+                  <span className={`aw-status aw-status-${h.status === 'active' ? 'ok' : 'off'}`}>
+                    {STATUS_LABEL[h.status]}
+                  </span>
                 </td>
                 <td className="aw-actions">
-                  {key?.isActive && (
+                  {h.status !== 'stopped' && (
                     <>
-                      <button className="btn btn-secondary" disabled={busyId === h.id} onClick={() => renew(b, h)}>
-                        Renew {daysOf(h)} days
+                      <button
+                        className="btn btn-secondary"
+                        disabled={busyId === h.id}
+                        onClick={() =>
+                          run(h.id, () => workforceApi.renewHire(h.id), `Renewed for ${h.days} more days`)
+                        }
+                      >
+                        Renew {h.days} days
                       </button>
-                      <button className="btn btn-secondary" disabled={busyId === h.id} onClick={() => openEdit(row)}>
+                      <button className="btn btn-secondary" disabled={busyId === h.id} onClick={() => openEdit(h)}>
                         Edit
                       </button>
                       <button
@@ -130,8 +119,8 @@ export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTa
                         disabled={busyId === h.id}
                         onClick={() =>
                           window.confirm(
-                            `Stop ${agent?.name ?? 'this agent'} for ${b.name}? Their API key stops working.`,
-                          ) && run(h.id, () => apiKeyApi.revoke(h.id), 'Agent stopped')
+                            `Stop ${agent?.name ?? h.agentName} for ${h.customerName ?? 'this customer'}? Their API key stops working for good.`,
+                          ) && run(h.id, () => workforceApi.stopHire(h.id), 'Agent stopped')
                         }
                       >
                         Stop
@@ -148,13 +137,13 @@ export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTa
       {editing && (
         <Modal
           onClose={() => setEditing(null)}
-          title={`Edit hire — ${editing.business.name}`}
+          title={`Edit hire — ${editing.customerName ?? 'customer'}`}
           footer={
             <>
               <button className="btn btn-secondary" onClick={() => setEditing(null)}>
                 Cancel
               </button>
-              <button className="btn btn-primary" onClick={saveEdit} disabled={!editEnd || busyId === editing.hire.id}>
+              <button className="btn btn-primary" onClick={saveEdit} disabled={!editEnd || busyId === editing.id}>
                 Save
               </button>
             </>
@@ -162,7 +151,7 @@ export function HiredTab({ businesses, keys, agents, plans, onChanged }: HiredTa
         >
           <div className="aw-form">
             <label>
-              Price (₹, before GST)
+              Price the customer pays (₹, before GST)
               <input
                 className="input"
                 type="number"

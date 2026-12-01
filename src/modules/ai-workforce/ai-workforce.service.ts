@@ -1,0 +1,463 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'crypto';
+import { In, Repository } from 'typeorm';
+import { AuthService } from '../auth/auth.service';
+import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
+import { BusinessService } from '../business/business.service';
+import { WalletService } from '../wallet/wallet.service';
+import { AiWorkforceSetting } from './ai-workforce-setting.entity';
+import { WorkforcePartner } from './entities/workforce-partner.entity';
+import { WorkforceCustomer } from './entities/workforce-customer.entity';
+import { WorkforceHire } from './entities/workforce-hire.entity';
+import {
+  CATALOG_AGENTS,
+  DEFAULT_CATALOG,
+  findAgent,
+  periodPrice,
+  wholesaleMonthly,
+  type SavedCatalog,
+} from './workforce-catalog';
+
+const CATALOG_KEY = 'catalog';
+const BILLING_KEY = 'billing';
+const MAX_DAYS = 3650;
+
+export type HireStatus = 'active' | 'expired' | 'stopped';
+export interface HireView extends WorkforceHire {
+  status: HireStatus;
+  agentName: string;
+  customerName: string | null;
+}
+
+export interface PartnerUpdate {
+  name?: string;
+  contact?: string | null;
+  maxCustomers?: number;
+  discountPct?: number;
+  agentPrices?: Record<string, number> | null;
+  allowedAgents?: string[] | null;
+  isActive?: boolean;
+}
+
+const addDays = (from: Date, days: number) => new Date(from.getTime() + days * 86_400_000);
+
+/**
+ * Selling AI agents: the price list, resellers (partners) and every hire. A hire is an API key limited
+ * to the agent's features, scoped to the customer's business and expiring at the end of the plan.
+ * Partners pay wholesale from their wallet; the super admin hires for free and records the price.
+ */
+@Injectable()
+export class AiWorkforceService {
+  constructor(
+    @InjectRepository(AiWorkforceSetting, 'data') private readonly settings: Repository<AiWorkforceSetting>,
+    @InjectRepository(WorkforcePartner, 'data') private readonly partners: Repository<WorkforcePartner>,
+    @InjectRepository(WorkforceCustomer, 'data') private readonly customers: Repository<WorkforceCustomer>,
+    @InjectRepository(WorkforceHire, 'data') private readonly hires: Repository<WorkforceHire>,
+    private readonly auth: AuthService,
+    private readonly wallet: WalletService,
+    private readonly businesses: BusinessService,
+  ) {}
+
+  // ── price list ──
+
+  async savedCatalog(): Promise<SavedCatalog | null> {
+    const row = await this.settings.findOne({ where: { key: CATALOG_KEY } });
+    return row ? (JSON.parse(row.value) as SavedCatalog) : null;
+  }
+
+  async catalog(): Promise<SavedCatalog> {
+    return (await this.savedCatalog()) ?? DEFAULT_CATALOG;
+  }
+
+  /** Pricing switch. Off = test mode: partner hires and renewals cost nothing. On unless switched off. */
+  async billingEnabled(): Promise<boolean> {
+    const row = await this.settings.findOne({ where: { key: BILLING_KEY } });
+    return row ? (JSON.parse(row.value) as { enabled: boolean }).enabled : true;
+  }
+
+  async setBilling(enabled: boolean): Promise<{ enabled: boolean }> {
+    await this.settings.save({ key: BILLING_KEY, value: JSON.stringify({ enabled }) });
+    return { enabled };
+  }
+
+  /** What a partner's wallet pays for an agent over `days`, or 0 while pricing is switched off. */
+  private async chargeFor(partner: WorkforcePartner, agentId: string, days: number): Promise<number> {
+    if (!(await this.billingEnabled())) return 0;
+    const catalog = await this.catalog();
+    return periodPrice(wholesaleMonthly(catalog, agentId, partner), days, catalog.plans);
+  }
+
+  async saveCatalog(catalog: SavedCatalog): Promise<SavedCatalog> {
+    await this.settings.save({ key: CATALOG_KEY, value: JSON.stringify(catalog) });
+    return catalog;
+  }
+
+  // ── partners (super admin) ──
+
+  async listPartners() {
+    const partners = await this.partners.find({ order: { createdAt: 'DESC' } });
+    if (!partners.length) return [];
+    const ids = partners.map(p => p.id);
+    const [customers, hires] = await Promise.all([
+      this.customers.find({ where: { partnerId: In(ids) }, select: { partnerId: true } }),
+      this.hires.find({ where: { partnerId: In(ids) }, select: { partnerId: true, endsAt: true, stoppedAt: true } }),
+    ]);
+    const now = Date.now();
+    return Promise.all(
+      partners.map(async p => ({
+        ...p,
+        walletBalance: (await this.wallet.getWallet(p.businessId)).balancePaise / 100,
+        customerCount: customers.filter(c => c.partnerId === p.id).length,
+        activeHires: hires.filter(h => h.partnerId === p.id && !h.stoppedAt && h.endsAt.getTime() >= now).length,
+      })),
+    );
+  }
+
+  private checkPartnerInput(dto: PartnerUpdate) {
+    if (dto.allowedAgents) this.assertAgents(dto.allowedAgents);
+    if (dto.agentPrices) {
+      this.assertAgents(Object.keys(dto.agentPrices));
+      const bad = Object.values(dto.agentPrices).some(v => typeof v !== 'number' || !(v >= 0 && v <= 10_000_000));
+      if (bad) throw new BadRequestException('Agent prices must be numbers from 0 to 10,000,000');
+    }
+  }
+
+  async createPartner(dto: PartnerUpdate & { name: string }) {
+    this.checkPartnerInput(dto);
+    const business = await this.businesses.create({ name: dto.name, plan: 'partner' });
+    try {
+      const partner = await this.partners.save(
+        this.partners.create({
+          businessId: business.id,
+          name: dto.name,
+          contact: dto.contact ?? null,
+          maxCustomers: dto.maxCustomers ?? 10,
+          discountPct: dto.discountPct ?? 40,
+          agentPrices: dto.agentPrices ?? null,
+          allowedAgents: dto.allowedAgents ?? null,
+          isActive: dto.isActive ?? true,
+        }),
+      );
+      const key = await this.issuePartnerKey(partner);
+      return { partner, apiKey: key };
+    } catch (err) {
+      await this.partners.delete({ businessId: business.id });
+      await this.businesses.remove(business.id);
+      throw err;
+    }
+  }
+
+  async updatePartner(id: string, dto: PartnerUpdate) {
+    const partner = await this.partners.findOne({ where: { id } });
+    if (!partner) throw new NotFoundException('Partner not found');
+    this.checkPartnerInput(dto);
+    Object.assign(partner, dto);
+    return this.partners.save(partner);
+  }
+
+  async newPartnerKey(id: string) {
+    const partner = await this.partners.findOne({ where: { id } });
+    if (!partner) throw new NotFoundException('Partner not found');
+    // A new key replaces a leaked one, so the old keys stop working once the new one exists.
+    const old = (await this.auth.findAll()).filter(k => k.businessId === partner.businessId && k.isActive);
+    const key = await this.issuePartnerKey(partner);
+    for (const k of old) await this.auth.revoke(k.id);
+    return key;
+  }
+
+  /** A partner key reaches only the partner API (core routes): no agent features of its own. */
+  private async issuePartnerKey(partner: WorkforcePartner) {
+    const { apiKey, rawKey } = await this.auth.createApiKey({
+      name: `Partner API - ${partner.name}`.slice(0, 100),
+      role: ApiKeyRole.OPERATOR,
+      businessId: partner.businessId,
+      allowedFeatures: [],
+    });
+    return { id: apiKey.id, key: rawKey, keyPrefix: apiKey.keyPrefix };
+  }
+
+  /** The partner calling the partner API, from its key. */
+  async partnerForKey(apiKey: ApiKey | undefined): Promise<WorkforcePartner> {
+    const partner = apiKey?.businessId
+      ? await this.partners.findOne({ where: { businessId: apiKey.businessId } })
+      : null;
+    if (!partner) throw new ForbiddenException('This API key is not a partner key');
+    return partner;
+  }
+
+  private assertActive(partner: WorkforcePartner) {
+    if (!partner.isActive) throw new ForbiddenException('Your partner account is paused. Contact the platform owner.');
+  }
+
+  private assertAgents(ids: string[]) {
+    const unknown = ids.filter(id => !findAgent(id));
+    if (unknown.length) throw new BadRequestException(`Unknown agent id: ${unknown.join(', ')}`);
+  }
+
+  /** What the partner pays per agent and plan — the partner's own price list. */
+  async partnerPrices(partner: WorkforcePartner) {
+    const catalog = await this.catalog();
+    const agents = CATALOG_AGENTS.filter(a => !partner.allowedAgents || partner.allowedAgents.includes(a.id));
+    return {
+      plans: catalog.plans,
+      agents: agents.map(a => {
+        const monthly = wholesaleMonthly(catalog, a.id, partner);
+        return {
+          id: a.id,
+          name: a.name,
+          role: a.role,
+          monthlyPrice: monthly,
+          planPrices: catalog.plans.map(p => ({
+            plan: p.label,
+            days: p.days,
+            price: periodPrice(monthly, p.days, catalog.plans),
+          })),
+        };
+      }),
+    };
+  }
+
+  async partnerOverview(partner: WorkforcePartner) {
+    return {
+      id: partner.id,
+      name: partner.name,
+      isActive: partner.isActive,
+      maxCustomers: partner.maxCustomers,
+      customerCount: await this.customers.count({ where: { partnerId: partner.id } }),
+      walletBalance: (await this.wallet.getWallet(partner.businessId)).balancePaise / 100,
+      // false = test mode: hires and renewals are free right now.
+      billingEnabled: await this.billingEnabled(),
+      ...(await this.partnerPrices(partner)),
+    };
+  }
+
+  // ── partner customers ──
+
+  listCustomers(partnerId: string) {
+    return this.customers.find({ where: { partnerId }, order: { createdAt: 'DESC' } });
+  }
+
+  async createCustomer(partner: WorkforcePartner, dto: { name: string; externalId?: string }) {
+    this.assertActive(partner);
+    if ((await this.customers.count({ where: { partnerId: partner.id } })) >= partner.maxCustomers) {
+      throw new ForbiddenException(
+        `Customer limit reached (${partner.maxCustomers}). Ask the platform owner to raise it.`,
+      );
+    }
+    if (
+      dto.externalId &&
+      (await this.customers.findOne({ where: { partnerId: partner.id, externalId: dto.externalId } }))
+    ) {
+      throw new BadRequestException(`A customer with externalId "${dto.externalId}" already exists`);
+    }
+    // Business names are unique platform-wide; the partner's own name for the customer stays on the record.
+    const business = await this.businesses.create({
+      name: `${dto.name.slice(0, 60)} · ${randomUUID().slice(0, 8)}`,
+      plan: 'partner-customer',
+    });
+    try {
+      const customer = await this.customers.save(
+        this.customers.create({
+          businessId: business.id,
+          partnerId: partner.id,
+          name: dto.name,
+          externalId: dto.externalId ?? null,
+        }),
+      );
+      // Count again after the write: two adds racing past the check above cannot both stay.
+      if ((await this.customers.count({ where: { partnerId: partner.id } })) > partner.maxCustomers) {
+        await this.customers.delete({ businessId: customer.businessId });
+        throw new ForbiddenException(`Customer limit reached (${partner.maxCustomers}). Try again.`);
+      }
+      return customer;
+    } catch (err) {
+      await this.businesses.remove(business.id);
+      throw err;
+    }
+  }
+
+  async customerOf(partner: WorkforcePartner, businessId: string) {
+    const customer = await this.customers.findOne({ where: { businessId, partnerId: partner.id } });
+    if (!customer) throw new NotFoundException('Customer not found');
+    return customer;
+  }
+
+  // ── hires ──
+
+  private view(h: WorkforceHire, names: Map<string, string>): HireView {
+    const status: HireStatus = h.stoppedAt ? 'stopped' : h.endsAt.getTime() < Date.now() ? 'expired' : 'active';
+    return {
+      ...h,
+      status,
+      agentName: findAgent(h.agentId)?.name ?? h.agentId,
+      customerName: names.get(h.customerBusinessId) ?? null,
+    };
+  }
+
+  /** Every hire for the super admin (partner = null), or just that partner's. */
+  async listHires(partner: WorkforcePartner | null): Promise<HireView[]> {
+    const rows = await this.hires.find({
+      where: partner ? { partnerId: partner.id } : {},
+      order: { createdAt: 'DESC' },
+    });
+    const ids = [...new Set(rows.map(r => r.customerBusinessId))];
+    const names = new Map<string, string>();
+    if (ids.length) {
+      for (const c of await this.customers.find({ where: { businessId: In(ids) } })) names.set(c.businessId, c.name);
+      if (!partner) {
+        for (const b of await this.businesses.findAll())
+          if (ids.includes(b.id) && !names.has(b.id)) names.set(b.id, b.name);
+      }
+    }
+    return rows.map(r => this.view(r, names));
+  }
+
+  private async findHire(id: string, partner: WorkforcePartner | null) {
+    const hire = await this.hires.findOne({ where: partner ? { id, partnerId: partner.id } : { id } });
+    if (!hire) throw new NotFoundException('Hire not found');
+    return hire;
+  }
+
+  /**
+   * Hire an agent for a customer business. For a partner the wholesale price is taken from its wallet
+   * first; if anything after that fails, the key is removed and the money given back.
+   */
+  async hire(
+    input: { customerBusinessId: string; agentId: string; days: number; price?: number; setupFee?: number },
+    partner: WorkforcePartner | null,
+  ): Promise<{ hire: HireView; apiKey: string }> {
+    const agent = findAgent(input.agentId);
+    if (!agent) throw new BadRequestException(`Unknown agent id: ${input.agentId}`);
+    const days = Math.round(input.days);
+    if (!(days >= 1 && days <= MAX_DAYS)) throw new BadRequestException(`days must be 1 to ${MAX_DAYS}`);
+
+    let customerName: string;
+    let charge = 0;
+    if (partner) {
+      this.assertActive(partner);
+      if (partner.allowedAgents && !partner.allowedAgents.includes(agent.id)) {
+        throw new ForbiddenException(`You are not set up to sell ${agent.name}`);
+      }
+      customerName = (await this.customerOf(partner, input.customerBusinessId)).name;
+      charge = await this.chargeFor(partner, agent.id, days);
+    } else {
+      customerName = (await this.businesses.findOne(input.customerBusinessId)).name;
+    }
+
+    const startsAt = new Date();
+    const endsAt = addDays(startsAt, days);
+    const { apiKey, rawKey } = await this.auth.createApiKey({
+      name: `${agent.name} (${agent.role}) - ${customerName}`.slice(0, 100),
+      role: ApiKeyRole.OPERATOR,
+      businessId: input.customerBusinessId,
+      allowedFeatures: agent.features,
+      expiresAt: endsAt.toISOString(),
+    });
+
+    if (partner && charge > 0) {
+      try {
+        await this.wallet.spend(
+          partner.businessId,
+          charge * 100,
+          `${agent.name} for ${customerName}, ${days} days`,
+          `workforce-hire:${apiKey.id}`,
+        );
+      } catch (err) {
+        await this.auth.delete(apiKey.id).catch(() => undefined);
+        throw err;
+      }
+    }
+
+    try {
+      const saved = await this.hires.save(
+        this.hires.create({
+          id: apiKey.id,
+          partnerId: partner?.id ?? null,
+          customerBusinessId: input.customerBusinessId,
+          agentId: agent.id,
+          keyPrefix: apiKey.keyPrefix,
+          days,
+          price: partner ? 0 : Math.max(0, Math.round(input.price ?? 0)),
+          setupFee: partner ? 0 : Math.max(0, Math.round(input.setupFee ?? 0)),
+          wholesaleCharged: charge,
+          startsAt,
+          endsAt,
+          stoppedAt: null,
+        }),
+      );
+      return { hire: this.view(saved, new Map([[input.customerBusinessId, customerName]])), apiKey: rawKey };
+    } catch (err) {
+      await this.auth.delete(apiKey.id).catch(() => undefined);
+      if (partner && charge > 0) {
+        await this.wallet.refund(
+          partner.businessId,
+          charge * 100,
+          `Refund: ${agent.name} hire failed`,
+          `workforce-refund:${apiKey.id}`,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Extend by the hire's own length, from today if it already ran out. Partners pay again. */
+  async renew(id: string, partner: WorkforcePartner | null): Promise<HireView> {
+    const hire = await this.findHire(id, partner);
+    if (hire.stoppedAt) throw new BadRequestException('A stopped hire cannot be renewed; hire the agent again');
+    const endsAt = addDays(new Date(Math.max(Date.now(), hire.endsAt.getTime())), hire.days);
+    let charge = 0;
+    // From the current end date, so two renewals racing on the same hire collide on the unique reference.
+    const reference = `workforce-renew:${hire.id}:${hire.endsAt.toISOString()}`;
+    if (partner) {
+      this.assertActive(partner);
+      charge = await this.chargeFor(partner, hire.agentId, hire.days);
+      if (charge > 0) {
+        await this.wallet.spend(
+          partner.businessId,
+          charge * 100,
+          `Renew ${findAgent(hire.agentId)?.name ?? hire.agentId}, ${hire.days} days`,
+          reference,
+        );
+      }
+    }
+    try {
+      await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
+    } catch (err) {
+      if (partner && charge > 0) {
+        await this.wallet.refund(partner.businessId, charge * 100, 'Refund: renewal failed', `refund:${reference}`);
+      }
+      throw err;
+    }
+    hire.endsAt = endsAt;
+    hire.wholesaleCharged += charge;
+    return this.view(await this.hires.save(hire), new Map());
+  }
+
+  /** Super admin only: change the recorded price or the end date (the key follows the new date). */
+  async editHire(id: string, dto: { price?: number; endsAt?: string }): Promise<HireView> {
+    const hire = await this.findHire(id, null);
+    if (dto.endsAt) {
+      const endsAt = new Date(dto.endsAt);
+      if (hire.stoppedAt) throw new BadRequestException('A stopped hire cannot be extended');
+      await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
+      hire.endsAt = endsAt;
+    }
+    if (dto.price !== undefined) hire.price = Math.max(0, Math.round(dto.price));
+    return this.view(await this.hires.save(hire), new Map());
+  }
+
+  /** Revoke the key for good. Unused days are not refunded. */
+  async stop(id: string, partner: WorkforcePartner | null): Promise<HireView> {
+    const hire = await this.findHire(id, partner);
+    if (!hire.stoppedAt) {
+      await this.auth.revoke(hire.id).catch(err => {
+        // A key the admin already deleted is as stopped as it gets.
+        if (!(err instanceof NotFoundException)) throw err;
+      });
+      hire.stoppedAt = new Date();
+      await this.hires.save(hire);
+    }
+    return this.view(hire, new Map());
+  }
+}

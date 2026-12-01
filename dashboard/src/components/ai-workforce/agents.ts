@@ -1,5 +1,3 @@
-import type { FeatureId } from '../../utils/features.ts';
-
 /** One AI agent you sell. `features` are the API features its hire key is approved for. */
 export interface WorkforceAgent {
   id: string;
@@ -8,8 +6,7 @@ export interface WorkforceAgent {
   tagline: string;
   emoji: string;
   color: string;
-  features: FeatureId[];
-  /** What the customer gets — printed on the brochure. */
+  /** What the customer gets — printed on the brochure. (What its key can reach is decided on the server.) */
   highlights: string[];
   /** Suggested price per month, INR, before GST. */
   monthlyPrice: number;
@@ -27,7 +24,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     tagline: 'Answers every WhatsApp chat in seconds, day and night.',
     emoji: '💬',
     color: '#25D366',
-    features: ['ai', 'templates', 'messageStudio', 'whatsappForms', 'workflows', 'webhooks'],
     highlights: [
       'AI replies trained on your business',
       'Approved templates, buttons and lists',
@@ -45,7 +41,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     tagline: 'Plans, designs and posts your content on every channel.',
     emoji: '📣',
     color: '#E1306C',
-    features: ['socialAutomation', 'library', 'growth'],
     highlights: [
       'Instagram, Facebook and YouTube posting',
       'AI captions, images and short videos',
@@ -63,7 +58,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     tagline: 'Finds new customers and follows up until they buy.',
     emoji: '🎯',
     color: '#F59E0B',
-    features: ['salesAgent', 'campaigns', 'followup'],
     highlights: [
       'Finds businesses by area and category',
       'Personalised outreach messages',
@@ -81,7 +75,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     tagline: 'Makes and answers phone calls in a natural human voice.',
     emoji: '📞',
     color: '#6366F1',
-    features: ['aiCalling', 'customerCare'],
     highlights: [
       'AI voice calls in Hindi, Gujarati and English',
       'Batch calling with call recordings',
@@ -100,7 +93,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     tagline: 'Remembers every customer, deal and promise for you.',
     emoji: '🗂️',
     color: '#0EA5E9',
-    features: ['conversations', 'support', 'followup', 'integrations'],
     highlights: [
       'Team inbox with chat assignment',
       'Deals, reminders and contact segments',
@@ -117,7 +109,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     tagline: 'Grows your Google rating and keeps your profile fresh.',
     emoji: '⭐',
     color: '#EA4335',
-    features: ['googleBusiness'],
     highlights: [
       'AI replies to every Google review',
       'Asks happy customers for reviews',
@@ -137,7 +128,6 @@ export const TEAM_BUNDLE: WorkforceAgent = {
   tagline: 'Saarthi, Mira, Arjun, Vani, Smriti and Kirti working together.',
   emoji: '🚀',
   color: '#8B5CF6',
-  features: [...new Set(WORKFORCE_AGENTS.flatMap(a => a.features))],
   highlights: ['Every agent above', 'One API key for your whole business', 'Priority setup and support'],
   monthlyPrice: 9999,
   estMonthlyCost: WORKFORCE_AGENTS.reduce((sum, a) => sum + a.estMonthlyCost, 0),
@@ -206,15 +196,3 @@ export function addDays(from: Date, days: number): Date {
 }
 
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
-
-/** A hire, saved on the customer workspace under settings.agentHires. Its id is the API key id. */
-export interface AgentHire {
-  id: string;
-  agentId: string;
-  keyPrefix: string;
-  days: number;
-  price: number;
-  setupFee: number;
-  startsAt: string;
-  endsAt: string;
-}

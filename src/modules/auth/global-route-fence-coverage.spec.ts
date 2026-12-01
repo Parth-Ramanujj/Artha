@@ -43,6 +43,15 @@ const ALLOWLIST = new Map<string, string>([
   ['redrive.controller.ts :: redriveInstance', 'fails closed for scoped keys: missing/out-of-scope instance ⇒ 404'],
   // Self-validation only: the route returns {valid, role} for the calling key and reads/writes no
   // resource, so a session-restricted key validating itself is harmless (it cannot broaden scope).
+  // Reseller API: every handler resolves the partner from the calling key (partnerForKey), and the
+  // service filters customers and hires to that partner; a non-partner key gets 403.
+  ['partner.controller.ts :: me', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: customers', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: createCustomer', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: hires', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: hire', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: renew', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: stop', 'partner-scoped via partnerForKey(apiKey)'],
   ['auth-validate.controller.ts :: validate', 'self-validation of the calling key; no resource access'],
   ['conversation.controller.ts :: findAll', 'business-scoped via getBusinessId(apiKey)'],
   ['conversation.controller.ts :: findOne', 'business-scoped via getBusinessId(apiKey)'],

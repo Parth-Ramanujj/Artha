@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Copy, Loader2 } from 'lucide-react';
 import { Modal } from '../Modal';
 import { useToast } from '../Toast';
-import { apiKeyApi, businessApi, type Business } from '../../services/api';
+import { workforceApi, type Business } from '../../services/api';
 import {
   GST_RATE,
   addDays,
@@ -10,7 +10,6 @@ import {
   inr,
   planLabel,
   suggestedPrice,
-  type AgentHire,
   type WorkforceAgent,
   type WorkforceCatalog,
 } from './agents';
@@ -52,28 +51,9 @@ export function HireModal({ agent, businesses, catalog, onClose, onHired }: Hire
     if (!business) return;
     setSaving(true);
     try {
-      const key = await apiKeyApi.create({
-        name: `${agent.name} (${agent.role}) - ${business.name}`.slice(0, 100),
-        role: 'operator',
-        businessId: business.id,
-        allowedFeatures: agent.features,
-        expiresAt: endsAt.toISOString(),
-      });
-      const record: AgentHire = {
-        id: key.id,
-        agentId: agent.id,
-        keyPrefix: key.keyPrefix,
-        days,
-        price,
-        setupFee,
-        startsAt: new Date().toISOString(),
-        endsAt: endsAt.toISOString(),
-      };
-      // PUT replaces settings wholesale, so keep every other workspace setting.
-      const settings = business.settings ?? {};
-      const hires = Array.isArray(settings.agentHires) ? (settings.agentHires as AgentHire[]) : [];
-      await businessApi.update(business.id, { settings: { ...settings, agentHires: [...hires, record] } });
-      setRawKey(key.apiKey ?? null);
+      // The server issues the key (limited to this agent, expiring at the plan end) and records the hire.
+      const { apiKey } = await workforceApi.hire({ customerId: business.id, agentId: agent.id, days, price, setupFee });
+      setRawKey(apiKey);
       onHired();
     } catch (err) {
       toast.error('Could not hire agent', errorText(err));

@@ -87,3 +87,9 @@ _docs/
 padosi_agent_aws-main/
 padosi_agent_aws-main
 simulate_wa_bot.py
+
+# Built mobile apps
+*.apk
+
+# AI Workforce test keys (scripts/workforce-test-setup.mjs)
+workforce-test-credentials.json
