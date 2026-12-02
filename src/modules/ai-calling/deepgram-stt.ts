@@ -9,6 +9,12 @@ const DEEPGRAM_WS = 'wss://api.deepgram.com/v1/listen';
 const KEEPALIVE_MS = 8_000;
 const MAX_RECONNECTS = 3;
 
+/** "hi" / "gu" (what Deepgram reports) as the call's language code; never the "auto" placeholder. */
+export function deepgramLanguage(code: string | undefined): string | undefined {
+  if (!code || code === 'auto' || code === 'multi') return undefined;
+  return code.includes('-') ? code : `${code}-IN`;
+}
+
 /**
  * Deepgram live speech recognition for phone audio (mu-law, 8 kHz). Emits the same events as the Sarvam
  * stream: speech_start, speech_end, final (one per utterance) and error.
@@ -26,9 +32,15 @@ export class DeepgramStt extends EventEmitter implements SttStream {
   private lastError?: Error;
   /** Finals of one utterance, joined when Deepgram marks the utterance as done. */
   private parts: string[] = [];
+  /** A fixed language asked for, else what Deepgram detected in the current utterance. */
+  private readonly fixedLanguage?: string;
+  private language?: string;
 
   constructor(private readonly options: SttOptions) {
     super();
+    const code = options.languageCode;
+    this.fixedLanguage = code && code !== 'auto' ? code : undefined;
+    this.language = this.fixedLanguage;
     this.connect();
   }
 
@@ -85,7 +97,7 @@ export class DeepgramStt extends EventEmitter implements SttStream {
       type?: string;
       is_final?: boolean;
       speech_final?: boolean;
-      channel?: { alternatives?: Array<{ transcript?: string; confidence?: number }> };
+      channel?: { alternatives?: Array<{ transcript?: string; confidence?: number; languages?: string[] }> };
       err_msg?: string;
     };
     try {
@@ -102,10 +114,15 @@ export class DeepgramStt extends EventEmitter implements SttStream {
         this.emit('speech_end');
         return;
       case 'Results': {
+        this.reconnects = 0; // a socket doing real work again: earlier drops do not count towards giving up
         const alt = msg.channel?.alternatives?.[0];
         const text = (alt?.transcript ?? '').trim();
         // Interim (not final) results are ignored: only final text goes to the conversation.
-        if (text && msg.is_final) this.parts.push(text);
+        if (text && msg.is_final) {
+          this.parts.push(text);
+          const detected = alt?.languages?.[0];
+          if (detected) this.language = detected;
+        }
         if (msg.speech_final) {
           this.flush(alt?.confidence);
           this.emit('speech_end');
@@ -124,7 +141,8 @@ export class DeepgramStt extends EventEmitter implements SttStream {
     if (this.parts.length === 0) return;
     const text = this.parts.join(' ').trim();
     this.parts = [];
-    const final: FinalTranscript = { text, language: this.options.languageCode, confidence };
+    const final: FinalTranscript = { text, language: deepgramLanguage(this.language), confidence };
+    this.language = this.fixedLanguage;
     this.emit('final', final);
   }
 

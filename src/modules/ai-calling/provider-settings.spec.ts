@@ -30,7 +30,8 @@ import WebSocket from 'ws';
 import { DeepgramStt } from './deepgram-stt';
 import { ElevenTts } from './elevenlabs-tts';
 import { DEFAULT_PROVIDERS, sanitizeProviders, ttsProviderFor } from './provider-settings';
-import { openAiCompatibleStream, speechFactoryFor } from './speech-router';
+import { openAiCompatibleStream, ResilientTtsStream, speechFactoryFor } from './speech-router';
+import type { TtsStream } from './sarvam';
 
 type Fake = EventEmitter & { url: string; options?: unknown; sent: unknown[]; readyState: number; closed: boolean };
 const sockets = () => (WebSocket as unknown as { created: Fake[] }).created;
@@ -98,6 +99,35 @@ describe('Deepgram speech-to-text', () => {
     expect(finals).toEqual([expect.objectContaining({ text: 'mane vima levana che' })]);
     stt.onMessage(JSON.stringify({ type: 'UtteranceEnd' }));
     expect(finals).toHaveLength(1);
+  });
+
+  it('reports the language Deepgram detected, never the "auto" placeholder', () => {
+    const stt = new DeepgramStt({ apiKey: 'k', languageCode: 'auto' });
+    const finals: Array<{ language?: string }> = [];
+    stt.on('final', (f: { language?: string }) => finals.push(f));
+    const result = (transcript: string, languages?: string[]) =>
+      stt.onMessage(
+        JSON.stringify({
+          type: 'Results',
+          is_final: true,
+          speech_final: true,
+          channel: { alternatives: [{ transcript, languages }] },
+        }),
+      );
+    result('mujhe policy chahiye', ['hi']);
+    result('ok');
+    expect(finals.map(f => f.language)).toEqual(['hi-IN', undefined]);
+    const fixed = new DeepgramStt({ apiKey: 'k', languageCode: 'gu-IN' });
+    fixed.on('final', (f: { language?: string }) => finals.push(f));
+    fixed.onMessage(
+      JSON.stringify({
+        type: 'Results',
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'haa' }] },
+      }),
+    );
+    expect(finals.at(-1)?.language).toBe('gu-IN');
   });
 
   it('uses nova-3 multilingual for auto and the language code otherwise', () => {
@@ -309,5 +339,48 @@ describe('OpenAI-compatible language model stream', () => {
     expect(pieces.join('')).toBe('Namaste ji');
     const calls = (global.fetch as unknown as jest.Mock).mock.calls as Array<[string]>;
     expect(calls[0][0]).toBe('https://api.example.com/v1/chat/completions');
+  });
+});
+
+describe('ResilientTtsStream fallback', () => {
+  class Voice extends EventEmitter implements TtsStream {
+    said: string[] = [];
+    say(text: string): void {
+      this.said.push(text);
+    }
+    setStyle(): void {}
+    reset(): void {}
+    close(): void {}
+  }
+
+  it('does not say again a sentence the customer already heard part of', () => {
+    const primary = new Voice();
+    const fallback = new Voice();
+    const tts = new ResilientTtsStream(
+      primary,
+      () => fallback,
+      () => undefined,
+    );
+    tts.say('પહેલું વાક્ય.');
+    tts.say('બીજું વાક્ય.');
+    primary.emit('audio', Buffer.from([1]));
+    primary.emit('error', new Error('quota'));
+    expect(fallback.said).toEqual(['બીજું વાક્ય.']);
+    // A late error from the dropped engine is ignored instead of crashing the process.
+    expect(() => primary.emit('error', new Error('late'))).not.toThrow();
+  });
+
+  it('still reports the queued speech as out when nothing is left to replay', async () => {
+    const primary = new Voice();
+    const tts = new ResilientTtsStream(
+      primary,
+      () => new Voice(),
+      () => undefined,
+    );
+    const spoken = new Promise(resolve => tts.once('spoken', resolve));
+    tts.say('એક જ વાક્ય.');
+    primary.emit('audio', Buffer.from([1]));
+    primary.emit('error', new Error('closed'));
+    await expect(spoken).resolves.toBeUndefined();
   });
 });

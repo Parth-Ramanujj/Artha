@@ -33,6 +33,8 @@ export class ResilientTtsStream extends EventEmitter implements TtsStream {
   private hasFallenBack = false;
   private currentStyle?: VoiceStyle;
   private pending: string[] = [];
+  /** Audio of the first pending sentence already played: replaying it would say it twice. */
+  private audioSinceSpoken = false;
 
   constructor(
     private readonly primary: TtsStream,
@@ -45,9 +47,13 @@ export class ResilientTtsStream extends EventEmitter implements TtsStream {
   }
 
   private bind(stream: TtsStream, isPrimary: boolean): void {
-    stream.on('audio', (chunk: Buffer) => this.emit('audio', chunk));
+    stream.on('audio', (chunk: Buffer) => {
+      this.audioSinceSpoken = true;
+      this.emit('audio', chunk);
+    });
     stream.on('spoken', () => {
       this.pending = [];
+      this.audioSinceSpoken = false;
       this.emit('spoken');
     });
     stream.on('error', (err: Error) => {
@@ -55,6 +61,7 @@ export class ResilientTtsStream extends EventEmitter implements TtsStream {
         this.hasFallenBack = true;
         try {
           stream.removeAllListeners();
+          stream.on('error', () => undefined); // a late error from the dropped engine must not crash the process
           stream.close();
         } catch {
           // ignore
@@ -65,9 +72,14 @@ export class ResilientTtsStream extends EventEmitter implements TtsStream {
           this.active = fallback;
           if (this.currentStyle) fallback.setStyle(this.currentStyle);
           this.bind(fallback, false);
-          for (const text of this.pending) {
-            fallback.say(text);
-          }
+          // A sentence the customer already heard part of is skipped, not said again from the start.
+          const waiting = this.pending.length > 0;
+          const replay = this.audioSinceSpoken ? this.pending.slice(1) : this.pending;
+          this.pending = [...replay];
+          this.audioSinceSpoken = false;
+          for (const text of replay) fallback.say(text);
+          // Nothing left to say: the session is still waiting to hear that the queued speech is out.
+          if (waiting && replay.length === 0) setImmediate(() => this.emit('spoken'));
           return;
         } catch (fErr) {
           const combined = fErr instanceof Error ? fErr : new Error(String(fErr));
@@ -95,6 +107,7 @@ export class ResilientTtsStream extends EventEmitter implements TtsStream {
 
   reset(): void {
     this.pending = [];
+    this.audioSinceSpoken = false;
     this.active.reset();
   }
 

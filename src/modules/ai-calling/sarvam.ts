@@ -138,6 +138,8 @@ class SarvamStt extends EventEmitter implements SttStream {
     } catch {
       return;
     }
+    // A socket doing real work again: earlier drops do not count towards giving up on the call.
+    if (msg.event?.startsWith('vad.') || msg.event === 'transcript.final') this.reconnects = 0;
     switch (msg.event) {
       case 'vad.speech_start':
         this.emit('speech_start');
@@ -261,6 +263,7 @@ class SarvamTts extends EventEmitter implements TtsStream {
         return;
       }
       if (msg.type === 'audio' && msg.data?.audio) {
+        this.reconnects = 0; // a socket doing real work again: earlier drops do not count towards giving up
         this.emit('audio', Buffer.from(msg.data.audio, 'base64'));
       } else if (msg.type === 'event' && msg.data?.event_type === 'final') {
         if (this.awaitingFinals === 0) return;

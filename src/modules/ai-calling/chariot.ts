@@ -182,6 +182,7 @@ export class ChariotStt extends EventEmitter implements SttStream {
         return;
       case 'transcript.committed':
       case 'transcript.done': {
+        this.reconnects = 0; // a socket doing real work again: earlier drops do not count towards giving up
         const text = (msg.text ?? '').trim();
         if (text) this.emit('final', { text, language: this.options.languageCode } satisfies FinalTranscript);
         this.emit('speech_end');
