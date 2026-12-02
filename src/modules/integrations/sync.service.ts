@@ -1,11 +1,12 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Repository } from 'typeorm';
 import { SyncConfig, SyncProvider, SyncStatus } from './entities/sync-config.entity';
 import { CreateSyncConfigDto, UpdateSyncConfigDto } from './dto/sync-config.dto';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { scalarToString } from '../../common/utils/scalar-string';
+import { readableBusinessIds } from './owner-scope';
 
 @Injectable()
 export class SyncService {
@@ -18,23 +19,14 @@ export class SyncService {
   ) {}
 
   async findAll(businessId: string, provider?: string) {
-    const effectiveBusinessId = businessId || 'default';
-    const where: FindOptionsWhere<SyncConfig>[] = [effectiveBusinessId, 'default', ''].map(id => ({
-      businessId: id,
-      ...(provider ? { provider } : {}),
-    }));
+    const ids = await readableBusinessIds(this.repo.manager, businessId);
+    const where: FindOptionsWhere<SyncConfig> = { businessId: In(ids), ...(provider ? { provider } : {}) };
     return this.repo.find({ where, order: { createdAt: 'DESC' } });
   }
 
   async findOne(id: string, businessId: string) {
-    const effectiveBusinessId = businessId || 'default';
-    const config = await this.repo.findOne({
-      where: [
-        { id, businessId: effectiveBusinessId },
-        { id, businessId: 'default' },
-        { id, businessId: '' },
-      ],
-    });
+    const ids = await readableBusinessIds(this.repo.manager, businessId);
+    const config = await this.repo.findOne({ where: { id, businessId: In(ids) } });
     if (!config) throw new NotFoundException('Sync config not found');
     return config;
   }
@@ -65,13 +57,14 @@ export class SyncService {
     const config = await this.findOne(id, businessId);
     if (!config.enabled) throw new BadRequestException('Sync is disabled');
     const effectiveBusinessId = businessId || 'default';
+    const readable = await readableBusinessIds(this.repo.manager, businessId);
 
     // Fetch real records based on configured dataType
     let records: Array<Record<string, unknown>>;
 
     if (config.dataType === 'conversations') {
       const convs = await this.convRepo.find({
-        where: [{ businessId: effectiveBusinessId }, { businessId: 'default' }, { businessId: '' }],
+        where: { businessId: In(readable) },
         order: { updatedAt: 'DESC' },
         take: 500,
       });
@@ -88,7 +81,7 @@ export class SyncService {
     } else {
       // Default: contacts and leads
       let contacts = await this.contactRepo.find({
-        where: [{ businessId: effectiveBusinessId }, { businessId: 'default' }, { businessId: '' }],
+        where: { businessId: In(readable) },
         order: { createdAt: 'DESC' },
         take: 500,
       });
@@ -96,7 +89,7 @@ export class SyncService {
       // If contacts table has 0 rows, extract contacts from actual conversations!
       if (contacts.length === 0) {
         const convs = await this.convRepo.find({
-          where: [{ businessId: effectiveBusinessId }, { businessId: 'default' }, { businessId: '' }],
+          where: { businessId: In(readable) },
           order: { updatedAt: 'DESC' },
           take: 500,
         });
@@ -222,10 +215,11 @@ export class SyncService {
   async exportData(id: string, businessId: string, format: 'json' | 'csv' = 'json') {
     const config = await this.findOne(id, businessId);
     const effectiveBusinessId = businessId || 'default';
+    const readable = await readableBusinessIds(this.repo.manager, businessId);
 
     if (config.dataType === 'conversations') {
       const convs = await this.convRepo.find({
-        where: [{ businessId: effectiveBusinessId }, { businessId: 'default' }, { businessId: '' }],
+        where: { businessId: In(readable) },
         order: { updatedAt: 'DESC' },
       });
       const records = convs.map(c => ({
@@ -263,13 +257,13 @@ export class SyncService {
 
     // Default: contacts
     let contacts = await this.contactRepo.find({
-      where: [{ businessId: effectiveBusinessId }, { businessId: 'default' }, { businessId: '' }],
+      where: { businessId: In(readable) },
       order: { createdAt: 'DESC' },
     });
 
     if (contacts.length === 0) {
       const convs = await this.convRepo.find({
-        where: [{ businessId: effectiveBusinessId }, { businessId: 'default' }, { businessId: '' }],
+        where: { businessId: In(readable) },
         order: { updatedAt: 'DESC' },
       });
       contacts = convs.map(c => {

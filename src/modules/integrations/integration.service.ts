@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Repository } from 'typeorm';
+import { readableBusinessIds } from './owner-scope';
 import { Integration, IntegrationType, IntegrationStatus } from './entities/integration.entity';
 import { CreateIntegrationDto, UpdateIntegrationDto } from './dto/integration.dto';
 import * as nodemailer from 'nodemailer';
@@ -45,23 +46,14 @@ export class IntegrationService {
   ) {}
 
   async findAll(businessId: string, type?: string) {
-    const effectiveBusinessId = businessId || 'default';
-    const where: FindOptionsWhere<Integration>[] = [effectiveBusinessId, 'default', ''].map(id => ({
-      businessId: id,
-      ...(type ? { type } : {}),
-    }));
+    const ids = await readableBusinessIds(this.repo.manager, businessId);
+    const where: FindOptionsWhere<Integration> = { businessId: In(ids), ...(type ? { type } : {}) };
     return this.repo.find({ where, order: { createdAt: 'DESC' } });
   }
 
   async findOne(id: string, businessId: string) {
-    const effectiveBusinessId = businessId || 'default';
-    const integration = await this.repo.findOne({
-      where: [
-        { id, businessId: effectiveBusinessId },
-        { id, businessId: 'default' },
-        { id, businessId: '' },
-      ],
-    });
+    const ids = await readableBusinessIds(this.repo.manager, businessId);
+    const integration = await this.repo.findOne({ where: { id, businessId: In(ids) } });
     if (!integration) throw new NotFoundException('Integration not found');
     return integration;
   }
