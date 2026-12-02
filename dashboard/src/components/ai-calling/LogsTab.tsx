@@ -31,6 +31,7 @@ import { useToast } from '../Toast';
 import { CallDrawer } from './CallDrawer';
 import { EmptyState, Pill } from './shared';
 import { errorText, formatDuration, formatWhen, panel } from './callMeta';
+import { useRole } from '../../hooks/useRole';
 
 const LEVEL_COLORS: Record<string, string> = {
   error: '#ef4444',
@@ -69,6 +70,8 @@ export function LogsTab({
   onActivity?: () => void;
 }) {
   const toast = useToast();
+  // Diagnostics probe the server-wide Twilio and speech keys, so the API serves them to admins only.
+  const { isAdmin } = useRole();
   const [data, setData] = useState<AiCallingLogsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [level, setLevel] = useState<string>('all');
@@ -229,15 +232,17 @@ export function LogsTab({
         </div>
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            className="btn-secondary"
-            onClick={handleRunDiagnostics}
-            disabled={diagnosticsRunning}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          >
-            {diagnosticsRunning ? <Loader2 size={14} className="animate-spin" /> : <Wrench size={14} />}
-            Run Engine Diagnostics
-          </button>
+          {isAdmin && (
+            <button
+              className="btn-secondary"
+              onClick={handleRunDiagnostics}
+              disabled={diagnosticsRunning}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              {diagnosticsRunning ? <Loader2 size={14} className="animate-spin" /> : <Wrench size={14} />}
+              Run Engine Diagnostics
+            </button>
+          )}
 
           <button
             className="btn-secondary"

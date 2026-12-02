@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import WebSocket from 'ws';
 import { AiCall, AiCallStatus } from './entities/ai-call.entity';
 import { ProviderSettingsService } from './provider-settings.service';
@@ -147,8 +147,21 @@ export class AiCallingLogService {
     return this.record('debug', subsystem, message, meta);
   }
 
-  query(filters: AiCallingLogsQuery = {}): AiCallingLogsResult {
-    let list = this.events;
+  /**
+   * The call ids in the live log that belong to `businessId`. The log is one in-memory list for the
+   * whole server, so a business may only ever see or clear lines of its own calls.
+   */
+  async callIdsOf(businessId: string): Promise<Set<string>> {
+    const ids = [...new Set(this.events.map(e => e.callId).filter((id): id is string => !!id))];
+    if (!ids.length || !this.callRepo) return new Set();
+    const own = await this.callRepo.find({ where: { id: In(ids), businessId }, select: { id: true } });
+    return new Set(own.map(c => c.id));
+  }
+
+  /** `onlyCallIds` limits the log to those calls (a business); null = every line (super admin). */
+  query(filters: AiCallingLogsQuery = {}, onlyCallIds: Set<string> | null = null): AiCallingLogsResult {
+    const visible = onlyCallIds ? this.events.filter(e => !!e.callId && onlyCallIds.has(e.callId)) : this.events;
+    let list = visible;
     if (filters.level && filters.level !== 'all') {
       list = list.filter(e => e.level === filters.level);
     }
@@ -172,12 +185,12 @@ export class AiCallingLogService {
     const items = list.slice(0, limit);
 
     const subsystemCounts: Record<string, number> = {
-      all: this.events.length,
+      all: visible.length,
       error: 0,
       warn: 0,
       info: 0,
     };
-    for (const e of this.events) {
+    for (const e of visible) {
       subsystemCounts[e.subsystem] = (subsystemCounts[e.subsystem] ?? 0) + 1;
       if (e.level === 'error') subsystemCounts.error = (subsystemCounts.error ?? 0) + 1;
       if (e.level === 'warn') subsystemCounts.warn = (subsystemCounts.warn ?? 0) + 1;
@@ -187,8 +200,14 @@ export class AiCallingLogService {
     return { events: items, total, subsystemCounts };
   }
 
-  clear(): void {
-    this.events.length = 0;
+  /** `onlyCallIds` removes just those calls' lines (a business); null clears everything (super admin). */
+  clear(onlyCallIds: Set<string> | null = null): void {
+    if (!onlyCallIds) {
+      this.events.length = 0;
+      return;
+    }
+    const keep = this.events.filter(e => !e.callId || !onlyCallIds.has(e.callId));
+    this.events.splice(0, this.events.length, ...keep);
   }
 
   async getRecentFailedCalls(businessId?: string, limit = 20): Promise<FailedCallSummary[]> {

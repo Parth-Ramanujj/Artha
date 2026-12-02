@@ -272,27 +272,33 @@ export class AiCallingController {
     @Query('limit') limit?: string,
   ) {
     const businessId = await this.businessId(apiKey);
-    const result = this.logService.query({
-      level,
-      subsystem,
-      search,
-      callId,
-      limit: limit ? Number(limit) : undefined,
-    });
+    const result = this.logService.query(
+      { level, subsystem, search, callId, limit: limit ? Number(limit) : undefined },
+      await this.logScope(apiKey),
+    );
     const recentFailedCalls = await this.logService.getRecentFailedCalls(businessId, 20);
     return { ...result, recentFailedCalls };
   }
 
   @Post('logs/clear')
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Clear in-memory live diagnostic logs' })
-  async clearLogs() {
-    this.logService.clear();
+  @ApiOperation({ summary: 'Clear in-memory live diagnostic logs (a business key clears only its own calls)' })
+  async clearLogs(@CurrentApiKey() apiKey: ApiKey) {
+    this.logService.clear(await this.logScope(apiKey));
     return { cleared: true };
   }
 
+  /**
+   * The live log is shared by the whole server. A business key sees and clears only lines of its own
+   * calls; server-wide lines (Twilio, speech providers) are for the super admin, whose key has no business.
+   */
+  private async logScope(apiKey?: ApiKey): Promise<Set<string> | null> {
+    return apiKey?.businessId ? this.logService.callIdsOf(apiKey.businessId) : null;
+  }
+
+  // Probes the server-wide Twilio and speech provider keys, which only the super admin can change.
   @Get('diagnostics')
-  @RequireRole(ApiKeyRole.OPERATOR)
+  @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Run full system reachability & engine health check' })
   async diagnostics() {
     return this.logService.runDiagnostics();

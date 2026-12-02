@@ -65,6 +65,33 @@ describe('AiCallingLogService', () => {
     expect(service.query().total).toBe(0);
   });
 
+  it('a business sees and clears only lines of its own calls; the super admin sees all', async () => {
+    const owner: Record<string, string> = { 'call-a': 'biz-a', 'call-b': 'biz-b' };
+    const repo = {
+      find: jest.fn(({ where }: { where: { id: { _value: string[] }; businessId: string } }) =>
+        Promise.resolve(where.id._value.filter(id => owner[id] === where.businessId).map(id => ({ id }))),
+      ),
+    };
+    const scoped = new AiCallingLogService(repo as never);
+    scoped.clear();
+    scoped.info('call', 'A started', { callId: 'call-a' });
+    scoped.error('tts', 'B voice failed', { callId: 'call-b', details: { phone: '+919999999999' } });
+    scoped.error('config', 'Twilio auth token rejected'); // server-wide, no call
+
+    const a = await scoped.callIdsOf('biz-a');
+    expect(scoped.query({}, a).events.map(e => e.message)).toEqual(['A started']);
+    expect(scoped.query({ search: '9999' }, a).total).toBe(0); // cannot search into B's details
+    expect(scoped.query({}, a).subsystemCounts.all).toBe(1);
+    expect(scoped.query({}, null).total).toBe(3); // super admin
+
+    scoped.clear(a);
+    expect(scoped.query({}, null).events.map(e => e.message)).toEqual([
+      'Twilio auth token rejected',
+      'B voice failed',
+    ]);
+    expect(await scoped.callIdsOf('biz-unknown')).toEqual(new Set());
+  });
+
   it('queries recent failed calls with mock repo', async () => {
     const mockRepo = {
       createQueryBuilder: jest.fn().mockReturnValue({
