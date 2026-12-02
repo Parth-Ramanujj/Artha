@@ -70,6 +70,8 @@ export class SalesReplyHandlerService {
         status: 'open',
       });
     if (conv.thread.some(e => e.ref === reply.ref)) return 'duplicate';
+    // Answer where they wrote: a lead reached on WhatsApp and then email may reply on either.
+    conv.channel = channel;
     conv.thread = [
       ...conv.thread,
       { from: 'prospect', text: reply.text, at: new Date().toISOString(), ref: reply.ref },

@@ -83,7 +83,8 @@ export class SalesSenderService {
       if (row.step === 1 && prospect.status === 'contacted') return this.close(row, 'cancelled', 'already contacted');
       if (row.step > 1) {
         const prev = await this.outbox.findOne({
-          where: { prospectId: row.prospectId, kind: 'sequence', step: row.step - 1 },
+          // Same channel: a lead that moved from WhatsApp to email has a step 1 on each.
+          where: { prospectId: row.prospectId, kind: 'sequence', step: row.step - 1, channel: row.channel },
         });
         if (!prev || ['rejected', 'cancelled', 'failed'].includes(prev.status)) {
           return this.close(row, 'cancelled', 'the earlier message was never sent');

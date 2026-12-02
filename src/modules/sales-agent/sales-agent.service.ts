@@ -264,7 +264,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const whatsapp = this.channel('whatsapp');
     for (const config of configs) {
       const prospect = await this.prospects.findOne({ where: { businessId: config.businessId, phone } });
-      if (!prospect || (prospect.channel && prospect.channel !== 'whatsapp')) continue;
+      if (!prospect) continue;
+      // A lead that moved on to email was messaged here first, so its WhatsApp answer still counts.
+      const messagedHere = () =>
+        this.outbox.count({ where: { prospectId: prospect.id, channel: 'whatsapp', status: 'sent' } });
+      if (prospect.channel && prospect.channel !== 'whatsapp' && !(await messagedHere())) continue;
       await this.handler.handle(config, prospect, 'whatsapp', { from: phone, text: msg.body, ref: msg.id }, () =>
         whatsapp?.onOptOut ? whatsapp.onOptOut(config, msg.chatId) : Promise.resolve(),
       );

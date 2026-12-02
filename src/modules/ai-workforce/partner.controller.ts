@@ -11,8 +11,10 @@ import {
   HireQueryDto,
   PageQueryDto,
   RenewDto,
+  UpdatePipelineDto,
 } from './ai-workforce.dto';
 import { WorkforceInsightsService } from './workforce-insights.service';
+import { WorkforcePipelineService } from './workforce-pipeline.service';
 import { UpdateSalesAgentConfigDto } from '../sales-agent/dto/sales-agent.dto';
 import { AuditSeverity } from '../audit/entities/audit-log.entity';
 
@@ -30,6 +32,7 @@ export class PartnerController {
   constructor(
     private readonly workforce: AiWorkforceService,
     private readonly insights: WorkforceInsightsService,
+    private readonly pipeline: WorkforcePipelineService,
   ) {}
 
   @Get('me')
@@ -96,6 +99,34 @@ export class PartnerController {
   })
   async connectWhatsapp(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
     return this.insights.connectWhatsapp(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Get('customers/:id/pipeline')
+  @ApiOperation({
+    summary: "A customer's lead autopilot in one picture: each agent, the funnel, rated leads, today and alerts",
+  })
+  async pipelineOverview(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.pipeline.partnerOverview(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Put('customers/:id/pipeline')
+  @ApiOperation({ summary: 'Switch the lead autopilot on or off and set what it looks for and when it follows up' })
+  async updatePipeline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePipelineDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.pipeline.partnerUpdateSettings(await this.workforce.partnerForKey(key), id, dto);
+  }
+
+  @Post('customers/:id/pipeline/leads/:leadId/stop')
+  @ApiOperation({ summary: 'Stop one lead on every channel (messages, its queued call, its deal)' })
+  async stopPipelineLead(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('leadId', ParseUUIDPipe) leadId: string,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.pipeline.partnerStopLead(await this.workforce.partnerForKey(key), id, leadId);
   }
 
   @Get('activity')

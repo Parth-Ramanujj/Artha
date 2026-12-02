@@ -345,3 +345,67 @@ export class RenewDto {
   @Max(3650)
   days?: number;
 }
+
+export class PipelineFollowUpDaysDto {
+  @ApiPropertyOptional({ default: 1 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(30) hot?: number;
+  @ApiPropertyOptional({ default: 3 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(60) warm?: number;
+}
+
+/** Lead autopilot settings; anything left out keeps its saved value. */
+export class UpdatePipelineDto {
+  @ApiPropertyOptional({ description: 'Switch the lead autopilot on or off (off by default)' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @ApiPropertyOptional({ type: [String], example: ['dentist', 'gym'], description: 'Kinds of business to find' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  queries?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['Surat'], description: 'Places to search; one pair a day' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  locations?: string[];
+
+  @ApiPropertyOptional({ default: 25 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(500) leadsPerDay?: number;
+
+  @ApiPropertyOptional({ default: 24, description: 'Hours of WhatsApp silence before a call; 0 = never call' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(720)
+  callAfterHours?: number;
+
+  @ApiPropertyOptional({ default: 20 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  maxCallsPerDay?: number;
+
+  @ApiPropertyOptional({ default: 2, description: 'Quiet days on WhatsApp before email takes over; 0 = never' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  emailAfterDays?: number;
+
+  @ApiPropertyOptional({ type: PipelineFollowUpDaysDto, description: 'Days between follow-ups by lead rating' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PipelineFollowUpDaysDto)
+  followUpDays?: PipelineFollowUpDaysDto;
+
+  @ApiPropertyOptional({ default: 3 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(0) @Max(10) maxFollowUps?: number;
+}

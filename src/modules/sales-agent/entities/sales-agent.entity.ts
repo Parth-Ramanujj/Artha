@@ -96,6 +96,10 @@ export class SalesAgentConfig {
   @Column({ type: jsonColumnType() })
   schedule: SalesSchedule;
 
+  /** Lead autopilot settings; owned and validated by ai-workforce/pipeline-rules (cleanPipeline). */
+  @Column({ type: jsonColumnType(), nullable: true })
+  pipeline: Record<string, unknown> | null;
+
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   lastCycleAt: Date | null;
 
@@ -198,6 +202,10 @@ export class SalesProspect {
 
   @Column({ type: 'int', default: 0 })
   writeAttempts: number;
+
+  /** The CRM deal the lead autopilot opened when this prospect turned hot. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  dealId: string | null;
 
   @CreateDateColumn()
   createdAt: Date;
