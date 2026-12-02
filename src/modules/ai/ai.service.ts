@@ -85,6 +85,11 @@ export type AutoReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed';
 /** A provider error that would repeat on every key (request too large, malformed). */
 class NonRetryableAiError extends Error {}
 
+/** Only Groq's gpt-oss models take reasoning_effort low/medium/high; others (llama, qwen3) reject or misread it. */
+export function acceptsReasoningEffort(model: string): boolean {
+  return /gpt-oss/i.test(model);
+}
+
 /** Newest-first within the budget, returned in chronological order. */
 function trimHistory<T extends { content: string }>(history: T[]): T[] {
   const kept: T[] = [];
@@ -597,12 +602,15 @@ export class AiService implements OnModuleInit {
       throw new Error('No Groq API keys configured. Set GROQ_API_KEY in .env or settings.');
     }
 
+    const payloadModel = options.model || process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b';
     const payload = {
-      model: options.model || process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b',
+      model: payloadModel,
       messages,
       max_tokens: options.maxTokens ?? 1000,
       temperature: options.temperature ?? 0.7,
-      ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
+      ...(options.reasoningEffort && acceptsReasoningEffort(payloadModel)
+        ? { reasoning_effort: options.reasoningEffort }
+        : {}),
     };
 
     let lastError: Error | null = null;
@@ -719,13 +727,16 @@ export class AiService implements OnModuleInit {
     if (keys.length === 0) {
       throw new Error('No Groq API keys configured. Set GROQ_API_KEY in .env or settings.');
     }
+    const payloadModel = options.model || process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b';
     const payload = {
-      model: options.model || process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b',
+      model: payloadModel,
       messages,
       max_tokens: options.maxTokens ?? 400,
       temperature: options.temperature ?? 0.7,
       stream: true,
-      ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort, include_reasoning: false } : {}),
+      ...(options.reasoningEffort && acceptsReasoningEffort(payloadModel)
+        ? { reasoning_effort: options.reasoningEffort, include_reasoning: false }
+        : {}),
     };
 
     let lastError: Error | null = null;
