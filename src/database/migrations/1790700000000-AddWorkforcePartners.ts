@@ -136,24 +136,25 @@ export class AddWorkforcePartners1790700000000 implements MigrationInterface {
         ])) as unknown[];
         if (exists.length) continue;
         const date = (v: string) => (isPg ? new Date(v) : new Date(v).toISOString());
-        await queryRunner.manager
-          .createQueryBuilder()
-          .insert()
-          .into('workforce_hires')
-          .values({
-            id: h.id,
-            partnerId: null,
-            customerBusinessId: row.id,
-            agentId: h.agentId.slice(0, 20),
-            keyPrefix: (h.keyPrefix ?? '').slice(0, 12),
-            days: h.days || (h.months ?? 1) * 30,
-            price: Math.round(h.price ?? 0),
-            setupFee: Math.round(h.setupFee ?? 0),
-            wholesaleCharged: 0,
-            startsAt: date(h.startsAt),
-            endsAt: date(h.endsAt),
-          })
-          .execute();
+        // Plain SQL with only the columns this migration created: going through the entity would also
+        // write columns that later migrations add, which do not exist yet when this one runs.
+        const values: Record<string, unknown> = {
+          id: h.id,
+          partnerId: null,
+          customerBusinessId: row.id,
+          agentId: h.agentId.slice(0, 20),
+          keyPrefix: (h.keyPrefix ?? '').slice(0, 12),
+          days: h.days || (h.months ?? 1) * 30,
+          price: Math.round(h.price ?? 0),
+          setupFee: Math.round(h.setupFee ?? 0),
+          wholesaleCharged: 0,
+          startsAt: date(h.startsAt),
+          endsAt: date(h.endsAt),
+        };
+        const cols = Object.keys(values);
+        const names = cols.map(c => (isPg ? `"${c}"` : c)).join(', ');
+        const marks = cols.map((_, n) => (isPg ? `$${n + 1}` : '?')).join(', ');
+        await queryRunner.query(`INSERT INTO workforce_hires (${names}) VALUES (${marks})`, Object.values(values));
       }
     }
   }
