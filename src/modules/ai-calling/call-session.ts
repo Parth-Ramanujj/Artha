@@ -51,6 +51,11 @@ export interface CallSessionConfig {
   fillerAfterMs?: number;
   /** A reply with no first word by then counts as failed. */
   replyTimeoutMs?: number;
+  /**
+   * The agent's first words wait this long after the customer's sentence ends, in case they were only pausing.
+   * The reply is generated meanwhile, so this rarely adds delay.
+   */
+  turnGraceMs?: number;
 }
 
 export type CallEndReason = 'agent_ended' | 'customer_hung_up' | 'silence' | 'time_limit' | 'error';
@@ -67,6 +72,12 @@ const MAX_HISTORY_TURNS = 24;
 // After this many failed replies in a row the agent apologises and ends instead of asking again forever.
 const MAX_REPLY_FAILURES = 2;
 const TONE_TAG = /^\[\[TONE:([A-Za-z]+)\]\]\s*/;
+// Silence that ends the customer's sentence. Shorter cuts people who pause mid-sentence in two.
+const END_OF_SPEECH_MS = 700;
+// A held reply plays after this long even if the speech detector never reports the end of the customer's speech.
+const MAX_HOLD_MS = 4000;
+// After a spoken "hmm..." filler, the reply's own opening filler would stack a second one.
+const LEADING_FILLER = /^\s*(?:હમ્મ+|હં|અચ્છા|हम्म+|हं|अच्छा)(?:\s*[,.…!]+\s*|\s+)(?=\S)/u;
 
 /**
  * One live AI conversation. Listens (speech-to-text), thinks (streamed LLM reply) and talks
@@ -100,6 +111,16 @@ export class CallSession extends EventEmitter {
   /** When the latest customer turn was transcribed, and what of its reply was already timed. */
   private turnAt = 0;
   private turnTimed = { token: false, audio: false };
+  /** Agent audio, marks and turns held back while the customer may still be finishing their sentence. */
+  private holding = false;
+  private held: Array<Buffer | string> = [];
+  private heldTurns: Omit<TranscriptTurn, 'at'>[] = [];
+  private holdTimer?: NodeJS.Timeout;
+  private holdCap?: NodeJS.Timeout;
+  private customerTalking = false;
+  /** Sentences of the reply in progress sent to the voice, and whether any of its audio was played. */
+  private replySaid: string[] = [];
+  private replyHeard = false;
 
   constructor(
     private readonly transport: CallTransport,
@@ -114,7 +135,11 @@ export class CallSession extends EventEmitter {
   }
 
   start(): void {
-    this.stt = this.config.speech.stt({ apiKey: this.config.sarvamApiKey, languageCode: 'auto' });
+    this.stt = this.config.speech.stt({
+      apiKey: this.config.sarvamApiKey,
+      languageCode: 'auto',
+      silenceMs: END_OF_SPEECH_MS,
+    });
     this.stt.on('speech_start', () => this.onSpeechStart());
     this.stt.on('speech_end', () => this.onSpeechEnd());
     this.stt.on('final', (t: FinalTranscript) => this.onFinal(t));
@@ -147,12 +172,7 @@ export class CallSession extends EventEmitter {
         ...voiceStyle(this.tone, this.config.agent.pace),
       });
       created.on('audio', (audio: Buffer) => {
-        if (this.ended) return;
-        if (this.turnAt && !this.turnTimed.audio) {
-          this.turnTimed.audio = true;
-          this.logger.log(`Turn latency: first agent audio ${Date.now() - this.turnAt} ms after the customer's words`);
-        }
-        this.transport.playAudio(audio);
+        if (!this.ended) this.output(audio);
       });
       created.on('spoken', () => this.onSpoken(created));
       created.on('error', (err: Error) => {
@@ -199,7 +219,69 @@ export class CallSession extends EventEmitter {
     this.unspoken.set(stream, 0);
     if (this.unspokenTotal() > 0) return;
     this.pendingMark = `m${++this.markSeq}`;
-    this.transport.mark(this.pendingMark);
+    this.output(this.pendingMark);
+  }
+
+  /** Plays audio (Buffer) or sends a playback mark (string) now, or queues it while the reply is held back. */
+  private output(item: Buffer | string): void {
+    if (this.holding) {
+      this.held.push(item);
+      return;
+    }
+    if (typeof item === 'string') {
+      this.transport.mark(item);
+      return;
+    }
+    if (this.replySaid.length > 0) this.replyHeard = true;
+    if (this.turnAt && !this.turnTimed.audio) {
+      this.turnTimed.audio = true;
+      this.logger.log(`Turn latency: first agent audio ${Date.now() - this.turnAt} ms after the customer's words`);
+    }
+    this.transport.playAudio(item);
+  }
+
+  /** Holds the agent back; it speaks once the customer has been quiet for the grace period. */
+  private hold(): void {
+    const grace = this.config.turnGraceMs ?? 400;
+    if (grace <= 0 && !this.holding) return;
+    if (!this.holding) {
+      this.holding = true;
+      this.holdCap = setTimeout(() => this.release(), MAX_HOLD_MS);
+      this.holdCap.unref?.();
+    }
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    if (this.customerTalking) return;
+    this.holdTimer = setTimeout(() => this.release(), grace);
+    this.holdTimer.unref?.();
+  }
+
+  private clearHold(): void {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    if (this.holdCap) clearTimeout(this.holdCap);
+    this.holdTimer = this.holdCap = undefined;
+    this.holding = false;
+  }
+
+  /** The customer is done: say what was held back, in order. */
+  private release(): void {
+    if (!this.holding || this.ended) return;
+    this.clearHold();
+    for (const turn of this.heldTurns.splice(0)) this.record(turn);
+    for (const item of this.held.splice(0)) this.output(item);
+    this.checkIdle();
+  }
+
+  /** Throws away what the voices are still producing and anything held back. */
+  private silenceVoices(): void {
+    this.clearHold();
+    this.held = [];
+    this.heldTurns = [];
+    this.generation?.abort();
+    this.generation = undefined;
+    this.pendingMark = null;
+    for (const stream of this.tts.values()) stream.reset();
+    this.unspoken.clear();
   }
 
   private onMark(name: string): void {
@@ -217,6 +299,7 @@ export class CallSession extends EventEmitter {
     return (
       Boolean(this.generation) ||
       this.unspokenTotal() > 0 ||
+      this.held.length > 0 ||
       (this.pendingMark !== null && this.pendingMark !== this.lastPlayedMark)
     );
   }
@@ -236,7 +319,13 @@ export class CallSession extends EventEmitter {
 
   private onSpeechStart(): void {
     if (this.ended) return;
+    this.customerTalking = true;
     this.clearSilence();
+    // Still talking and nothing of the reply heard yet: keep it back rather than talk over them.
+    if (!this.endAfterSpeech && (this.holding || (this.generation && !this.replyHeard))) {
+      this.hold();
+      if (this.holding) return;
+    }
     if (!this.agentTalking || this.endAfterSpeech || this.bargeTimer) return;
     // Only sustained talk is an interruption; a cough or a "hmm" while the agent speaks is not.
     this.bargeTimer = setTimeout(() => {
@@ -247,7 +336,9 @@ export class CallSession extends EventEmitter {
   }
 
   private onSpeechEnd(): void {
+    this.customerTalking = false;
     this.clearBarge();
+    if (this.holding) this.hold();
     // Speech that interrupted the agent but held no words must not leave the line waiting forever.
     if (!this.ended && !this.agentTalking) this.checkIdle();
   }
@@ -261,43 +352,67 @@ export class CallSession extends EventEmitter {
   private interrupt(): void {
     this.clearBarge();
     this.transport.clearAudio();
-    this.generation?.abort();
-    this.generation = undefined;
-    this.pendingMark = null;
-    for (const stream of this.tts.values()) stream.reset();
-    this.unspoken.clear();
+    // What the customer already heard of a reply still being written goes on record, so the model knows it.
+    const partial = this.generation && this.replyHeard ? speakable(this.replySaid.join(' ')) : '';
+    this.silenceVoices();
+    this.replySaid = [];
+    if (partial) {
+      this.record({ role: 'agent', text: partial, tone: this.tone, interrupted: true });
+      return;
+    }
     const last = this.transcript[this.transcript.length - 1];
-    if (last?.role === 'agent') last.interrupted = true;
+    if (last?.role === 'agent' && !last.interrupted) {
+      last.interrupted = true;
+      this.update(last);
+    }
   }
 
   private onFinal(t: FinalTranscript): void {
     if (this.ended || !t.text) return;
+    this.customerTalking = false;
     this.customerSpoke = true;
     this.silentPrompts = 0;
     // "હા" / "हम्म" while the agent talks is listening, not a turn: keep talking like a person would.
     if (this.agentTalking && !this.endAfterSpeech && isBackchannel(t.text)) {
       this.clearBarge();
+      if (this.holding) this.hold();
       return;
     }
     if ((t.language === 'hi-IN' || t.language === 'gu-IN') && (t.confidence ?? 1) >= 0.6) {
       this.language = t.language;
     }
-    this.record({ role: 'customer', text: t.text, language: t.language });
     this.turnAt = Date.now();
     this.turnTimed = { token: false, audio: false };
-    if (this.endAfterSpeech) return;
-    if (this.agentTalking) this.interrupt();
+    const last = this.transcript[this.transcript.length - 1];
+    const unheard = this.holding || (Boolean(this.generation) && !this.replyHeard);
+    if (!this.endAfterSpeech && unheard && last?.role === 'customer') {
+      // They only paused mid-sentence and heard none of the reply: one turn, answered once.
+      this.silenceVoices();
+      last.text = `${last.text} ${t.text}`;
+      this.update(last);
+    } else {
+      // Stop first, so the cut-off reply is on record before the words that cut it off.
+      if (!this.endAfterSpeech && this.agentTalking) this.interrupt();
+      this.record({ role: 'customer', text: t.text, language: t.language });
+      if (this.endAfterSpeech) return;
+    }
+    this.hold();
     void this.respond();
   }
 
   // ── thinking ──
 
   private history(): ChatMessage[] {
-    const turns = this.transcript.slice(-MAX_HISTORY_TURNS).map<ChatMessage>(t => ({
-      role: t.role === 'agent' ? 'assistant' : 'user',
-      content:
-        (t.tone ? `[[TONE:${t.tone}]] ` : '') + (t.interrupted ? `${t.text} (the customer interrupted here)` : t.text),
-    }));
+    // Back-to-back turns of one speaker become one message, so the model answers once, not once per piece.
+    const turns: ChatMessage[] = [];
+    for (const t of this.transcript.slice(-MAX_HISTORY_TURNS)) {
+      const role = t.role === 'agent' ? 'assistant' : 'user';
+      const content =
+        (t.tone ? `[[TONE:${t.tone}]] ` : '') + (t.interrupted ? `${t.text} (the customer interrupted here)` : t.text);
+      const prev = turns[turns.length - 1];
+      if (prev?.role === role) prev.content += `\n${content}`;
+      else turns.push({ role, content });
+    }
     return [
       {
         role: 'system',
@@ -317,8 +432,17 @@ export class CallSession extends EventEmitter {
     let toneRead = false;
     let timedOut = false;
     let failed = false;
+    let fillerSaid = false;
+    this.replySaid = [];
+    this.replyHeard = false;
     /** Aborted because the customer spoke, not because the model was too slow. */
     const cancelled = () => generation.signal.aborted && !timedOut;
+    const say = (sentence: string) => {
+      const text = fillerSaid && this.replySaid.length === 0 ? sentence.replace(LEADING_FILLER, '') : sentence;
+      if (!this.speak(text)) return;
+      this.replySaid.push(text);
+      spokeAny = true;
+    };
 
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -327,7 +451,7 @@ export class CallSession extends EventEmitter {
     const filler = setTimeout(() => {
       if (spokeAny || generation.signal.aborted || this.ended) return;
       const phrases = STOCK_PHRASES[this.language].thinking;
-      this.speak(phrases[this.fillers++ % phrases.length]);
+      fillerSaid = this.speak(phrases[this.fillers++ % phrases.length]);
     }, this.config.fillerAfterMs ?? 1200);
     timeout.unref?.();
     filler.unref?.();
@@ -360,7 +484,7 @@ export class CallSession extends EventEmitter {
         }
       }
       if (visibleEnd > fed) {
-        for (const sentence of splitter.push(full.slice(fed, visibleEnd))) spokeAny = this.speak(sentence) || spokeAny;
+        for (const sentence of splitter.push(full.slice(fed, visibleEnd))) say(sentence);
         fed = visibleEnd;
       }
     };
@@ -381,7 +505,7 @@ export class CallSession extends EventEmitter {
       if (timedOut) throw new Error('no reply in time');
       feed(true);
       const tail = splitter.flush();
-      if (tail) spokeAny = this.speak(tail) || spokeAny;
+      if (tail) say(tail);
     } catch (err) {
       if (cancelled()) return;
       const reason = timedOut ? 'no reply in time' : err instanceof Error ? err.message : String(err);
@@ -400,8 +524,10 @@ export class CallSession extends EventEmitter {
     const text = speakable(full);
     // Hanging up right after asking something leaves the customer no way to answer; wait for them.
     if (full.includes(END_CALL_MARKER) && !/[?？]\s*$/.test(text)) this.endAfterSpeech = true;
-    if (text && spokeAny) {
-      this.record({ role: 'agent', text, tone: this.tone });
+    const said = speakable(this.replySaid.join(' '));
+    this.replySaid = [];
+    if (said && spokeAny) {
+      this.record({ role: 'agent', text: said, tone: this.tone });
     } else if (this.replyFailures >= MAX_REPLY_FAILURES) {
       this.endReason = 'error';
       this.endError = 'The language model did not answer';
@@ -449,11 +575,24 @@ export class CallSession extends EventEmitter {
 
   // ── bookkeeping ──
 
+  /** Adds a turn. An agent turn held back with its audio goes on record once that audio plays. */
   private record(turn: Omit<TranscriptTurn, 'at'>): void {
+    if (this.holding && turn.role === 'agent') {
+      this.heldTurns.push(turn);
+      return;
+    }
     const full: TranscriptTurn = { ...turn, at: new Date().toISOString() };
     this.transcript.push(full);
     this.emit('turn', full);
-    this.transport.notify?.({ type: 'turn', turn: full });
+    this.transport.notify?.({ type: 'turn', turn: full, index: this.transcript.length - 1 });
+  }
+
+  /** Re-sends a turn that changed (merged words, interrupted), so a watching dashboard replaces it. */
+  private update(turn: TranscriptTurn): void {
+    const index = this.transcript.indexOf(turn);
+    if (index < 0) return;
+    this.emit('turn', turn);
+    this.transport.notify?.({ type: 'turn', turn, index });
   }
 
   private fail(err: Error): void {
@@ -469,6 +608,7 @@ export class CallSession extends EventEmitter {
     this.ended = true;
     this.clearSilence();
     this.clearBarge();
+    this.clearHold();
     if (this.limitTimer) clearTimeout(this.limitTimer);
     this.generation?.abort();
     this.stt?.close();

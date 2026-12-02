@@ -2,7 +2,8 @@ import type { AiCallTurn } from '../../services/api';
 
 const PHONE_RATE = 8000;
 /** Room echo lingers a moment after the last agent audio ends. */
-const ECHO_TAIL_S = 0.25;
+const ECHO_TAIL_S = 0.3;
+const MIC_BUFFER = 2048;
 const MULAW_BIAS = 0x84;
 const MULAW_CLIP = 32635;
 
@@ -58,7 +59,8 @@ export type BrowserCallState = 'connecting' | 'live' | 'ended' | 'error';
 
 export interface BrowserCallHandlers {
   onState: (state: BrowserCallState, detail?: string) => void;
-  onTurn: (turn: AiCallTurn) => void;
+  /** index is the turn's place in the transcript; a known index replaces that turn (merged words, interrupted). */
+  onTurn: (turn: AiCallTurn, index?: number) => void;
   onAgentSpeaking: (speaking: boolean) => void;
   onLevel?: (level: number) => void;
   onWarning?: (message: string) => void;
@@ -117,7 +119,7 @@ export class BrowserCall {
     if (!this.ctx || !this.stream) return;
     const ctx = this.ctx;
     this.source = ctx.createMediaStreamSource(this.stream);
-    this.processor = ctx.createScriptProcessor(2048, 1, 1);
+    this.processor = ctx.createScriptProcessor(MIC_BUFFER, 1, 1);
     this.processor.onaudioprocess = e => {
       if (this.ws?.readyState !== WebSocket.OPEN) return;
       const input = e.inputBuffer.getChannelData(0);
@@ -125,7 +127,7 @@ export class BrowserCall {
       const bytes = new Uint8Array(low.length);
       // Phone speakers leak the agent's voice into the mic (Android does not cancel Web Audio echo),
       // which the server heard as "okay / thank you" turns; send silence while the agent plays.
-      const muted = this.playing.length > 0 || ctx.currentTime < this.playUntil + ECHO_TAIL_S;
+      const muted = this.playing.length > 0 || ctx.currentTime < this.playUntil + this.echoTail();
       let peak = 0;
       for (let i = 0; i < low.length; i++) {
         const sample = muted ? 0 : low[i];
@@ -141,7 +143,15 @@ export class BrowserCall {
   }
 
   private onMessage(raw: string): void {
-    let msg: { type?: string; audio?: string; name?: string; turn?: AiCallTurn; reason?: string; message?: string };
+    let msg: {
+      type?: string;
+      audio?: string;
+      name?: string;
+      turn?: AiCallTurn;
+      index?: number;
+      reason?: string;
+      message?: string;
+    };
     try {
       msg = JSON.parse(raw) as typeof msg;
     } catch {
@@ -150,7 +160,7 @@ export class BrowserCall {
     if (msg.type === 'audio' && msg.audio) this.play(fromBase64(msg.audio));
     else if (msg.type === 'clear') this.clear();
     else if (msg.type === 'mark' && msg.name) this.echoMarkWhenPlayed(msg.name);
-    else if (msg.type === 'turn' && msg.turn) this.handlers.onTurn(msg.turn);
+    else if (msg.type === 'turn' && msg.turn) this.handlers.onTurn(msg.turn, msg.index);
     else if (msg.type === 'ended') this.handlers.onState('ended', msg.reason);
     else if (msg.type === 'warning' && msg.message) this.handlers.onWarning?.(msg.message);
   }
@@ -187,8 +197,19 @@ export class BrowserCall {
     this.handlers.onAgentSpeaking(false);
   }
 
+  /** Seconds the agent's voice can still reach the mic after its audio is scheduled to end. */
+  private echoTail(): number {
+    const ctx = this.ctx;
+    if (!ctx) return ECHO_TAIL_S;
+    // Speakers (Bluetooth: 0.2 s or more) play late, and the mic hands over audio a buffer at a time.
+    const output = ctx.outputLatency || ctx.baseLatency || 0;
+    return ECHO_TAIL_S + output + (2 * MIC_BUFFER) / ctx.sampleRate;
+  }
+
   private echoMarkWhenPlayed(name: string): void {
-    const waitMs = this.ctx ? Math.max(0, (this.playUntil - this.ctx.currentTime) * 1000) : 0;
+    // The mark means "the customer heard it": wait for the speakers too, not only the audio clock.
+    const output = this.ctx ? this.ctx.outputLatency || this.ctx.baseLatency || 0 : 0;
+    const waitMs = this.ctx ? Math.max(0, (this.playUntil + output - this.ctx.currentTime) * 1000) : 0;
     const timer = window.setTimeout(() => {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'mark', name }));
     }, waitMs);

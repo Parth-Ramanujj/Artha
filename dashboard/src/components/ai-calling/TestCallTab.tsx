@@ -58,7 +58,10 @@ export function TestCallTab({ agentId, setup }: { agentId?: string; setup?: AiCa
           setState(s);
           if (s === 'error' && detail) toast.error(detail);
         },
-        onTurn: turn => setTurns(prev => [...prev, turn]),
+        onTurn: (turn, index) =>
+          setTurns(prev =>
+            index !== undefined && index < prev.length ? prev.map((t, i) => (i === index ? turn : t)) : [...prev, turn],
+          ),
         onAgentSpeaking: setAgentSpeaking,
         onLevel: setLevel,
         onWarning: warnMsg => toast.warning(warnMsg),

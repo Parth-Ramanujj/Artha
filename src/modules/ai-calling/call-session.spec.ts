@@ -93,6 +93,7 @@ function setup(
     reply,
     silenceTimeoutMs,
     bargeInMs: 30,
+    turnGraceMs: 0,
     ...extra,
   });
   const ended = new Promise<CallSessionResult>(resolve => session.once('ended', resolve));
@@ -322,5 +323,122 @@ describe('CallSession', () => {
     const result = await ended;
     expect(result.reason).toBe('agent_ended');
     expect(transport.hungUp).toBe(true);
+  });
+
+  describe('turn taking', () => {
+    it('answers once when the customer only paused mid-sentence', async () => {
+      const seen: ChatMessage[][] = [];
+      const { stt, transport, session } = setup(
+        messages => {
+          seen.push(messages);
+          return tokens(seen.length === 1 ? 'પહેલો જવાબ.' : 'બીજો જવાબ.');
+        },
+        60_000,
+        { turnGraceMs: 150 },
+      );
+      await flush(20);
+      const greeting = transport.played.length;
+      stt.speech('મારે વીમો');
+      await flush(50);
+      stt.speech('જોઈએ છે ફેમિલી માટે');
+      await flush(400);
+      expect(transport.played.slice(greeting)).toEqual(['બીજો જવાબ.']);
+      expect(seen[1].at(-1)).toEqual({ role: 'user', content: 'મારે વીમો જોઈએ છે ફેમિલી માટે' });
+      expect(session.turns.map(t => `${t.role}: ${t.text}`).slice(1)).toEqual([
+        'customer: મારે વીમો જોઈએ છે ફેમિલી માટે',
+        'agent: બીજો જવાબ.',
+      ]);
+      session.finish('error');
+    });
+
+    it('holds the reply while the customer is still talking', async () => {
+      const { stt, transport, session } = setup(() => tokens('જી, સરસ.'), 60_000, { turnGraceMs: 100 });
+      await flush(20);
+      const greeting = transport.played.length;
+      stt.emit('speech_start');
+      stt.emit('speech_end');
+      stt.emit('final', { text: 'મારે SIP', language: 'gu-IN', confidence: 0.9 });
+      stt.emit('speech_start'); // they carry on, but no words come of it
+      await flush(250);
+      expect(transport.played.length).toBe(greeting);
+      expect(session.turns).toHaveLength(2);
+      stt.emit('speech_end');
+      await flush(200);
+      expect(transport.played.slice(greeting)).toEqual(['જી, સરસ.']);
+      expect(session.turns.at(-1)).toMatchObject({ role: 'agent', text: 'જી, સરસ.' });
+      session.finish('error');
+    });
+
+    it('puts the part of a reply the customer heard on record when they cut it off', async () => {
+      const seen: ChatMessage[][] = [];
+      const { stt, session } = setup(async function* (messages) {
+        seen.push(messages);
+        if (seen.length > 1) return yield* tokens('બીજો જવાબ.');
+        yield 'પહેલો જવાબ. ';
+        await flush(300);
+        yield 'હજી બાકી.';
+      });
+      await flush(20);
+      stt.speech('હેલો');
+      await flush(50);
+      stt.speech('એક મિનિટ');
+      await flush();
+      expect(session.turns.map(t => `${t.role}${t.interrupted ? '!' : ''}: ${t.text}`).slice(1)).toEqual([
+        'customer: હેલો',
+        'agent!: પહેલો જવાબ.',
+        'customer: એક મિનિટ',
+        'agent: બીજો જવાબ.',
+      ]);
+      expect(seen[1].at(-2)?.content).toContain('પહેલો જવાબ. (the customer interrupted here)');
+      session.finish('error');
+    });
+
+    it('marks a finished reply interrupted when the customer talks over its playback', async () => {
+      const { stt, transport, session } = setup(() => tokens('જવાબ એક.'));
+      await flush(20);
+      transport.autoPlay = false;
+      stt.speech('હેલો');
+      await flush(50);
+      stt.speech('બીજી વાત');
+      await flush(50);
+      expect(session.turns[2]).toMatchObject({ role: 'agent', text: 'જવાબ એક.', interrupted: true });
+      expect(session.turns[3]).toMatchObject({ role: 'customer', text: 'બીજી વાત' });
+      session.finish('error');
+    });
+
+    it('merges back-to-back customer turns into one message for the model', async () => {
+      const seen: ChatMessage[][] = [];
+      const { stt, session } = setup(async function* (messages) {
+        seen.push(messages);
+        await flush(100);
+        yield 'ઠીક છે.';
+      });
+      await flush(20);
+      stt.speech('હેલો');
+      stt.emit('speech_start');
+      await flush(60); // still talking: barge-in stops the unheard reply
+      stt.emit('final', { text: 'સાંભળો', language: 'gu-IN', confidence: 0.9 });
+      await flush(20);
+      expect(session.turns.slice(-2).map(t => t.role)).toEqual(['customer', 'customer']);
+      expect(seen.at(-1)?.at(-1)).toEqual({ role: 'user', content: 'હેલો\nસાંભળો' });
+      session.finish('error');
+    });
+
+    it('does not stack the reply\'s own "hmm" on the spoken filler', async () => {
+      const { stt, voices, session } = setup(
+        async function* () {
+          await flush(80);
+          yield 'હમ્મ, સરસ.';
+        },
+        60_000,
+        { fillerAfterMs: 20 },
+      );
+      await flush(20);
+      stt.speech('મારે SIP કરવી છે');
+      await flush(200);
+      expect(voices[0].said.slice(1)).toEqual([STOCK_PHRASES['gu-IN'].thinking[0], 'સરસ.']);
+      expect(session.turns.at(-1)).toMatchObject({ role: 'agent', text: 'સરસ.' });
+      session.finish('error');
+    });
   });
 });
