@@ -6,6 +6,7 @@ import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
 import { AddAiWorkforceSettings1790600000000 } from '../../database/migrations/1790600000000-AddAiWorkforceSettings';
 import { AddWorkforcePartners1790700000000 } from '../../database/migrations/1790700000000-AddWorkforcePartners';
+import { AddWorkforceHireTracking1790800000000 } from '../../database/migrations/1790800000000-AddWorkforceHireTracking';
 import { Wallet } from '../wallet/entities/wallet.entity';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 import { WalletSettings } from '../wallet/entities/wallet-settings.entity';
@@ -74,7 +75,9 @@ describe('AiWorkforceService (partners)', () => {
     remove: jest.fn(),
     findOne: jest.fn((id: string) => Promise.resolve({ id, name: 'Direct customer' })),
     findAll: jest.fn(() => Promise.resolve([])),
+    findByIds: jest.fn((ids: string[]) => Promise.resolve(ids.map(id => ({ id, name: 'Direct customer' })))),
   };
+  const audit = { logInfo: jest.fn(() => Promise.resolve(null)) };
 
   beforeEach(async () => {
     keys.clear();
@@ -98,6 +101,7 @@ describe('AiWorkforceService (partners)', () => {
     await new AddShopifyCommerce1790000000000().up(qr);
     await new AddAiWorkforceSettings1790600000000().up(qr);
     await new AddWorkforcePartners1790700000000().up(qr);
+    await new AddWorkforceHireTracking1790800000000().up(qr);
     await qr.release();
     wallet = new WalletService(
       ds.getRepository(Wallet),
@@ -116,6 +120,7 @@ describe('AiWorkforceService (partners)', () => {
       auth as never,
       wallet,
       businesses as never,
+      audit as never,
     );
   });
   afterEach(() => ds.destroy());
@@ -154,7 +159,7 @@ describe('AiWorkforceService (partners)', () => {
     ).rejects.toThrow('Not enough wallet balance');
     expect(await balanceOf(partner)).toBe(3200);
     expect(keys.size).toBe(2); // partner key + the first hire: the refused hire's key was removed again
-    expect(await service.listHires(partner)).toHaveLength(1);
+    expect(await ds.getRepository(WorkforceHire).count({ where: { partnerId: partner.id } })).toBe(1);
   });
 
   it('charges a double renewal of an expired hire only once', async () => {
@@ -212,6 +217,62 @@ describe('AiWorkforceService (partners)', () => {
     expect((await service.stop(hire.id, partner)).status).toBe('stopped');
     expect(keys.get(hire.id)?.revoked).toBe(true);
     await expect(service.renew(hire.id, partner)).rejects.toThrow('cannot be renewed');
+  });
+
+  it('a repeated requestId returns the first hire and charges once; a running agent cannot be hired twice', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 5000, 'top-up');
+    const customer = await service.createCustomer(partner, { name: 'Retry shop' });
+    const input = {
+      customerBusinessId: customer.businessId,
+      agentId: 'sales',
+      days: 30,
+      requestId: 'order-42',
+      source: 'purchase' as const,
+      limits: { dailyLeads: 25 },
+    };
+
+    const first = await service.hire(input, partner);
+    expect(first.apiKey).toMatch(/^raw-/);
+    expect(first.hire).toMatchObject({ source: 'purchase', limits: { dailyLeads: 25 }, requestId: 'order-42' });
+    const again = await service.hire(input, partner);
+    expect(again).toMatchObject({ apiKey: null, replayed: true, hire: { id: first.hire.id } });
+    expect(await balanceOf(partner)).toBe(3200); // charged once (1800)
+
+    await expect(service.hire({ ...input, requestId: 'order-43' }, partner)).rejects.toMatchObject({
+      status: 409,
+      response: { hireId: first.hire.id },
+    });
+    expect(await balanceOf(partner)).toBe(3200);
+    await expect(service.hire({ ...input, requestId: 'x', limits: { 'bad key': 1 } }, partner)).rejects.toThrow(
+      'Invalid limit',
+    );
+
+    // Once stopped, the agent can be hired again.
+    await service.stop(first.hire.id, partner);
+    await expect(service.hire({ ...input, requestId: 'order-44' }, partner)).resolves.toMatchObject({
+      hire: { status: 'active' },
+    });
+    expect(audit.logInfo).toHaveBeenCalledWith('workforce_hire_created', expect.anything());
+  });
+
+  it('renews by a chosen number of days and charges for those days', async () => {
+    const partner = await newPartner({ agentPrices: { google: 600 } });
+    await wallet.adjust(partner.businessId, 20_000, 'top-up');
+    const customer = await service.createCustomer(partner, { name: 'Yearly shop' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'google', days: 30 },
+      partner,
+    );
+    const before = await balanceOf(partner);
+
+    const renewed = await service.renew(hire.id, partner, 365);
+    expect(renewed.endsAt.getTime() - hire.endsAt.getTime()).toBe(365 * 86_400_000);
+    expect(before - (await balanceOf(partner))).toBe(
+      periodPrice(600, 365, DEFAULT_CATALOG.plans), // annual discount applies to the 365 days
+    );
+    expect(renewed.days).toBe(30); // the hire keeps its own plan length for later default renewals
+    await expect(service.renew(hire.id, partner, 0)).rejects.toThrow('days must be 1 to 3650');
   });
 
   it('keeps partners apart and enforces every live limit', async () => {
@@ -315,6 +376,7 @@ describe('AddWorkforcePartners migration', () => {
     ]);
     const qr = ds.createQueryRunner();
     await new AddWorkforcePartners1790700000000().up(qr);
+    await new AddWorkforceHireTracking1790800000000().up(qr);
     await qr.release();
     const rows = await ds.getRepository(WorkforceHire).find();
     expect(rows).toHaveLength(1);

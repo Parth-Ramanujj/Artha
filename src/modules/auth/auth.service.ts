@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Equal, IsNull, MoreThan, Not, Repository } from 'typeorm';
+import { Equal, IsNull, MoreThan, Not, Repository, In } from 'typeorm';
 import { randomBytes } from 'crypto';
 import { ipMatches } from '../../common/utils/ip';
 import { hashApiKey } from './api-key-hash';
@@ -235,6 +235,12 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return this.apiKeyRepository.find({
       order: { createdAt: 'DESC' },
     });
+  }
+
+  /** Keys issued to these businesses (e.g. a reseller's own partner keys). */
+  findByBusinessIds(businessIds: string[]): Promise<ApiKey[]> {
+    if (!businessIds.length) return Promise.resolve([]);
+    return this.apiKeyRepository.find({ where: { businessId: In(businessIds) }, order: { createdAt: 'DESC' } });
   }
 
   async findOne(id: string): Promise<ApiKey> {

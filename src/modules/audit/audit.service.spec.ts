@@ -1,4 +1,4 @@
-import { Repository, Between } from 'typeorm';
+import { Repository, Between, MoreThanOrEqual } from 'typeorm';
 import { AuditService } from './audit.service';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
 
@@ -64,7 +64,7 @@ describe('AuditService', () => {
     expect(arg.skip).toBe(0);
   });
 
-  it('findAll uses Between only when BOTH dates are present', async () => {
+  it('findAll uses Between for both dates and an open range for one', async () => {
     const start = new Date('2026-01-01T00:00:00Z');
     const end = new Date('2026-02-01T00:00:00Z');
     await service.findAll({ startDate: start, endDate: end, limit: 10, offset: 5 });
@@ -78,9 +78,13 @@ describe('AuditService', () => {
     expect(arg.skip).toBe(5);
 
     repo.findAndCount.mockClear();
-    await service.findAll({ startDate: start }); // only one date → no Between
+    await service.findAll({ startDate: start }); // from a date onwards
     const arg2 = (repo.findAndCount.mock.calls as unknown[][])[0][0] as { where: Record<string, unknown> };
-    expect(arg2.where.createdAt).toBeUndefined();
+    expect(arg2.where.createdAt).toEqual(MoreThanOrEqual(start));
+
+    repo.findAndCount.mockClear();
+    await service.findAll({ apiKeyIds: [] }); // no keys → no rows, no query
+    expect(repo.findAndCount).not.toHaveBeenCalled();
   });
 
   it('cleanup deletes rows older than the cutoff and returns the affected count', async () => {

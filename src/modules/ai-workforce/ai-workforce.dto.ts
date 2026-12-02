@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsIn,
   IsObject,
   IsUUID,
   IsInt,
@@ -96,6 +97,28 @@ export class HireDto {
   @Min(1)
   @Max(3650)
   days: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Your own unique id for this hire request. Sending the same id again returns the first hire (apiKey null) and charges nothing',
+    example: 'order-1042',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[\w.:-]{1,100}$/)
+  requestId?: string;
+
+  @ApiPropertyOptional({ description: 'How you sold it', enum: ['purchase', 'growth_plan', 'admin'] })
+  @IsOptional()
+  @IsIn(['purchase', 'growth_plan', 'admin'])
+  source?: 'purchase' | 'growth_plan' | 'admin';
+
+  @ApiPropertyOptional({
+    description: 'Plan allowances shown next to usage (not enforced), e.g. {"dailyLeads":25,"callMinutes":300}',
+  })
+  @IsOptional()
+  @IsObject()
+  limits?: Record<string, number>;
 }
 
 /** The super admin also records what the customer pays; partners set their own prices outside. */
@@ -198,4 +221,127 @@ export class BillingDto {
   @ToStrictBoolean()
   @IsBoolean()
   enabled: boolean;
+}
+
+export class PageQueryDto {
+  @ApiPropertyOptional({ description: 'Rows per page, 1-200', example: 50 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  offset?: number;
+
+  @ApiPropertyOptional({ description: 'From this time (ISO 8601)' })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Up to this time (ISO 8601)' })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
+
+export class HireQueryDto {
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  offset?: number;
+
+  @ApiPropertyOptional({ enum: ['active', 'expired', 'stopped'] })
+  @IsOptional()
+  @IsIn(['active', 'expired', 'stopped'])
+  status?: 'active' | 'expired' | 'stopped';
+
+  @IsOptional()
+  @Matches(AGENT_ID)
+  agentId?: string;
+
+  @ApiPropertyOptional({ description: 'Customer business id' })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
+  @ApiPropertyOptional({ description: 'Customer name contains' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional({ description: 'Only hires changed at or after this time (ISO 8601), for syncing' })
+  @IsOptional()
+  @IsDateString()
+  updatedSince?: string;
+}
+
+/** Admin only: also filter by partner ("direct" = the super admin's own hires). */
+export class AdminHireQueryDto extends HireQueryDto {
+  @IsOptional()
+  @Matches(/^([0-9a-f-]{36}|direct)$/)
+  partnerId?: string;
+}
+
+export class ActivityQueryDto extends PageQueryDto {
+  @IsOptional()
+  @IsIn(['info', 'warn', 'error'])
+  severity?: 'info' | 'warn' | 'error';
+
+  @ApiPropertyOptional({ description: 'Request path contains' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+}
+
+export class CustomerQueryDto {
+  @ApiPropertyOptional({ description: 'Your own customer id (exact match)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  externalId?: string;
+
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  offset?: number;
+}
+
+export class OverviewQueryDto {
+  @IsOptional()
+  @IsIn(['7d', '30d', '90d'])
+  period?: '7d' | '30d' | '90d';
+}
+
+export class RenewDto {
+  @ApiPropertyOptional({ description: "Days to extend by; default = the hire's own length", example: 365 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(3650)
+  days?: number;
 }

@@ -1,9 +1,22 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { AiWorkforceService } from './ai-workforce.service';
-import { CreateCustomerDto, HireDto } from './ai-workforce.dto';
+import {
+  ActivityQueryDto,
+  CreateCustomerDto,
+  CustomerQueryDto,
+  HireDto,
+  HireQueryDto,
+  PageQueryDto,
+  RenewDto,
+} from './ai-workforce.dto';
+import { WorkforceInsightsService } from './workforce-insights.service';
+import { UpdateSalesAgentConfigDto } from '../sales-agent/dto/sales-agent.dto';
+import { AuditSeverity } from '../audit/entities/audit-log.entity';
+
+const date = (v?: string) => (v ? new Date(v) : undefined);
 
 /**
  * The partner (reseller) API. A partner key creates the partner's own customers and hires agents for
@@ -14,7 +27,10 @@ import { CreateCustomerDto, HireDto } from './ai-workforce.dto';
 @Controller('ai-workforce/partner')
 @RequireRole(ApiKeyRole.OPERATOR)
 export class PartnerController {
-  constructor(private readonly workforce: AiWorkforceService) {}
+  constructor(
+    private readonly workforce: AiWorkforceService,
+    private readonly insights: WorkforceInsightsService,
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Your account: wallet balance, customer limit and your price per agent and plan' })
@@ -23,9 +39,9 @@ export class PartnerController {
   }
 
   @Get('customers')
-  @ApiOperation({ summary: 'Your customers' })
-  async customers(@CurrentApiKey() key?: ApiKey) {
-    return this.workforce.listCustomers((await this.workforce.partnerForKey(key)).id);
+  @ApiOperation({ summary: 'Your customers; ?externalId= finds one by your own id' })
+  async customers(@Query() q: CustomerQueryDto, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.listCustomers(await this.workforce.partnerForKey(key), q);
   }
 
   @Post('customers')
@@ -35,9 +51,68 @@ export class PartnerController {
   }
 
   @Get('hires')
-  @ApiOperation({ summary: 'Your hires and their status (active, expired, stopped)' })
-  async hires(@CurrentApiKey() key?: ApiKey) {
-    return this.workforce.listHires(await this.workforce.partnerForKey(key));
+  @ApiOperation({
+    summary:
+      'Your hires, newest first, paged: { items, total }. Filter by status, agentId, customerId, q, updatedSince',
+  })
+  async hires(@Query() q: HireQueryDto, @CurrentApiKey() key?: ApiKey) {
+    const partner = await this.workforce.partnerForKey(key);
+    return this.insights.queryHires({ ...q, partnerId: partner.id, updatedSince: date(q.updatedSince) });
+  }
+
+  @Get('hires/:id/usage')
+  @ApiOperation({ summary: 'Usage next to the plan limits: leads today and this cycle, call minutes this cycle' })
+  async usage(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.usage(id, await this.workforce.partnerForKey(key));
+  }
+
+  @Get('customers/:id/sales-config')
+  @ApiOperation({ summary: 'The sales agent (Arjun) settings of one of your customers' })
+  async salesConfig(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.salesConfig(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Put('customers/:id/sales-config')
+  @ApiOperation({ summary: 'Set up the sales agent for a customer that has it hired (managed setup)' })
+  async updateSalesConfig(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSalesAgentConfigDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.insights.updateSalesConfig(await this.workforce.partnerForKey(key), id, dto);
+  }
+
+  @Get('customers/:id/whatsapp')
+  @ApiOperation({
+    summary: "The customer's WhatsApp numbers with status, and the QR code while one waits to be scanned",
+  })
+  async whatsapp(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.whatsapp(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Post('customers/:id/whatsapp')
+  @ApiOperation({
+    summary: "Connect the customer's WhatsApp (reuses its number if it has one); then poll GET for the QR",
+  })
+  async connectWhatsapp(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.connectWhatsapp(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Get('activity')
+  @ApiOperation({ summary: 'Your API activity log (your keys and every agent key you hired): changes and errors' })
+  async activity(@Query() q: ActivityQueryDto, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.activity(await this.workforce.partnerForKey(key), {
+      ...q,
+      severity: q.severity as AuditSeverity | undefined,
+      from: date(q.from),
+      to: date(q.to),
+    });
+  }
+
+  @Get('ledger')
+  @ApiOperation({ summary: 'Your wallet history: top-ups, hire charges and refunds' })
+  async ledger(@Query() q: PageQueryDto, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.ledger(await this.workforce.partnerForKey(key), { ...q, from: date(q.from), to: date(q.to) });
   }
 
   @Post('hires')
@@ -47,13 +122,23 @@ export class PartnerController {
   })
   async hire(@Body() dto: HireDto, @CurrentApiKey() key?: ApiKey) {
     const partner = await this.workforce.partnerForKey(key);
-    return this.workforce.hire({ customerBusinessId: dto.customerId, agentId: dto.agentId, days: dto.days }, partner);
+    return this.workforce.hire(
+      {
+        customerBusinessId: dto.customerId,
+        agentId: dto.agentId,
+        days: dto.days,
+        requestId: dto.requestId,
+        source: dto.source,
+        limits: dto.limits,
+      },
+      partner,
+    );
   }
 
   @Post('hires/:id/renew')
-  @ApiOperation({ summary: 'Extend a hire by its own length; charged to your wallet' })
-  async renew(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
-    return this.workforce.renew(id, await this.workforce.partnerForKey(key));
+  @ApiOperation({ summary: 'Extend a hire by its own length, or by { days }; charged to your wallet' })
+  async renew(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RenewDto, @CurrentApiKey() key?: ApiKey) {
+    return this.workforce.renew(id, await this.workforce.partnerForKey(key), dto?.days);
   }
 
   @Post('hires/:id/stop')

@@ -9,6 +9,7 @@ import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceController } from './ai-workforce.controller';
 import { PartnerController } from './partner.controller';
 import { AiWorkforceService } from './ai-workforce.service';
+import { WorkforceInsightsService } from './workforce-insights.service';
 
 /** AuthModule is @Global, so AuthService is available without importing it. */
 @Module({
@@ -18,6 +19,6 @@ import { AiWorkforceService } from './ai-workforce.service';
     WalletModule,
   ],
   controllers: [AiWorkforceController, PartnerController],
-  providers: [AiWorkforceService],
+  providers: [AiWorkforceService, WorkforceInsightsService],
 })
 export class AiWorkforceModule {}

@@ -54,6 +54,15 @@ export enum AuditAction {
   INFRA_STORAGE_EXPORTED = 'infra_storage_exported',
   INFRA_STORAGE_IMPORTED = 'infra_storage_imported',
 
+  // AI Workforce: partners (resellers) and agent hires.
+  WORKFORCE_PARTNER_CREATED = 'workforce_partner_created',
+  WORKFORCE_PARTNER_UPDATED = 'workforce_partner_updated',
+  WORKFORCE_HIRE_CREATED = 'workforce_hire_created',
+  WORKFORCE_HIRE_RENEWED = 'workforce_hire_renewed',
+  WORKFORCE_HIRE_EDITED = 'workforce_hire_edited',
+  WORKFORCE_HIRE_STOPPED = 'workforce_hire_stopped',
+  WORKFORCE_BILLING_CHANGED = 'workforce_billing_changed',
+
   // Every API change (POST/PUT/PATCH/DELETE) and every failed API call, with its status.
   API_REQUEST = 'api_request',
   // Errors, warnings and info lines written by the server's own logger.

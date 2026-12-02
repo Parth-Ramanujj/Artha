@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, LessThan, In } from 'typeorm';
+import { Repository, Between, LessThan, LessThanOrEqual, In, Like, MoreThanOrEqual } from 'typeorm';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { createLogger, LoggerService, LogLevel } from '../../common/services/logger.service';
@@ -32,10 +32,14 @@ export interface AuditQueryOptions {
   /** A customer sees only its own business's rows (system lines have none). */
   businessId?: string;
   apiKeyId?: string;
+  /** Rows of any of these keys (e.g. a partner key and every agent key it hired). [] = no rows. */
+  apiKeyIds?: string[];
   sessionId?: string;
   severity?: AuditSeverity;
   startDate?: Date;
   endDate?: Date;
+  /** Text the request path contains. */
+  pathContains?: string;
   limit?: number;
   offset?: number;
 }
@@ -208,6 +212,12 @@ ${trace}`
     if (options.action) where.action = options.action;
     if (options.businessId) where.businessId = options.businessId;
     if (options.apiKeyId) where.apiKeyId = options.apiKeyId;
+    if (options.apiKeyIds) {
+      if (!options.apiKeyIds.length) return { data: [], total: 0 };
+      where.apiKeyId = In(options.apiKeyIds);
+    }
+    // LIKE wildcards and escapes are dropped from the search text, so it only ever matches as plain text.
+    if (options.pathContains) where.path = Like(`%${options.pathContains.replace(/[\\%_]/g, '')}%`);
     // The calling key's allowedSessions is authoritative; the query sessionId may only narrow within it.
     // Without this, a session-scoped ADMIN key reads every tenant's rows (no param => where.sessionId
     // unset => all), because the ApiKeyGuard fence only inspects route params, not the query string.
@@ -220,6 +230,10 @@ ${trace}`
 
     if (options.startDate && options.endDate) {
       where.createdAt = Between(options.startDate, options.endDate);
+    } else if (options.startDate) {
+      where.createdAt = MoreThanOrEqual(options.startDate);
+    } else if (options.endDate) {
+      where.createdAt = LessThanOrEqual(options.endDate);
     }
 
     // Clamp the page size so an arbitrarily large `limit` can't load the whole table into one response.
@@ -236,6 +250,17 @@ ${trace}`
     });
 
     return { data, total };
+  }
+
+  /** Recorded requests and errors of these keys since `since`: changes and failures (successful reads are not logged). */
+  async countByKeys(apiKeyIds: string[], since: Date): Promise<{ requests: number; errors: number }> {
+    if (!apiKeyIds.length) return { requests: 0, errors: 0 };
+    const base = { apiKeyId: In(apiKeyIds), createdAt: MoreThanOrEqual(since) };
+    const [requests, errors] = await Promise.all([
+      this.auditRepository.count({ where: base }),
+      this.auditRepository.count({ where: { ...base, severity: In([AuditSeverity.WARN, AuditSeverity.ERROR]) } }),
+    ]);
+    return { requests, errors };
   }
 
   async getRecentByApiKey(apiKeyId: string, limit = 10): Promise<AuditLog[]> {

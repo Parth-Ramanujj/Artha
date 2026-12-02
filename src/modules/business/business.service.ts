@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Business } from './entities/business.entity';
 import { BusinessMembership, BusinessRole } from './entities/business-membership.entity';
 import { CreateBusinessDto } from './dto/create-business.dto';
@@ -64,6 +64,11 @@ export class BusinessService implements OnModuleInit {
       return this.businessRepo.find({ where: { id: callerBusinessId } });
     }
     return this.businessRepo.find({ order: { createdAt: 'DESC' } });
+  }
+
+  /** Only the listed businesses (missing ids are skipped). */
+  findByIds(ids: string[]): Promise<Business[]> {
+    return ids.length ? this.businessRepo.find({ where: { id: In(ids) } }) : Promise.resolve([]);
   }
 
   async findOne(id: string): Promise<Business> {

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { DataSource, EntityManager, In, MoreThanOrEqual, Repository } from 'typeorm';
+import { Between, DataSource, EntityManager, In, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { Session } from '../session/entities/session.entity';
@@ -124,9 +124,20 @@ export class WalletService {
     };
   }
 
-  async transactions(businessId: string, opts: { limit?: number; offset?: number; type?: WalletTxType }) {
+  async transactions(
+    businessId: string,
+    opts: { limit?: number; offset?: number; type?: WalletTxType; from?: Date; to?: Date },
+  ) {
+    const createdAt =
+      opts.from && opts.to
+        ? Between(opts.from, opts.to)
+        : opts.from
+          ? MoreThanOrEqual(opts.from)
+          : opts.to
+            ? LessThanOrEqual(opts.to)
+            : undefined;
     const [items, total] = await this.txs.findAndCount({
-      where: { businessId, ...(opts.type ? { type: opts.type } : {}) },
+      where: { businessId, ...(opts.type ? { type: opts.type } : {}), ...(createdAt ? { createdAt } : {}) },
       order: { createdAt: 'DESC' },
       take: Math.min(Math.max(opts.limit ?? 50, 1), 500),
       skip: Math.max(opts.offset ?? 0, 0),
