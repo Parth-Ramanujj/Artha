@@ -1161,6 +1161,69 @@ export interface WorkforceHireRow {
   endsAt: string;
   stoppedAt: string | null;
   status: 'active' | 'expired' | 'stopped';
+  source: 'purchase' | 'growth_plan' | 'admin' | 'direct';
+  requestId: string | null;
+  limits: Record<string, number> | null;
+}
+
+export interface Paged<T> {
+  items: T[];
+  total: number;
+}
+
+export interface WorkforceHireQuery {
+  partnerId?: string;
+  status?: 'active' | 'expired' | 'stopped';
+  agentId?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface WorkforceUsage {
+  hireId: string;
+  agentId: string;
+  limits: Record<string, number>;
+  used: Record<string, number>;
+  period: { today: string; cycleStart: string; cycleEnd: string };
+}
+
+export interface WorkforceOverview {
+  partner: { id: string; name: string; isActive: boolean; maxCustomers: number };
+  period: '7d' | '30d' | '90d';
+  customers: number;
+  hires: { active: number; expired: number; stopped: number; new: number };
+  activeByAgent: { agentId: string; hires: number }[];
+  walletBalance: number;
+  spent: number;
+  credited: number;
+  requests: number;
+  errors: number;
+  lifetimeApiCalls: number;
+  lastUsedAt: string | null;
+  hiresPerDay: { day: string; hires: number }[];
+}
+
+export interface WorkforceActivityRow {
+  id: string;
+  createdAt: string;
+  action: string;
+  severity: 'info' | 'warn' | 'error';
+  apiKeyId: string | null;
+  apiKeyName: string | null;
+  method: string | null;
+  path: string | null;
+  statusCode: number | null;
+  durationMs: number | null;
+  error: string | null;
+}
+
+export interface WorkforceCustomerRow {
+  businessId: string;
+  partnerId: string;
+  name: string;
+  externalId: string | null;
+  createdAt: string;
 }
 
 export interface WorkforcePartnerInput {
@@ -1189,6 +1252,13 @@ export interface IssuedKey {
 }
 
 const jsonBody = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
+/** ?a=1&b=x from the set (non-empty) values. */
+const toQuery = (q: object) => {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+  const s = params.toString();
+  return s ? `?${s}` : '';
+};
 
 export const workforceApi = {
   getCatalog: () => request<{ catalog: WorkforceCatalog | null }>('/ai-workforce/public/catalog'),
@@ -1196,7 +1266,9 @@ export const workforceApi = {
 
   getBilling: () => request<{ enabled: boolean }>('/ai-workforce/billing'),
   setBilling: (enabled: boolean) => request<{ enabled: boolean }>('/ai-workforce/billing', jsonBody('PUT', { enabled })),
-  hires: () => request<WorkforceHireRow[]>('/ai-workforce/hires'),
+  hires: (q: WorkforceHireQuery = {}) =>
+    request<Paged<WorkforceHireRow>>(`/ai-workforce/hires${toQuery(q)}`),
+  hireUsage: (id: string) => request<WorkforceUsage>(`/ai-workforce/hires/${id}/usage`),
   hire: (data: { customerId: string; agentId: string; days: number; price: number; setupFee: number }) =>
     request<{ hire: WorkforceHireRow; apiKey: string }>('/ai-workforce/hires', jsonBody('POST', data)),
   editHire: (id: string, data: { price?: number; endsAt?: string }) =>
@@ -1205,6 +1277,14 @@ export const workforceApi = {
   stopHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/stop`, { method: 'POST' }),
 
   partners: () => request<WorkforcePartnerRow[]>('/ai-workforce/partners'),
+  partnerOverview: (id: string, period: '7d' | '30d' | '90d') =>
+    request<WorkforceOverview>(`/ai-workforce/partners/${id}/overview${toQuery({ period })}`),
+  partnerActivity: (id: string, q: { severity?: string; q?: string; from?: string; limit?: number; offset?: number }) =>
+    request<Paged<WorkforceActivityRow>>(`/ai-workforce/partners/${id}/activity${toQuery(q)}`),
+  partnerLedger: (id: string, q: { limit?: number; offset?: number }) =>
+    request<Paged<WalletTx>>(`/ai-workforce/partners/${id}/ledger${toQuery(q)}`),
+  partnerCustomers: (id: string, q: { externalId?: string; limit?: number; offset?: number } = {}) =>
+    request<WorkforceCustomerRow[]>(`/ai-workforce/partners/${id}/customers${toQuery(q)}`),
   createPartner: (data: WorkforcePartnerInput & { name: string }) =>
     request<{ partner: WorkforcePartnerRow; apiKey: IssuedKey }>('/ai-workforce/partners', jsonBody('POST', data)),
   updatePartner: (id: string, data: WorkforcePartnerInput) =>

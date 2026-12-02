@@ -14,7 +14,6 @@ import {
   businessApi,
   workforceApi,
   type Business,
-  type WorkforceHireRow,
   type WorkforcePartnerRow,
 } from '../services/api';
 import '../components/ai-workforce/workforce.css';
@@ -32,18 +31,18 @@ export function AiWorkforce() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('agents');
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [hires, setHires] = useState<WorkforceHireRow[]>([]);
+  // Bumped after a hire so the Hired tab reloads.
+  const [hiresVersion, setHiresVersion] = useState(0);
   const [partners, setPartners] = useState<WorkforcePartnerRow[]>([]);
   const [hiring, setHiring] = useState<WorkforceAgent | null>(null);
   const { catalog, agents, loaded, setCatalog } = useCatalog();
 
   const load = useCallback(() => {
-    Promise.all([businessApi.list(), workforceApi.hires(), workforceApi.partners()])
-      .then(([b, h, p]) => {
+    Promise.all([businessApi.list(), workforceApi.partners()])
+      .then(([b, p]) => {
         // Partner and partner-customer workspaces are managed through the partner API, not hired directly.
         const managed = new Set(p.map(x => x.businessId));
         setBusinesses(b.filter(x => !managed.has(x.id) && x.plan !== 'partner-customer'));
-        setHires(h);
         setPartners(p);
       })
       .catch(err => toast.error('Could not load customers', err instanceof Error ? err.message : String(err)));
@@ -107,9 +106,11 @@ export function AiWorkforce() {
       )}
 
       {tab === 'hired' && (
-        <HiredTab hires={hires} partners={partners} agents={agents} plans={catalog.plans} onChanged={load} />
+        <HiredTab partners={partners} agents={agents} plans={catalog.plans} reloadKey={hiresVersion} />
       )}
-      {tab === 'partners' && <PartnersTab partners={partners} agents={agents} onChanged={load} />}
+      {tab === 'partners' && (
+        <PartnersTab partners={partners} agents={agents} plans={catalog.plans} onChanged={load} />
+      )}
       {/* Mounted only once the saved list is in, so the editor never starts from the defaults by mistake. */}
       {tab === 'prices' && loaded && <PriceListTab catalog={catalog} onSaved={setCatalog} />}
       {tab === 'brochure' && <Brochure agents={agents} catalog={catalog} />}
@@ -120,7 +121,10 @@ export function AiWorkforce() {
           businesses={businesses}
           catalog={catalog}
           onClose={() => setHiring(null)}
-          onHired={load}
+          onHired={() => {
+            load();
+            setHiresVersion(v => v + 1);
+          }}
         />
       )}
     </div>

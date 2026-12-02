@@ -3,12 +3,14 @@ import { Copy, Plus } from 'lucide-react';
 import { Modal } from '../Modal';
 import { useToast } from '../Toast';
 import { walletApi, workforceApi, type WorkforcePartnerRow } from '../../services/api';
-import { inr, type WorkforceAgent } from './agents';
+import { inr, type WorkforceAgent, type WorkforcePlan } from './agents';
 import { PartnerForm, type PartnerDraft } from './PartnerForm';
+import { PartnerDetail } from './PartnerDetail';
 
 interface PartnersTabProps {
   partners: WorkforcePartnerRow[];
   agents: WorkforceAgent[];
+  plans: WorkforcePlan[];
   onChanged: () => void;
 }
 
@@ -28,12 +30,13 @@ const API_BASE = `${window.location.origin}/api`;
  * Resellers. Each gets a partner API key and a prepaid wallet; through the partner API they add their own
  * customers and hire agents for them at wholesale. Every setting here applies at once.
  */
-export function PartnersTab({ partners, agents, onChanged }: PartnersTabProps) {
+export function PartnersTab({ partners, agents, plans, onChanged }: PartnersTabProps) {
   const toast = useToast();
   const [form, setForm] = useState<{ id: string | null; draft: PartnerDraft } | null>(null);
   const [saving, setSaving] = useState(false);
   const [shownKey, setShownKey] = useState<{ partner: string; key: string } | null>(null);
   const [topUp, setTopUp] = useState<{ partner: WorkforcePartnerRow; amount: number; note: string } | null>(null);
+  const [detail, setDetail] = useState<WorkforcePartnerRow | null>(null);
 
   const act = async (work: () => Promise<unknown>, ok: string) => {
     setSaving(true);
@@ -140,6 +143,9 @@ export function PartnersTab({ partners, agents, onChanged }: PartnersTabProps) {
                     </span>
                   </td>
                   <td className="aw-actions">
+                    <button className="btn btn-primary" onClick={() => setDetail(p)}>
+                      Details
+                    </button>
                     <button className="btn btn-secondary" onClick={() => setTopUp({ partner: p, amount: 5000, note: '' })}>
                       Top up
                     </button>
@@ -263,6 +269,9 @@ export function PartnersTab({ partners, agents, onChanged }: PartnersTabProps) {
             customers' data.
           </p>
         </Modal>
+      )}
+      {detail && (
+        <PartnerDetail partner={detail} partners={partners} agents={agents} plans={plans} onClose={() => setDetail(null)} />
       )}
     </div>
   );

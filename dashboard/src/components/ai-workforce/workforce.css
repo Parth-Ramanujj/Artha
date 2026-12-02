@@ -280,3 +280,61 @@
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+.aw-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+.aw-filters .input {
+  max-width: 260px;
+}
+.aw-pager {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}
+.aw-detail-modal {
+  width: min(1100px, 96vw);
+  max-width: 96vw;
+}
+.aw-detail-modal .aw-tabs {
+  margin: 0;
+  padding: 0 1rem;
+}
+.aw-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.aw-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.aw-kpi strong {
+  font-size: 1.25rem;
+}
+.aw-overview h4 {
+  margin: 1rem 0 0.5rem;
+}
+.aw-agent-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.aw-filters select,
+.aw-filters .input-sm {
+  width: auto;
+  min-width: 140px;
+}
