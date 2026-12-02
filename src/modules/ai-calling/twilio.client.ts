@@ -175,18 +175,41 @@ export class TwilioClient implements TelephonyProvider {
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      throw new TwilioApiError(typeof json.message === 'string' ? json.message : `HTTP ${res.status}`, res.status);
+      throw new TwilioApiError(
+        typeof json.message === 'string' ? json.message : `HTTP ${res.status}`,
+        res.status,
+        typeof json.code === 'number' ? json.code : undefined,
+      );
     }
     return json;
   }
 
-  /** Account type ("Trial"/"Full") and whether the configured From number belongs to it. */
+  /** "Trial" or "Full": one quick lookup, for choosing the call mode while Twilio waits for TwiML. */
+  async accountType(): Promise<string> {
+    const account = await this.getJson('.json', 4000);
+    return typeof account.type === 'string' ? account.type : 'unknown';
+  }
+
+  /**
+   * Account type ("Trial"/"Full") and whether the configured From number belongs to it. Throws with
+   * Twilio's own reason when the account cannot place calls (expired trial, suspended, no funds).
+   */
   async check(): Promise<{ accountType: string; fromNumberOwned: boolean; verifiedCallerIds: number }> {
-    const account = await this.getJson('.json');
-    const numbers = await this.getJson(
-      `/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(this.config.fromNumber)}`,
-    );
-    const callerIds = await this.getJson('/OutgoingCallerIds.json');
+    const [account, numbers, callerIds, balance] = await Promise.all([
+      this.getJson('.json'),
+      this.getJson(`/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(this.config.fromNumber)}`),
+      this.getJson('/OutgoingCallerIds.json'),
+      this.getJson('/Balance.json').catch((): Record<string, unknown> => ({})),
+      // An expired trial still answers the lookups above; only the call resources say it is blocked.
+      this.getJson('/Calls.json?PageSize=1'),
+    ]);
+    if (typeof account.status === 'string' && account.status !== 'active') {
+      throw new TwilioApiError(`The Twilio account is ${account.status}; calls cannot be placed`, 403);
+    }
+    const funds = Number(balance.balance);
+    if (typeof balance.balance === 'string' && Number.isFinite(funds) && funds <= 0) {
+      throw new TwilioApiError('The Twilio account balance is 0; add funds in the Twilio Console to place calls', 402);
+    }
     return {
       accountType: typeof account.type === 'string' ? account.type : 'unknown',
       fromNumberOwned: Array.isArray(numbers.incoming_phone_numbers) && numbers.incoming_phone_numbers.length > 0,
@@ -204,11 +227,34 @@ export class TwilioClient implements TelephonyProvider {
     }
   }
 
-  /** Fetch recent Twilio account Debugger notifications (errors/warnings). */
+  /**
+   * Recent account-wide Debugger alerts (errors/warnings). Twilio removed the old account-level
+   * /Notifications.json list (it answers 404); the Monitor API holds them now. Paid accounts only.
+   */
   async getRecentNotifications(limit = 5): Promise<TwilioNotification[]> {
     try {
-      const json = await this.getJson(`/Notifications.json?PageSize=${Math.max(1, Math.min(limit, 20))}`, 5000);
-      return parseNotifications(json.notifications);
+      const res = await fetch(`https://monitor.twilio.com/v1/Alerts?PageSize=${Math.max(1, Math.min(limit, 20))}`, {
+        headers: { Authorization: this.auth },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return [];
+      const json = (await res.json().catch(() => ({}))) as { alerts?: unknown };
+      if (!Array.isArray(json.alerts)) return [];
+      return json.alerts
+        .map(item => {
+          const row = item as Record<string, unknown>;
+          const text = typeof row.alert_text === 'string' ? row.alert_text : '';
+          return {
+            errorCode:
+              typeof row.error_code === 'string' || typeof row.error_code === 'number' ? String(row.error_code) : '',
+            // The alert text is a query string ("Msg=...&sourceComponent=..."); the message is its Msg part.
+            messageText: (new URLSearchParams(text).get('Msg') ?? text).trim(),
+            logLevel: typeof row.log_level === 'string' ? row.log_level : '',
+            dateCreated: typeof row.date_created === 'string' ? row.date_created : '',
+            callSid: typeof row.resource_sid === 'string' ? row.resource_sid : undefined,
+          };
+        })
+        .filter(n => n.errorCode || n.messageText);
     } catch {
       return [];
     }

@@ -85,10 +85,7 @@ describe('AiCallingLogService', () => {
     expect(scoped.query({}, null).total).toBe(3); // super admin
 
     scoped.clear(a);
-    expect(scoped.query({}, null).events.map(e => e.message)).toEqual([
-      'Twilio auth token rejected',
-      'B voice failed',
-    ]);
+    expect(scoped.query({}, null).events.map(e => e.message)).toEqual(['Twilio auth token rejected', 'B voice failed']);
     expect(await scoped.callIdsOf('biz-unknown')).toEqual(new Set());
   });
 
@@ -149,16 +146,20 @@ describe('AiCallingLogService', () => {
         return Promise.resolve(new Response(JSON.stringify({ type: 'Trial' }), { status: 200 }));
       }
       if (url.includes('/IncomingPhoneNumbers.json')) {
-        return Promise.resolve(new Response(JSON.stringify({ incoming_phone_numbers: [{ sid: 'PN1' }] }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ incoming_phone_numbers: [{ sid: 'PN1' }] }), { status: 200 }),
+        );
       }
       if (url.includes('/OutgoingCallerIds.json')) {
-        return Promise.resolve(new Response(JSON.stringify({ outgoing_caller_ids: [{ sid: 'OC1' }] }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ outgoing_caller_ids: [{ sid: 'OC1' }] }), { status: 200 }),
+        );
       }
-      if (url.includes('/Notifications.json')) {
+      if (url.includes('monitor.twilio.com/v1/Alerts')) {
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              notifications: [{ error_code: '31924', message_text: 'WebSocket error', log: '0' }],
+              alerts: [{ error_code: '31924', alert_text: 'Msg=WebSocket+error', log_level: 'error' }],
             }),
             { status: 200 },
           ),
@@ -168,7 +169,13 @@ describe('AiCallingLogService', () => {
     });
     const mockProviders = {
       resolve: jest.fn().mockResolvedValue({
-        config: { stt: 'deepgram', ttsGujarati: 'elevenlabs', ttsHindi: 'elevenlabs', ttsEnglish: 'elevenlabs', llm: 'groq' },
+        config: {
+          stt: 'deepgram',
+          ttsGujarati: 'elevenlabs',
+          ttsHindi: 'elevenlabs',
+          ttsEnglish: 'elevenlabs',
+          llm: 'groq',
+        },
         secrets: { DEEPGRAM_API_KEY: 'dg', ELEVENLABS_API_KEY: 'el' },
       }),
       twilio: jest.fn().mockResolvedValue({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' }),

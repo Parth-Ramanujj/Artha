@@ -146,6 +146,8 @@ export class AiCallingService {
       status.sarvamKey &&
       status.groqKey &&
       status.twilioConfigured &&
+      // Twilio answered that the account cannot place calls (expired trial, wrong token, no funds).
+      !status.twilioError &&
       status.twilioNumberOwned !== false &&
       status.publicUrlReachable === true;
     return status;

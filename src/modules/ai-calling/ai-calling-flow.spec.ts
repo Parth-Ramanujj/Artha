@@ -112,15 +112,13 @@ describe('AI calling flow (SQLite)', () => {
     await calling.setPublicUrl('https://abc.trycloudflare.com');
 
     let sid = 0;
-    fetchMock = jest
-      .spyOn(global, 'fetch')
-      .mockImplementation((input: string | URL) => {
-        const url = typeof input === 'string' ? input : input.toString();
-        if (url.includes('/Notifications.json')) {
-          return Promise.resolve(new Response(JSON.stringify({ notifications: [] }), { status: 200 }));
-        }
-        return Promise.resolve(new Response(JSON.stringify({ sid: `CA${++sid}`, status: 'queued' }), { status: 201 }));
-      });
+    fetchMock = jest.spyOn(global, 'fetch').mockImplementation((input: string | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/Notifications.json')) {
+        return Promise.resolve(new Response(JSON.stringify({ notifications: [] }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ sid: `CA${++sid}`, status: 'queued' }), { status: 201 }));
+    });
   });
 
   afterEach(async () => {
@@ -383,6 +381,30 @@ describe('AI calling flow (SQLite)', () => {
     const saved = (await calls())[0];
     expect(saved).toMatchObject({ status: AiCallStatus.COMPLETED, isVerifiedLead: true });
     expect(saved.leadId).toBeTruthy();
+  });
+
+  it('holds the whole queue when Twilio refuses the account, instead of failing every call', async () => {
+    const expired = () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ message: 'Your Trial account has expired.', code: 20003 }), { status: 401 }),
+      );
+    fetchMock.mockImplementationOnce(expired);
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await calling.queueCall(BIZ, { phone: '9876543211' });
+    await dialer.tick(NOON_IST);
+    const held = await calls();
+    expect(held.map(c => c.status)).toEqual([AiCallStatus.QUEUED, AiCallStatus.QUEUED]);
+    expect(held.map(c => c.attempts)).toEqual([0, 0]);
+    for (const call of held) expect(call.error).toMatch(/Twilio refused the account \(Your Trial account has expired/);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the second number was never tried
+
+    // Still refused a minute later: Twilio is not asked again until the hold is over.
+    await dialer.tick(new Date(NOON_IST.getTime() + 60_000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Account fixed: the same calls go out by themselves.
+    await dialer.tick(new Date(NOON_IST.getTime() + 6 * 60_000));
+    expect((await calls())[0]).toMatchObject({ status: AiCallStatus.DIALING, attempts: 1, error: null });
   });
 
   it('retries a call Twilio could not take right now instead of failing it', async () => {

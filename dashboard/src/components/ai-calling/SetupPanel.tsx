@@ -43,19 +43,49 @@ const POPULAR_ELEVEN_VOICES = [
 ];
 
 const KEYS_META: { name: AiSecretName; label: string; group: 'voice' | 'llm' | 'twilio'; hint?: string }[] = [
-  { name: 'SARVAM_API_KEY', label: 'Sarvam API Key (Speech & Voice)', group: 'voice', hint: 'From sarvam.ai dashboard' },
-  { name: 'DEEPGRAM_API_KEY', label: 'Deepgram API Key (Speech-to-Text)', group: 'voice', hint: 'From console.deepgram.com' },
+  {
+    name: 'SARVAM_API_KEY',
+    label: 'Sarvam API Key (Speech & Voice)',
+    group: 'voice',
+    hint: 'From sarvam.ai dashboard',
+  },
+  {
+    name: 'DEEPGRAM_API_KEY',
+    label: 'Deepgram API Key (Speech-to-Text)',
+    group: 'voice',
+    hint: 'From console.deepgram.com',
+  },
   {
     name: 'ELEVENLABS_API_KEY',
     label: 'ElevenLabs API Key (TTS Voice)',
     group: 'voice',
     hint: 'From elevenlabs.io > Profile (bottom-left) > "Profile + API key". Starts with sk_ or 32-char hex. (NOT a Voice ID)',
   },
-  { name: 'CHARIOT_API_KEY', label: 'Chariot API Key (Gujarati Speech & Voice)', group: 'voice', hint: 'From chariot.in dashboard. Starts with sk_chariot_' },
-  { name: 'LLM_API_KEY', label: 'Custom LLM API Key (OpenAI-compatible)', group: 'llm', hint: 'From your LLM provider' },
-  { name: 'TWILIO_ACCOUNT_SID', label: 'Twilio Account SID (starts with AC)', group: 'twilio', hint: '34 chars starting with AC from twilio.com/console' },
+  {
+    name: 'CHARIOT_API_KEY',
+    label: 'Chariot API Key (Gujarati Speech & Voice)',
+    group: 'voice',
+    hint: 'From chariot.in dashboard. Starts with sk_chariot_',
+  },
+  {
+    name: 'LLM_API_KEY',
+    label: 'Custom LLM API Key (OpenAI-compatible)',
+    group: 'llm',
+    hint: 'From your LLM provider',
+  },
+  {
+    name: 'TWILIO_ACCOUNT_SID',
+    label: 'Twilio Account SID (starts with AC)',
+    group: 'twilio',
+    hint: '34 chars starting with AC from twilio.com/console',
+  },
   { name: 'TWILIO_AUTH_TOKEN', label: 'Twilio Auth Token', group: 'twilio', hint: 'From twilio.com/console' },
-  { name: 'TWILIO_PHONE_NUMBER', label: 'Twilio Phone Number (+CountryCode)', group: 'twilio', hint: 'e.g. +15551234567' },
+  {
+    name: 'TWILIO_PHONE_NUMBER',
+    label: 'Twilio Phone Number (+CountryCode)',
+    group: 'twilio',
+    hint: 'e.g. +15551234567',
+  },
 ];
 
 const STATE_BADGE: Record<'saved' | 'environment' | 'missing', { label: string; color: string; bg: string }> = {
@@ -176,7 +206,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       toast.success(
         checked
           ? 'Global Engine Override ENABLED: outer choices (STT, Voices, LLM) now apply to all calls'
-          : 'Global Engine Override DISABLED: calls will use individual Agent Tab settings'
+          : 'Global Engine Override DISABLED: calls will use individual Agent Tab settings',
       );
       onChanged();
     } catch (err) {
@@ -217,9 +247,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   };
 
   const usesElevenLabs =
-    draft?.ttsGujarati === 'elevenlabs' ||
-    draft?.ttsHindi === 'elevenlabs' ||
-    draft?.ttsEnglish === 'elevenlabs';
+    draft?.ttsGujarati === 'elevenlabs' || draft?.ttsHindi === 'elevenlabs' || draft?.ttsEnglish === 'elevenlabs';
 
   const usesChariot =
     draft?.ttsGujarati === 'chariot' || draft?.ttsHindi === 'chariot' || draft?.ttsEnglish === 'chariot';
@@ -227,7 +255,12 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   const usesCustomLlm = draft?.llm === 'openai-compatible';
 
   // Summary labels for compact bar
-  const PROVIDER_NAME: Record<string, string> = { sarvam: 'Sarvam', deepgram: 'Deepgram', elevenlabs: 'ElevenLabs', chariot: 'Chariot' };
+  const PROVIDER_NAME: Record<string, string> = {
+    sarvam: 'Sarvam',
+    deepgram: 'Deepgram',
+    elevenlabs: 'ElevenLabs',
+    chariot: 'Chariot',
+  };
   const sttSummary = PROVIDER_NAME[draft?.stt ?? 'sarvam'];
   const ttsGuSummary = PROVIDER_NAME[draft?.ttsGujarati ?? 'sarvam'];
   const llmSummary = draft?.llm === 'openai-compatible' ? 'Custom LLM' : 'Groq';
@@ -355,7 +388,9 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       }}
     >
       {/* Top Header & Collapse Toggle */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+      <div
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {setup.readyForPhoneCalls ? (
@@ -364,9 +399,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <AlertTriangle size={18} color="#f59e0b" />
             )}
             <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
-              {setup.readyForPhoneCalls
-                ? 'AI Engines, API Keys & Telephony'
-                : 'AI Calling Setup & Configuration'}
+              {setup.readyForPhoneCalls ? 'AI Engines, API Keys & Telephony' : 'AI Calling Setup & Configuration'}
             </h3>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
@@ -401,8 +434,10 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
         >
           <CircleAlert size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
-            <b>Action needed before placing real phone calls:</b> Ensure Sarvam API key is configured, Twilio
-            credentials are saved, and the public webhook URL is reachable.
+            <b>Action needed before placing real phone calls:</b>{' '}
+            {setup.twilioError
+              ? `Twilio says: ${setup.twilioError}`
+              : 'Ensure Sarvam API key is configured, Twilio credentials are saved, and the public webhook URL is reachable.'}
           </div>
         </div>
       )}
@@ -513,13 +548,17 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                       border: `1px solid ${draft.overrideAgentSettings ? '#22c55e55' : 'var(--border)'}`,
                     }}
                   >
-                    {busy === 'override' ? 'Saving...' : draft.overrideAgentSettings ? 'ON — Using Outer Engines' : 'OFF — Using Agent Tab Settings'}
+                    {busy === 'override'
+                      ? 'Saving...'
+                      : draft.overrideAgentSettings
+                        ? 'ON — Using Outer Engines'
+                        : 'OFF — Using Agent Tab Settings'}
                   </span>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                   {draft.overrideAgentSettings
                     ? 'ON: Calls will strictly use the global speech & language engines chosen below (STT, Voices, ElevenLabs, Custom LLM) for all agents.'
-                    : 'OFF: Calls will use each agent\'s individual settings from the Agent tab (voices like Pooja/Ritu, pace, model). Global engines below are bypassed.'}
+                    : "OFF: Calls will use each agent's individual settings from the Agent tab (voices like Pooja/Ritu, pace, model). Global engines below are bypassed."}
                 </p>
               </div>
 
@@ -602,7 +641,12 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     color: 'var(--text-primary)',
                   }}
                 >
-                  Gujarati: {draft.ttsGujarati === 'chariot' ? 'Chariot' : draft.ttsGujarati === 'elevenlabs' ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})` : (draft.sarvamGujaratiVoice || 'pooja_gu_customer')}
+                  Gujarati:{' '}
+                  {draft.ttsGujarati === 'chariot'
+                    ? 'Chariot'
+                    : draft.ttsGujarati === 'elevenlabs'
+                      ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})`
+                      : draft.sarvamGujaratiVoice || 'pooja_gu_customer'}
                 </span>
                 <span
                   style={{
@@ -614,7 +658,12 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     color: 'var(--text-primary)',
                   }}
                 >
-                  Hindi: {draft.ttsHindi === 'chariot' ? 'Chariot' : draft.ttsHindi === 'elevenlabs' ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})` : (draft.sarvamHindiVoice || 'ritu_hi_customer_warm')}
+                  Hindi:{' '}
+                  {draft.ttsHindi === 'chariot'
+                    ? 'Chariot'
+                    : draft.ttsHindi === 'elevenlabs'
+                      ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})`
+                      : draft.sarvamHindiVoice || 'ritu_hi_customer_warm'}
                 </span>
                 <span
                   style={{
@@ -626,7 +675,10 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     color: 'var(--text-primary)',
                   }}
                 >
-                  LLM: {draft.llm === 'openai-compatible' ? (draft.llmModel || 'OpenAI Compatible') : (draft.groqModel || 'llama-3.3-70b-versatile')}
+                  LLM:{' '}
+                  {draft.llm === 'openai-compatible'
+                    ? draft.llmModel || 'OpenAI Compatible'
+                    : draft.groqModel || 'llama-3.3-70b-versatile'}
                 </span>
               </div>
             )}
@@ -642,7 +694,14 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             }}
           >
             {/* STT Engine */}
-            <div style={{ background: 'var(--bg-primary)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
               <label style={labelStyle}>
                 <Mic size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Speech-to-Text (Customer Audio)
@@ -662,7 +721,14 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             </div>
 
             {/* Gujarati Voice */}
-            <div style={{ background: 'var(--bg-primary)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
               <label style={labelStyle}>
                 <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Voice for Gujarati
@@ -678,7 +744,15 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               </select>
               {draft.ttsGujarati === 'sarvam' && (
                 <div style={{ marginTop: 8 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3, color: 'var(--text-secondary)' }}>
+                  <label
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      display: 'block',
+                      marginBottom: 3,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     Sarvam Voice:
                   </label>
                   <select
@@ -694,7 +768,15 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               )}
               {usesChariot && (
                 <div style={{ marginTop: 8 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3, color: 'var(--text-secondary)' }}>
+                  <label
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      display: 'block',
+                      marginBottom: 3,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     Chariot Voice ID (all languages using Chariot):
                   </label>
                   <input
@@ -706,15 +788,35 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 </div>
               )}
               {draft.ttsGujarati === 'elevenlabs' && (
-                <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 6, background: '#f59e0b15', border: '1px solid #f59e0b44', fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '6px 10px',
+                    borderRadius: 6,
+                    background: '#f59e0b15',
+                    border: '1px solid #f59e0b44',
+                    fontSize: 11.5,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.4,
+                  }}
+                >
                   <span style={{ color: '#d97706', fontWeight: 600 }}>⚠️ Gujarati Notice: </span>
-                  ElevenLabs models natively support Hindi and English, but not Gujarati. <strong>Sarvam Bulbul (Pooja)</strong> is recommended for Gujarati calls. If ElevenLabs is selected, Sarvam will automatically be used as a seamless fallback so calls never drop.
+                  ElevenLabs models natively support Hindi and English, but not Gujarati.{' '}
+                  <strong>Sarvam Bulbul (Pooja)</strong> is recommended for Gujarati calls. If ElevenLabs is selected,
+                  Sarvam will automatically be used as a seamless fallback so calls never drop.
                 </div>
               )}
             </div>
 
             {/* Hindi Voice */}
-            <div style={{ background: 'var(--bg-primary)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
               <label style={labelStyle}>
                 <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Voice for Hindi
@@ -730,7 +832,15 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               </select>
               {draft.ttsHindi === 'sarvam' && (
                 <div style={{ marginTop: 8 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3, color: 'var(--text-secondary)' }}>
+                  <label
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      display: 'block',
+                      marginBottom: 3,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     Sarvam Voice:
                   </label>
                   <select
@@ -750,7 +860,14 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             </div>
 
             {/* English Voice */}
-            <div style={{ background: 'var(--bg-primary)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
               <label style={labelStyle}>
                 <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Voice for English
@@ -767,7 +884,14 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             </div>
 
             {/* Language Model (LLM) */}
-            <div style={{ background: 'var(--bg-primary)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
               <label style={labelStyle}>
                 <Sparkles size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Conversational Language Model (LLM)
@@ -782,7 +906,15 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               </select>
               {draft.llm === 'groq' && (
                 <div style={{ marginTop: 8 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, display: 'block', marginBottom: 3, color: 'var(--text-secondary)' }}>
+                  <label
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      display: 'block',
+                      marginBottom: 3,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     Groq Model:
                   </label>
                   <select
@@ -800,7 +932,14 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             </div>
 
             {/* Twilio Call Mode */}
-            <div style={{ background: 'var(--bg-primary)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
               <label style={labelStyle}>
                 <Phone size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Twilio Phone Call Mode
@@ -815,7 +954,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 <option value="stream">Realtime Media Stream WebSocket (Paid Twilio Only)</option>
               </select>
               <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Free Trial uses Twilio Speech Recognition + Sarvam AI voice (&lt;Gather&gt; + &lt;Play&gt;). Upgrading Twilio automatically switches Auto mode to ultra-fast WebSocket streaming.
+                Free Trial uses Twilio Speech Recognition + Sarvam AI voice (&lt;Gather&gt; + &lt;Play&gt;). Upgrading
+                Twilio automatically switches Auto mode to ultra-fast WebSocket streaming.
               </p>
             </div>
           </div>
@@ -841,7 +981,9 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <div
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}
+                  >
                     <label style={labelStyle}>ElevenLabs Voice ID</label>
                     {providers?.secrets.ELEVENLABS_API_KEY !== 'missing' && (
                       <button
@@ -869,7 +1011,9 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                         value={draft.elevenVoiceId ?? ''}
                         onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })}
                       >
-                        <option value="">-- Choose from your ElevenLabs Account ({elevenVoices.length} voices) --</option>
+                        <option value="">
+                          -- Choose from your ElevenLabs Account ({elevenVoices.length} voices) --
+                        </option>
                         {elevenVoices.map(v => (
                           <option key={v.id} value={v.id}>
                             {v.name} ({v.category ?? 'voice'}) - {v.id.slice(0, 8)}...
@@ -887,7 +1031,9 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                   />
 
                   <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--text-secondary)' }}>
-                    💡 <strong>Voice Lab Rule:</strong> Community Library voice IDs (e.g. <em>wS22teQFfZZKTTTGs9e5</em>) must first be added to your account's Voice Lab on <em>elevenlabs.io</em>. Otherwise, select a popular preset below (Rachel, Adam) which work immediately.
+                    💡 <strong>Voice Lab Rule:</strong> Community Library voice IDs (e.g. <em>wS22teQFfZZKTTTGs9e5</em>)
+                    must first be added to your account's Voice Lab on <em>elevenlabs.io</em>. Otherwise, select a
+                    popular preset below (Rachel, Adam) which work immediately.
                   </p>
 
                   {elevenVoiceError && (
@@ -901,11 +1047,10 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                         fontSize: 12,
                       }}
                     >
-                      <div style={{ fontWeight: 600, color: '#ef4444', marginBottom: 3 }}>
-                        ❌ {elevenVoiceError}
-                      </div>
+                      <div style={{ fontWeight: 600, color: '#ef4444', marginBottom: 3 }}>❌ {elevenVoiceError}</div>
                       <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                        Your ElevenLabs API key was rejected (401 Unauthorized). Please ensure you pasted your secret API key from <em>elevenlabs.io &gt; Profile + API key</em>, and not a Voice ID.
+                        Your ElevenLabs API key was rejected (401 Unauthorized). Please ensure you pasted your secret
+                        API key from <em>elevenlabs.io &gt; Profile + API key</em>, and not a Voice ID.
                         <div style={{ marginTop: 6 }}>
                           <button
                             type="button"
@@ -980,7 +1125,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     ))}
                   </div>
                   <p style={{ margin: '6px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                    Real-time WebSocket models: <code>eleven_turbo_v2_5</code> (Recommended, low latency & multilingual), <code>eleven_flash_v2_5</code>, or <code>eleven_multilingual_v2</code>.
+                    Real-time WebSocket models: <code>eleven_turbo_v2_5</code> (Recommended, low latency &
+                    multilingual), <code>eleven_flash_v2_5</code>, or <code>eleven_multilingual_v2</code>.
                   </p>
                 </div>
               </div>
@@ -1017,7 +1163,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     </a>
                     , search the voice and click <strong>&quot;Add to Voice Lab&quot;</strong> in your account first.
                     Without adding it to your account, ElevenLabs returns <code>voice_id_does_not_exist</code>.<br />
-                    <em>Pre-made voices above (Rachel, Adam, etc.) work immediately without adding to Voice Lab. If ElevenLabs ever fails, Artha now automatically falls back to Sarvam TTS so test and phone calls never crash.</em>
+                    <em>
+                      Pre-made voices above (Rachel, Adam, etc.) work immediately without adding to Voice Lab. If
+                      ElevenLabs ever fails, Artha now automatically falls back to Sarvam TTS so test and phone calls
+                      never crash.
+                    </em>
                   </div>
                 </div>
               </div>
@@ -1060,8 +1210,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
 
           <div>
             <button className="btn btn-primary" onClick={() => void saveEngines()} disabled={busy === 'engines'}>
-              {busy === 'engines' ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{' '}
-              Save Engine Choices
+              {busy === 'engines' ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save Engine
+              Choices
             </button>
           </div>
         </div>
@@ -1070,7 +1220,9 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       {/* ── TAB 2: API Keys & Credentials (Unified, Clean) ── */}
       {activeTab === 'keys' && providers && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}
+          >
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
               Keys are encrypted using AES-256 in the database. Saved keys are write-only and never shown again.
             </p>
@@ -1113,7 +1265,15 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     gap: 6,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 6,
+                    }}
+                  >
                     <div style={{ fontWeight: 600, fontSize: 13 }}>{k.label}</div>
                     <span
                       style={{
@@ -1130,15 +1290,13 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     </span>
                   </div>
 
-                  {k.hint && (
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      {k.hint}
-                    </div>
-                  )}
+                  {k.hint && <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{k.hint}</div>}
 
                   {k.name === 'ELEVENLABS_API_KEY' && keyDrafts[k.name] && keyDrafts[k.name]!.length === 20 && (
                     <div style={{ fontSize: 11.5, color: '#f59e0b', fontWeight: 600 }}>
-                      ⚠️ Warning: This input is 20 characters long, which looks like a Voice ID (like <code>wS22teQFfZZKTTTGs9e5</code>), NOT an API Key! An ElevenLabs API key starts with <code>sk_</code> and can be copied from elevenlabs.io &gt; Profile + API key.
+                      ⚠️ Warning: This input is 20 characters long, which looks like a Voice ID (like{' '}
+                      <code>wS22teQFfZZKTTTGs9e5</code>), NOT an API Key! An ElevenLabs API key starts with{' '}
+                      <code>sk_</code> and can be copied from elevenlabs.io &gt; Profile + API key.
                     </div>
                   )}
 
@@ -1147,7 +1305,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                       type="password"
                       autoComplete="off"
                       style={{ ...inputStyle, flex: 1 }}
-                      placeholder={status === 'saved' ? '•••••••••••••••• (Enter new key to replace)' : 'Paste API key or credential'}
+                      placeholder={
+                        status === 'saved'
+                          ? '•••••••••••••••• (Enter new key to replace)'
+                          : 'Paste API key or credential'
+                      }
                       value={keyDrafts[k.name] ?? ''}
                       onChange={e => setKeyDrafts(d => ({ ...d, [k.name]: e.target.value }))}
                     />
@@ -1182,8 +1344,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       {activeTab === 'tunnel' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            Twilio needs a public https address to stream audio to this server. When running on Render or any public host,
-            this server&apos;s own address is suggested. When developing locally, use Cloudflare tunnel.
+            Twilio needs a public https address to stream audio to this server. When running on Render or any public
+            host, this server&apos;s own address is suggested. When developing locally, use Cloudflare tunnel.
           </p>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1216,7 +1378,16 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              marginTop: 4,
+              fontSize: 12.5,
+              color: 'var(--text-secondary)',
+            }}
+          >
             <span>Status:</span>
             {setup.publicUrlReachable === true ? (
               <span style={{ color: '#22c55e', fontWeight: 600 }}>● Reachable by Twilio</span>

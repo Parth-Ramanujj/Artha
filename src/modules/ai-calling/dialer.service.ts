@@ -26,6 +26,8 @@ const QUEUE_SCAN = 200;
 const RECONCILE_AFTER_MS = 90 * 1000;
 // Twilio overloaded or unreachable: try the same call again shortly instead of failing it.
 const TRANSIENT_RETRY_MS = 60 * 1000;
+// Twilio refused the account itself (expired trial, wrong token): hold the queue and ask again this often.
+const ACCOUNT_RETRY_MS = 5 * 60 * 1000;
 
 /** Minutes since local midnight in a time zone. */
 export function localMinutes(now: Date, timeZone: string): number {
@@ -69,6 +71,8 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   /** When each quiet call was last checked with Twilio, so it is asked at most every 90 s. */
   private readonly reconciled = new Map<string, number>();
   private accountTypeCache: { sid: string; type: string; checkedAt: number } | null = null;
+  /** Twilio refused the account, not one number: nothing is dialled until then, and queued calls say why. */
+  private accountBlocked: { until: number; reason: string } | null = null;
 
   constructor(
     @InjectRepository(AiCall, 'data') private readonly callRepo: Repository<AiCall>,
@@ -163,7 +167,9 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       ? 'Waiting: phone calls are not configured (Twilio: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)'
       : !publicUrl
         ? 'Waiting: save the public https address of this server in AI Calling setup, then queued calls start'
-        : null;
+        : this.accountBlocked && this.accountBlocked.until > now.getTime()
+          ? this.accountBlocked.reason
+          : null;
 
     const active = new Map<string, number>();
     // Only phone calls use a line; browser tests must never hold up real calls.
@@ -215,6 +221,10 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   ): Promise<number> {
     let dialled = 0;
     for (const call of due) {
+      if (this.accountBlocked && this.accountBlocked.until > now.getTime()) {
+        await this.noteWaiting(call, this.accountBlocked.reason);
+        continue;
+      }
       if ((active.get(agent.id) ?? 0) >= agent.concurrency) {
         await this.noteWaiting(call, `Waiting: the agent is already on ${agent.concurrency} call(s)`);
         continue;
@@ -251,7 +261,12 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         active.set(agent.id, (active.get(agent.id) ?? 1) - 1);
         // Rate limits, Twilio outages and network timeouts pass; a rejected number does not.
         const transient = !(err instanceof TelephonyApiError) || err.status === 429 || err.status >= 500;
-        if (transient) {
+        if (err instanceof TelephonyApiError && err.status === 401) {
+          // The account, not this number, was refused: failing every queued call would empty the whole list.
+          const reason = `Waiting: Twilio refused the account (${message}). Fix it in the Twilio Console; queued calls then start by themselves`;
+          this.accountBlocked = { until: now.getTime() + ACCOUNT_RETRY_MS, reason };
+          await this.callRepo.update(call.id, { status: AiCallStatus.QUEUED, attempts: call.attempts, error: reason });
+        } else if (transient) {
           await this.callRepo.update(call.id, {
             status: AiCallStatus.QUEUED,
             attempts: call.attempts,
@@ -353,11 +368,15 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       return this.accountTypeCache.type === 'Trial' ? 'gather' : 'stream';
     }
     try {
-      const check = await new TwilioClient(twilio).check();
-      this.accountTypeCache = { sid: twilio.accountSid, type: check.accountType, checkedAt: now };
-      return check.accountType === 'Trial' ? 'gather' : 'stream';
+      // One quick lookup: Twilio is waiting for the TwiML and gives up after 15 s.
+      const type = await new TwilioClient(twilio).accountType();
+      this.accountTypeCache = { sid: twilio.accountSid, type, checkedAt: now };
+      return type === 'Trial' ? 'gather' : 'stream';
     } catch {
-      return 'stream';
+      // Twilio's API did not answer: what the account was a while ago beats a guess.
+      return this.accountTypeCache?.sid === twilio.accountSid && this.accountTypeCache.type === 'Trial'
+        ? 'gather'
+        : 'stream';
     }
   }
 

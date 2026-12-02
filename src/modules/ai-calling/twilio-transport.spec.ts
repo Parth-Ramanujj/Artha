@@ -111,7 +111,12 @@ describe('TwilioTransport', () => {
   it('waits for the Twilio REST hangup before closing the websocket so the fallback Say never plays', async () => {
     const ws = new FakeSocket();
     let resolveHangup!: () => void;
-    const endCall = jest.fn().mockImplementation(() => new Promise<void>(r => { resolveHangup = r; }));
+    const endCall = jest.fn().mockImplementation(
+      () =>
+        new Promise<void>(r => {
+          resolveHangup = r;
+        }),
+    );
     const transport = new TwilioTransport(ws as unknown as WebSocket, endCall);
     ws.twilio(start());
     transport.hangup();
@@ -176,6 +181,66 @@ describe('TwilioClient debugger notifications', () => {
       },
     ]);
     await expect(client.getRecentNotifications(5)).resolves.toEqual([]);
+    fetchSpy.mockRestore();
+  });
+
+  it('reads account-wide alerts from the Monitor API, which replaced the removed Notifications list', async () => {
+    const client = new TwilioClient({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' });
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          alerts: [
+            {
+              error_code: '11200',
+              alert_text: 'Msg=HTTP+retrieval+failure&sourceComponent=12000',
+              log_level: 'error',
+              date_created: '2026-12-01T10:00:00Z',
+              resource_sid: 'CA77',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    await expect(client.getRecentNotifications(5)).resolves.toEqual([
+      {
+        errorCode: '11200',
+        messageText: 'HTTP retrieval failure',
+        logLevel: 'error',
+        dateCreated: '2026-12-01T10:00:00Z',
+        callSid: 'CA77',
+      },
+    ]);
+    expect(fetchSpy).toHaveBeenCalledWith('https://monitor.twilio.com/v1/Alerts?PageSize=5', expect.anything());
+    fetchSpy.mockRestore();
+  });
+
+  it('says why an account that still answers lookups cannot place calls (expired trial, no funds)', async () => {
+    const client = new TwilioClient({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' });
+    const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+    let balance = '0.0';
+    let expired = true;
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation((input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.includes('/Calls.json')) {
+        return expired
+          ? reply({ code: 20003, message: 'Your Trial account has expired. Please upgrade your account.' }, 401)
+          : reply({ calls: [] });
+      }
+      if (url.includes('/Balance.json')) return reply({ balance, currency: 'USD' });
+      if (url.includes('/IncomingPhoneNumbers.json')) return reply({ incoming_phone_numbers: [{ sid: 'PN1' }] });
+      if (url.includes('/OutgoingCallerIds.json')) return reply({ outgoing_caller_ids: [] });
+      return reply({ type: 'Trial', status: 'active' });
+    });
+    await expect(client.check()).rejects.toThrow('Your Trial account has expired');
+    expired = false;
+    await expect(client.check()).rejects.toThrow('balance is 0');
+    balance = '12.5';
+    await expect(client.check()).resolves.toEqual({
+      accountType: 'Trial',
+      fromNumberOwned: true,
+      verifiedCallerIds: 0,
+    });
     fetchSpy.mockRestore();
   });
 });
