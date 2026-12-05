@@ -55,6 +55,9 @@ import {
 
 const TICK_MS = 60_000;
 const RUN_EVERY_MS = 15 * 60_000;
+// Every connected map source in turn (one without a key is skipped) plus similar words: OpenStreetMap
+// alone knows few offices such as insurance agents.
+const SEARCH_WIDELY = { source: 'all', expand: true } as const;
 const DAY_MS = 86_400_000;
 /** shortcut: the newest 2000 leads of a business are worked and shown; page the snapshot when one outgrows that. */
 const LEAD_CAP = 2000;
@@ -243,6 +246,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       if (search) {
         try {
           await sales.discover(businessId, {
+            ...SEARCH_WIDELY,
             query: search.query,
             location: search.location || undefined,
             limit: Math.min(settings.leadsPerDay, hired.dailyLeads ?? settings.leadsPerDay),
@@ -1050,6 +1054,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const query = input.query?.trim() || settings.queries[0];
     if (!query) throw new BadRequestException('Say what kind of business to look for');
     return this.sales().discover(businessId, {
+      ...SEARCH_WIDELY,
       query,
       location: input.location?.trim() || settings.locations[0] || undefined,
       limit: Math.min(settings.leadsPerDay, hired.dailyLeads ?? settings.leadsPerDay),

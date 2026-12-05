@@ -1233,12 +1233,15 @@ export class SalesDiscoveryService {
     if (!place) {
       try {
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=${country.toLowerCase()}&q=${encodeURIComponent(key)}`,
+          `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=${country.toLowerCase()}&q=${encodeURIComponent(key)}`,
           { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) },
         );
-        const rows = res.ok ? ((await res.json()) as Array<{ lat: string; lon: string; display_name: string }>) : [];
-        const row = rows[0];
-        if (row && resembles(tokenize(row.display_name))) {
+        const rows = res.ok
+          ? ((await res.json()) as Array<{ lat: string; lon: string; display_name: string; class?: string }>)
+          : [];
+        // Places only, as with Photon: "agent" must never land on an office called "... Agent".
+        const row = rows.find(r => PLACE_KEYS.has(r.class ?? '') && resembles(tokenize(r.display_name)));
+        if (row) {
           const label = row.display_name.split(',').slice(0, 2).join(',');
           place = { lat: Number(row.lat), lng: Number(row.lon), label, country };
         }

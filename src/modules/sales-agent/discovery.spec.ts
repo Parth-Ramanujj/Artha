@@ -114,6 +114,30 @@ describe('sales discovery sources', () => {
   });
 });
 
+describe('place lookup', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('never takes an office for a place, even from the backup lookup', async () => {
+    const svc = new SalesDiscoveryService(
+      repo() as unknown as Repository<SalesCompany>,
+      repo() as unknown as Repository<SalesProspect>,
+      repo() as unknown as Repository<SalesActivity>,
+    );
+    const answer = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
+    jest.spyOn(global, 'fetch').mockImplementation(url =>
+      (url as string).includes('photon')
+        ? answer({ features: [] })
+        : answer([
+            { lat: '23.0', lon: '72.5', class: 'office', display_name: 'Aussizz Group Imigration Agent, Ahmedabad' },
+            { lat: '23.1', lon: '72.6', class: 'place', display_name: 'Agent Nagar, Gujarat' },
+          ]),
+    );
+    const findPlace = (svc as unknown as { findPlace: (t: string, c: string) => Promise<{ label: string } | null> })
+      .findPlace;
+    expect(await findPlace.call(svc, 'agent', 'IN')).toMatchObject({ label: 'Agent Nagar, Gujarat' });
+  });
+});
+
 describe('search helpers', () => {
   it('grid cells cover the whole circle', () => {
     expect(gridCells(23, 72.5, 3, 5)).toEqual([{ lat: 23, lng: 72.5, radiusKm: 3 }]);
