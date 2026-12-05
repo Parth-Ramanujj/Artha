@@ -4,10 +4,14 @@ import { LessThan, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm'
 import { SalesAgentConfig, SalesConversation, SalesOutboxItem, SalesProspect } from './entities/sales-agent.entity';
 import type { SalesChannel } from './channels/sales-channel';
 import { autopilotHoldReason, preSendProblems, STOP_STATUSES } from './sales-rules';
+import { retryLater } from '../../engine/adapters/cloud-api.adapter';
 
 const MAX_SENDS_PER_CYCLE = 8;
 const STUCK_SENDING_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** A send Meta refused only for now is tried again after 15, 30, then 45 minutes. */
+const MAX_RETRIES = 3;
+const RETRY_AFTER_MS = 15 * 60 * 1000;
 
 export const HELD_PREFIX = 'held for your review: ';
 
@@ -161,6 +165,16 @@ export class SalesSenderService {
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Send failed for outbox ${row.id}: ${reason}`);
+      // Meta was busy or throttling: nothing went out, so the message waits and goes later.
+      const tries = Number(/^retry (\d+)/.exec(row.error)?.[1] ?? 0);
+      if (retryLater(err) && tries < MAX_RETRIES) {
+        await this.outbox.update(row.id, {
+          status: 'approved',
+          sendAt: new Date(now.getTime() + RETRY_AFTER_MS * (tries + 1)),
+          error: `retry ${tries + 1}: ${reason}`.slice(0, 1000),
+        });
+        return false;
+      }
       await this.outbox.update(row.id, { status: 'failed', error: `may have gone out: ${reason}`.slice(0, 1000) });
       return false;
     }

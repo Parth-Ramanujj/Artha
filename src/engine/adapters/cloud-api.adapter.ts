@@ -103,7 +103,34 @@ const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80007, 80008, 130429]);
 /** Templates change rarely; one list per few minutes keeps every send from asking Meta again (error 80008). */
 const TEMPLATE_CACHE_MS = 5 * 60_000;
 
-export class RateLimitError extends Error {}
+export class GraphApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: number,
+  ) {
+    super(message);
+  }
+}
+
+export class RateLimitError extends GraphApiError {}
+
+/**
+ * Only an error a person must fix stops the number: a dead token, an unknown number id, a missing
+ * permission. Anything else (network, Meta outage, throttling) passes on its own, so the session stays up.
+ */
+/** Meta's "something went wrong / service unavailable": it answered, so the request was not carried out. */
+const SERVER_BUSY_CODES = new Set([1, 2, 131000, 131016, 133004]);
+
+/** A send Meta refused only for now (busy or throttled): it did not go out, so it is safe to try later. */
+export function retryLater(error: unknown): boolean {
+  return error instanceof GraphApiError && (SERVER_BUSY_CODES.has(error.code) || RATE_LIMIT_CODES.has(error.code));
+}
+
+export function needsPerson(error: unknown): boolean {
+  if (error instanceof TokenExpiredError) return true;
+  if (!(error instanceof GraphApiError)) return false;
+  return error.code === 10 || error.code === 33 || error.code === 100 || (error.code >= 200 && error.code < 300);
+}
 
 export class TokenExpiredError extends Error {
   constructor(message: string) {
@@ -158,6 +185,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   private displayName: string | null = null;
   private readonly lastMessageIdByChat = new Map<string, string>();
   private tokenExchangeAttempted = false;
+  /** First wait before trying a busy Graph call again; it triples each time. */
+  retryDelayMs = 1000;
   private templateCache: { at: number; list: ReturnType<CloudApiAdapter['fetchMessageTemplates']> } | null = null;
   readonly sessionId: string;
 
@@ -187,7 +216,30 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     }
   }
 
+  /**
+   * Tries a call twice more when Meta was only busy, and a read also after a network drop. A send that
+   * lost its connection is never repeated: it may have gone out, and the lead would get it twice.
+   */
   private async graphRequest<T = unknown>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.graphRequestOnce<T>(method, path, body);
+      } catch (error) {
+        const again =
+          error instanceof GraphApiError
+            ? SERVER_BUSY_CODES.has(error.code)
+            : method === 'GET' && !(error instanceof TokenExpiredError);
+        if (!again || attempt >= 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, this.retryDelayMs * 3 ** attempt));
+      }
+    }
+  }
+
+  private async graphRequestOnce<T = unknown>(
+    method: string,
+    path: string,
+    body?: Record<string, unknown>,
+  ): Promise<T> {
     try {
       return await this.graphRequestRaw<T>(method, path, body);
     } catch (error) {
@@ -276,8 +328,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
                   ),
                 );
               } else {
-                const Kind = RATE_LIMIT_CODES.has(err.code) ? RateLimitError : Error;
-                reject(new Kind(`Graph API error ${err.code}: ${err.message}`));
+                const Kind = RATE_LIMIT_CODES.has(err.code) ? RateLimitError : GraphApiError;
+                reject(new Kind(`Graph API error ${err.code}: ${err.message}`, err.code));
               }
             } else {
               resolve(data as T);
@@ -430,13 +482,16 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
         displayName: this.displayName,
       });
     } catch (error) {
-      // Meta answers "too many calls" only to a token it accepted, so the number is connected:
-      // failing here would leave it stopped until someone starts it again by hand.
-      if (error instanceof RateLimitError) {
+      // A passing problem (network, Meta outage, throttling) must not stop the number: FAILED is terminal
+      // and would leave it down until someone starts it by hand. Sends simply work again once Meta answers.
+      if (!needsPerson(error)) {
         this.status = EngineStatus.READY;
         callbacks.onStateChanged?.(this.status);
         callbacks.onReady?.(this.phoneNumber ?? this.phoneNumberId, this.displayName ?? 'Cloud API');
-        this.logger.warn('Cloud API is rate limited by Meta; connected without the number details', error.message);
+        this.logger.warn(
+          'Meta did not answer the number check; connected anyway',
+          error instanceof Error ? error.message : String(error),
+        );
         return;
       }
       this.status = EngineStatus.FAILED;
@@ -445,7 +500,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
 
       if (error instanceof TokenExpiredError) {
         callbacks.onError?.(
-          `Token expired. ${this.appId && this.appSecret ? 'Auto-refresh was attempted but the original token is no longer valid for exchange.' : 'To fix: generate a new long-lived token at https://developers.facebook.com → your app → WhatsApp → API Setup, then update CLOUD_API_ACCESS_TOKEN and restart the session.'}`,
+          `Token expired. ${this.appId && this.appSecret ? 'Auto-refresh was attempted but the original token is no longer valid for exchange.' : 'Meta no longer accepts this access token (a temporary token from API Setup ends after 24 hours). Make a permanent one in Meta Business Settings → System users → Generate token, with whatsapp_business_messaging and whatsapp_business_management, then connect the number again with it.'}`,
         );
         this.logger.error('Cloud API token expired', reason);
       } else {
@@ -488,8 +543,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
       await this.graphRequest('GET', `/${this.phoneNumberId}?fields=id`);
       return true;
     } catch (error) {
-      // Throttled is not dead: reconnecting would only add calls and could stop the session.
-      return error instanceof RateLimitError;
+      // Slow, throttled or briefly down is not dead: reconnecting would only add calls and risk stopping it.
+      return !needsPerson(error);
     }
   }
 

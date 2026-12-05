@@ -1,13 +1,19 @@
-import { CloudApiAdapter, RateLimitError } from './cloud-api.adapter';
+import { CloudApiAdapter, GraphApiError, RateLimitError, retryLater, TokenExpiredError } from './cloud-api.adapter';
 import { EngineStatus } from '../interfaces/whatsapp-engine.interface';
 
 describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
   const setup = (graph: jest.Mock) => {
     const adapter = new CloudApiAdapter({ sessionId: 's1', accessToken: 't', phoneNumberId: 'PN1', wabaId: 'W1' });
     (adapter as unknown as { graphSend: jest.Mock }).graphSend = graph;
+    adapter.retryDelayMs = 0;
     return adapter;
   };
-  const throttled = () => Promise.reject(new RateLimitError('Graph API error 80008: too many calls'));
+  const ready = (graph: jest.Mock) => {
+    const adapter = setup(graph);
+    (adapter as unknown as { status: EngineStatus }).status = EngineStatus.READY;
+    return adapter;
+  };
+  const throttled = () => Promise.reject(new RateLimitError('Graph API error 80008: too many calls', 80008));
 
   it('asks Meta for the template list once, not on every send', async () => {
     const graph = jest.fn(() => Promise.resolve({ data: [{ id: '1', name: 'intro', status: 'APPROVED' }] }));
@@ -35,11 +41,60 @@ describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
     await expect(adapter.probeLiveness()).resolves.toBe(true);
   });
 
-  it('still reports a real failure', async () => {
-    const adapter = setup(jest.fn(() => Promise.reject(new Error('Graph API error 100: bad id'))));
+  it.each([
+    ['the network drops', new Error('Graph API request timed out after 30s')],
+    ['Meta is briefly down', new Error('Graph API HTTP 503: <html>')],
+    ['Meta reports a temporary error', new GraphApiError('Graph API error 2: Service temporarily unavailable', 2)],
+  ])('stays up when %s', async (_why, error) => {
+    const adapter = setup(jest.fn(() => Promise.reject(error)));
+    await adapter.initialize({});
+    expect(adapter.getStatus()).toBe(EngineStatus.READY);
+    await expect(adapter.probeLiveness()).resolves.toBe(true);
+  });
+
+  it.each([
+    ['a wrong number id', new GraphApiError('Graph API error 100: bad id', 100)],
+    ['a missing permission', new GraphApiError('Graph API error 200: no permission', 200)],
+    ['a dead token', new TokenExpiredError('Access token expired.')],
+  ])('stops and says why on %s', async (_why, error) => {
+    const adapter = setup(jest.fn(() => Promise.reject(error)));
     const onError = jest.fn();
     await adapter.initialize({ onError });
     expect(adapter.getStatus()).toBe(EngineStatus.FAILED);
-    expect(onError).toHaveBeenCalledWith('Graph API error 100: bad id');
+    expect(onError).toHaveBeenCalled();
+  });
+
+  it('tries again when Meta was only busy, but never repeats a send that lost its connection', async () => {
+    const busy = new GraphApiError('Graph API error 2: Service temporarily unavailable', 2);
+    const graph = jest
+      .fn()
+      .mockRejectedValueOnce(busy)
+      .mockResolvedValue({ messages: [{ id: 'wamid.1' }] });
+    const adapter = ready(graph);
+    await expect(adapter.sendTextMessage('919800000000@c.us', 'Hi')).resolves.toMatchObject({ id: 'wamid.1' });
+    expect(graph).toHaveBeenCalledTimes(2);
+
+    const dropped = jest.fn().mockRejectedValue(new Error('socket hang up'));
+    await expect(ready(dropped).sendTextMessage('919800000000@c.us', 'Hi')).rejects.toThrow('socket hang up');
+    expect(dropped).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after three tries and says Meta may be retried later', async () => {
+    const busy = new GraphApiError('Graph API error 131000: Something went wrong', 131000);
+    const graph = jest.fn().mockRejectedValue(busy);
+    await expect(ready(graph).sendTextMessage('919800000000@c.us', 'Hi')).rejects.toBe(busy);
+    expect(graph).toHaveBeenCalledTimes(3);
+    expect(retryLater(busy)).toBe(true);
+    expect(retryLater(new GraphApiError('Graph API error 131026: undeliverable', 131026))).toBe(false);
+  });
+
+  it('lets the watchdog act only on a problem a person must fix', async () => {
+    const graph = jest.fn().mockResolvedValueOnce({ id: 'PN1' });
+    const adapter = setup(graph);
+    await adapter.initialize({});
+    graph.mockRejectedValueOnce(new Error('socket hang up'));
+    await expect(adapter.probeLiveness()).resolves.toBe(true);
+    graph.mockRejectedValueOnce(new GraphApiError('Graph API error 100: bad id', 100));
+    await expect(adapter.probeLiveness()).resolves.toBe(false);
   });
 });

@@ -4949,6 +4949,8 @@ describe('SessionService', () => {
   // ── onModuleInit ──────────────────────────────────────────────────
 
   describe('onModuleInit', () => {
+    beforeEach(() => (repository.find as jest.Mock).mockResolvedValue([]));
+
     it('should reset active sessions to DISCONNECTED on startup', async () => {
       (repository.update as jest.Mock).mockResolvedValue({ affected: 3 });
 
@@ -4970,6 +4972,22 @@ describe('SessionService', () => {
       const calls = (repository.update as jest.Mock).mock.calls as Array<[{ status: { value: unknown } }]>;
       const where = calls[0][0];
       expect(where.status.value).toEqual(expect.arrayContaining([SessionStatus.ACTION_REQUIRED]));
+    });
+
+    it('brings a live Cloud API number back after a restart, even with auto-start off', async () => {
+      delete process.env.AUTO_START_SESSIONS;
+      (repository.find as jest.Mock).mockResolvedValue([{ id: 'cloud-1' }]);
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      const startSpy = jest.spyOn(service, 'start').mockResolvedValue(undefined as never);
+
+      await service.onModuleInit();
+      await service.onApplicationBootstrap();
+
+      expect(repository.find).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ engineType: 'cloud-api' }) as object }),
+      );
+      expect(startSpy).toHaveBeenCalledWith('cloud-1');
+      await service.onModuleDestroy();
     });
   });
 

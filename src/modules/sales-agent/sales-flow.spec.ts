@@ -1,9 +1,10 @@
+import { GraphApiError } from '../../engine/adapters/cloud-api.adapter';
 import { randomUUID } from 'crypto';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { SalesSenderService } from './sender.service';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
 import type { SalesAgentConfig } from './entities/sales-agent.entity';
-import type { SalesChannel } from './channels/sales-channel';
+import type { OutgoingMessage, SalesChannel } from './channels/sales-channel';
 
 type Row = Record<string, unknown>;
 
@@ -213,6 +214,64 @@ describe('sales sending', () => {
     expect(await t.sender.drain(config(), [capped], due)).toBe(0); // same hour
     const later = new Date(due.getTime() + 3600_000 + 1000);
     expect(await t.sender.drain(config(), [capped], later)).toBe(1);
+  });
+
+  it('keeps a message Meta refused only for now and sends it later; real failures stay failed', async () => {
+    const t = setup();
+    const p = await t.prospects.save({
+      businessId: 'biz',
+      phone: '919876543299',
+      status: 'queued',
+      channel: 'whatsapp',
+    });
+    const row = await t.outbox.save({
+      businessId: 'biz',
+      prospectId: (p as Row).id,
+      channel: 'whatsapp',
+      kind: 'sequence',
+      step: 1,
+      subject: '',
+      body: 'Hi',
+      status: 'approved',
+      approvedBy: 'you',
+      sendAt: new Date('2026-10-24T05:00:00Z'),
+    });
+    const busy = new GraphApiError('Graph API error 131000: Something went wrong', 131000);
+    const flaky = {
+      ...t.channel,
+      send: jest
+        .fn()
+        .mockRejectedValueOnce(busy)
+        .mockImplementation((c: SalesAgentConfig, m: OutgoingMessage) => t.channel.send(c, m)),
+    };
+
+    expect(await t.sender.drain(config(), [flaky], due)).toBe(0);
+    const waiting = t.outbox.rows.get((row as Row).id as string)!;
+    expect(waiting.status).toBe('approved');
+    expect(waiting.error).toMatch(/^retry 1: /);
+    expect(await t.sender.drain(config(), [flaky], due)).toBe(0); // not before its time
+    expect(await t.sender.drain(config(), [flaky], new Date(due.getTime() + 16 * 60_000))).toBe(1);
+
+    const dead = {
+      ...t.channel,
+      send: jest.fn().mockRejectedValue(new Error('Graph API error 131026: undeliverable')),
+    };
+    const other = await t.prospects.save({
+      businessId: 'biz',
+      phone: '919876543298',
+      status: 'queued',
+      channel: 'whatsapp',
+    });
+    await t.outbox.save({
+      ...(row as Row),
+      id: undefined,
+      prospectId: (other as Row).id,
+      status: 'approved',
+      error: '',
+      sendAt: due,
+    });
+    await t.sender.drain(config(), [dead], new Date(due.getTime() + 20 * 60_000));
+    expect([...t.outbox.rows.values()].some(r => r.status === 'failed')).toBe(true);
   });
 
   it('never sends while paused or to prospects who already replied', async () => {

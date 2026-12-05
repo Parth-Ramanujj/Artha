@@ -160,6 +160,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
 
   // Reconnection state per session
   private reconnectStates: Map<string, ReconnectState> = new Map();
+  /** Official Cloud API numbers that were live when the server went down; they come back on boot. */
+  private cloudToResume: string[] = [];
 
   // Last session.status value broadcast per session. Some engines signal one transition via BOTH
   // onStateChanged and a dedicated callback (onQRCode/onDisconnected), so this guards both the WS emit
@@ -257,6 +259,13 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       SessionStatus.ACTION_REQUIRED,
     ];
 
+    // A Cloud API number needs no browser or QR, so a restart or deploy must never leave it down.
+    const liveCloud = await this.sessionRepository.find({
+      select: { id: true },
+      where: { engineType: EngineType.CLOUD_API, status: In(activeStatuses) },
+    });
+    this.cloudToResume = liveCloud.map(s => s.id);
+
     const result = await this.sessionRepository.update(
       { status: In(activeStatuses) },
       { status: SessionStatus.DISCONNECTED },
@@ -277,11 +286,25 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     // back through the same disconnect path an engine-reported drop uses.
     this.watchdog.start((id, engine, reason) => this.handleEngineDisconnected(id, engine, reason));
 
+    // Resumed whatever the auto-start flag says: that flag exists to spare Chromium launches.
+    const resumed = this.cloudToResume;
+    this.cloudToResume = [];
+    for (const id of resumed) {
+      await this.start(id).catch((error: unknown) =>
+        this.logger.error('Could not resume a Cloud API number after restart', String(error), {
+          sessionId: id,
+          action: 'cloud_resume_failed',
+        }),
+      );
+    }
+
     if (!resolveFeatureFlags(this.configService).autoStartSessions) return;
 
-    const sessions = await this.sessionRepository.find({
-      where: { phone: Not(IsNull()), status: SessionStatus.DISCONNECTED },
-    });
+    const sessions = (
+      await this.sessionRepository.find({
+        where: { phone: Not(IsNull()), status: SessionStatus.DISCONNECTED },
+      })
+    ).filter(s => !resumed.includes(s.id));
 
     if (sessions.length === 0) return;
 

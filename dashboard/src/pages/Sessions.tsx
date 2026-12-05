@@ -390,6 +390,21 @@ export function Sessions() {
       return;
     }
 
+    // The official Cloud API has no QR: the QR window would wait forever and hide the real reason.
+    if (session?.engineType === 'cloud-api') {
+      let startError = '';
+      try {
+        await sessionApi.start(id);
+      } catch (err) {
+        startError = err instanceof Error ? err.message : '';
+      }
+      // Meta's own reason (an expired token, a wrong number id) is kept on the session.
+      const current = (await fetchSessions()).find(s => s.id === id);
+      if (current?.status === 'ready') toast.success(t('sessions.toasts.readyTitle'), t('sessions.toasts.readyDesc'));
+      else toast.error(t('sessions.toasts.failedTitle'), current?.lastError || startError || t('sessions.toasts.failedDesc'));
+      return;
+    }
+
     // Immediately open QR loading modal for instant visual feedback so user is not left waiting
     handleShowQR(id);
 
