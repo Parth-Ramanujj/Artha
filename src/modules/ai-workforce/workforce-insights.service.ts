@@ -158,8 +158,8 @@ export class WorkforceInsightsService {
   }
 
   /**
-   * Usage next to the limits: `limits` are the partner's own plan allowances (shown, not enforced), `caps`
-   * the super admin's (enforced: lead searches and calls stop when one is used up). Leads = new businesses
+   * Usage next to the limits: `limits` are the partner's own limits for this hire, `caps` what is in force
+   * (the lower of those and the super admin's: lead searches and calls stop when one is used up). Leads = new businesses
    * found today (IST day) and this 30-day cycle from the hire start; call minutes this cycle.
    */
   async usage(hireId: string, partner: WorkforcePartner | null) {

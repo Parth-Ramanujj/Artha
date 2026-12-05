@@ -121,7 +121,8 @@ export class HireDto {
   source?: 'purchase' | 'growth_plan' | 'admin';
 
   @ApiPropertyOptional({
-    description: 'Plan allowances shown next to usage (not enforced), e.g. {"dailyLeads":25,"callMinutes":300}',
+    description:
+      'Your own limits for this hire, e.g. {"dailyLeads":25,"cycleLeads":500,"callMinutes":300}: lead searches and calls stop when one is used up',
   })
   @IsOptional()
   @IsObject()
@@ -351,6 +352,17 @@ export class OverviewQueryDto {
   @IsOptional()
   @IsIn(['7d', '30d', '90d'])
   period?: '7d' | '30d' | '90d';
+}
+
+export class HireLimitsDto {
+  @ApiProperty({
+    description: 'Your own limits for this hire; null or {} clears them',
+    example: { dailyLeads: 25, callMinutes: 300 },
+    nullable: true,
+  })
+  @IsOptional()
+  @IsObject()
+  limits: Record<string, number> | null;
 }
 
 export class RenewDto {

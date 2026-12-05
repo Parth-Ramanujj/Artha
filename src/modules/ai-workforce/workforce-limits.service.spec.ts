@@ -121,6 +121,29 @@ describe('WorkforceLimitsService', () => {
     expect((await limits.usageOf(cleared)).caps.dailyLeads).toBe(50);
   });
 
+  it('enforces the partner’s own limit for a hire: the lower of it and the admin cap, changeable any time', async () => {
+    const h = await hire('sales', { adminLimits: { dailyLeads: 10 }, limits: { dailyLeads: 4, cycleLeads: 50 } });
+    expect((await limits.usageOf(h)).caps).toEqual({ dailyLeads: 4, cycleLeads: 50 });
+
+    await expect(workforce.setHireLimits(h.id, partner, { dailyLeads: 2 })).resolves.toEqual({
+      hireId: h.id,
+      limits: { dailyLeads: 2 },
+    });
+    await leads(2);
+    expect((await limits.allowance(biz, 'sales')).blocked).toMatch(/new leads per day is 2/);
+
+    await workforce.setHireLimits(h.id, partner, { dailyLeads: 99 }); // cannot go above the admin's cap
+    const raised = await ds.getRepository(WorkforceHire).findOneByOrFail({ id: h.id });
+    expect((await limits.usageOf(raised)).caps).toEqual({ dailyLeads: 10 });
+
+    await workforce.setHireLimits(h.id, partner, null);
+    expect((await ds.getRepository(WorkforceHire).findOneByOrFail({ id: h.id })).limits).toBeNull();
+    const other = await ds
+      .getRepository(WorkforcePartner)
+      .save({ businessId: randomUUID(), name: 'Q', maxCustomers: 1 });
+    await expect(workforce.setHireLimits(h.id, other, { dailyLeads: 1 })).rejects.toThrow();
+  });
+
   it('gives what is left under the cap, then blocks until it resets', async () => {
     await hire('sales', { adminLimits: { dailyLeads: 3 } });
     await leads(2);

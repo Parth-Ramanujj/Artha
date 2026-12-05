@@ -104,7 +104,7 @@ export function capsFor(
   catalog: SavedCatalog,
   agentId: string,
   partner: { agentLimits: Record<string, Caps> | null } | null,
-  hire: { adminLimits: Caps | null } | null,
+  hire: { adminLimits: Caps | null; limits?: Record<string, number> | null } | null,
 ): Caps {
   const out: Caps = {};
   for (const m of metricsOf(agentId)) {
@@ -112,7 +112,9 @@ export function capsFor(
       hire?.adminLimits?.[m] ??
       partner?.agentLimits?.[agentId]?.[m] ??
       catalog.agents.find(a => a.id === agentId)?.limits?.[m];
-    if (cap !== undefined) out[m] = cap;
+    // The partner's own limit for its customer can only tighten what the super admin allows.
+    const own = hire?.limits?.[m];
+    if (cap !== undefined || own !== undefined) out[m] = Math.min(cap ?? Infinity, own ?? Infinity);
   }
   return out;
 }

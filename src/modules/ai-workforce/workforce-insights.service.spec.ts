@@ -234,7 +234,12 @@ describe('WorkforceInsightsService', () => {
     ]);
 
     const leads = await insights.usage(sales.id, a);
-    expect(leads).toMatchObject({ limits: { dailyLeads: 25 }, caps: {}, used: { dailyLeads: 2, cycleLeads: 2 } });
+    // The partner's own limit is in force; a lower super-admin cap wins over it.
+    expect(leads).toMatchObject({
+      limits: { dailyLeads: 25 },
+      caps: { dailyLeads: 25 },
+      used: { dailyLeads: 2, cycleLeads: 2 },
+    });
     await ds.getRepository(WorkforceHire).update(sales.id, { adminLimits: { dailyLeads: 10 } });
     expect((await insights.usage(sales.id, a)).caps).toEqual({ dailyLeads: 10 });
     expect((await insights.usage(calling.id, a)).used).toEqual({ callMinutes: 3 }); // 151 s → 3 min

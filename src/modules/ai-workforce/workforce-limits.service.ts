@@ -16,7 +16,7 @@ const startOfIstDay = (now: Date) =>
   new Date(Math.floor((now.getTime() + IST_OFFSET_MS) / DAY_MS) * DAY_MS - IST_OFFSET_MS);
 
 export interface HireUsage {
-  /** Caps the super admin set (hire, else partner, else price list): enforced. */
+  /** The caps in force: the super admin's (hire, else partner, else price list), tightened by the partner's own limit for the hire. */
   caps: Caps;
   used: Partial<Record<LimitMetric, number>>;
   period: { today: string; cycleStart: string; cycleEnd: string };
@@ -30,8 +30,8 @@ export interface Allowance {
 }
 
 /**
- * The super admin's usage caps on hired agents, checked where the money is spent (lead searches, phone
- * calls). A business with no hire of an agent was never sold it (e.g. the owner's own workspace) and is
+ * Usage caps on hired agents (the super admin's and the partner's own limit for its customer), checked
+ * where the money is spent (lead searches, phone calls). A business with no hire of an agent was never sold it (e.g. the owner's own workspace) and is
  * not limited here; once sold, the agent's work stops when its hire ends or a cap is used up.
  */
 @Injectable()
@@ -97,7 +97,7 @@ export class WorkforceLimitsService {
         out.remaining[m] = Math.max(0, cap - (used[m] ?? 0));
         if (out.remaining[m] === 0 && !out.blocked) {
           const resets = m === 'dailyLeads' ? 'at midnight (IST)' : `on ${period.cycleEnd.slice(0, 10)}`;
-          out.blocked = `${name}'s limit is used up: ${LIMIT_METRICS[m].label.toLowerCase()} is ${cap}. It resets ${resets}, or the platform owner can raise it.`;
+          out.blocked = `${name}'s limit is used up: ${LIMIT_METRICS[m].label.toLowerCase()} is ${cap}. It resets ${resets}, or your provider can raise it.`;
         }
       }
       if (!out.blocked) return out;

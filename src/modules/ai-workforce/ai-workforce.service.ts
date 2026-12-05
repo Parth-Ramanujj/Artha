@@ -508,7 +508,7 @@ export class AiWorkforceService {
     return { hire: this.view(existing, names), apiKey: null, replayed: true as const };
   }
 
-  /** Limits are shown next to usage only; keep small whole numbers with short names. */
+  /** A partner's own limits for a hire: small whole numbers with short names. The ones the server counts are enforced. */
   private cleanLimits(limits: Record<string, number> | undefined): Record<string, number> | null {
     if (!limits) return null;
     const entries = Object.entries(limits);
@@ -523,6 +523,16 @@ export class AiWorkforceService {
 
   /** Extend by the hire's own length, from today if it already ran out. Partners pay again. */
   /** `days` = how long to extend (e.g. a yearly plan renewing a monthly hire); defaults to the hire's own length. */
+  /** The partner changes its own limits for one hire (null or {} clears them); in force from the next search or call. */
+  async setHireLimits(id: string, partner: WorkforcePartner | null, limits: Record<string, number> | null) {
+    const hire = await this.findHire(id, partner);
+    const clean = this.cleanLimits(limits ?? undefined);
+    hire.limits = clean && Object.keys(clean).length ? clean : null;
+    await this.hires.save(hire);
+    this.record(AuditAction.WORKFORCE_HIRE_EDITED, { hireId: id, changes: { limits: hire.limits } });
+    return { hireId: hire.id, limits: hire.limits ?? {} };
+  }
+
   /** A new agent key for a running hire whose key was lost or leaked; the old key stops working. */
   async newHireKey(id: string, partner: WorkforcePartner | null) {
     const hire = await this.findHire(id, partner);

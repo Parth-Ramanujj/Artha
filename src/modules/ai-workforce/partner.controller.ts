@@ -19,6 +19,7 @@ import {
   HireQueryDto,
   PageQueryDto,
   RenewDto,
+  HireLimitsDto,
   SearchNowDto,
   UpdatePipelineDto,
 } from './ai-workforce.dto';
@@ -274,6 +275,18 @@ export class PartnerController {
   @ApiOperation({ summary: 'Extend a hire by its own length, or by { days }; charged to your wallet' })
   async renew(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RenewDto, @CurrentApiKey() key?: ApiKey) {
     return this.workforce.renew(id, await this.workforce.partnerForKey(key), dto?.days);
+  }
+
+  @Put('hires/:id/limits')
+  @ApiOperation({
+    summary: 'Set your own limits for a hire (leads a day, leads and call minutes a cycle); work stops at a limit',
+  })
+  async setHireLimits(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: HireLimitsDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.workforce.setHireLimits(id, await this.workforce.partnerForKey(key), dto.limits ?? null);
   }
 
   @Post('hires/:id/key')
