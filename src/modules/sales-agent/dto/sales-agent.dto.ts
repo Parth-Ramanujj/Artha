@@ -137,13 +137,15 @@ export class EditOutboxDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body: string;
 }
 
-export class SendNowDto {
+export class LeadIdsDto {
   @ApiProperty({ type: [String] })
   @IsArray()
   @ArrayMaxSize(200)
   @IsUUID('all', { each: true })
   ids: string[];
+}
 
+export class SendNowDto extends LeadIdsDto {
   @ApiPropertyOptional({ description: 'For leads who can get normal text; others get the approved template' })
   @IsOptional()
   @IsString()

@@ -29,6 +29,7 @@ import {
   UpdateSalesAgentConfigDto,
   WhatsappTemplateDto,
   SendNowDto,
+  LeadIdsDto,
 } from './dto/sales-agent.dto';
 
 /** Sales agent: business-wide (it can use any of the business's numbers), so session-restricted keys are fenced out. */
@@ -168,6 +169,14 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Add prospects by hand (phone with country code and/or email)' })
   async addProspects(@CurrentApiKey() apiKey: ApiKey, @Body() dto: AddProspectsDto) {
     return this.agent.addProspects(await this.businessId(apiKey), dto.prospects);
+  }
+
+  @Post('prospects/start')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Start outreach to chosen found businesses; the rest stay untouched' })
+  async startOutreach(@CurrentApiKey() apiKey: ApiKey, @Body() dto: LeadIdsDto) {
+    return this.agent.startOutreach(await this.businessId(apiKey), dto.ids);
   }
 
   @Delete('prospects/:id')

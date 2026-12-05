@@ -170,7 +170,9 @@ export class SalesCompany {
   createdAt: Date;
 }
 
-export type ProspectStatus = 'new' | 'queued' | 'contacted' | 'replied' | 'lost' | 'opted_out' | 'write_failed';
+/** found: a business a search turned up, waiting for the owner to pick it; new: picked or added, Arjun writes to it. */
+export type ProspectStatus =
+  'found' | 'new' | 'queued' | 'contacted' | 'replied' | 'lost' | 'opted_out' | 'write_failed';
 
 @Entity('sales_agent_prospects')
 @Index(['businessId', 'status'])

@@ -767,7 +767,7 @@ export class SalesDiscoveryService {
         title: '',
         phone,
         email,
-        status: 'new',
+        status: 'found',
         source: `discover:${company.externalId.split(':')[0] || 'osm'}`,
         notes: [company.industry, company.location, company.website, facts].filter(Boolean).join(' | ').slice(0, 1000),
       }),

@@ -419,7 +419,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       companies: await this.companies.count({ where: { businessId } }),
       prospects: await countBy(
         this.prospects as unknown as Repository<{ status: ProspectStatus }>,
-        ['new', 'queued', 'contacted', 'replied', 'lost', 'opted_out', 'write_failed'] as const,
+        ['found', 'new', 'queued', 'contacted', 'replied', 'lost', 'opted_out', 'write_failed'] as const,
       ),
       outbox: await countBy(
         this.outbox as unknown as Repository<{ status: OutboxStatus }>,
@@ -539,7 +539,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         const gone = await this.prospects.delete({
           businessId,
           companyId: In(ids),
-          status: In(['new', 'write_failed']),
+          status: In(['found', 'new', 'write_failed']),
         });
         prospects += gone.affected ?? 0;
         await this.prospects.update({ businessId, companyId: In(ids) }, { companyId: null });
@@ -549,6 +549,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       removed++;
     }
     return { searches: removed, companies, prospects };
+  }
+
+  /** The owner picks which found businesses Arjun writes to; only those join the outreach. */
+  async startOutreach(businessId: string, ids: string[]) {
+    const res = await this.prospects.update({ businessId, id: In(ids), status: 'found' }, { status: 'new' });
+    return { started: res.affected ?? 0 };
   }
 
   listCompanies(businessId: string) {

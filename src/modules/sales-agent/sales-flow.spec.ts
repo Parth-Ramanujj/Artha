@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { SalesSenderService } from './sender.service';
-import { defaultConfig } from './sales-agent.service';
+import { defaultConfig, SalesAgentService } from './sales-agent.service';
 import type { SalesAgentConfig } from './entities/sales-agent.entity';
 import type { SalesChannel } from './channels/sales-channel';
 
@@ -258,5 +258,20 @@ describe('sales sending', () => {
     const row = [...t.outbox.rows.values()][0];
     expect(row.status).toBe('pending_review');
     expect(row.error).toMatch(/^held for your review/);
+  });
+});
+
+describe('picking found businesses', () => {
+  it('starts outreach only for the businesses the owner picked; the rest keep waiting', async () => {
+    const { prospects } = setup();
+    const picked = await seedProspect(prospects, 'found');
+    const waiting = await seedProspect(prospects, 'found');
+    const replied = await seedProspect(prospects, 'replied');
+    const args: unknown[] = [[], null, null, null, null, null, null, null, prospects];
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    await expect(service.startOutreach('biz', [picked.id, replied.id])).resolves.toEqual({ started: 1 });
+    expect(prospects.rows.get(picked.id)?.status).toBe('new');
+    expect(prospects.rows.get(waiting.id)?.status).toBe('found');
+    expect(prospects.rows.get(replied.id)?.status).toBe('replied');
   });
 });
