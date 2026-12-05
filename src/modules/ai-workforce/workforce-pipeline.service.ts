@@ -26,6 +26,7 @@ import {
   SalesOutboxItem,
   SalesProspect,
 } from '../sales-agent/entities/sales-agent.entity';
+import type { DiscoverChoice } from '../sales-agent/discovery.service';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { fence, inQuietHours, looksLikeMetaReply, preSendProblems } from '../sales-agent/sales-rules';
@@ -58,6 +59,18 @@ const RUN_EVERY_MS = 15 * 60_000;
 // Every connected map source in turn (one without a key is skipped) plus similar words: OpenStreetMap
 // alone knows few offices such as insurance agents.
 const SEARCH_WIDELY = { source: 'all', expand: true } as const;
+
+/** Artha's own search options, offered to partners; the hire's daily lead allowance still applies. */
+export interface SearchNowInput {
+  query?: string;
+  location?: string;
+  source?: DiscoverChoice;
+  radiusKm?: number;
+  grid?: boolean;
+  cellKm?: number;
+  expand?: boolean;
+  areas?: string[];
+}
 const DAY_MS = 86_400_000;
 /** shortcut: the newest 2000 leads of a business are worked and shown; page the snapshot when one outgrows that. */
 const LEAD_CAP = 2000;
@@ -1047,14 +1060,20 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Arjun's search on demand, outside the daily autopilot turn. */
-  async searchNow(businessId: string, input: { query?: string; location?: string }) {
+  async searchNow(businessId: string, input: SearchNowInput) {
     const hired = await this.hired(businessId);
     if (!hired.has('sales')) throw new ForbiddenException('Hire the sales agent (or the full team) first');
     const settings = cleanPipeline(null, (await this.sales().getConfig(businessId)).pipeline);
     const query = input.query?.trim() || settings.queries[0];
     if (!query) throw new BadRequestException('Say what kind of business to look for');
+    const areas = input.areas?.map(a => a.trim()).filter(Boolean);
     return this.sales().discover(businessId, {
-      ...SEARCH_WIDELY,
+      source: input.source ?? SEARCH_WIDELY.source,
+      expand: input.expand ?? SEARCH_WIDELY.expand,
+      radiusKm: input.radiusKm,
+      grid: input.grid,
+      cellKm: input.cellKm,
+      areas: areas?.length ? areas : undefined,
       query,
       location: input.location?.trim() || settings.locations[0] || undefined,
       limit: Math.min(settings.leadsPerDay, hired.dailyLeads ?? settings.leadsPerDay),
@@ -1099,7 +1118,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     return this.setAgent(customerId, agent, on);
   }
 
-  async partnerSearchNow(partner: WorkforcePartner, customerId: string, input: { query?: string; location?: string }) {
+  async partnerSearchNow(partner: WorkforcePartner, customerId: string, input: SearchNowInput) {
     await this.own(partner, customerId);
     return this.searchNow(customerId, input);
   }

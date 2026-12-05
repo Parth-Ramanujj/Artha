@@ -22,6 +22,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../common/utils/strict-boolean';
+import { DISCOVER_CHOICES, type DiscoverChoice } from '../sales-agent/discovery.service';
 
 export class WorkforceAgentPriceDto {
   @IsString()
@@ -368,6 +369,35 @@ export class SearchNowDto {
   @ApiPropertyOptional({ example: 'dentist' }) @IsOptional() @IsString() @MaxLength(100) query?: string;
 
   @ApiPropertyOptional({ example: 'Surat' }) @IsOptional() @IsString() @MaxLength(100) location?: string;
+
+  @ApiPropertyOptional({ enum: DISCOVER_CHOICES, default: 'all', description: "'all' tries every source in turn" })
+  @IsOptional()
+  @IsIn(DISCOVER_CHOICES)
+  source?: DiscoverChoice;
+
+  @ApiPropertyOptional({ default: 10 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(100) radiusKm?: number;
+
+  @ApiPropertyOptional({ description: 'Split the radius into cells and search each' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  grid?: boolean;
+
+  @ApiPropertyOptional({ default: 5 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(50) cellKm?: number;
+
+  @ApiPropertyOptional({ default: true, description: 'Also search other words for the same kind of business' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  expand?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: 'Areas or pincodes to sweep; then the query needs no place' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  areas?: string[];
 }
 
 /** The customer's own mailbox for the sales agent's emails; the login is checked before it is saved. */

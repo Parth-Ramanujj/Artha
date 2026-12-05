@@ -217,7 +217,13 @@ describe('WorkforcePipelineService', () => {
     it("starts today's search once, within the hire's daily allowance", async () => {
       await hire('sales', business, { limits: { dailyLeads: 10 } });
       const done = await run({ leadsPerDay: 50 });
-      expect(sales.discover).toHaveBeenCalledWith(business, { source: 'all', expand: true, query: 'dentist', location: 'Surat', limit: 10 });
+      expect(sales.discover).toHaveBeenCalledWith(business, {
+        source: 'all',
+        expand: true,
+        query: 'dentist',
+        location: 'Surat',
+        limit: 10,
+      });
       expect(done.search).toBe('dentist in Surat');
 
       const saved = cleanPipeline(null, (await sales.getConfig()).pipeline);
@@ -356,7 +362,33 @@ describe('WorkforcePipelineService', () => {
     it("runs Arjun's search on demand with the saved query by default", async () => {
       await service.updateSettings(business, { queries: ['gym'], locations: ['Pune'] });
       await service.searchNow(business, {});
-      expect(sales.discover).toHaveBeenCalledWith(business, { source: 'all', expand: true, query: 'gym', location: 'Pune', limit: 25 });
+      expect(sales.discover).toHaveBeenCalledWith(business, {
+        source: 'all',
+        expand: true,
+        query: 'gym',
+        location: 'Pune',
+        limit: 25,
+      });
+      await service.searchNow(business, {
+        query: 'agent',
+        source: 'google',
+        radiusKm: 25,
+        grid: true,
+        cellKm: 3,
+        expand: false,
+        areas: [' Vesu ', ''],
+      });
+      expect(sales.discover).toHaveBeenLastCalledWith(business, {
+        query: 'agent',
+        location: 'Pune',
+        source: 'google',
+        radiusKm: 25,
+        grid: true,
+        cellKm: 3,
+        expand: false,
+        areas: ['Vesu'],
+        limit: 25,
+      });
       await hire('whatsapp');
       await expect(service.searchNow(business, { query: 'cafe' })).rejects.toThrow('Hire the sales agent');
     });
