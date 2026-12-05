@@ -1,8 +1,15 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { dashboardBaseFor, serverOriginFor } from '../../integrations/google/google.controller';
+import { dashboardBaseFor, returnOriginFor, serverOriginFor } from '../../integrations/google/google.controller';
+import { isCustomerKey } from '../../auth/features';
+import { NO_DASHBOARD } from '../../../common/utils/connect-result-page';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../../auth/decorators/auth.decorators';
+import {
+  CurrentApiKey,
+  RequireRole,
+  RequireUnscopedKey,
+  OwnBusinessAdmin,
+} from '../../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../../auth/guards/business-scope.guard';
 import { BusinessService } from '../../business/business.service';
@@ -25,6 +32,7 @@ import {
 import { SocialAutomationService } from '../social-automation.service';
 import { SocialInboxService } from '../social-inbox.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
+import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
 
 @ApiTags('social-automation')
@@ -37,7 +45,13 @@ export class SocialAutomationController {
     private readonly businessService: BusinessService,
     private readonly inbox: SocialInboxService,
     private readonly aiMedia: SocialAiMediaService,
+    private readonly youtube: SocialYoutubeService,
   ) {}
+
+  /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
+  private returnTo(apiKey: ApiKey | undefined, dashboard: string): string {
+    return apiKey && isCustomerKey(apiKey) ? NO_DASHBOARD : dashboard;
+  }
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
     return apiKey?.businessId ?? (await this.businessService.getOrCreateDefaultBusiness()).id;
@@ -61,6 +75,7 @@ export class SocialAutomationController {
 
   @Post('accounts')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Connect Instagram / Facebook account' })
   async createAccount(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CreateSocialAccountDto) {
     return this.socialService.createAccount(await this.businessId(apiKey), dto);
@@ -68,6 +83,7 @@ export class SocialAutomationController {
 
   @Put('accounts/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update connected account credentials' })
   async updateAccount(
     @CurrentApiKey() apiKey: ApiKey,
@@ -79,6 +95,7 @@ export class SocialAutomationController {
 
   @Delete('accounts/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Disconnect / delete account' })
   async deleteAccount(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
     await this.socialService.deleteAccount(await this.businessId(apiKey), id);
@@ -87,23 +104,39 @@ export class SocialAutomationController {
 
   @Get('linkedin/connect')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'LinkedIn sign-in link to connect a member profile for posting' })
   async linkedinConnect(@CurrentApiKey() apiKey: ApiKey, @Req() req: Request) {
     return this.socialService.linkedinConnectUrl(
       await this.businessId(apiKey),
       serverOriginFor(req),
-      dashboardBaseFor(req),
+      this.returnTo(apiKey, dashboardBaseFor(req)),
     );
   }
 
   @Get('instagram/connect')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Instagram sign-in link: one-click connect for a Business / Creator account' })
   async instagramConnect(@CurrentApiKey() apiKey: ApiKey, @Req() req: Request) {
     return this.socialService.instagramConnectUrl(
       await this.businessId(apiKey),
       serverOriginFor(req),
-      dashboardBaseFor(req),
+      this.returnTo(apiKey, dashboardBaseFor(req)),
+    );
+  }
+
+  @Get('youtube/connect')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({
+    summary: 'Google sign-in link that adds a YouTube connection; then POST accounts with platform "youtube"',
+  })
+  async youtubeConnect(@CurrentApiKey() apiKey: ApiKey, @Req() req: Request) {
+    return this.youtube.connectUrl(
+      await this.businessId(apiKey),
+      this.returnTo(apiKey, returnOriginFor(req)),
+      serverOriginFor(req),
     );
   }
 
@@ -181,6 +214,7 @@ export class SocialAutomationController {
 
   @Delete('posts/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Delete scheduled or draft post' })
   async deletePost(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
     await this.socialService.deletePost(await this.businessId(apiKey), id);
@@ -197,6 +231,7 @@ export class SocialAutomationController {
 
   @Post('rules')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Create auto-reply & like rule' })
   async createRule(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CreateCommentRuleDto) {
     return this.socialService.createRule(await this.businessId(apiKey), dto);
@@ -204,6 +239,7 @@ export class SocialAutomationController {
 
   @Put('rules/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update auto-reply & like rule' })
   async updateRule(
     @CurrentApiKey() apiKey: ApiKey,
@@ -226,6 +262,7 @@ export class SocialAutomationController {
 
   @Delete('rules/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Delete comment rule' })
   async deleteRule(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
     await this.socialService.deleteRule(await this.businessId(apiKey), id);
@@ -266,6 +303,7 @@ export class SocialAutomationController {
 
   @Post('inbox/broadcast')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: "Message every Instagram / Facebook customer inside Meta's 24-hour window" })
   async broadcast(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SocialBroadcastDto) {
     return this.inbox.broadcast(await this.businessId(apiKey), dto.platform, dto.text);

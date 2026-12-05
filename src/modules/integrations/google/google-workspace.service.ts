@@ -253,6 +253,11 @@ export class GoogleWorkspaceService {
   }
 
   /** Whether the Google sign-in is configured on this server, and what is missing if not. */
+  /** Where a pending sign-in goes back to; read before completeAuth, which forgets the state. */
+  returnToOf(state: string): string | undefined {
+    return this.pending.get(state)?.returnTo;
+  }
+
   status(): { configured: boolean; missing: string[] } {
     const missing = [
       ['GOOGLE_OAUTH_CLIENT_ID', process.env.GOOGLE_OAUTH_CLIENT_ID],

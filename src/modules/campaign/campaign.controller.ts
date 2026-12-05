@@ -9,7 +9,7 @@ import {
   UpdateConsentDto,
   ScheduleCampaignDto,
 } from './dto/campaign.dto';
-import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { ScheduledMessageStatus } from './entities/scheduled-message.entity';
@@ -121,6 +121,7 @@ export class CampaignController {
 
   @Post(':id/schedule')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Schedule a campaign' })
   @ApiParam({ name: 'id' })
   async schedule(@Param('id') id: string, @Body() dto: ScheduleCampaignDto, @CurrentApiKey() apiKey: ApiKey) {
@@ -129,6 +130,7 @@ export class CampaignController {
 
   @Post(':id/pause')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Pause a running campaign' })
   @ApiParam({ name: 'id' })
   async pause(@Param('id') id: string, @CurrentApiKey() apiKey: ApiKey) {
@@ -137,6 +139,7 @@ export class CampaignController {
 
   @Post(':id/cancel')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Cancel a campaign' })
   @ApiParam({ name: 'id' })
   async cancelCampaign(@Param('id') id: string, @CurrentApiKey() apiKey: ApiKey) {
@@ -145,6 +148,7 @@ export class CampaignController {
 
   @Delete(':id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a draft campaign' })
   @ApiParam({ name: 'id' })

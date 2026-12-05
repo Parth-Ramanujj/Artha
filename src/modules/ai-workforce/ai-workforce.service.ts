@@ -20,11 +20,14 @@ import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import {
+  capsFor,
   CATALOG_AGENTS,
+  cleanCaps,
   DEFAULT_CATALOG,
   findAgent,
   periodPrice,
   wholesaleMonthly,
+  type Caps,
   type SavedCatalog,
 } from './workforce-catalog';
 
@@ -60,6 +63,8 @@ export interface PartnerUpdate {
   discountPct?: number;
   agentPrices?: Record<string, number> | null;
   allowedAgents?: string[] | null;
+  /** Usage caps per agent id for this partner's hires; null clears them all. */
+  agentLimits?: Record<string, Caps> | null;
   isActive?: boolean;
 }
 
@@ -125,6 +130,13 @@ export class AiWorkforceService {
   }
 
   async saveCatalog(catalog: SavedCatalog): Promise<SavedCatalog> {
+    catalog = {
+      ...catalog,
+      agents: catalog.agents.map(({ limits, ...a }) => {
+        const caps = cleanCaps(a.id, limits);
+        return caps ? { ...a, limits: caps } : a;
+      }),
+    };
     await this.settings.save({ key: CATALOG_KEY, value: JSON.stringify(catalog) });
     return catalog;
   }
@@ -157,6 +169,15 @@ export class AiWorkforceService {
       const bad = Object.values(dto.agentPrices).some(v => typeof v !== 'number' || !(v >= 0 && v <= 10_000_000));
       if (bad) throw new BadRequestException('Agent prices must be numbers from 0 to 10,000,000');
     }
+    if (dto.agentLimits) {
+      this.assertAgents(Object.keys(dto.agentLimits));
+      const clean: Record<string, Caps> = {};
+      for (const [agentId, caps] of Object.entries(dto.agentLimits)) {
+        const c = cleanCaps(agentId, caps);
+        if (c) clean[agentId] = c;
+      }
+      dto.agentLimits = Object.keys(clean).length ? clean : null;
+    }
   }
 
   async createPartner(dto: PartnerUpdate & { name: string }) {
@@ -172,6 +193,7 @@ export class AiWorkforceService {
           discountPct: dto.discountPct ?? 40,
           agentPrices: dto.agentPrices ?? null,
           allowedAgents: dto.allowedAgents ?? null,
+          agentLimits: dto.agentLimits ?? null,
           isActive: dto.isActive ?? true,
         }),
       );
@@ -258,6 +280,8 @@ export class AiWorkforceService {
             days: p.days,
             price: periodPrice(monthly, p.days, catalog.plans),
           })),
+          // Usage caps the platform owner set for your hires of this agent (enforced); none = no cap.
+          limits: capsFor(catalog, a.id, partner, null),
         };
       }),
     };
@@ -552,9 +576,16 @@ export class AiWorkforceService {
     return this.view(saved, new Map());
   }
 
-  /** Super admin only: change the recorded price or the end date (the key follows the new date). */
-  async editHire(id: string, dto: { price?: number; endsAt?: string }): Promise<HireView> {
+  /**
+   * Super admin only: change the recorded price, the end date (the key follows the new date) or this hire's
+   * own usage caps (null clears them, so the partner's or the price list's apply again).
+   */
+  async editHire(
+    id: string,
+    dto: { price?: number; endsAt?: string; limits?: Record<string, unknown> | null },
+  ): Promise<HireView> {
     const hire = await this.findHire(id, null);
+    if (dto.limits !== undefined) hire.adminLimits = cleanCaps(hire.agentId, dto.limits);
     if (dto.endsAt) {
       const endsAt = new Date(dto.endsAt);
       if (hire.stoppedAt) throw new BadRequestException('A stopped hire cannot be extended');

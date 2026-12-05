@@ -60,9 +60,22 @@ How your customer (or their developer) uses that key, agent by agent: [ai-agents
 - The agent is already **active** for that customer → `409` with `hireId` of the running hire. Renew that
   hire instead of hiring again.
 
-Optional fields: `source` (`purchase`, `growth_plan`, `admin` — for your own reports) and `limits` (plan
-allowances shown next to usage, never blocked; use `dailyLeads` for Arjun and `callMinutes` for Vani so
-they line up with usage).
+Optional fields: `source` (`purchase`, `growth_plan`, `admin` — for your own reports) and `limits` (your
+plan's allowances, shown next to usage, never blocked by Artha; use `dailyLeads`/`cycleLeads` for Arjun and
+`callMinutes` for Vani so they line up with usage).
+
+**Usage caps (set by the platform owner, enforced).** The platform owner can cap usage per agent, per
+partner or per hire. Your price list (`GET /ai-workforce/partner/me` → `agents[].limits`) and each
+hire's usage (`caps`) show the caps in force:
+
+| Cap | Agent | What happens when it is used up |
+| --- | --- | --- |
+| `dailyLeads` | Arjun (sales), Full team | Lead searches answer `403` with the reason; resets at midnight IST |
+| `cycleLeads` | Arjun (sales), Full team | Same, until the hire's 30-day cycle ends |
+| `callMinutes` | Vani (calling), Full team | Queued calls wait (their `error` says why) until the cycle ends or the cap is raised |
+
+A lead = a new business the agent found. When a hire has ended or was stopped, its lead searches and
+queued calls stop the same way; renewing lets them carry on.
 
 If your wallet does not have enough balance you get `400 Not enough wallet balance` and nothing is
 charged.
@@ -73,7 +86,7 @@ charged.
 | --- | --- |
 | Your hires (paged) | `GET /ai-workforce/partner/hires?status=active&agentId=sales&customerId=&q=<name>&limit=50&offset=0` → `{ items, total }` |
 | Sync changes only | `GET /ai-workforce/partner/hires?updatedSince=2026-12-01T00:00:00Z` |
-| Usage vs plan limits | `GET /ai-workforce/partner/hires/<hireId>/usage` → `used.dailyLeads`, `used.cycleLeads`, `used.callMinutes` |
+| Usage vs limits | `GET /ai-workforce/partner/hires/<hireId>/usage` → `used.dailyLeads`, `used.cycleLeads`, `used.callMinutes`; `caps` (enforced) and `limits` (yours, shown) |
 | Renew (same length) | `POST /ai-workforce/partner/hires/<hireId>/renew` — charged again, extends from the current end date |
 | Stop now | `POST /ai-workforce/partner/hires/<hireId>/stop` — the agent key stops for good, no refund |
 | Your customers | `GET /ai-workforce/partner/customers` · find one: `?externalId=<your id>` |
@@ -91,6 +104,18 @@ You can set agents up for your customers without their keys:
 | Connect the customer's WhatsApp | `POST /ai-workforce/partner/customers/<id>/whatsapp`, then poll `GET …/whatsapp` → `[{ id, status, phone, qrCode }]`. Show `qrCode` (a `data:image/png` URL) to the customer to scan; `status` becomes `ready`. |
 | Read the sales agent (Arjun) settings | `GET /ai-workforce/partner/customers/<id>/sales-config` |
 | Set up Arjun | `PUT /ai-workforce/partner/customers/<id>/sales-config` — the customer must have `sales` or `team` hired, and `whatsapp.sessionId` must be one of that customer's own WhatsApp numbers. Send only the parts you change (example below). |
+| Connect Google Business (Kirti), YouTube, Instagram or LinkedIn (Mira) | `POST /ai-workforce/partner/customers/<id>/connect` `{ "service": "google_business" \| "youtube" \| "instagram" \| "linkedin" }` → `{ url }`. Send the `url` to the customer; they sign in and land on a "connected, close this window" page. The link works for 10 minutes. Needs `google` (or `team`) hired for Google Business, `social` (or `team`) for the others. |
+| See what is connected | `GET /ai-workforce/partner/customers/<id>/connections` → `{ google: [{ id, type, name, status, error }], social: [{ id, platform, name, status, tokenExpiresAt }] }` (never the tokens) |
+
+After the sign-in, finish with the customer's agent key: Kirti — pick locations (`GET /google-business/accounts`,
+`GET /google-business/locations?account=…`, `PUT /google-business/config`); Mira's YouTube — `POST
+/social-automation/accounts` `{ "platform": "youtube" }`. Instagram and LinkedIn are added as accounts by the
+sign-in itself. Google sign-in works for everyone only once the platform's Google app is published (until
+then only its test users can sign in).
+
+An agent key can also do every step for its own business (connect, Kirti locations and posts, Mira accounts,
+rules and broadcasts, campaign schedule/pause/cancel/delete, workflow publish/disable/delete) — see the
+agents API guide.
 
 ```json
 {

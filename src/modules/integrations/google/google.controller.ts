@@ -14,8 +14,16 @@ import type { Request } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { RequireActiveBusiness } from '../../auth/guards/business-scope.guard';
-import { CurrentApiKey, Public, RequireRole, RequireUnscopedKey } from '../../auth/decorators/auth.decorators';
-import { ApiKeyRole } from '../../auth/entities/api-key.entity';
+import {
+  CurrentApiKey,
+  Public,
+  RequireRole,
+  RequireUnscopedKey,
+  OwnBusinessAdmin,
+} from '../../auth/decorators/auth.decorators';
+import { ApiKey, ApiKeyRole } from '../../auth/entities/api-key.entity';
+import { isCustomerKey } from '../../auth/features';
+import { NO_DASHBOARD, sendConnectResult } from '../../../common/utils/connect-result-page';
 import { Integration } from '../entities/integration.entity';
 import { GoogleServiceId, GoogleWorkspaceService, googleServiceForType, isLoopback } from './google-workspace.service';
 import { IntegrationService } from '../integration.service';
@@ -111,6 +119,7 @@ export class GoogleController {
 
   @Get('status')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @RequireUnscopedKey()
   @ApiOperation({ summary: 'Whether Google sign-in is configured on this server' })
   status() {
@@ -119,23 +128,26 @@ export class GoogleController {
 
   @Post('oauth/start')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @RequireUnscopedKey()
   @ApiOperation({ summary: 'Get the Google consent URL for the chosen services' })
   start(
-    @CurrentApiKey() apiKey: { businessId?: string },
+    @CurrentApiKey() apiKey: ApiKey,
     @Body() body: { services?: unknown; integrationId?: string },
     @Req() req: Request,
   ) {
     return this.google.startAuth(
       apiKey.businessId ?? '',
       { services: body?.services, integrationId: body?.integrationId ?? null },
-      returnOriginFor(req),
+      // An agent key has no Artha dashboard to land on: the callback shows a "done" page instead.
+      isCustomerKey(apiKey) ? NO_DASHBOARD : returnOriginFor(req),
       serverOriginFor(req),
     );
   }
 
   @Post(':id/test')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @RequireUnscopedKey()
   @ApiOperation({ summary: 'Check the Google connection, or run one read or test call for a service' })
   async test(
@@ -224,15 +236,19 @@ export class GoogleOAuthCallbackController {
     @Res() res: Response,
   ) {
     const fallback = dashboardBaseFor(req);
+    const noDashboard = !!state && this.google.returnToOf(state) === NO_DASHBOARD;
     if (error || !code || !state) {
+      if (noDashboard) return sendConnectResult(res, 'Google', error ?? 'Sign-in was cancelled');
       return res.redirect(
         `${fallback}/integrations?google=error&message=${encodeURIComponent(error ?? 'Sign-in was cancelled')}`,
       );
     }
     try {
       const { returnTo } = await this.google.completeAuth(code, state);
+      if (returnTo === NO_DASHBOARD) return sendConnectResult(res, 'Google');
       return res.redirect(`${returnTo || fallback}/integrations?google=connected`);
     } catch (err) {
+      if (noDashboard) return sendConnectResult(res, 'Google', (err as Error).message);
       return res.redirect(
         `${fallback}/integrations?google=error&message=${encodeURIComponent((err as Error).message)}`,
       );

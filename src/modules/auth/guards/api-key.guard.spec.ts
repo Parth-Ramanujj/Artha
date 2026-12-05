@@ -6,7 +6,7 @@ import { ApiKeyGuard } from './api-key.guard';
 import type { Session } from '../../session/entities/session.entity';
 import { AuthService } from '../auth.service';
 import { ApiKey, ApiKeyRole } from '../entities/api-key.entity';
-import { REQUIRED_ROLE_KEY } from '../decorators/auth.decorators';
+import { OWN_BUSINESS_KEY, REQUIRED_ROLE_KEY } from '../decorators/auth.decorators';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
 
@@ -436,6 +436,44 @@ describe('ApiKeyGuard', () => {
       await expect(guard.canActivate(createMockContext({ 'x-api-key': 'key' }))).rejects.toThrow(
         'Super admin API key required',
       );
+    });
+
+    describe("admin routes that only change the caller's own business", () => {
+      const RANK = { [ApiKeyRole.VIEWER]: 1, [ApiKeyRole.OPERATOR]: 2, [ApiKeyRole.ADMIN]: 3 };
+      const route = (ownBusiness: boolean) => {
+        (authService.hasPermission as jest.Mock).mockImplementation(
+          (key: ApiKey, role: ApiKeyRole) => RANK[key.role] >= RANK[role],
+        );
+        reflector.getAllAndOverride.mockImplementation((key: string) =>
+          key === REQUIRED_ROLE_KEY ? ApiKeyRole.ADMIN : key === OWN_BUSINESS_KEY ? ownBusiness : undefined,
+        );
+      };
+      const agentKey = (extra: Partial<ApiKey> = {}) =>
+        (authService.validateApiKey as jest.Mock).mockResolvedValue(
+          createMockApiKey({ role: ApiKeyRole.OPERATOR, businessId: 'biz-A', allowedFeatures: ['campaigns'], ...extra }),
+        );
+
+      it("lets a customer's agent key with the feature use them", async () => {
+        route(true);
+        agentKey();
+        await expect(guard.canActivate(contextFor(CampaignsController))).resolves.toBe(true);
+      });
+
+      it('keeps every other admin route super admin only', async () => {
+        route(false);
+        agentKey();
+        await expect(guard.canActivate(contextFor(CampaignsController))).rejects.toThrow('Insufficient permissions');
+      });
+
+      it('refuses a read-only key, a key without the feature, and a business key that is not a customer key', async () => {
+        route(true);
+        agentKey({ role: ApiKeyRole.VIEWER });
+        await expect(guard.canActivate(contextFor(CampaignsController))).rejects.toThrow('Insufficient permissions');
+        agentKey({ allowedFeatures: ['googleBusiness'] });
+        await expect(guard.canActivate(contextFor(CampaignsController))).rejects.toThrow('Feature not enabled');
+        agentKey({ allowedFeatures: null });
+        await expect(guard.canActivate(contextFor(CampaignsController))).rejects.toThrow('Insufficient permissions');
+      });
     });
 
     it('leaves an older business ADMIN key on admin routes as before (backward compatible)', async () => {

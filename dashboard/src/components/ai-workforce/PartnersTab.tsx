@@ -22,6 +22,7 @@ const NEW_PARTNER: PartnerDraft = {
   discountPct: 40,
   agentPrices: {},
   allowedAgents: null,
+  agentLimits: {},
   isActive: true,
 };
 const API_BASE = `${window.location.origin}/api`;
@@ -56,7 +57,13 @@ export function PartnersTab({ partners, agents, plans, onChanged }: PartnersTabP
   const save = async () => {
     if (!form) return;
     const { draft } = form;
-    const data = { ...draft, contact: draft.contact.trim() || null, agentPrices: Object.keys(draft.agentPrices).length ? draft.agentPrices : null };
+    const agentLimits = Object.fromEntries(Object.entries(draft.agentLimits).filter(([, c]) => Object.keys(c).length));
+    const data = {
+      ...draft,
+      contact: draft.contact.trim() || null,
+      agentPrices: Object.keys(draft.agentPrices).length ? draft.agentPrices : null,
+      agentLimits: Object.keys(agentLimits).length ? agentLimits : null,
+    };
     if (form.id) {
       const id = form.id;
       if (await act(() => workforceApi.updatePartner(id, data), 'Partner updated')) setForm(null);
@@ -79,6 +86,7 @@ export function PartnersTab({ partners, agents, plans, onChanged }: PartnersTabP
         discountPct: p.discountPct,
         agentPrices: p.agentPrices ?? {},
         allowedAgents: p.allowedAgents,
+        agentLimits: p.agentLimits ?? {},
         isActive: p.isActive,
       },
     });

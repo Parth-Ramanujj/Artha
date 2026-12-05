@@ -9,7 +9,8 @@ import {
   type WorkforcePartnerRow,
   type WorkforceUsage,
 } from '../../services/api';
-import { inr, planLabel, type WorkforceAgent, type WorkforcePlan } from './agents';
+import { inr, planLabel, type Caps, type WorkforceAgent, type WorkforcePlan } from './agents';
+import { CapInputs } from './CapInputs';
 
 interface HiredTabProps {
   partners: WorkforcePartnerRow[];
@@ -43,6 +44,7 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
   const [editing, setEditing] = useState<WorkforceHireRow | null>(null);
   const [editPrice, setEditPrice] = useState(0);
   const [editEnd, setEditEnd] = useState('');
+  const [editCaps, setEditCaps] = useState<Caps>({});
   const [usage, setUsage] = useState<{ hire: WorkforceHireRow; data: WorkforceUsage | null } | null>(null);
 
   const load = useCallback(() => {
@@ -87,13 +89,15 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
     setEditing(h);
     setEditPrice(h.price);
     setEditEnd(dateInput(h.endsAt));
+    setEditCaps(h.adminLimits ?? {});
   };
 
   const saveEdit = async () => {
     if (!editing || !editEnd) return;
     // End of the chosen day, local time, so the agent works through that whole day.
     const endsAt = new Date(`${editEnd}T23:59:59`).toISOString();
-    if (await run(editing.id, () => workforceApi.editHire(editing.id, { price: editPrice, endsAt }), 'Hire updated')) {
+    const limits = Object.keys(editCaps).length ? editCaps : null;
+    if (await run(editing.id, () => workforceApi.editHire(editing.id, { price: editPrice, endsAt, limits }), 'Hire updated')) {
       setEditing(null);
     }
   };
@@ -336,6 +340,20 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
               />
               <small className="aw-muted">The customer's API key stops working after this day.</small>
             </label>
+            <div>
+              Usage caps for this hire only
+              <CapInputs
+                agentId={editing.agentId}
+                agentName={editing.agentName}
+                value={editCaps}
+                fallback={{
+                  ...agents.find(a => a.id === editing.agentId)?.limits,
+                  ...partners.find(p => p.id === editing.partnerId)?.agentLimits?.[editing.agentId],
+                }}
+                onChange={setEditCaps}
+              />
+              <small className="aw-muted">Empty = the partner's or the price list's cap (shown greyed).</small>
+            </div>
           </div>
         </Modal>
       )}
@@ -344,7 +362,9 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
         <Modal onClose={() => setUsage(null)} title={`Usage — ${usage.hire.agentName} for ${usage.hire.customerName ?? 'customer'}`}>
           {!usage.data ? (
             <p className="aw-muted">Loading…</p>
-          ) : Object.keys(usage.data.used).length === 0 && Object.keys(usage.data.limits).length === 0 ? (
+          ) : Object.keys(usage.data.used).length === 0 &&
+            Object.keys(usage.data.limits).length === 0 &&
+            Object.keys(usage.data.caps).length === 0 ? (
             <p className="aw-muted">This agent has no counted usage or plan limits.</p>
           ) : (
             <>
@@ -353,19 +373,21 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
                   <tr>
                     <th>Measure</th>
                     <th>Used</th>
-                    <th>Plan limit</th>
+                    <th>Your cap (enforced)</th>
+                    <th>Partner's plan (shown)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[...new Set([...Object.keys(usage.data.used), ...Object.keys(usage.data.limits)])].map(k => {
                     const used = usage.data!.used[k];
                     const limit = usage.data!.limits[k];
+                    const cap = usage.data!.caps[k as keyof Caps];
+                    const over = (n: number | undefined) => n !== undefined && used !== undefined && used >= n;
                     return (
                       <tr key={k}>
                         <td>{LIMIT_LABEL[k] ?? k}</td>
-                        <td className={limit !== undefined && used !== undefined && used > limit ? 'aw-bad' : ''}>
-                          {used ?? '—'}
-                        </td>
+                        <td className={over(cap) || over(limit) ? 'aw-bad' : ''}>{used ?? '—'}</td>
+                        <td>{cap ?? 'no cap'}</td>
                         <td>{limit ?? '—'}</td>
                       </tr>
                     );
@@ -373,7 +395,7 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
                 </tbody>
               </table>
               <p className="aw-muted">
-                Limits are shown, not enforced. This cycle:{' '}
+                When your cap is used up, lead searches stop and calls wait until it resets. This cycle:{' '}
                 {new Date(usage.data.period.cycleStart).toLocaleDateString('en-IN')} –{' '}
                 {new Date(usage.data.period.cycleEnd).toLocaleDateString('en-IN')}.
               </p>

@@ -3,6 +3,9 @@ import { DataSource } from 'typeorm';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { IntegrationService } from '../integrations/integration.service';
 import { AiService } from '../ai/ai.service';
+import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
+import { SocialAutomationService } from '../social-automation/social-automation.service';
+import { NO_DASHBOARD } from '../../common/utils/connect-result-page';
 import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
@@ -12,6 +15,7 @@ import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import { WorkforceInsightsService, partnerMoneyQuery } from './workforce-insights.service';
+import { WorkforceLimitsService } from './workforce-limits.service';
 
 const DAY = 86_400_000;
 
@@ -60,16 +64,20 @@ describe('WorkforceInsightsService', () => {
       Promise.resolve(Object.assign(aiConfig, dto)),
     ),
   };
-  const moduleRef = {
-    get: (cls: unknown) =>
-      cls === SalesAgentService
-        ? salesAgent
-        : cls === IntegrationService
-          ? integrationService
-          : cls === AiService
-            ? aiService
-            : sessionService,
+  const google = { startAuth: jest.fn(() => ({ url: 'https://accounts.google.com/x' })) };
+  const social = {
+    instagramConnectUrl: jest.fn(() => ({ url: 'https://instagram.com/x' })),
+    linkedinConnectUrl: jest.fn(() => ({ url: 'https://linkedin.com/x' })),
+    listAccounts: jest.fn(() => Promise.resolve([] as unknown[])),
   };
+  const services = new Map<unknown, unknown>([
+    [SalesAgentService, salesAgent],
+    [IntegrationService, integrationService],
+    [AiService, aiService],
+    [GoogleWorkspaceService, google],
+    [SocialAutomationService, social],
+  ]);
+  const moduleRef = { get: (cls: unknown) => services.get(cls) ?? sessionService };
   const audit = {
     logInfo: jest.fn(() => Promise.resolve(null)),
     findAll: jest.fn(() => Promise.resolve({ data: [], total: 0 })),
@@ -146,6 +154,7 @@ describe('WorkforceInsightsService', () => {
       audit as never,
       wallet as never,
       moduleRef as never,
+      new WorkforceLimitsService(ds.getRepository(WorkforceHire), ds.getRepository(WorkforcePartner), ds, workforce),
     );
     a = await ds.getRepository(WorkforcePartner).save({ businessId: randomUUID(), name: 'A', maxCustomers: 10 });
     b = await ds.getRepository(WorkforcePartner).save({ businessId: randomUUID(), name: 'B', maxCustomers: 10 });
@@ -214,7 +223,9 @@ describe('WorkforceInsightsService', () => {
     ]);
 
     const leads = await insights.usage(sales.id, a);
-    expect(leads).toMatchObject({ limits: { dailyLeads: 25 }, used: { dailyLeads: 2, cycleLeads: 2 } });
+    expect(leads).toMatchObject({ limits: { dailyLeads: 25 }, caps: {}, used: { dailyLeads: 2, cycleLeads: 2 } });
+    await ds.getRepository(WorkforceHire).update(sales.id, { adminLimits: { dailyLeads: 10 } });
+    expect((await insights.usage(sales.id, a)).caps).toEqual({ dailyLeads: 10 });
     expect((await insights.usage(calling.id, a)).used).toEqual({ callMinutes: 3 }); // 151 s → 3 min
     await expect(insights.usage(sales.id, b)).rejects.toThrow('Hire not found');
   });
@@ -302,6 +313,76 @@ describe('WorkforceInsightsService', () => {
     await insights.connectMailbox(a, shop.businessId, box); // updates the same mailbox
     expect(integrationService.create).toHaveBeenCalledTimes(1);
     expect(integrationService.update).toHaveBeenCalledWith('int-1', shop.businessId, expect.anything());
+  });
+
+  it('gives a sign-in link only for its own customer with the right agent hired', async () => {
+    const shop = await customer(a, 'Shop');
+    const link = (p: WorkforcePartner, what: 'google_business' | 'youtube' | 'instagram') =>
+      insights.connectLink(p, shop.businessId, what, 'https://artha.example.com');
+    await expect(link(b, 'google_business')).rejects.toThrow('Customer not found');
+    await expect(link(a, 'google_business')).rejects.toThrow('Hire Kirti');
+    await hire(a, shop.businessId, 'google');
+    expect(await link(a, 'google_business')).toEqual({ url: 'https://accounts.google.com/x' });
+    expect(google.startAuth).toHaveBeenLastCalledWith(
+      shop.businessId,
+      { services: ['business'] },
+      NO_DASHBOARD,
+      'https://artha.example.com',
+    );
+
+    await expect(link(a, 'youtube')).rejects.toThrow('Hire Mira');
+    await hire(a, shop.businessId, 'team');
+    await link(a, 'youtube');
+    expect(google.startAuth).toHaveBeenLastCalledWith(
+      shop.businessId,
+      { services: ['youtube'] },
+      NO_DASHBOARD,
+      'https://artha.example.com',
+    );
+    await link(a, 'instagram');
+    expect(social.instagramConnectUrl).toHaveBeenCalledWith(shop.businessId, 'https://artha.example.com', NO_DASHBOARD);
+  });
+
+  it('lists the customer connections without any token', async () => {
+    const shop = await customer(a, 'Shop');
+    const at = new Date();
+    integrationService.findAll.mockResolvedValueOnce([
+      {
+        id: 'g1',
+        businessId: shop.businessId,
+        type: 'google_business',
+        name: 'G',
+        status: 'connected',
+        lastError: null,
+        createdAt: at,
+        config: { refreshToken: 'secret-g' },
+      },
+      {
+        id: 'm1',
+        businessId: shop.businessId,
+        type: 'email_smtp',
+        name: 'Mail',
+        status: 'connected',
+        lastError: null,
+        createdAt: at,
+      },
+    ] as never);
+    social.listAccounts.mockResolvedValueOnce([
+      {
+        id: 's1',
+        platform: 'instagram',
+        accountName: 'shop.ig',
+        status: 'connected',
+        accessToken: 'secret-ig',
+        tokenExpiresAt: null,
+        createdAt: at,
+      },
+    ]);
+    await expect(insights.connections(b, shop.businessId)).rejects.toThrow('Customer not found');
+    const res = await insights.connections(a, shop.businessId);
+    expect(res.google.map(g => g.id)).toEqual(['g1']);
+    expect(res.social).toEqual([expect.objectContaining({ id: 's1', platform: 'instagram', name: 'shop.ig' })]);
+    expect(JSON.stringify(res)).not.toContain('secret');
   });
 
   it('logs cover the partner key and every agent key it hired; overview adds it up', async () => {

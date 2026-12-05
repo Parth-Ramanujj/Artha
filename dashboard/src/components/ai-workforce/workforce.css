@@ -338,3 +338,20 @@
   width: auto;
   min-width: 140px;
 }
+
+/* Usage cap boxes (price list, partner form, hire edit). */
+.aw-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.aw-caps .aw-cap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.aw-caps .aw-cap input {
+  width: 7rem;
+}

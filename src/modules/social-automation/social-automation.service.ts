@@ -247,7 +247,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   /** YouTube: no token is stored; the account points (pageId) at the business's google_youtube connection. */
   private async createYoutubeAccount(businessId: string, dto: CreateSocialAccountDto): Promise<SocialAccount> {
     if (!this.youtube) throw new BadRequestException('YouTube is not available on this server');
-    const channel = await this.youtube.channel(businessId, dto.integrationId ?? null);
+    const integrationId = dto.integrationId ?? (await this.youtube.latestConnectionId(businessId));
+    const channel = await this.youtube.channel(businessId, integrationId);
     await this.assertAccountFree('youtube', channel.id);
     const saved = await this.accountRepo.save(
       this.accountRepo.create({
@@ -256,7 +257,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         accountName: dto.accountName?.trim() || channel.title || 'YouTube channel',
         accountId: channel.id,
         accessToken: '',
-        pageId: dto.integrationId,
+        pageId: integrationId,
         webhookVerifyToken: null,
         aiAutoReply: false,
         status: 'connected',
@@ -430,6 +431,11 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const state = randomBytes(24).toString('base64url');
     this.oauthPending.set(state, { platform, businessId, returnTo, redirectUri, expiresAt: now + 10 * 60_000 });
     return state;
+  }
+
+  /** Where a pending LinkedIn/Instagram sign-in goes back to; read before complete*, which forgets the state. */
+  oauthReturnTo(state: string): string | undefined {
+    return this.oauthPending.get(state)?.returnTo;
   }
 
   private takeOAuth(platform: 'linkedin' | 'instagram', state: string) {

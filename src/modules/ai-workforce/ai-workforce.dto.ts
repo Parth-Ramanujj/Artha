@@ -39,6 +39,11 @@ export class WorkforceAgentPriceDto {
   @IsString()
   @MaxLength(120)
   includes?: string;
+
+  /** Usage caps for every hire of this agent, e.g. {"dailyLeads":25}; checked by the service. */
+  @IsOptional()
+  @IsObject()
+  limits?: Record<string, number>;
 }
 
 export class WorkforcePlanDto {
@@ -151,6 +156,11 @@ export class EditHireDto {
   @IsOptional()
   @IsDateString()
   endsAt?: string;
+
+  /** This hire's own usage caps, e.g. {"callMinutes":500}; null clears them. Checked by the service. */
+  @IsOptional()
+  @IsObject()
+  limits?: Record<string, number> | null;
 }
 
 export class CreateCustomerDto {
@@ -204,6 +214,11 @@ export class UpdatePartnerDto {
   @ArrayMaxSize(20)
   @Matches(AGENT_ID, { each: true })
   allowedAgents?: string[] | null;
+
+  /** Usage caps per agent id, e.g. {"sales":{"dailyLeads":50}}; null clears them. Checked by the service. */
+  @IsOptional()
+  @IsObject()
+  agentLimits?: Record<string, Record<string, number>> | null;
 
   @IsOptional()
   @ToStrictBoolean()
@@ -398,6 +413,16 @@ export class SearchNowDto {
   @IsString({ each: true })
   @MaxLength(100, { each: true })
   areas?: string[];
+}
+
+export const CONNECT_SERVICES = ['google_business', 'youtube', 'instagram', 'linkedin'] as const;
+export type ConnectService = (typeof CONNECT_SERVICES)[number];
+
+/** Which account of the customer to connect: Google Business for Kirti, the others for Mira. */
+export class ConnectServiceDto {
+  @ApiProperty({ enum: CONNECT_SERVICES })
+  @IsIn(CONNECT_SERVICES)
+  service: ConnectService;
 }
 
 /** The customer's own mailbox for the sales agent's emails; the login is checked before it is saved. */

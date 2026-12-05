@@ -118,6 +118,16 @@ export class SocialYoutubeService {
     return integration;
   }
 
+  /** Google sign-in link that adds a YouTube connection to the business (then add it as a YouTube account). */
+  connectUrl(businessId: string, returnTo: string, serverOrigin: string): { url: string } {
+    return this.google.startAuth(businessId, { services: ['youtube'] }, returnTo, serverOrigin);
+  }
+
+  /** The business's newest YouTube connection: used when a YouTube account is added without picking one. */
+  async latestConnectionId(businessId: string): Promise<string | null> {
+    return (await this.integrations.findAll(businessId, IntegrationType.GOOGLE_YOUTUBE))[0]?.id ?? null;
+  }
+
   async channel(businessId: string, integrationId: string | null) {
     return this.google.youtubeChannel(await this.integration(businessId, integrationId));
   }

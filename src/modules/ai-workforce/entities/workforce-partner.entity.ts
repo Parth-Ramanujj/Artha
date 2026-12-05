@@ -37,6 +37,10 @@ export class WorkforcePartner {
   @Column({ type: jsonColumnType(), nullable: true })
   allowedAgents: string[] | null;
 
+  /** Usage caps per agent id for this partner's hires, e.g. {"sales":{"dailyLeads":50}}; over the price list's. */
+  @Column({ type: jsonColumnType(), nullable: true })
+  agentLimits: Record<string, Partial<Record<string, number>>> | null;
+
   /** Off = the partner API refuses new customers, hires and renewals (running hires keep working). */
   @Column({ type: 'boolean', default: true })
   isActive: boolean;

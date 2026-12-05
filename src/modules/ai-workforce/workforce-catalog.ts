@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { FeatureId } from '../auth/features';
 
 /**
@@ -63,10 +64,64 @@ export interface CatalogPlan {
   discountPct: number;
 }
 
+/**
+ * Usage the server counts and can stop at a cap the super admin sets. Leads = new businesses the sales
+ * agent found (each one is a paid map/search lookup); a cycle is 30 days from the hire's start.
+ */
+export const LIMIT_METRICS = {
+  dailyLeads: { agentId: 'sales', label: 'New leads per day' },
+  cycleLeads: { agentId: 'sales', label: 'New leads per 30 days' },
+  callMinutes: { agentId: 'calling', label: 'Call minutes per 30 days' },
+} as const;
+export type LimitMetric = keyof typeof LIMIT_METRICS;
+export type Caps = Partial<Record<LimitMetric, number>>;
+
+export const metricsOf = (agentId: string): LimitMetric[] =>
+  (Object.keys(LIMIT_METRICS) as LimitMetric[]).filter(m => agentId === 'team' || LIMIT_METRICS[m].agentId === agentId);
+
+/** Caps as typed by the super admin: only the agent's own metrics, whole numbers; empty = no cap (null). */
+export function cleanCaps(agentId: string, input: Record<string, unknown> | null | undefined): Caps | null {
+  if (!input) return null;
+  const allowed = metricsOf(agentId);
+  const out: Caps = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (v === null || v === undefined || v === '') continue;
+    if (!allowed.includes(k as LimitMetric)) {
+      throw new BadRequestException(
+        `"${k}" is not a limit of the ${agentId} agent (use ${allowed.join(', ') || 'none'})`,
+      );
+    }
+    if (typeof v !== 'number' || !(v >= 0 && v <= 10_000_000)) {
+      throw new BadRequestException(`Limit ${k} must be a number from 0 to 10,000,000`);
+    }
+    out[k as LimitMetric] = Math.round(v);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The cap in force: set on the hire, else on the partner for that agent, else on the price list. */
+export function capsFor(
+  catalog: SavedCatalog,
+  agentId: string,
+  partner: { agentLimits: Record<string, Caps> | null } | null,
+  hire: { adminLimits: Caps | null } | null,
+): Caps {
+  const out: Caps = {};
+  for (const m of metricsOf(agentId)) {
+    const cap =
+      hire?.adminLimits?.[m] ??
+      partner?.agentLimits?.[agentId]?.[m] ??
+      catalog.agents.find(a => a.id === agentId)?.limits?.[m];
+    if (cap !== undefined) out[m] = cap;
+  }
+  return out;
+}
+
 /** The price list as the super admin saved it; anything missing falls back to the defaults. */
 export interface SavedCatalog {
   setupFee: number;
-  agents: { id: string; monthlyPrice: number; includes?: string }[];
+  /** `limits`: caps for every hire of the agent unless a partner or hire sets its own. */
+  agents: { id: string; monthlyPrice: number; includes?: string; limits?: Caps }[];
   plans: CatalogPlan[];
 }
 

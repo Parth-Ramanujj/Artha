@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useToast } from '../Toast';
 import { workforceApi } from '../../services/api';
-import { DEFAULT_CATALOG, DEFAULT_HIREABLE, inr, type WorkforceCatalog, type WorkforcePlan } from './agents';
+import { DEFAULT_CATALOG, DEFAULT_HIREABLE, inr, type Caps, type WorkforceCatalog, type WorkforcePlan } from './agents';
+import { CapInputs } from './CapInputs';
 
 interface PriceListTabProps {
   catalog: WorkforceCatalog;
@@ -18,7 +19,7 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
   const [saving, setSaving] = useState(false);
 
   const priceOf = (id: string) => draft.agents.find(a => a.id === id);
-  const setAgent = (id: string, patch: { monthlyPrice?: number; includes?: string }) => {
+  const setAgent = (id: string, patch: { monthlyPrice?: number; includes?: string; limits?: Caps }) => {
     const base = priceOf(id) ?? { id, monthlyPrice: DEFAULT_HIREABLE.find(a => a.id === id)?.monthlyPrice ?? 0 };
     setDraft(d => ({ ...d, agents: [...d.agents.filter(a => a.id !== id), { ...base, ...patch }] }));
   };
@@ -54,6 +55,7 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
               <th>Agent</th>
               <th>Price / month</th>
               <th>Included usage (shown on brochure)</th>
+              <th>Usage caps (enforced, empty = no cap)</th>
               <th>Est. cost / month</th>
             </tr>
           </thead>
@@ -85,12 +87,24 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
                       onChange={e => setAgent(a.id, { includes: e.target.value })}
                     />
                   </td>
+                  <td>
+                    <CapInputs
+                      agentId={a.id}
+                      agentName={a.name}
+                      value={row?.limits}
+                      onChange={limits => setAgent(a.id, { limits })}
+                    />
+                  </td>
                   <td className={price > a.estMonthlyCost ? '' : 'aw-bad'}>{inr(a.estMonthlyCost)}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        <small className="aw-muted">
+          Caps apply to every hire of the agent, also partners' customers. When a cap is used up, lead searches stop
+          and queued calls wait until it resets or you raise it. A partner or a single hire can get its own caps.
+        </small>
         <label className="aw-inline">
           One-time setup fee ₹
           <input

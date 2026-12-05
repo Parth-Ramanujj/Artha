@@ -23,6 +23,8 @@ import { GoogleWorkspaceService } from '../integrations/google/google-workspace.
 import { ConnectWhatsAppDto, ConnectGoogleDto } from './dto/platforms.dto';
 import { CreateSocialAccountDto } from '../social-automation/dto/social-automation.dto';
 import { returnOriginFor, serverOriginFor } from '../integrations/google/google.controller';
+import { isCustomerKey } from '../auth/features';
+import { NO_DASHBOARD } from '../../common/utils/connect-result-page';
 
 /**
  * Unified platform connection API.
@@ -192,7 +194,8 @@ export class PlatformsController {
     return this.googleService.startAuth(
       await this.resolveBusiness(apiKey),
       { services: dto.services, integrationId: null },
-      returnOriginFor(req),
+      // An agent key has no Artha dashboard to land on: the callback shows a "done" page instead.
+      apiKey && isCustomerKey(apiKey) ? NO_DASHBOARD : returnOriginFor(req),
       serverOriginFor(req),
     );
   }

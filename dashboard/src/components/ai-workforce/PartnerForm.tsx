@@ -1,4 +1,5 @@
-import { inr, type WorkforceAgent } from './agents';
+import { inr, metricsOf, type Caps, type WorkforceAgent } from './agents';
+import { CapInputs } from './CapInputs';
 
 export interface PartnerDraft {
   name: string;
@@ -9,6 +10,8 @@ export interface PartnerDraft {
   agentPrices: Record<string, number>;
   /** null = may sell every agent. */
   allowedAgents: string[] | null;
+  /** Usage caps per agent id for this partner's customers; missing = the price list's caps. */
+  agentLimits: Record<string, Caps>;
   isActive: boolean;
 }
 
@@ -114,6 +117,35 @@ export function PartnerForm({ draft, agents, onChange }: PartnerFormProps) {
           </tbody>
         </table>
         <small className="aw-muted">Red = below your estimated running cost. Longer plans get the plan discount on top.</small>
+      </fieldset>
+
+      <fieldset className="aw-fieldset">
+        <legend>Usage caps for their customers</legend>
+        <table className="aw-table">
+          <tbody>
+            {agents
+              .filter(a => allowed(a.id) && metricsOf(a.id).length)
+              .map(a => (
+                <tr key={a.id}>
+                  <td>
+                    {a.emoji} {a.name}
+                  </td>
+                  <td>
+                    <CapInputs
+                      agentId={a.id}
+                      agentName={a.name}
+                      value={draft.agentLimits[a.id]}
+                      fallback={a.limits}
+                      onChange={caps => set({ agentLimits: { ...draft.agentLimits, [a.id]: caps } })}
+                    />
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+        <small className="aw-muted">
+          Empty = the price list's cap (shown greyed). Lead searches stop and calls wait when a cap is used up.
+        </small>
       </fieldset>
 
       <label className="aw-inline">

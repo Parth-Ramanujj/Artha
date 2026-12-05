@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import ExcelJS from 'exceljs';
@@ -26,7 +28,8 @@ import {
   SalesProspect,
 } from './entities/sales-agent.entity';
 import { SALES_CHANNELS, SalesChannel } from './channels/sales-channel';
-import { SalesDiscoveryService } from './discovery.service';
+import { DEFAULT_DISCOVER_LIMIT, SalesDiscoveryService } from './discovery.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
@@ -134,6 +137,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(SalesOutboxItem, 'data') private readonly outbox: Repository<SalesOutboxItem>,
     @InjectRepository(SalesConversation, 'data') private readonly conversations: Repository<SalesConversation>,
     @InjectRepository(SalesActivity, 'data') private readonly activity: Repository<SalesActivity>,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit() {
@@ -580,8 +584,13 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   /** Starts the search in the background; the dashboard polls discoverStatus(). */
   async discover(businessId: string, dto: DiscoverDto) {
     const config = await this.getConfig(businessId);
+    // A hired agent stops at the lead caps the platform owner set, and when its plan has ended.
+    const allowance = await this.limits?.allowance(businessId, 'sales');
+    if (allowance?.blocked) throw new ForbiddenException(allowance.blocked);
+    const room = Math.min(...Object.values(allowance?.remaining ?? {}));
     return this.discovery.startDiscover(businessId, {
       ...dto,
+      limit: Number.isFinite(room) ? Math.min(dto.limit ?? DEFAULT_DISCOVER_LIMIT, room) : dto.limit,
       // Without a place in the query, the first target place from settings is used.
       location: dto.location || config.icp.geography[0],
       countryCode: config.whatsapp.defaultCountryCode || '91',

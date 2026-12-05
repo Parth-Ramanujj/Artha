@@ -2,7 +2,7 @@
 // Centralized API client with TypeScript types
 
 import { warnIfInsecureHttpUrl } from '../utils/urlSecurity';
-import type { WorkforceCatalog } from '../components/ai-workforce/agents';
+import type { Caps, WorkforceCatalog } from '../components/ai-workforce/agents';
 import type { BulkReplaceResult, SplitJob, YoutubeQuota, YoutubeSettings, YoutubeStats } from '../types/youtubeStudio';
 import type {
   PublishedStudioMessage,
@@ -1164,6 +1164,8 @@ export interface WorkforceHireRow {
   source: 'purchase' | 'growth_plan' | 'admin' | 'direct';
   requestId: string | null;
   limits: Record<string, number> | null;
+  /** Usage caps the super admin set for this hire alone (enforced). */
+  adminLimits: Caps | null;
 }
 
 export interface Paged<T> {
@@ -1184,6 +1186,8 @@ export interface WorkforceUsage {
   hireId: string;
   agentId: string;
   limits: Record<string, number>;
+  /** The super admin's caps in force (hire, else partner, else price list): enforced. */
+  caps: Caps;
   used: Record<string, number>;
   period: { today: string; cycleStart: string; cycleEnd: string };
 }
@@ -1233,6 +1237,8 @@ export interface WorkforcePartnerInput {
   discountPct?: number;
   agentPrices?: Record<string, number> | null;
   allowedAgents?: string[] | null;
+  /** Usage caps per agent id for this partner's hires, over the price list's. */
+  agentLimits?: Record<string, Caps> | null;
   isActive?: boolean;
 }
 
@@ -1271,7 +1277,7 @@ export const workforceApi = {
   hireUsage: (id: string) => request<WorkforceUsage>(`/ai-workforce/hires/${id}/usage`),
   hire: (data: { customerId: string; agentId: string; days: number; price: number; setupFee: number }) =>
     request<{ hire: WorkforceHireRow; apiKey: string }>('/ai-workforce/hires', jsonBody('POST', data)),
-  editHire: (id: string, data: { price?: number; endsAt?: string }) =>
+  editHire: (id: string, data: { price?: number; endsAt?: string; limits?: Caps | null }) =>
     request<WorkforceHireRow>(`/ai-workforce/hires/${id}`, jsonBody('PUT', data)),
   renewHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/renew`, { method: 'POST' }),
   stopHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/stop`, { method: 'POST' }),

@@ -20,6 +20,7 @@ import * as express from 'express';
 import { constantTimeEqual } from '../../../common/security/constantTimeEqual';
 import { Public } from '../../auth/decorators/auth.decorators';
 import { dashboardBaseFor } from '../../integrations/google/google.controller';
+import { NO_DASHBOARD, sendConnectResult } from '../../../common/utils/connect-result-page';
 import type { SocialPlatform } from '../entities/social-automation.entity';
 import { MetaGraphService } from '../services/meta-graph.service';
 import { AI_MEDIA_DIR, AI_MEDIA_FILE } from '../social-ai-media.service';
@@ -218,13 +219,17 @@ export class SocialWebhookController {
   ): Promise<void> {
     const back = (base: string, query: string) => res.redirect(`${base}/social-automation?${query}`);
     const fallback = dashboardBaseFor(req);
+    const noDashboard = !!state && this.socialService.oauthReturnTo(state) === NO_DASHBOARD;
     if (error || !code || !state) {
+      if (noDashboard) return sendConnectResult(res, 'LinkedIn', error ?? 'Sign-in was cancelled');
       return back(fallback, `linkedin=error&message=${encodeURIComponent(error ?? 'Sign-in was cancelled')}`);
     }
     try {
       const { returnTo } = await this.socialService.completeLinkedin(code, state);
+      if (returnTo === NO_DASHBOARD) return sendConnectResult(res, 'LinkedIn');
       return back(returnTo || fallback, 'linkedin=connected');
     } catch (err) {
+      if (noDashboard) return sendConnectResult(res, 'LinkedIn', (err as Error).message);
       return back(fallback, `linkedin=error&message=${encodeURIComponent((err as Error).message)}`);
     }
   }
@@ -241,14 +246,18 @@ export class SocialWebhookController {
   ): Promise<void> {
     const back = (base: string, query: string) => res.redirect(`${base}/social-automation?${query}`);
     const fallback = dashboardBaseFor(req);
+    const noDashboard = !!state && this.socialService.oauthReturnTo(state) === NO_DASHBOARD;
     if (error || !code || !state) {
+      if (noDashboard) return sendConnectResult(res, 'Instagram', error ?? 'Sign-in was cancelled');
       return back(fallback, `instagram=error&message=${encodeURIComponent(error ?? 'Sign-in was cancelled')}`);
     }
     try {
       // Instagram appends "#_" to the code.
       const { returnTo } = await this.socialService.completeInstagram(code.replace(/#_$/, ''), state);
+      if (returnTo === NO_DASHBOARD) return sendConnectResult(res, 'Instagram');
       return back(returnTo || fallback, 'instagram=connected');
     } catch (err) {
+      if (noDashboard) return sendConnectResult(res, 'Instagram', (err as Error).message);
       return back(fallback, `instagram=error&message=${encodeURIComponent((err as Error).message)}`);
     }
   }

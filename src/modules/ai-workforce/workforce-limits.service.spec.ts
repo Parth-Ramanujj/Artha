@@ -1,0 +1,140 @@
+import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
+import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
+import { AiCall } from '../ai-calling/entities/ai-call.entity';
+import { AiWorkforceSetting } from './ai-workforce-setting.entity';
+import { WorkforcePartner } from './entities/workforce-partner.entity';
+import { WorkforceCustomer } from './entities/workforce-customer.entity';
+import { WorkforceHire } from './entities/workforce-hire.entity';
+import { AiWorkforceService } from './ai-workforce.service';
+import { WorkforceLimitsService } from './workforce-limits.service';
+import { cleanCaps, DEFAULT_CATALOG } from './workforce-catalog';
+
+const DAY = 86_400_000;
+
+describe('cleanCaps', () => {
+  it("keeps only the agent's own metrics as whole numbers; blanks mean no cap", () => {
+    expect(cleanCaps('sales', { dailyLeads: 25.4, cycleLeads: '' })).toEqual({ dailyLeads: 25 });
+    expect(cleanCaps('team', { dailyLeads: 1, callMinutes: 300 })).toEqual({ dailyLeads: 1, callMinutes: 300 });
+    expect(cleanCaps('sales', { dailyLeads: null })).toBeNull();
+    expect(() => cleanCaps('sales', { callMinutes: 300 })).toThrow('not a limit of the sales agent');
+    expect(() => cleanCaps('calling', { callMinutes: -1 })).toThrow('0 to 10,000,000');
+    expect(() => cleanCaps('google', { dailyLeads: 5 })).toThrow('use none');
+  });
+});
+
+describe('WorkforceLimitsService', () => {
+  let ds: DataSource;
+  let workforce: AiWorkforceService;
+  let limits: WorkforceLimitsService;
+  let partner: WorkforcePartner;
+  const biz = randomUUID();
+
+  const hire = (agentId: string, extra: Partial<WorkforceHire> = {}) =>
+    ds.getRepository(WorkforceHire).save({
+      id: randomUUID(),
+      partnerId: partner.id,
+      customerBusinessId: biz,
+      agentId,
+      keyPrefix: 'owa_x',
+      days: 30,
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 29 * DAY),
+      stoppedAt: null,
+      source: 'purchase',
+      ...extra,
+    } as WorkforceHire);
+  const leads = (n: number) =>
+    ds
+      .getRepository(SalesCompany)
+      .save(Array.from({ length: n }, (_, i) => ({ businessId: biz, name: `Lead ${i}`, signals: [] })));
+
+  beforeEach(async () => {
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [
+        AiWorkforceSetting,
+        WorkforcePartner,
+        WorkforceCustomer,
+        WorkforceHire,
+        SalesCompany,
+        SalesProspect,
+        AiCall,
+      ],
+      synchronize: true,
+    });
+    await ds.initialize();
+    workforce = new AiWorkforceService(
+      ds.getRepository(AiWorkforceSetting),
+      ds.getRepository(WorkforcePartner),
+      ds.getRepository(WorkforceCustomer),
+      ds.getRepository(WorkforceHire),
+      {} as never,
+      {} as never,
+      {} as never,
+      { logInfo: jest.fn(() => Promise.resolve(null)) } as never,
+    );
+    limits = new WorkforceLimitsService(
+      ds.getRepository(WorkforceHire),
+      ds.getRepository(WorkforcePartner),
+      ds,
+      workforce,
+    );
+    partner = await ds.getRepository(WorkforcePartner).save({ businessId: randomUUID(), name: 'P', maxCustomers: 10 });
+  });
+  afterEach(() => ds.destroy());
+
+  it('leaves a business that was never sold the agent alone', async () => {
+    await hire('google');
+    expect(await limits.allowance(biz, 'sales')).toEqual({ blocked: null, remaining: {} });
+  });
+
+  it('stops the agent once its plan has ended or was stopped', async () => {
+    await hire('sales', { endsAt: new Date(Date.now() - 1000) });
+    await hire('sales', { stoppedAt: new Date() });
+    expect((await limits.allowance(biz, 'sales')).blocked).toMatch(/Arjun's plan for this business has ended/);
+  });
+
+  it('takes the hire cap over the partner cap over the price list', async () => {
+    await workforce.saveCatalog({
+      ...DEFAULT_CATALOG,
+      agents: [{ id: 'sales', monthlyPrice: 2999, limits: { dailyLeads: 100, cycleLeads: 1000 } }],
+    });
+    const h = await hire('sales');
+    expect((await limits.usageOf(h)).caps).toEqual({ dailyLeads: 100, cycleLeads: 1000 });
+
+    await workforce.updatePartner(partner.id, {
+      agentLimits: { sales: { dailyLeads: 50 }, calling: { callMinutes: undefined } },
+    });
+    expect((await ds.getRepository(WorkforcePartner).findOneByOrFail({ id: partner.id })).agentLimits).toEqual({
+      sales: { dailyLeads: 50 },
+    });
+    expect((await limits.usageOf(h)).caps).toEqual({ dailyLeads: 50, cycleLeads: 1000 });
+
+    await workforce.editHire(h.id, { limits: { dailyLeads: 10 } });
+    const fresh = await ds.getRepository(WorkforceHire).findOneByOrFail({ id: h.id });
+    expect((await limits.usageOf(fresh)).caps).toEqual({ dailyLeads: 10, cycleLeads: 1000 });
+
+    await workforce.editHire(h.id, { limits: null }); // back to the partner's cap
+    const cleared = await ds.getRepository(WorkforceHire).findOneByOrFail({ id: h.id });
+    expect((await limits.usageOf(cleared)).caps.dailyLeads).toBe(50);
+  });
+
+  it('gives what is left under the cap, then blocks until it resets', async () => {
+    await hire('sales', { adminLimits: { dailyLeads: 3 } });
+    await leads(2);
+    expect(await limits.allowance(biz, 'sales')).toEqual({ blocked: null, remaining: { dailyLeads: 1 } });
+    await leads(1);
+    const used = await limits.allowance(biz, 'sales');
+    expect(used.remaining).toEqual({ dailyLeads: 0 });
+    expect(used.blocked).toMatch(/new leads per day is 3\. It resets at midnight \(IST\)/);
+  });
+
+  it('lets a running full-team hire carry on when the single agent is used up', async () => {
+    await hire('sales', { adminLimits: { dailyLeads: 1 } });
+    await hire('team');
+    await leads(1);
+    expect(await limits.allowance(biz, 'sales')).toEqual({ blocked: null, remaining: {} });
+  });
+});

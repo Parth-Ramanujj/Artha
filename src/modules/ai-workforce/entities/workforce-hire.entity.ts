@@ -64,6 +64,10 @@ export class WorkforceHire {
   @Column({ type: jsonColumnType(), nullable: true })
   limits: Record<string, number> | null;
 
+  /** Usage caps the super admin set for this one hire, over the partner's and the price list's. Enforced. */
+  @Column({ type: jsonColumnType(), nullable: true })
+  adminLimits: Record<string, number> | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

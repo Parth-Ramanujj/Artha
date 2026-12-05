@@ -3,7 +3,12 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import * as os from 'os';
 import * as path from 'path';
-import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../../auth/decorators/auth.decorators';
+import {
+  CurrentApiKey,
+  RequireRole,
+  RequireUnscopedKey,
+  OwnBusinessAdmin,
+} from '../../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../../auth/guards/business-scope.guard';
 import { BusinessService } from '../../business/business.service';
@@ -41,6 +46,7 @@ export class YoutubeStudioController {
 
   @Put(':accountId/settings')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Save footer, moderation, WhatsApp alerts and competitors' })
   async saveSettings(
     @CurrentApiKey() apiKey: ApiKey,
@@ -84,6 +90,7 @@ export class YoutubeStudioController {
 
   @Post(':accountId/bulk-replace')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Find and replace text in the descriptions of the latest 200 videos' })
   async bulkReplace(
     @CurrentApiKey() apiKey: ApiKey,

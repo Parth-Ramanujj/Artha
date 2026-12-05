@@ -7,6 +7,7 @@ import { AddShopifyCommerce1790000000000 } from '../../database/migrations/17900
 import { AddAiWorkforceSettings1790600000000 } from '../../database/migrations/1790600000000-AddAiWorkforceSettings';
 import { AddWorkforcePartners1790700000000 } from '../../database/migrations/1790700000000-AddWorkforcePartners';
 import { AddWorkforceHireTracking1790800000000 } from '../../database/migrations/1790800000000-AddWorkforceHireTracking';
+import { AddWorkforceAdminLimits1791000000000 } from '../../database/migrations/1791000000000-AddWorkforceAdminLimits';
 import { Wallet } from '../wallet/entities/wallet.entity';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 import { WalletSettings } from '../wallet/entities/wallet-settings.entity';
@@ -105,6 +106,7 @@ describe('AiWorkforceService (partners)', () => {
     await new AddAiWorkforceSettings1790600000000().up(qr);
     await new AddWorkforcePartners1790700000000().up(qr);
     await new AddWorkforceHireTracking1790800000000().up(qr);
+    await new AddWorkforceAdminLimits1791000000000().up(qr);
     await qr.release();
     wallet = new WalletService(
       ds.getRepository(Wallet),
@@ -396,6 +398,7 @@ describe('AddWorkforcePartners migration', () => {
     const qr = ds.createQueryRunner();
     await new AddWorkforcePartners1790700000000().up(qr);
     await new AddWorkforceHireTracking1790800000000().up(qr);
+    await new AddWorkforceAdminLimits1791000000000().up(qr);
     await qr.release();
     const rows = await ds.getRepository(WorkforceHire).find();
     expect(rows).toHaveLength(1);

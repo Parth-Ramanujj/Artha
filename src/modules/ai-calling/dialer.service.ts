@@ -14,6 +14,7 @@ import { TelephonyApiError, type TelephonyProvider } from './telephony-types';
 import { telephonyFrom } from './telephony';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
 // 15s keeps an idle free-tier instance quiet; queued calls start at most 15s late.
 const TICK_MS = 15_000;
@@ -83,6 +84,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     private readonly outcome: CallOutcomeService,
     @Optional() private readonly providers?: ProviderSettingsService,
     @Optional() private readonly gather?: TwilioGatherService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -203,6 +205,13 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       if (!withinCallingHours(agent, now)) {
         const reason = `Waiting: outside calling hours (${agent.callingStart}–${agent.callingEnd} ${agent.callingTimezone || 'Asia/Kolkata'})`;
         for (const call of due) await this.noteWaiting(call, reason);
+        continue;
+      }
+      // A hired calling agent waits once its plan ends or its call minutes are used up; renewing or a
+      // higher cap from the platform owner lets the queue carry on by itself.
+      const blocked = (await this.limits?.allowance(agent.businessId, 'calling', now))?.blocked;
+      if (blocked) {
+        for (const call of due) await this.noteWaiting(call, `Waiting: ${blocked}`);
         continue;
       }
       dialled += await this.dialForAgent(client, publicUrl, agent, due, active, now);

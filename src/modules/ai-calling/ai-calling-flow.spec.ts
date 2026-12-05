@@ -383,6 +383,31 @@ describe('AI calling flow (SQLite)', () => {
     expect(saved.leadId).toBeTruthy();
   });
 
+  it('holds a hired agent queue while its plan has ended or its call minutes are used up', async () => {
+    const reason = { blocked: "Vani's limit is used up: call minutes per 30 days is 300." as string | null };
+    const limits = { allowance: jest.fn(() => Promise.resolve({ blocked: reason.blocked, remaining: {} })) };
+    const held = new DialerService(
+      ds.getRepository(AiCall),
+      ds.getRepository(AiCallBatch),
+      ds.getRepository(VoiceAgent),
+      calling,
+      runner,
+      outcome,
+      undefined,
+      undefined,
+      limits as never,
+    );
+    const call = await calling.queueCall(BIZ, { phone: '9876543210' });
+    expect(await held.tick(NOON_IST)).toBe(0);
+    expect(limits.allowance).toHaveBeenCalledWith(BIZ, 'calling', NOON_IST);
+    expect(await ds.getRepository(AiCall).findOneByOrFail({ id: call.id })).toMatchObject({
+      status: AiCallStatus.QUEUED,
+      error: `Waiting: ${reason.blocked}`,
+    });
+    reason.blocked = null; // renewed, or the cap raised: the queue carries on by itself
+    expect(await held.tick(NOON_IST)).toBe(1);
+  });
+
   it('holds the whole queue when Twilio refuses the account, instead of failing every call', async () => {
     const expired = () =>
       Promise.resolve(

@@ -29,7 +29,7 @@ import { UpdateLeadClassificationDto, UpdateLeadStatusDto } from './dto/lead.dto
 import { LeadStatus } from './entities/lead.entity';
 import { WorkflowStatus, TriggerType } from './entities/workflow-definition.entity';
 import { RunStatus } from './entities/workflow-run.entity';
-import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { INSURANCE_PRESET_NODES, INSURANCE_PRESET_EDGES } from './presets/insurance-workflow.preset';
@@ -239,6 +239,7 @@ export class WorkflowController {
 
   @Post(':id/publish')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Publish a workflow (makes it active)' })
   @ApiParam({ name: 'id' })
@@ -248,6 +249,7 @@ export class WorkflowController {
 
   @Post(':id/disable')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Disable a published workflow' })
   @ApiParam({ name: 'id' })
@@ -342,6 +344,7 @@ export class WorkflowController {
 
   @Delete(':id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Delete a draft or disabled workflow' })
   @ApiParam({ name: 'id' })
   @HttpCode(HttpStatus.NO_CONTENT)

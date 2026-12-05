@@ -7,7 +7,13 @@ import { Request } from 'express';
 import { AuthService } from '../auth.service';
 import { ApiKeyRole } from '../entities/api-key.entity';
 import { Session } from '../../session/entities/session.entity';
-import { REQUIRED_ROLE_KEY, PUBLIC_KEY, SESSION_SCOPED_KEY, UNSCOPED_KEY } from '../decorators/auth.decorators';
+import {
+  REQUIRED_ROLE_KEY,
+  PUBLIC_KEY,
+  SESSION_SCOPED_KEY,
+  UNSCOPED_KEY,
+  OWN_BUSINESS_KEY,
+} from '../decorators/auth.decorators';
 import { resolveClientIp } from '../../../common/utils/ip';
 import { canUseFeature, featureOfController, isCustomerKey } from '../features';
 import { setRequestActor } from '../../../common/services/request-context';
@@ -82,13 +88,20 @@ export class ApiKeyGuard implements CanActivate {
     // Validate API key
     let apiKey = await this.authService.validateApiKey(apiKeyHeader, clientIp, sessionId);
 
-    if (requiredRole && !this.authService.hasPermission(apiKey, requiredRole)) {
+    // A customer's agent key may run the admin routes that only change its own business.
+    const configuresOwnBusiness =
+      requiredRole === ApiKeyRole.ADMIN &&
+      isCustomerKey(apiKey) &&
+      this.authService.hasPermission(apiKey, ApiKeyRole.OPERATOR) &&
+      !!this.reflector.getAllAndOverride<boolean>(OWN_BUSINESS_KEY, [context.getHandler(), context.getClass()]);
+
+    if (requiredRole && !configuresOwnBusiness && !this.authService.hasPermission(apiKey, requiredRole)) {
       throw new ForbiddenException(`Insufficient permissions. Required: ${requiredRole}`);
     }
 
     // Admin routes are server-wide (key management, infra, settings…), so a customer key never uses
     // them, even if its stored role says admin (creation already refuses that).
-    if (requiredRole === ApiKeyRole.ADMIN && isCustomerKey(apiKey)) {
+    if (requiredRole === ApiKeyRole.ADMIN && isCustomerKey(apiKey) && !configuresOwnBusiness) {
       throw new ForbiddenException('Super admin API key required');
     }
 

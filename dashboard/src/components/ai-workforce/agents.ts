@@ -14,6 +14,8 @@ export interface WorkforceAgent {
   estMonthlyCost: number;
   /** Usage included in the price, shown on the brochure. */
   includes?: string;
+  /** Usage caps from the saved price list (enforced on every hire unless a partner or hire sets its own). */
+  limits?: Caps;
 }
 
 export const WORKFORCE_AGENTS: WorkforceAgent[] = [
@@ -145,10 +147,26 @@ export interface WorkforcePlan {
   discountPct: number;
 }
 
+/**
+ * Usage the server counts and stops at a cap the super admin sets (same list as the server's
+ * workforce-catalog.ts). A lead is a new business the sales agent found; a cycle is 30 days from the hire.
+ */
+export const LIMIT_METRICS = {
+  dailyLeads: { agentId: 'sales', label: 'Leads / day', hint: '25' },
+  cycleLeads: { agentId: 'sales', label: 'Leads / 30 days', hint: '1000' },
+  callMinutes: { agentId: 'calling', label: 'Call min / 30 days', hint: '300' },
+} as const;
+export type LimitMetric = keyof typeof LIMIT_METRICS;
+export type Caps = Partial<Record<LimitMetric, number>>;
+
+export const metricsOf = (agentId: string): LimitMetric[] =>
+  (Object.keys(LIMIT_METRICS) as LimitMetric[]).filter(m => agentId === 'team' || LIMIT_METRICS[m].agentId === agentId);
+
 /** The admin-editable price list, saved on the server. Costs and features stay in code. */
 export interface WorkforceCatalog {
   setupFee: number;
-  agents: { id: string; monthlyPrice: number; includes?: string }[];
+  /** `limits`: usage caps for every hire of the agent unless a partner or a hire sets its own. */
+  agents: { id: string; monthlyPrice: number; includes?: string; limits?: Caps }[];
   plans: WorkforcePlan[];
 }
 
@@ -167,7 +185,9 @@ export const DEFAULT_CATALOG: WorkforceCatalog = {
 export function applyCatalog(catalog: WorkforceCatalog): WorkforceAgent[] {
   return DEFAULT_HIREABLE.map(a => {
     const saved = catalog.agents.find(s => s.id === a.id);
-    return saved ? { ...a, monthlyPrice: saved.monthlyPrice, includes: saved.includes || undefined } : a;
+    return saved
+      ? { ...a, monthlyPrice: saved.monthlyPrice, includes: saved.includes || undefined, limits: saved.limits }
+      : a;
   });
 }
 

@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { serverOriginFor } from '../integrations/google/google.controller';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -7,6 +9,7 @@ import {
   ActivityQueryDto,
   AgentSwitchDto,
   ConnectMailboxDto,
+  ConnectServiceDto,
   WhatsappAssistantDto,
   CreateCustomerDto,
   CustomerQueryDto,
@@ -131,6 +134,26 @@ export class PartnerController {
     @CurrentApiKey() key?: ApiKey,
   ) {
     return this.insights.connectMailbox(await this.workforce.partnerForKey(key), id, dto);
+  }
+
+  @Post('customers/:id/connect')
+  @ApiOperation({
+    summary:
+      'Sign-in link for the customer: google_business (Kirti) or youtube / instagram / linkedin (Mira); ends on a "connected" page',
+  })
+  async connect(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConnectServiceDto,
+    @Req() req: Request,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.insights.connectLink(await this.workforce.partnerForKey(key), id, dto.service, serverOriginFor(req));
+  }
+
+  @Get('customers/:id/connections')
+  @ApiOperation({ summary: "The customer's Google connections and social accounts (never the tokens)" })
+  async connections(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.connections(await this.workforce.partnerForKey(key), id);
   }
 
   @Get('customers/:id/pipeline')

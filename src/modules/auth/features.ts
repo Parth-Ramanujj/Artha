@@ -33,7 +33,7 @@ export const FEATURE_CONTROLLER_PATHS = {
   googleBusiness: ['google-business', 'google', 'google/oauth'],
   library: ['library'],
   growth: ['growth', 'g'],
-  socialAutomation: ['social-automation'],
+  socialAutomation: ['social-automation', 'social-automation/youtube'],
   commerce: ['commerce/shopify'],
   integrations: ['integrations', 'sync', 'integration/instances', 'integration/plugins/:pluginId/instances', 'ingress'],
 } as const satisfies Record<string, readonly string[]>;

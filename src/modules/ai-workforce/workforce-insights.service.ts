@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
+  type Type,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
@@ -19,20 +20,19 @@ import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import type { UpdateSalesAgentConfigDto } from '../sales-agent/dto/sales-agent.dto';
 import { IntegrationService } from '../integrations/integration.service';
 import { IntegrationType } from '../integrations/entities/integration.entity';
-import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
-import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
+import { WorkforceLimitsService } from './workforce-limits.service';
 import { AiWorkforceService, textDate, type HireStatus, type HireView } from './ai-workforce.service';
-import type { ConnectMailboxDto, WhatsappAssistantDto } from './ai-workforce.dto';
+import type { ConnectMailboxDto, ConnectService, WhatsappAssistantDto } from './ai-workforce.dto';
+import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
+import { SocialAutomationService } from '../social-automation/social-automation.service';
+import { NO_DASHBOARD } from '../../common/utils/connect-result-page';
 import { AiService } from '../ai/ai.service';
 
 const DAY_MS = 86_400_000;
-const CYCLE_DAYS = 30;
-/** Leads are counted per Indian calendar day: IST is UTC+5:30 all year. */
-const IST_OFFSET_MS = 330 * 60_000;
 const PERIOD_DAYS = { '7d': 7, '30d': 30, '90d': 90 } as const;
 export type InsightPeriod = keyof typeof PERIOD_DAYS;
 
@@ -78,8 +78,6 @@ export const partnerMoneyQuery = (data: DataSource, businessId: string, since: D
     .setParameter('adj', 'adjustment');
 
 const page = (limit = 50, offset = 0) => ({ take: Math.min(Math.max(limit, 1), 200), skip: Math.max(offset, 0) });
-const startOfIstDay = (now: Date) =>
-  new Date(Math.floor((now.getTime() + IST_OFFSET_MS) / DAY_MS) * DAY_MS - IST_OFFSET_MS);
 
 /**
  * Reading and running a partner's business: paged hire queries, usage against plan limits, activity logs,
@@ -99,6 +97,7 @@ export class WorkforceInsightsService {
     private readonly audit: AuditService,
     private readonly wallet: WalletService,
     private readonly moduleRef: ModuleRef,
+    private readonly limits: WorkforceLimitsService,
   ) {}
 
   // ── hires ──
@@ -150,49 +149,15 @@ export class WorkforceInsightsService {
   }
 
   /**
-   * Usage next to the hire's plan limits (shown, never enforced): sales leads found today (IST day) and
-   * this 30-day cycle, and AI call minutes this cycle. A cycle starts every 30 days from the hire start.
+   * Usage next to the limits: `limits` are the partner's own plan allowances (shown, not enforced), `caps`
+   * the super admin's (enforced: lead searches and calls stop when one is used up). Leads = new businesses
+   * found today (IST day) and this 30-day cycle from the hire start; call minutes this cycle.
    */
   async usage(hireId: string, partner: WorkforcePartner | null) {
     const hire = await this.hires.findOne({ where: partner ? { id: hireId, partnerId: partner.id } : { id: hireId } });
     if (!hire) throw new NotFoundException('Hire not found');
-    const now = new Date();
-    const elapsed = Math.max(0, now.getTime() - hire.startsAt.getTime());
-    const cycleStart = new Date(
-      hire.startsAt.getTime() + Math.floor(elapsed / (CYCLE_DAYS * DAY_MS)) * CYCLE_DAYS * DAY_MS,
-    );
-    const cycleEnd = new Date(Math.min(cycleStart.getTime() + CYCLE_DAYS * DAY_MS, hire.endsAt.getTime()));
-    const today = startOfIstDay(now);
-    const businessId = hire.customerBusinessId;
-    const used: Record<string, number> = {};
-
-    if (hire.agentId === 'sales' || hire.agentId === 'team') {
-      const leadsSince = async (since: Date) =>
-        (await this.data
-          .getRepository(SalesCompany)
-          .count({ where: { businessId, createdAt: MoreThanOrEqual(since) } })) +
-        (await this.data
-          .getRepository(SalesProspect)
-          .count({ where: { businessId, createdAt: MoreThanOrEqual(since) } }));
-      used.dailyLeads = await leadsSince(today);
-      used.cycleLeads = await leadsSince(cycleStart);
-    }
-    if (hire.agentId === 'calling' || hire.agentId === 'team') {
-      const row = await this.data
-        .getRepository(AiCall)
-        .createQueryBuilder('c')
-        .select('COALESCE(SUM(c.durationSeconds), 0)', 'seconds')
-        .where('c.businessId = :businessId AND c.createdAt >= :since', { businessId, since: cycleStart })
-        .getRawOne<{ seconds: string | number }>();
-      used.callMinutes = Math.ceil(Number(row?.seconds ?? 0) / 60);
-    }
-    return {
-      hireId: hire.id,
-      agentId: hire.agentId,
-      limits: hire.limits ?? {},
-      used,
-      period: { today: today.toISOString(), cycleStart: cycleStart.toISOString(), cycleEnd: cycleEnd.toISOString() },
-    };
+    const { caps, used, period } = await this.limits.usageOf(hire);
+    return { hireId: hire.id, agentId: hire.agentId, limits: hire.limits ?? {}, caps, used, period };
   }
 
   // ── logs and money ──
@@ -466,6 +431,59 @@ export class WorkforceInsightsService {
     } catch {
       throw new ServiceUnavailableException('Email is switched off on this server');
     }
+  }
+
+  private service<T>(type: Type<T>, what: string): T {
+    try {
+      return this.moduleRef.get(type, { strict: false });
+    } catch {
+      throw new ServiceUnavailableException(`${what} is switched off on this server`);
+    }
+  }
+
+  /**
+   * A sign-in link for the customer to open: Google Business for Kirti; YouTube, Instagram or LinkedIn for
+   * Mira. It ends on a "connected, close this window" page; the connection then shows in connections().
+   */
+  async connectLink(partner: WorkforcePartner, customerId: string, what: ConnectService, serverOrigin: string) {
+    await this.ownCustomer(partner, customerId);
+    if (what === 'google_business' || what === 'youtube') {
+      await (what === 'youtube'
+        ? this.assertHired(customerId, ['social', 'team'], 'Mira (social media agent)')
+        : this.assertHired(customerId, ['google', 'team'], 'Kirti (Google Business agent)'));
+      const google = this.service(GoogleWorkspaceService, 'Google sign-in');
+      const services = [what === 'youtube' ? 'youtube' : 'business'];
+      return google.startAuth(customerId, { services }, NO_DASHBOARD, serverOrigin);
+    }
+    await this.assertHired(customerId, ['social', 'team'], 'Mira (social media agent)');
+    const social = this.service(SocialAutomationService, 'Social media');
+    return what === 'instagram'
+      ? social.instagramConnectUrl(customerId, serverOrigin, NO_DASHBOARD)
+      : social.linkedinConnectUrl(customerId, serverOrigin, NO_DASHBOARD);
+  }
+
+  /** The customer's Google connections and social accounts (no tokens), to see what is connected. */
+  async connections(partner: WorkforcePartner, customerId: string) {
+    await this.ownCustomer(partner, customerId);
+    const google = (await this.integrations().findAll(customerId))
+      .filter(i => i.businessId === customerId && i.type.startsWith('google_'))
+      .map(i => ({
+        id: i.id,
+        type: i.type,
+        name: i.name,
+        status: i.status,
+        error: i.lastError,
+        createdAt: i.createdAt,
+      }));
+    const social = (await this.service(SocialAutomationService, 'Social media').listAccounts(customerId)).map(a => ({
+      id: a.id,
+      platform: a.platform,
+      name: a.accountName,
+      status: a.status,
+      tokenExpiresAt: a.tokenExpiresAt,
+      createdAt: a.createdAt,
+    }));
+    return { google, social };
   }
 
   /** Customers of a partner, optionally the one with this externalId (exact). */

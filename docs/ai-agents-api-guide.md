@@ -66,23 +66,31 @@ Other routes every key has: `GET /sessions`, `GET /platforms/connected`, `GET /w
 Events include `message.received`, `message.sent`, `message.ack`, `session.qr`, `session.status`,
 `session.disconnected`, `call.received`, `social.message.received`, `social.comment.received`.
 
-**Needs the platform owner:** making a workflow live (`publish`), and changing the AI settings page
-(`PUT /ai/config`). Workflows can be created and tested with this key.
+Workflows: create `POST /workflows`, test `POST /workflows/:id/test`, make live `POST /workflows/:id/publish`,
+stop `POST /workflows/:id/disable`, remove `DELETE /workflows/:id`.
+
+**Needs the platform owner:** changing the AI settings page (`PUT /ai/config`); a partner can switch the
+assistant on with `PUT /ai-workforce/partner/customers/<id>/whatsapp-assistant`.
 
 ## 📣 Mira — Social Media Agent (`agentId: social`)
 
 | Step | Request |
 |---|---|
-| Connect Instagram / Facebook / Telegram | `POST /platforms/connect/social` `{ platform:"instagram"|"facebook"|"telegram", accountId, accessToken, accountName?, pageId?, aiAutoReply? }` |
+| Connect Instagram / LinkedIn (sign-in) | `GET /social-automation/instagram/connect` or `GET /social-automation/linkedin/connect` → open the returned `url` as the customer; it ends on a "connected, close this window" page |
+| Connect YouTube | `GET /social-automation/youtube/connect` → open the `url` as the customer, then `POST /social-automation/accounts` `{ platform:"youtube" }` (uses the newest YouTube connection) |
+| Connect Instagram / Facebook / Telegram with a token | `POST /platforms/connect/social` `{ platform:"instagram"|"facebook"|"telegram", accountId, accessToken, accountName?, pageId?, aiAutoReply? }` |
+| Accounts | `GET /social-automation/accounts` · edit `PUT /social-automation/accounts/:id` · remove `DELETE /social-automation/accounts/:id` |
 | AI caption / image / video | `POST /social-automation/ai/caption` `{ platform, topic, language? }` · `/ai/image` `{ prompt }` · `/ai/video` `{ prompt }` then poll `GET /social-automation/ai/video/:id` |
 | Post now or schedule | `POST /social-automation/posts` `{ platform, caption, accountId?, mediaUrl? (public https), scheduledAt?, publishNow? }` · `GET /social-automation/posts` |
 | DMs and comments | `GET /social-automation/inbox` · reply `POST /social-automation/inbox/:accountId/:threadId` `{ text }` |
-| Comment auto-reply on/off | `PATCH /social-automation/rules/:id/toggle` `{ enabled }` · logs `GET /social-automation/logs` |
+| Comment auto-reply rules | `POST /social-automation/rules` · `PUT /social-automation/rules/:id` · `DELETE /social-automation/rules/:id` · on/off `PATCH /social-automation/rules/:id/toggle` `{ enabled }` · logs `GET /social-automation/logs` |
+| Delete a post | `DELETE /social-automation/posts/:id` |
+| DM broadcast | `GET /social-automation/inbox/broadcast-audience` → `POST /social-automation/inbox/broadcast` |
+| YouTube Studio | `GET`/`PUT /social-automation/youtube/:accountId/settings` · `POST /social-automation/youtube/:accountId/bulk-replace` (dry run unless `dryRun:false`) |
 | WhatsApp Status / chat posts | `POST /library/items` `{ title, text?, media? }` → `POST /library/items/:id/post` `{ sessionId, postToStatus?, chatIds? }` · schedule `POST /library/automations` · AI write `POST /library/write` `{ topic }` |
 | QR code & click-to-chat links | `POST /growth/links` `{ name, phone, prefillText? }` → `GET /growth/links/:id/qr.svg` · settings `PUT /growth/settings` |
 
-**Needs the platform owner:** creating comment-reply rules, LinkedIn/Instagram OAuth connect, Meta Ads,
-YouTube Studio.
+**Needs the platform owner:** Meta Ads.
 
 ## 🎯 Arjun — Sales Agent (`agentId: sales`)
 
@@ -98,8 +106,9 @@ YouTube Studio.
 | Auto follow-up | `POST /followup/rules` `{ name, trigger:"no_reply", message, delayMinutes? }` |
 
 **Needs the platform owner (once per customer):** the sales-agent settings — persona, product, and which
-WhatsApp number to send from. Until then `run` drafts and sends nothing. Pausing/cancelling a running
-campaign is also owner-only.
+WhatsApp number to send from. Until then `run` drafts and sends nothing. A campaign can be scheduled,
+paused, cancelled and deleted with this key: `POST /campaigns/:id/schedule` `{ scheduledAt }` ·
+`/pause` · `/cancel` · `DELETE /campaigns/:id`.
 
 ## 📞 Vani — Calling Agent (`agentId: calling`)
 
@@ -135,15 +144,16 @@ most deletes.
 
 | Step | Request |
 |---|---|
-| Connect Google | `POST /platforms/connect/google` `{ services:["business"] }` → open the returned consent URL as the customer |
+| Connect Google | `POST /platforms/connect/google` `{ services:["business"] }` → open the returned `url` as the customer; it ends on a "connected, close this window" page |
+| Pick locations and switch on | `GET /google-business/accounts` → `GET /google-business/locations?account=<name>` → `PUT /google-business/config` with the chosen locations and `enabled:true` |
 | Status | `GET /google-business/config` · `GET /google-business/overview` |
 | Fetch reviews (+ AI drafts) | `POST /google-business/sync` → `GET /google-business/reviews?status=&stars=` |
 | Reply | `POST /google-business/reviews/:id/draft` · edit `PUT /google-business/reviews/:id/draft` `{ text }` · `POST /google-business/reviews/:id/publish` · `POST /google-business/reviews/publish-all` |
 | Ask for reviews on WhatsApp | `POST /google-business/review-requests` `{ sessionId?, contacts:[{ name?, phone }] }` |
-| AI post draft | `POST /google-business/posts/write` `{ topic }` |
+| AI post draft and publish | `POST /google-business/posts/write` `{ topic }` → `POST /google-business/posts` |
 
-**Needs the platform owner (once per customer):** pick the Google locations and switch the agent on. Until
-then `sync` answers "Pick at least one location in Settings". Publishing a profile post is owner-only.
+Until locations are picked, `sync` answers "Pick at least one location in Settings". Google only lets people
+sign in while the platform's Google app is **published** (or they are added as test users in Google Cloud).
 
 ## 🚀 Full AI Team (`agentId: team`)
 

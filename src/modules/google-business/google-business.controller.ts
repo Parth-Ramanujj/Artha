@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, RequireUnscopedKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
@@ -42,6 +42,7 @@ export class GoogleBusinessController {
 
   @Put('config')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update automation settings' })
   async updateConfig(@CurrentApiKey() apiKey: ApiKey, @Body() body: Record<string, unknown>) {
     return this.gbp.updateConfig(await this.businessId(apiKey), body ?? {});
@@ -49,6 +50,7 @@ export class GoogleBusinessController {
 
   @Get('accounts')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Business Profile accounts of the chosen Google connection' })
   async accounts(@CurrentApiKey() apiKey: ApiKey, @Query('integrationId') integrationId?: string) {
     return this.gbp.accounts(await this.businessId(apiKey), integrationId);
@@ -56,6 +58,7 @@ export class GoogleBusinessController {
 
   @Get('locations')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Locations of a Business Profile account' })
   async locations(
     @CurrentApiKey() apiKey: ApiKey,
@@ -170,6 +173,7 @@ export class GoogleBusinessController {
 
   @Post('posts')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Publish a post on one or more locations' })
   async createPost(
     @CurrentApiKey() apiKey: ApiKey,
