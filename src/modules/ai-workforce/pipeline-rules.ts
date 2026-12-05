@@ -32,7 +32,14 @@ export interface PipelineSettings {
   /** Bookkeeping written by the engine, never by a caller. */
   lastDiscoveryDay: string;
   lastRunAt: string;
+  /** Steps that failed on their last try, shown to the owner until they work again. */
+  problems: Problems;
 }
+
+/** Autopilot steps that report a failure to the owner; `engine` is the whole pass. */
+export const PIPELINE_STEPS = ['search', 'closing', 'calling', 'email', 'followUps', 'crm', 'engine'] as const;
+export type PipelineStep = (typeof PIPELINE_STEPS)[number];
+export type Problems = Partial<Record<PipelineStep, { text: string; since: string }>>;
 
 /** Agents switched in the autopilot itself; WhatsApp and email are switched on their own channel. */
 export const PAUSABLE = ['sales', 'calling', 'crm'] as const;
@@ -51,6 +58,7 @@ export const DEFAULT_PIPELINE: PipelineSettings = {
   paused: [],
   lastDiscoveryDay: '',
   lastRunAt: '',
+  problems: {},
 };
 
 const int = (v: unknown, min: number, max: number, fallback: number) => {
@@ -65,6 +73,30 @@ const pausedOf = (v: unknown, fallback: PausableAgent[]) =>
   Array.isArray(v) ? PAUSABLE.filter(a => v.includes(a)) : fallback;
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const problemsOf = (v: unknown): Problems => {
+  const out: Problems = {};
+  for (const step of PIPELINE_STEPS) {
+    const p = obj(obj(v)[step]);
+    if (typeof p.text === 'string' && p.text) {
+      out[step] = { text: p.text.slice(0, 200), since: typeof p.since === 'string' ? p.since.slice(0, 30) : '' };
+    }
+  }
+  return out;
+};
+
+/**
+ * Problems after a pass: a step that failed is listed (since its first failure in a row), a step that
+ * worked is cleared, and a step that did not run this pass keeps what it had.
+ */
+export function nextProblems(saved: Problems, outcome: Partial<Record<PipelineStep, string | null>>, now: Date) {
+  const out: Problems = { ...saved };
+  for (const step of PIPELINE_STEPS) {
+    const text = outcome[step];
+    if (text === null) delete out[step];
+    else if (text) out[step] = { text, since: saved[step]?.since || now.toISOString() };
+  }
+  return out;
+}
 
 /** Stored or submitted settings → valid settings. Anything missing or out of range keeps `current`. */
 export function cleanPipeline(input: unknown, current?: unknown): PipelineSettings {
@@ -86,6 +118,7 @@ export function cleanPipeline(input: unknown, current?: unknown): PipelineSettin
     paused: pausedOf(saved.paused, []),
     lastDiscoveryDay: typeof saved.lastDiscoveryDay === 'string' ? saved.lastDiscoveryDay.slice(0, 10) : '',
     lastRunAt: typeof saved.lastRunAt === 'string' ? saved.lastRunAt.slice(0, 30) : '',
+    problems: problemsOf(saved.problems),
   };
   const raw = obj(input);
   const days = obj(raw.followUpDays);
@@ -105,6 +138,7 @@ export function cleanPipeline(input: unknown, current?: unknown): PipelineSettin
     paused: pausedOf(raw.paused, cur.paused),
     lastDiscoveryDay: cur.lastDiscoveryDay,
     lastRunAt: cur.lastRunAt,
+    problems: cur.problems,
   };
 }
 

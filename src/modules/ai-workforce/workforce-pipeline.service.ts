@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -46,9 +47,11 @@ import {
   LeadStage,
   LeadTiming,
   localDayStart,
+  nextProblems,
   PAUSABLE,
   PausableAgent,
   PipelineSettings,
+  PipelineStep,
   stageOf,
   Temperature,
   temperatureOf,
@@ -56,6 +59,12 @@ import {
 
 const TICK_MS = 60_000;
 const RUN_EVERY_MS = 15 * 60_000;
+/** A pass still going after this holds back only its own business; the others take their turn. */
+const RUN_TIMEOUT_MS = 10 * 60_000;
+/** Leads that may fail in one step and pass before the step itself counts as broken. */
+const LEAD_FAILURES = 3;
+/** Autopilot not run for this long while switched on: the owner is told. */
+const STALE_MS = 60 * 60_000;
 // Every connected map source in turn (one without a key is skipped) plus similar words: OpenStreetMap
 // alone knows few offices such as insurance agents. Only businesses with a phone: those are the leads it can reach.
 const SEARCH_WIDELY = { source: 'all', expand: true, phoneOnly: true } as const;
@@ -106,6 +115,28 @@ const later = (a: Date | null, b: Date | null) => (!a || (b && b > a) ? b : a);
 const sooner = (a: Date | null, b: Date | null) => (!a || (b && b < a) ? b : a);
 const oneLine = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** What the owner reads: our own refusal as written; a provider's raw error (may hold internals) in plain words. */
+const problemText = (err: unknown) =>
+  err instanceof HttpException && err.getStatus() < 500
+    ? oneLine(err.message, 200)
+    : 'A service it needs did not answer';
+const STEP_LABEL: Record<PipelineStep, string> = {
+  search: "Arjun's search",
+  closing: 'Closing refused leads',
+  calling: 'Calls',
+  email: 'Email hand-off',
+  followUps: 'Follow-ups',
+  crm: 'CRM deals',
+  engine: 'Autopilot',
+};
+
+/** Error handling inside one step of a pass. */
+interface StepGuard {
+  /** One lead failed: skip it. True once enough leads failed that the step should stop this pass. */
+  skip(err: unknown): boolean;
+  /** The step cannot go on this pass (provider down, not set up). */
+  stop(err: unknown): void;
+}
 
 function describeActivity(type: string, d: Record<string, unknown>): string {
   const n = (key: string) => Number(d[key]) || 0;
@@ -162,6 +193,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkforcePipelineService.name);
   private timer?: NodeJS.Timeout;
   private ticking = false;
+  /** Businesses whose pass has not finished yet, so a slow one never runs twice at once. */
+  private readonly running = new Set<string>();
 
   constructor(
     @InjectRepository(WorkforceHire, 'data') private readonly hires: Repository<WorkforceHire>,
@@ -226,12 +259,31 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         const settings = cleanPipeline(null, config.pipeline);
         const lastRun = Date.parse(settings.lastRunAt);
         if (!settings.enabled || (Number.isFinite(lastRun) && now.getTime() - lastRun < RUN_EVERY_MS)) continue;
-        await this.run(sales, config, settings, now).catch(err =>
-          this.logger.error(`Lead autopilot failed for ${config.businessId}: ${message(err)}`),
-        );
+        if (this.running.has(config.id)) continue;
+        this.running.add(config.id);
+        const pass = this.run(sales, config, settings, now)
+          .catch(err => this.logger.error(`Lead autopilot failed for ${config.businessId}: ${message(err)}`))
+          .finally(() => this.running.delete(config.id));
+        if (!(await this.finishes(pass, RUN_TIMEOUT_MS))) {
+          this.logger.error(`Lead autopilot for ${config.businessId} still running after 10 minutes; moving on`);
+        }
       }
     } finally {
       this.ticking = false;
+    }
+  }
+
+  /** True when `pass` settles within `ms`. */
+  private async finishes(pass: Promise<unknown>, ms: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>(resolve => {
+      timer = setTimeout(() => resolve(false), ms);
+      timer.unref();
+    });
+    try {
+      return await Promise.race([pass.then(() => true), late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -240,23 +292,43 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const businessId = config.businessId;
     const done = { search: '', stopped: 0, calls: 0, emails: 0, followUps: 0, deals: 0 };
     let searchedDay = '';
+    // What each step reports this pass: a problem for the owner, or null once it worked.
+    const outcome: Partial<Record<PipelineStep, string | null>> = {};
+    const fail = (step: PipelineStep, err: unknown) => {
+      this.logger.warn(`Lead autopilot ${step} failed for ${businessId}: ${message(err)}`);
+      outcome[step] ??= problemText(err);
+    };
     try {
       const hired = await this.hired(businessId);
       if (!hired.has('sales')) return done;
       const quiet = inQuietHours(config.schedule, now);
       const on = (agent: PausableAgent) => !settings.paused.includes(agent);
-      // Each agent's turn stands alone: one failing (calls down, model down) never stops the others.
-      const turn = async (name: string, work: () => Promise<number>) => {
+      // Each step stands alone: one failing (calls down, model down, a bad lead) never stops the others.
+      const turn = async (step: PipelineStep, work: (guard: StepGuard) => Promise<number>) => {
+        let failures = 0;
+        const guard: StepGuard = {
+          skip: err => {
+            this.logger.warn(`Lead autopilot ${step} skipped a lead for ${businessId}: ${message(err)}`);
+            if (++failures < LEAD_FAILURES) return false;
+            fail(step, err);
+            return true;
+          },
+          stop: err => fail(step, err),
+        };
         try {
-          return await work();
+          const count = await work(guard);
+          outcome[step] ??= null;
+          return count;
         } catch (err) {
-          this.logger.warn(`${name} skipped this pass for ${businessId}: ${message(err)}`);
+          fail(step, err);
           return 0;
         }
       };
 
       const search = quiet || !on('sales') ? null : discoveryFor(settings, now, config.schedule.timezone);
-      if (search) {
+      if (!on('sales')) outcome.search = null;
+      // An earlier or hand-started search still going: today's turn waits for the next pass.
+      if (search && !sales.discoverStatus(businessId)?.running) {
         try {
           await sales.discover(businessId, {
             ...SEARCH_WIDELY,
@@ -266,26 +338,30 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
           });
           searchedDay = search.day;
           done.search = [search.query, search.location].filter(Boolean).join(' in ');
+          outcome.search = null;
         } catch (err) {
-          // Usually an earlier search still running: today's turn is tried again on the next pass.
-          this.logger.warn(`Daily search not started for ${businessId}: ${message(err)}`);
+          fail('search', err); // tried again on the next pass
         }
       }
 
       const { rows, calls } = await this.snapshot(businessId);
 
       // A no on a call is a no everywhere.
-      done.stopped = await turn('Closing refused leads', async () => {
+      done.stopped = await turn('closing', async guard => {
         let stopped = 0;
         for (const row of rows) {
           const refused = CALL_REFUSALS.has(row.signals.callOutcome ?? '');
           if (!refused || row.prospect.status === 'lost' || row.prospect.status === 'opted_out') continue;
-          await this.close(
-            row.prospect,
-            row.signals.callOutcome === 'do_not_call' ? 'opted_out' : 'lost',
-            'no on a call',
-          );
-          stopped++;
+          try {
+            await this.close(
+              row.prospect,
+              row.signals.callOutcome === 'do_not_call' ? 'opted_out' : 'lost',
+              'no on a call',
+            );
+            stopped++;
+          } catch (err) {
+            if (guard.skip(err)) break;
+          }
         }
         return stopped;
       });
@@ -293,17 +369,25 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       const active = rows.filter(r => r.stage !== 'stopped');
       if (!quiet) {
         const calling = hired.has('calling') && on('calling') ? this.optional(AiCallingService) : null;
-        if (calling) done.calls = await turn('Calls', () => this.ring(calling, config, settings, active, calls, now));
-        done.emails = await turn('Email hand-off', () => this.moveToEmail(sales, config, settings, active, now));
-        done.followUps = await turn('Follow-ups', () => this.followUp(config, settings, active, now));
+        if (calling) {
+          done.calls = await turn('calling', guard => this.ring(calling, config, settings, active, calls, now, guard));
+        } else outcome.calling = null;
+        done.emails = await turn('email', guard => this.moveToEmail(sales, config, settings, active, now, guard));
+        done.followUps = await turn('followUps', guard => this.followUp(config, settings, active, now, guard));
       }
-      if (hired.has('crm') && on('crm')) done.deals = await turn('Deals', () => this.syncDeals(config, rows));
+      if (hired.has('crm') && on('crm')) done.deals = await turn('crm', guard => this.syncDeals(config, rows, guard));
+      else outcome.crm = null;
+      outcome.engine = null;
+      return done;
+    } catch (err) {
+      fail('engine', err);
       return done;
     } finally {
       // Settings are re-read so an edit made during this pass is not overwritten.
       const fresh = await this.repo(SalesAgentConfig).findOne({ where: { id: config.id } });
       const saved = cleanPipeline(null, fresh?.pipeline);
       saved.lastRunAt = now.toISOString();
+      saved.problems = nextProblems(saved.problems, outcome, now);
       if (searchedDay) saved.lastDiscoveryDay = searchedDay;
       await this.repo(SalesAgentConfig).update(config.id, { pipeline: { ...saved } });
       if (done.search || done.stopped + done.calls + done.emails + done.followUps + done.deals > 0) {
@@ -321,6 +405,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     rows: LeadRow[],
     calls: AiCall[],
     now: Date,
+    guard: StepGuard,
   ): Promise<number> {
     const dayStart = localDayStart(now, config.schedule.timezone);
     const today = calls.filter(c => c.createdAt >= dayStart).length;
@@ -343,7 +428,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       } catch (err) {
         if (err instanceof BadRequestException) continue; // this one number cannot be queued
         // Anything else (no voice agent, calling not set up) fails for every lead: stop until the next pass.
-        this.logger.warn(`Calls not queued for ${config.businessId}: ${message(err)}`);
+        guard.stop(err);
         break;
       }
     }
@@ -356,6 +441,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     settings: PipelineSettings,
     rows: LeadRow[],
     now: Date,
+    guard: StepGuard,
   ): Promise<number> {
     const writer = this.optional(SalesWriterService);
     const ready =
@@ -368,7 +454,11 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       const at = emailAt(row.timing, settings);
       if (!at || at > now) continue;
       tried++;
-      if (await writer.write(config, row.prospect, 'email')) moved++;
+      try {
+        if (await writer.write(config, row.prospect, 'email')) moved++;
+      } catch (err) {
+        if (guard.skip(err)) break;
+      }
     }
     return moved;
   }
@@ -378,6 +468,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     settings: PipelineSettings,
     rows: LeadRow[],
     now: Date,
+    guard: StepGuard,
   ): Promise<number> {
     const ai = this.optional(AiService);
     const writer = this.optional(SalesWriterService);
@@ -417,7 +508,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         );
         body = content.trim();
       } catch (err) {
-        this.logger.warn(`Follow-up drafting failed: ${message(err)}`);
+        guard.stop(err);
         break; // the model is down: nothing else will draft either
       }
       const subject = conv.channel === 'email' ? 'Re: our conversation' : '';
@@ -425,60 +516,74 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       const outbox = this.repo(SalesOutboxItem);
-      await outbox.save(
-        outbox.create({
-          businessId: config.businessId,
-          prospectId: row.prospect.id,
-          channel: conv.channel,
-          kind: 'reply',
-          step: 0,
-          subject,
-          body,
-          status: config.requireApproval ? 'pending_review' : 'approved',
-          approvedBy: config.requireApproval ? '' : 'autopilot',
-          sendAt: new Date(),
-        }),
-      );
+      try {
+        await outbox.save(
+          outbox.create({
+            businessId: config.businessId,
+            prospectId: row.prospect.id,
+            channel: conv.channel,
+            kind: 'reply',
+            step: 0,
+            subject,
+            body,
+            status: config.requireApproval ? 'pending_review' : 'approved',
+            approvedBy: config.requireApproval ? '' : 'autopilot',
+            sendAt: new Date(),
+          }),
+        );
+      } catch (err) {
+        if (guard.skip(err)) break;
+        continue;
+      }
       written++;
     }
     return written;
   }
 
   /** CRM: a hot lead becomes a deal; a lead that said no closes its deal as lost. */
-  private async syncDeals(config: SalesAgentConfig, rows: LeadRow[]): Promise<number> {
+  private async syncDeals(config: SalesAgentConfig, rows: LeadRow[], guard: StepGuard): Promise<number> {
     const deals = this.optional(DealService);
     if (!deals) return 0;
     let opened = 0;
     for (const row of rows) {
-      const p = row.prospect;
-      if (row.stage === 'stopped') {
-        if (p.dealId) await this.loseDeal(deals, config.businessId, p.dealId);
-        continue;
+      try {
+        opened += await this.syncDeal(deals, config, row, opened < DEALS_PER_RUN);
+      } catch (err) {
+        if (guard.skip(err)) break;
       }
-      // shortcut: a deal needs a phone, so an email-only hot lead stays on the board without one.
-      if (row.temperature !== 'hot' || p.dealId || !p.phone || opened >= DEALS_PER_RUN) continue;
-      const who = oneLine(p.companyName || p.name, 120) || p.phone;
-      const reply = [...(row.conv?.thread ?? [])].reverse().find(e => e.from === 'prospect');
-      const deal = await deals.create(config.businessId, {
-        title: `${who} - ${oneLine(config.product.name, 80) || 'new lead'}`.slice(0, 200),
-        contactName: oneLine(p.name || p.companyName, 120) || p.phone,
-        contactPhone: p.phone,
-        stage: DealStage.QUALIFIED,
-        priority: DealPriority.HIGH,
-        notes: [
-          'Found and qualified by the AI team.',
-          row.category && `Category: ${row.category}`,
-          reply && `Their last message: "${oneLine(reply.text, 300)}"`,
-          row.call?.summary && `Call summary: ${oneLine(row.call.summary, 300)}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        tags: ['ai-pipeline'],
-      });
-      await this.repo(SalesProspect).update(p.id, { dealId: deal.id });
-      opened++;
     }
     return opened;
+  }
+
+  /** One lead's deal: closed when it said no, opened when it is hot. 1 when a deal was opened. */
+  private async syncDeal(deals: DealService, config: SalesAgentConfig, row: LeadRow, mayOpen: boolean) {
+    const p = row.prospect;
+    if (row.stage === 'stopped') {
+      if (p.dealId) await this.loseDeal(deals, config.businessId, p.dealId);
+      return 0;
+    }
+    // shortcut: a deal needs a phone, so an email-only hot lead stays on the board without one.
+    if (row.temperature !== 'hot' || p.dealId || !p.phone || !mayOpen) return 0;
+    const who = oneLine(p.companyName || p.name, 120) || p.phone;
+    const reply = [...(row.conv?.thread ?? [])].reverse().find(e => e.from === 'prospect');
+    const deal = await deals.create(config.businessId, {
+      title: `${who} - ${oneLine(config.product.name, 80) || 'new lead'}`.slice(0, 200),
+      contactName: oneLine(p.name || p.companyName, 120) || p.phone,
+      contactPhone: p.phone,
+      stage: DealStage.QUALIFIED,
+      priority: DealPriority.HIGH,
+      notes: [
+        'Found and qualified by the AI team.',
+        row.category && `Category: ${row.category}`,
+        reply && `Their last message: "${oneLine(reply.text, 300)}"`,
+        row.call?.summary && `Call summary: ${oneLine(row.call.summary, 300)}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      tags: ['ai-pipeline'],
+    });
+    await this.repo(SalesProspect).update(p.id, { dealId: deal.id });
+    return 1;
   }
 
   private async loseDeal(deals: DealService, businessId: string, dealId: string) {
@@ -690,6 +795,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const solo = !hired.has('sales');
     const whatsappReady = liveNumbers > 0;
     const state = (on: boolean, blocked = false) => (blocked ? 'blocked' : on ? 'working' : 'idle');
+    // Problems from the last pass count only while the autopilot is on.
+    const problems = settings.enabled ? settings.problems : {};
     const paused = (agent: PausableAgent) => settings.paused.includes(agent);
     const whatsappOn = solo ? !!assistant?.enabled : !!config.whatsapp.enabled;
 
@@ -698,7 +805,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         id: 'sales',
         hired: hired.has('sales'),
         on: !paused('sales'),
-        state: paused('sales') ? 'off' : state(config.enabled && settings.enabled),
+        state: paused('sales') ? 'off' : state(config.enabled && settings.enabled, !!problems.search),
         today: rows.filter(r => isToday(r.prospect.createdAt)).length,
         total: rows.length,
         note: paused('sales')
@@ -740,7 +847,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         state:
           config.email.integrationId && !config.email.enabled
             ? 'off'
-            : state(config.enabled && !config.sendingPaused && !!channel('email')?.ready),
+            : state(config.enabled && !config.sendingPaused && !!channel('email')?.ready, !!problems.email),
         today: sentToday('email'),
         total: rows.reduce((n, r) => n + r.sent.email, 0),
         note: !config.email.integrationId
@@ -755,7 +862,9 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         id: 'calling',
         hired: hired.has('calling'),
         on: !paused('calling'),
-        state: paused('calling') ? 'off' : state(settings.enabled && settings.callAfterHours > 0, !!waiting),
+        state: paused('calling')
+          ? 'off'
+          : state(settings.enabled && settings.callAfterHours > 0, !!waiting || !!problems.calling),
         today: callsToday,
         total: rows.filter(r => r.call).length,
         note: paused('calling')
@@ -779,7 +888,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         id: 'crm',
         hired: hired.has('crm'),
         on: !paused('crm'),
-        state: paused('crm') ? 'off' : state(settings.enabled),
+        state: paused('crm') ? 'off' : state(settings.enabled, !!problems.crm),
         today: heat('hot'),
         total: rows.filter(r => r.prospect.dealId).length,
         note: paused('crm')
@@ -797,6 +906,19 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     if (config.sendingPaused) alerts.push({ level: 'warn', text: 'Sending is paused.' });
     if (settings.enabled && !settings.queries.length) {
       alerts.push({ level: 'warn', text: 'Autopilot is on but has nothing to look for.' });
+    }
+    const lastRun = Date.parse(settings.lastRunAt);
+    if (config.enabled && settings.enabled && Number.isFinite(lastRun) && now.getTime() - lastRun > STALE_MS) {
+      alerts.push({
+        level: 'error',
+        text: `Autopilot has not run for ${Math.floor((now.getTime() - lastRun) / 3_600_000)} h. It starts again by itself; if this stays, contact support.`,
+      });
+    }
+    for (const [step, problem] of Object.entries(problems) as Array<[PipelineStep, { text: string }]>) {
+      alerts.push({
+        level: step === 'engine' ? 'error' : 'warn',
+        text: `${STEP_LABEL[step]}: ${problem.text}. It tries again by itself every 15 minutes.`,
+      });
     }
     if (waiting) alerts.push({ level: 'warn', text: `${onHold}.` });
     if (view.outbox.pending_review) {

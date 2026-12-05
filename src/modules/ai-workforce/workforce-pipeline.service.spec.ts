@@ -397,6 +397,97 @@ describe('WorkforcePipelineService', () => {
     });
   });
 
+  describe('when something fails', () => {
+    const saved = async () => cleanPipeline(null, (await sales.getConfig()).pipeline);
+    const enable = (id: string) => ds.getRepository(SalesAgentConfig).update(id, { pipeline: { ...settings() } });
+    const silentLead = async () => {
+      const p = await prospect();
+      await sent(p, ago(30 * HOUR));
+      return p;
+    };
+
+    it('shows the owner a failed step in plain words, and clears it once it works', async () => {
+      await silentLead();
+      await enable(config.id);
+      calling.queueCall.mockRejectedValueOnce(new Error('Twilio 20003: auth token abc123 rejected'));
+
+      await run();
+      const failed = await saved();
+      expect(failed.problems.calling?.text).toBe('A service it needs did not answer');
+      const view = await service.overview(business, now);
+      expect(view.agents.find(a => a.id === 'calling')?.state).toBe('blocked');
+      const alert = view.alerts.find(a => a.text.startsWith('Calls:'));
+      expect(alert?.text).toContain('tries again by itself');
+      expect(JSON.stringify(view.alerts)).not.toContain('abc123');
+
+      expect((await run()).calls).toBe(1);
+      expect((await saved()).problems.calling).toBeUndefined();
+    });
+
+    it('skips one bad lead and keeps working the others', async () => {
+      for (let i = 0; i < 2; i++) {
+        const p = await prospect({ status: 'replied' });
+        await conversation(p, [said('prospect', ago(HOUR), 'what is the price?')]);
+      }
+      deals.create.mockRejectedValueOnce(new Error('duplicate deal'));
+
+      expect((await run()).deals).toBe(1);
+      expect((await saved()).problems.crm).toBeUndefined();
+    });
+
+    it('records a pass that broke as a whole and still books the run', async () => {
+      jest.spyOn(service as never, 'snapshot').mockRejectedValueOnce(new Error('database gone') as never);
+      await run();
+      const after = await saved();
+      expect(after.problems.engine?.text).toBe('A service it needs did not answer');
+      expect(after.lastRunAt).toBe(now.toISOString());
+      await run();
+      expect((await saved()).problems.engine).toBeUndefined();
+    });
+
+    it('waits for a search that is still going instead of failing', async () => {
+      sales.discoverStatus.mockReturnValueOnce({ running: true });
+      await run();
+      expect(sales.discover).not.toHaveBeenCalled();
+      expect((await saved()).problems.search).toBeUndefined();
+    });
+
+    it('tells the owner when the autopilot stopped running', async () => {
+      await ds
+        .getRepository(SalesAgentConfig)
+        .update(config.id, { pipeline: { ...settings(), lastRunAt: ago(3 * HOUR).toISOString() } });
+      const view = await service.overview(business, now);
+      expect(view.alerts.some(a => a.level === 'error' && a.text.startsWith('Autopilot has not run for 3 h'))).toBe(
+        true,
+      );
+    });
+
+    it('a pass that hangs holds back only its own business', async () => {
+      const other = await ds.getRepository(SalesAgentConfig).save({
+        ...defaultConfig(randomUUID()),
+        enabled: true,
+      } as SalesAgentConfig);
+      await enable(config.id);
+      await enable(other.id);
+      const runs: string[] = [];
+      jest.spyOn(service, 'run').mockImplementation((_s, c) => {
+        runs.push(c.businessId);
+        return c.id === config.id ? new Promise(() => undefined) : Promise.resolve({} as never);
+      });
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      try {
+        const first = service.tick(now);
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        await first;
+        await service.tick(now);
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(runs.filter(b => b === business)).toHaveLength(1);
+      expect(runs.filter(b => b === other.businessId)).toHaveLength(2);
+    });
+  });
+
   describe('CRM', () => {
     it('opens one deal for a hot lead and closes it when the lead says no', async () => {
       const p = await prospect({ status: 'replied' });
