@@ -45,6 +45,8 @@ import {
   LeadStage,
   LeadTiming,
   localDayStart,
+  PAUSABLE,
+  PausableAgent,
   PipelineSettings,
   stageOf,
   Temperature,
@@ -226,8 +228,18 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       const hired = await this.hired(businessId);
       if (!hired.has('sales')) return done;
       const quiet = inQuietHours(config.schedule, now);
+      const on = (agent: PausableAgent) => !settings.paused.includes(agent);
+      // Each agent's turn stands alone: one failing (calls down, model down) never stops the others.
+      const turn = async (name: string, work: () => Promise<number>) => {
+        try {
+          return await work();
+        } catch (err) {
+          this.logger.warn(`${name} skipped this pass for ${businessId}: ${message(err)}`);
+          return 0;
+        }
+      };
 
-      const search = quiet ? null : discoveryFor(settings, now, config.schedule.timezone);
+      const search = quiet || !on('sales') ? null : discoveryFor(settings, now, config.schedule.timezone);
       if (search) {
         try {
           await sales.discover(businessId, {
@@ -246,25 +258,29 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       const { rows, calls } = await this.snapshot(businessId);
 
       // A no on a call is a no everywhere.
-      for (const row of rows) {
-        const refused = CALL_REFUSALS.has(row.signals.callOutcome ?? '');
-        if (!refused || row.prospect.status === 'lost' || row.prospect.status === 'opted_out') continue;
-        await this.close(
-          row.prospect,
-          row.signals.callOutcome === 'do_not_call' ? 'opted_out' : 'lost',
-          'no on a call',
-        );
-        done.stopped++;
-      }
+      done.stopped = await turn('Closing refused leads', async () => {
+        let stopped = 0;
+        for (const row of rows) {
+          const refused = CALL_REFUSALS.has(row.signals.callOutcome ?? '');
+          if (!refused || row.prospect.status === 'lost' || row.prospect.status === 'opted_out') continue;
+          await this.close(
+            row.prospect,
+            row.signals.callOutcome === 'do_not_call' ? 'opted_out' : 'lost',
+            'no on a call',
+          );
+          stopped++;
+        }
+        return stopped;
+      });
 
       const active = rows.filter(r => r.stage !== 'stopped');
       if (!quiet) {
-        const calling = hired.has('calling') ? this.optional(AiCallingService) : null;
-        if (calling) done.calls = await this.ring(calling, config, settings, active, calls, now);
-        done.emails = await this.moveToEmail(sales, config, settings, active, now);
-        done.followUps = await this.followUp(config, settings, active, now);
+        const calling = hired.has('calling') && on('calling') ? this.optional(AiCallingService) : null;
+        if (calling) done.calls = await turn('Calls', () => this.ring(calling, config, settings, active, calls, now));
+        done.emails = await turn('Email hand-off', () => this.moveToEmail(sales, config, settings, active, now));
+        done.followUps = await turn('Follow-ups', () => this.followUp(config, settings, active, now));
       }
-      if (hired.has('crm')) done.deals = await this.syncDeals(config, rows);
+      if (hired.has('crm') && on('crm')) done.deals = await turn('Deals', () => this.syncDeals(config, rows));
       return done;
     } finally {
       // Settings are re-read so an edit made during this pass is not overwritten.
@@ -354,7 +370,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     for (const row of rows) {
       if (tried >= WRITES_PER_RUN) break;
       const at = followUpAt(row.timing, row.temperature, settings);
-      if (!at || at > now || !row.conv) continue;
+      // A channel the owner switched off gets no follow-ups either.
+      if (!at || at > now || !row.conv || !config[row.conv.channel]?.enabled) continue;
       tried++;
       const conv = row.conv;
       const history = conv.thread
@@ -656,26 +673,35 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const solo = !hired.has('sales');
     const whatsappReady = liveNumbers > 0;
     const state = (on: boolean, blocked = false) => (blocked ? 'blocked' : on ? 'working' : 'idle');
+    const paused = (agent: PausableAgent) => settings.paused.includes(agent);
+    const whatsappOn = solo ? !!assistant?.enabled : !!config.whatsapp.enabled;
 
     const agents = [
       {
         id: 'sales',
         hired: hired.has('sales'),
-        state: state(config.enabled && settings.enabled),
+        on: !paused('sales'),
+        state: paused('sales') ? 'off' : state(config.enabled && settings.enabled),
         today: rows.filter(r => isToday(r.prospect.createdAt)).length,
         total: rows.length,
-        note: !settings.queries.length
-          ? 'Not told what to look for yet'
-          : todaySearch
-            ? `Next search: ${[todaySearch.query, todaySearch.location].filter(Boolean).join(' in ')}`
-            : "Today's search is done",
+        note: paused('sales')
+          ? 'Switched off: no new searches'
+          : !settings.queries.length
+            ? 'Not told what to look for yet'
+            : todaySearch
+              ? `Next search: ${[todaySearch.query, todaySearch.location].filter(Boolean).join(' in ')}`
+              : "Today's search is done",
       },
       {
         id: 'whatsapp',
         hired: hired.has('sales', 'whatsapp'),
-        state: solo
-          ? state(!!assistant?.enabled, !whatsappReady)
-          : state(config.enabled && !config.sendingPaused, !channel('whatsapp')?.ready),
+        on: whatsappOn,
+        // A missing number is a problem to fix, so it outranks a switch.
+        state: !(solo ? whatsappReady : config.whatsapp.sessionId)
+          ? 'blocked'
+          : !whatsappOn
+            ? 'off'
+            : state(solo || (config.enabled && !config.sendingPaused)),
         today: sentToday('whatsapp'),
         total: rows.reduce((n, r) => n + r.sent.whatsapp, 0),
         note: solo
@@ -684,33 +710,44 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
             : assistant?.enabled
               ? 'Answers your WhatsApp chats'
               : 'AI replies are switched off'
-          : channel('whatsapp')?.ready
-            ? `Up to ${channel('whatsapp')?.dailyCap ?? 0} messages a day`
-            : 'WhatsApp number not connected',
+          : !config.whatsapp.sessionId
+            ? 'WhatsApp number not connected'
+            : whatsappOn
+              ? `Up to ${channel('whatsapp')?.dailyCap ?? 0} messages a day`
+              : 'Switched off: sends nothing',
       },
       {
         id: 'email',
         hired: hired.has('sales'),
-        state: state(config.enabled && !config.sendingPaused && !!channel('email')?.ready),
+        on: !!config.email.enabled,
+        state:
+          config.email.integrationId && !config.email.enabled
+            ? 'off'
+            : state(config.enabled && !config.sendingPaused && !!channel('email')?.ready),
         today: sentToday('email'),
         total: rows.reduce((n, r) => n + r.sent.email, 0),
-        note: channel('email')?.ready
-          ? settings.emailAfterDays > 0
-            ? `Takes over after ${settings.emailAfterDays} quiet days on WhatsApp`
-            : 'Only for leads without a phone'
-          : 'Mailbox not connected',
+        note: !config.email.integrationId
+          ? 'Mailbox not connected'
+          : !config.email.enabled
+            ? 'Switched off: sends nothing'
+            : settings.emailAfterDays > 0
+              ? `Takes over after ${settings.emailAfterDays} quiet days on WhatsApp`
+              : 'Only for leads without a phone',
       },
       {
         id: 'calling',
         hired: hired.has('calling'),
-        state: state(settings.enabled && settings.callAfterHours > 0, !!waiting),
+        on: !paused('calling'),
+        state: paused('calling') ? 'off' : state(settings.enabled && settings.callAfterHours > 0, !!waiting),
         today: callsToday,
         total: rows.filter(r => r.call).length,
-        note: waiting
-          ? onHold
-          : settings.callAfterHours > 0
-            ? `Rings after ${settings.callAfterHours} h without a reply`
-            : 'Calls are switched off',
+        note: paused('calling')
+          ? 'Switched off: makes no calls'
+          : waiting
+            ? onHold
+            : settings.callAfterHours > 0
+              ? `Rings after ${settings.callAfterHours} h without a reply`
+              : 'Calls are switched off',
       },
       {
         id: 'social',
@@ -724,10 +761,13 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       {
         id: 'crm',
         hired: hired.has('crm'),
-        state: state(settings.enabled),
+        on: !paused('crm'),
+        state: paused('crm') ? 'off' : state(settings.enabled),
         today: heat('hot'),
         total: rows.filter(r => r.prospect.dealId).length,
-        note: `${rows.filter(r => r.prospect.dealId).length} deals opened from hot leads`,
+        note: paused('crm')
+          ? 'Switched off: opens no new deals'
+          : `${rows.filter(r => r.prospect.dealId).length} deals opened from hot leads`,
       },
     ];
 
@@ -790,6 +830,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         };
       });
 
+    const work = await this.workLog(businessId, rows, calls, sales.discoverStatus(businessId));
+
     return {
       settings,
       autopilot: config.enabled && settings.enabled,
@@ -822,6 +864,139 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       totalLeads: rows.length,
       activity: activity.map(a => ({ at: a.createdAt, type: a.type, text: describeActivity(a.type, a.details ?? {}) })),
       alerts,
+      work,
+      plan: {
+        queries: settings.queries,
+        locations: settings.locations,
+        leadsPerDay: Math.min(settings.leadsPerDay, hired.dailyLeads ?? settings.leadsPerDay),
+        nextSearch: todaySearch ? { query: todaySearch.query, location: todaySearch.location } : null,
+      },
+    };
+  }
+
+  /**
+   * What each agent did, step by step, in words a customer reads: Arjun's searches (the exact query, area,
+   * source and how many it found), every message Saarthi and email sent or wait to send, each call and its
+   * outcome, Meera's posts and the deals Smriti opened. Only text the customer's own leads wrote is shown.
+   */
+  private async workLog(
+    businessId: string,
+    rows: LeadRow[],
+    calls: AiCall[],
+    live: { running: boolean; progress: string; found: number; added: number; startedAt: string } | null,
+  ) {
+    const name = new Map(rows.map(r => [r.prospect.id, r.prospect.name || r.prospect.companyName || 'A lead']));
+    const callee = new Map(rows.filter(r => r.call).map(r => [r.call!.id, name.get(r.prospect.id)]));
+    const [searches, messages, posts] = await Promise.all([
+      this.repo(SalesActivity).find({
+        where: { businessId, type: 'discover' },
+        order: { createdAt: 'DESC' },
+        take: 10,
+      }),
+      this.repo(SalesOutboxItem).find({
+        where: { businessId },
+        select: {
+          id: true,
+          prospectId: true,
+          channel: true,
+          kind: true,
+          step: true,
+          status: true,
+          subject: true,
+          body: true,
+          sendAt: true,
+          sentAt: true,
+          createdAt: true,
+        },
+        order: { createdAt: 'DESC' },
+        take: 40,
+      }),
+      this.repo(SocialPost).find({
+        where: { businessId },
+        select: {
+          id: true,
+          platform: true,
+          caption: true,
+          status: true,
+          scheduledAt: true,
+          publishedAt: true,
+          createdAt: true,
+        },
+        order: { createdAt: 'DESC' },
+        take: 10,
+      }),
+    ]);
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    const num = (v: unknown) => Number(v) || 0;
+    const toMessage = (o: SalesOutboxItem) => ({
+      at: o.sentAt ?? o.sendAt ?? o.createdAt,
+      to: name.get(o.prospectId) ?? 'A lead',
+      kind: o.kind === 'reply' ? 'reply' : o.step > 1 ? 'follow-up' : 'first message',
+      status: o.status,
+      subject: oneLine(o.subject ?? '', 120),
+      text: oneLine(o.body ?? '', 220),
+    });
+    return {
+      sales: {
+        live: live?.running
+          ? { progress: live.progress, found: live.found, added: live.added, startedAt: live.startedAt }
+          : null,
+        searches: searches.map(a => {
+          const d = a.details ?? {};
+          const sources = Array.isArray(d.sources) ? (d.sources as Array<Record<string, unknown>>) : [];
+          return {
+            at: a.createdAt,
+            query: oneLine(str(d.query), 120),
+            understood: oneLine(str(d.business), 100),
+            place: oneLine(str(d.place), 120),
+            radiusKm: num(d.radiusKm),
+            sources: sources.map(r => ({
+              source: str(r.source),
+              found: num(r.found),
+              added: num(r.added),
+              failed: !!r.error,
+            })),
+            found: num(d.found),
+            added: num(d.added),
+            running: d.running === true,
+            failed: !!d.error,
+          };
+        }),
+      },
+      whatsapp: messages
+        .filter(o => o.channel === 'whatsapp')
+        .slice(0, 12)
+        .map(toMessage),
+      email: messages
+        .filter(o => o.channel === 'email')
+        .slice(0, 12)
+        .map(toMessage),
+      calling: calls.slice(0, 12).map(c => ({
+        at: c.createdAt,
+        to: callee.get(c.id) ?? 'A lead',
+        status: c.status,
+        outcome: c.outcome ?? null,
+        temperature: c.leadTemperature ?? null,
+        summary: oneLine(c.summary ?? '', 220),
+        waiting: c.status === AiCallStatus.QUEUED && !!c.error,
+      })),
+      social: posts.map(p => ({
+        at: p.publishedAt ?? p.scheduledAt ?? p.createdAt,
+        platform: p.platform,
+        status: p.status,
+        text: oneLine(p.caption ?? '', 200),
+      })),
+      crm: rows
+        .filter(r => r.prospect.dealId || r.temperature === 'hot')
+        .sort((a, b) => b.lastActivityAt.getTime() - a.lastActivityAt.getTime())
+        .slice(0, 12)
+        .map(r => ({
+          at: r.lastActivityAt,
+          name: name.get(r.prospect.id),
+          temperature: r.temperature,
+          deal: !!r.prospect.dealId,
+          stage: r.stage,
+        })),
     };
   }
 
@@ -838,6 +1013,47 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     }
     await this.repo(SalesAgentConfig).update(config.id, { pipeline: { ...next } });
     return next;
+  }
+
+  /** Switches one agent on or off; the rest of the team carries on as before. */
+  async setAgent(businessId: string, agent: string, on: boolean) {
+    const ai = this.optional(AiService);
+    // Saarthi without Arjun is the business's own WhatsApp auto-reply.
+    if (agent === 'whatsapp' && ai && !(await this.hired(businessId)).has('sales')) {
+      await ai.updateConfig(businessId, { enabled: on });
+      return { agent, on };
+    }
+    const config = await this.sales().getConfig(businessId);
+    if (agent === 'whatsapp' || agent === 'email') {
+      const linked = agent === 'whatsapp' ? config.whatsapp.sessionId : config.email.integrationId;
+      if (on && !linked) {
+        throw new BadRequestException(
+          agent === 'whatsapp' ? 'Connect a WhatsApp number first' : 'Connect a mailbox first',
+        );
+      }
+      await this.repo(SalesAgentConfig).update(config.id, { [agent]: { ...config[agent], enabled: on } });
+      return { agent, on };
+    }
+    const pausable = PAUSABLE.find(a => a === agent);
+    if (!pausable) throw new BadRequestException('This agent has no on/off switch');
+    const settings = cleanPipeline(null, config.pipeline);
+    const paused = settings.paused.filter(a => a !== pausable).concat(on ? [] : [pausable]);
+    await this.repo(SalesAgentConfig).update(config.id, { pipeline: { ...settings, paused } });
+    return { agent, on };
+  }
+
+  /** Arjun's search on demand, outside the daily autopilot turn. */
+  async searchNow(businessId: string, input: { query?: string; location?: string }) {
+    const hired = await this.hired(businessId);
+    if (!hired.has('sales')) throw new ForbiddenException('Hire the sales agent (or the full team) first');
+    const settings = cleanPipeline(null, (await this.sales().getConfig(businessId)).pipeline);
+    const query = input.query?.trim() || settings.queries[0];
+    if (!query) throw new BadRequestException('Say what kind of business to look for');
+    return this.sales().discover(businessId, {
+      query,
+      location: input.location?.trim() || settings.locations[0] || undefined,
+      limit: Math.min(settings.leadsPerDay, hired.dailyLeads ?? settings.leadsPerDay),
+    });
   }
 
   /** "No" from the owner's side: stops a lead on every channel, its queued call and its deal included. */
@@ -871,6 +1087,16 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
   async partnerUpdateSettings(partner: WorkforcePartner, customerId: string, input: unknown) {
     await this.own(partner, customerId);
     return this.updateSettings(customerId, input);
+  }
+
+  async partnerSetAgent(partner: WorkforcePartner, customerId: string, agent: string, on: boolean) {
+    await this.own(partner, customerId);
+    return this.setAgent(customerId, agent, on);
+  }
+
+  async partnerSearchNow(partner: WorkforcePartner, customerId: string, input: { query?: string; location?: string }) {
+    await this.own(partner, customerId);
+    return this.searchNow(customerId, input);
   }
 
   async partnerStopLead(partner: WorkforcePartner, customerId: string, prospectId: string) {

@@ -50,6 +50,7 @@ describe('WorkforcePipelineService', () => {
       }),
     ),
     discover: jest.fn(() => Promise.resolve({ running: true })),
+    discoverStatus: jest.fn((): unknown => null),
     availableChannels: jest.fn(() => ['whatsapp', 'email']),
   };
   const calling = {
@@ -69,6 +70,7 @@ describe('WorkforcePipelineService', () => {
   const ai = {
     complete: jest.fn(() => Promise.resolve({ content: 'Did the price sheet reach you?' })),
     getConfig: jest.fn(() => Promise.resolve({ enabled: false })),
+    updateConfig: jest.fn(() => Promise.resolve({ enabled: true })),
   };
   const dealRows = new Map<string, { id: string; stage: string }>();
   const deals = {
@@ -203,6 +205,7 @@ describe('WorkforcePipelineService', () => {
     config = await ds.getRepository(SalesAgentConfig).save({
       ...defaultConfig(business),
       enabled: true,
+      whatsapp: { ...defaultConfig(business).whatsapp!, enabled: true, sessionId: 'main' },
       email: { ...defaultConfig(business).email!, enabled: true, integrationId: randomUUID() },
       schedule: { heartbeatMinutes: 15, quietStart: '21:00', quietEnd: '09:00', timezone: 'UTC' },
     } as SalesAgentConfig);
@@ -298,6 +301,67 @@ describe('WorkforcePipelineService', () => {
     });
   });
 
+  describe('each agent on its own', () => {
+    const saved = async () => cleanPipeline(null, (await sales.getConfig()).pipeline);
+
+    it('keeps the other agents working when one of them fails', async () => {
+      const toEmail = await prospect();
+      await sent(toEmail, ago(3 * DAY));
+      await call(toEmail, { outcome: AiCallOutcome.NO_CONVERSATION });
+      const quiet = await prospect({ status: 'replied' });
+      await conversation(quiet, [said('prospect', ago(3 * DAY), 'send me the price'), said('agent', ago(2 * DAY))]);
+      writer.write.mockRejectedValueOnce(new Error('mail server down'));
+
+      const done = await run();
+      expect(done).toMatchObject({ emails: 0, followUps: 1, deals: 1 });
+      expect(sales.discover).toHaveBeenCalled();
+    });
+
+    it('skips a switched-off agent and runs the rest', async () => {
+      const silent = await prospect();
+      await sent(silent, ago(30 * HOUR));
+      await service.setAgent(business, 'calling', false);
+      await service.setAgent(business, 'sales', false);
+      expect((await saved()).paused).toEqual(['sales', 'calling']);
+
+      const done = await run({ paused: (await saved()).paused });
+      expect(done.calls).toBe(0);
+      expect(sales.discover).not.toHaveBeenCalled();
+      const view = await service.overview(business);
+      expect(view.agents.find(a => a.id === 'calling')).toMatchObject({
+        on: false,
+        state: 'off',
+        note: 'Switched off: makes no calls',
+      });
+      expect(view.agents.find(a => a.id === 'whatsapp')).toMatchObject({ on: true });
+
+      await service.setAgent(business, 'calling', true);
+      expect((await saved()).paused).toEqual(['sales']);
+    });
+
+    it('switches a channel off, and on only once it is connected', async () => {
+      await service.setAgent(business, 'email', false);
+      expect((await sales.getConfig()).email.enabled).toBe(false);
+      await ds.getRepository(SalesAgentConfig).update(config.id, { whatsapp: { ...config.whatsapp, sessionId: '' } });
+      await expect(service.setAgent(business, 'whatsapp', true)).rejects.toThrow('Connect a WhatsApp number first');
+      await expect(service.setAgent(business, 'social', false)).rejects.toThrow('no on/off switch');
+    });
+
+    it('switches Saarthi alone through the WhatsApp auto-reply', async () => {
+      await hire('whatsapp');
+      await service.setAgent(business, 'whatsapp', true);
+      expect(ai.updateConfig).toHaveBeenCalledWith(business, { enabled: true });
+    });
+
+    it("runs Arjun's search on demand with the saved query by default", async () => {
+      await service.updateSettings(business, { queries: ['gym'], locations: ['Pune'] });
+      await service.searchNow(business, {});
+      expect(sales.discover).toHaveBeenCalledWith(business, { query: 'gym', location: 'Pune', limit: 25 });
+      await hire('whatsapp');
+      await expect(service.searchNow(business, { query: 'cafe' })).rejects.toThrow('Hire the sales agent');
+    });
+  });
+
   describe('CRM', () => {
     it('opens one deal for a hot lead and closes it when the lead says no', async () => {
       const p = await prospect({ status: 'replied' });
@@ -342,6 +406,59 @@ describe('WorkforcePipelineService', () => {
       expect(view.leads[2]).toMatchObject({ stage: 'stopped', next: null });
       expect(view.alerts.map(a => a.text)).toContain('2 messages are waiting for approval.');
       expect(view.agents.map(a => a.id)).toEqual(['sales', 'whatsapp', 'email', 'calling', 'social', 'crm']);
+    });
+
+    it("shows each agent's work: Arjun's exact searches with live progress, messages and calls", async () => {
+      await ds.getRepository(SalesActivity).save({
+        businessId: business,
+        type: 'discover',
+        details: {
+          query: 'dentist in Surat',
+          business: 'Dentist',
+          place: 'Surat',
+          radiusKm: 10,
+          sources: [
+            { source: 'osm', found: 12, added: 9 },
+            { source: 'web', found: 0, added: 0, error: 'no key' },
+          ],
+          found: 12,
+          added: 9,
+          running: false,
+        },
+      });
+      sales.discoverStatus.mockReturnValueOnce({
+        running: true,
+        progress: 'osm: area 1/1, word 1/1 "gym", cell 2/4',
+        found: 5,
+        added: 3,
+        startedAt: now.toISOString(),
+      });
+      const p = await prospect({ name: 'Asha Dental' });
+      await sent(p, ago(HOUR));
+      await call(p, { status: AiCallStatus.COMPLETED, outcome: AiCallOutcome.INTERESTED, summary: 'Wants a quote' });
+      await ds.getRepository(SalesAgentConfig).update(config.id, { pipeline: { ...settings() } });
+
+      const view = await service.overview(business, now);
+      expect(view.work.sales.live).toMatchObject({ progress: expect.stringContaining('cell 2/4') as string, added: 3 });
+      expect(view.work.sales.searches[0]).toMatchObject({
+        query: 'dentist in Surat',
+        place: 'Surat',
+        radiusKm: 10,
+        found: 12,
+        added: 9,
+        sources: [
+          { source: 'osm', found: 12, added: 9, failed: false },
+          { source: 'web', found: 0, added: 0, failed: true },
+        ],
+      });
+      expect(JSON.stringify(view.work)).not.toContain('no key'); // provider errors stay inside
+      expect(view.work.whatsapp[0]).toMatchObject({ to: 'Asha Dental', kind: 'first message', status: 'sent' });
+      expect(view.work.calling[0]).toMatchObject({
+        to: 'Asha Dental',
+        outcome: 'interested',
+        summary: 'Wants a quote',
+      });
+      expect(view.plan).toMatchObject({ queries: ['dentist'], locations: ['Surat'] });
     });
 
     it('Saarthi alone answers chats and never hears about Arjun', async () => {

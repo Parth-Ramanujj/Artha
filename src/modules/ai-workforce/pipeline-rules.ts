@@ -27,10 +27,16 @@ export interface PipelineSettings {
   /** Days between follow-ups to a lead that replied and then went quiet. */
   followUpDays: { hot: number; warm: number };
   maxFollowUps: number;
+  /** Autopilot agents the owner switched off one by one; the others keep working. */
+  paused: PausableAgent[];
   /** Bookkeeping written by the engine, never by a caller. */
   lastDiscoveryDay: string;
   lastRunAt: string;
 }
+
+/** Agents switched in the autopilot itself; WhatsApp and email are switched on their own channel. */
+export const PAUSABLE = ['sales', 'calling', 'crm'] as const;
+export type PausableAgent = (typeof PAUSABLE)[number];
 
 export const DEFAULT_PIPELINE: PipelineSettings = {
   enabled: false,
@@ -42,6 +48,7 @@ export const DEFAULT_PIPELINE: PipelineSettings = {
   emailAfterDays: 2,
   followUpDays: { hot: 1, warm: 3 },
   maxFollowUps: 3,
+  paused: [],
   lastDiscoveryDay: '',
   lastRunAt: '',
 };
@@ -54,6 +61,8 @@ const texts = (v: unknown, fallback: string[]) =>
   Array.isArray(v)
     ? [...new Set(v.map(x => (typeof x === 'string' ? x.trim().slice(0, 100) : '')).filter(Boolean))].slice(0, 20)
     : fallback;
+const pausedOf = (v: unknown, fallback: PausableAgent[]) =>
+  Array.isArray(v) ? PAUSABLE.filter(a => v.includes(a)) : fallback;
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
@@ -74,6 +83,7 @@ export function cleanPipeline(input: unknown, current?: unknown): PipelineSettin
       warm: int(savedDays.warm, 1, 60, DEFAULT_PIPELINE.followUpDays.warm),
     },
     maxFollowUps: int(saved.maxFollowUps, 0, 10, DEFAULT_PIPELINE.maxFollowUps),
+    paused: pausedOf(saved.paused, []),
     lastDiscoveryDay: typeof saved.lastDiscoveryDay === 'string' ? saved.lastDiscoveryDay.slice(0, 10) : '',
     lastRunAt: typeof saved.lastRunAt === 'string' ? saved.lastRunAt.slice(0, 30) : '',
   };
@@ -92,6 +102,7 @@ export function cleanPipeline(input: unknown, current?: unknown): PipelineSettin
       warm: int(days.warm, 1, 60, cur.followUpDays.warm),
     },
     maxFollowUps: int(raw.maxFollowUps, 0, 10, cur.maxFollowUps),
+    paused: pausedOf(raw.paused, cur.paused),
     lastDiscoveryDay: cur.lastDiscoveryDay,
     lastRunAt: cur.lastRunAt,
   };

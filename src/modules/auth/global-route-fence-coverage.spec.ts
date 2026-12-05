@@ -63,6 +63,8 @@ const ALLOWLIST = new Map<string, string>([
   ['partner.controller.ts :: pipelineOverview', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: updatePipeline', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: stopPipelineLead', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: switchPipelineAgent', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: searchPipelineNow', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: activity', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: ledger', 'partner-scoped via partnerForKey(apiKey)'],
   ['auth-validate.controller.ts :: validate', 'self-validation of the calling key; no resource access'],

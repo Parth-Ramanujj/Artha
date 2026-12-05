@@ -5,6 +5,7 @@ import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import {
   ActivityQueryDto,
+  AgentSwitchDto,
   ConnectMailboxDto,
   WhatsappAssistantDto,
   CreateCustomerDto,
@@ -13,6 +14,7 @@ import {
   HireQueryDto,
   PageQueryDto,
   RenewDto,
+  SearchNowDto,
   UpdatePipelineDto,
 } from './ai-workforce.dto';
 import { WorkforceInsightsService } from './workforce-insights.service';
@@ -147,6 +149,29 @@ export class PartnerController {
     @CurrentApiKey() key?: ApiKey,
   ) {
     return this.pipeline.partnerUpdateSettings(await this.workforce.partnerForKey(key), id, dto);
+  }
+
+  @Put('customers/:id/pipeline/agents/:agent')
+  @ApiOperation({
+    summary: 'Switch one agent on or off (sales, whatsapp, email, calling, crm); the others keep working',
+  })
+  async switchPipelineAgent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('agent') agent: string,
+    @Body() dto: AgentSwitchDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.pipeline.partnerSetAgent(await this.workforce.partnerForKey(key), id, agent, dto.on);
+  }
+
+  @Post('customers/:id/pipeline/search')
+  @ApiOperation({ summary: "Start the sales agent's lead search now, outside the daily autopilot turn" })
+  async searchPipelineNow(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SearchNowDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.pipeline.partnerSearchNow(await this.workforce.partnerForKey(key), id, dto);
   }
 
   @Post('customers/:id/pipeline/leads/:leadId/stop')

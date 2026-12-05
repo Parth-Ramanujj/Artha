@@ -358,6 +358,18 @@ export class WhatsappAssistantDto {
   instructions?: string;
 }
 
+/** One agent of the team switched on or off; the others keep working. */
+export class AgentSwitchDto {
+  @ApiProperty() @ToStrictBoolean() @IsBoolean() on: boolean;
+}
+
+/** Arjun's search right now; without a query, the autopilot's first query and place are used. */
+export class SearchNowDto {
+  @ApiPropertyOptional({ example: 'dentist' }) @IsOptional() @IsString() @MaxLength(100) query?: string;
+
+  @ApiPropertyOptional({ example: 'Surat' }) @IsOptional() @IsString() @MaxLength(100) location?: string;
+}
+
 /** The customer's own mailbox for the sales agent's emails; the login is checked before it is saved. */
 export class ConnectMailboxDto {
   @ApiProperty({ example: 'smtp.gmail.com' })
