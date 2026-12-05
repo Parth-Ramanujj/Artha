@@ -69,6 +69,9 @@ describe('AiWorkforceService (partners)', () => {
       Promise.resolve(void Object.assign(keys.get(id)!, dto)),
     ),
     revoke: jest.fn((id: string) => Promise.resolve(void Object.assign(keys.get(id)!, { revoked: true }))),
+    reissueSecret: jest.fn((id: string) =>
+      Promise.resolve({ apiKey: { id, keyPrefix: 'owa_new' }, rawKey: `new-${id}` }),
+    ),
   };
   const businesses = {
     create: jest.fn(({ name }: { name: string }) => Promise.resolve({ id: randomUUID(), name })),
@@ -187,6 +190,22 @@ describe('AiWorkforceService (partners)', () => {
     const fresh = await service.newPartnerKey(partner.id);
     expect(keys.get(oldId)?.revoked).toBe(true);
     expect(keys.get(fresh.id)?.revoked).toBeUndefined();
+  });
+
+  it("gives a running hire a new key, only to the hire's own partner", async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 5000, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 },
+      partner,
+    );
+
+    expect(await service.newHireKey(hire.id, partner)).toEqual({ hireId: hire.id, apiKey: `new-${hire.id}` });
+    expect((await ds.getRepository(WorkforceHire).findOneByOrFail({ id: hire.id })).keyPrefix).toBe('owa_new');
+    await expect(service.newHireKey(hire.id, await newPartner())).rejects.toThrow();
+    await service.stop(hire.id, partner);
+    await expect(service.newHireKey(hire.id, partner)).rejects.toThrow('Only a running hire');
   });
 
   it('lists partners with customer and active-hire counts', async () => {

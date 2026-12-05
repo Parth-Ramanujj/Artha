@@ -227,6 +227,12 @@ export class PartnerController {
     return this.workforce.renew(id, await this.workforce.partnerForKey(key), dto?.days);
   }
 
+  @Post('hires/:id/key')
+  @ApiOperation({ summary: 'A new API key for a running hire (lost or leaked); the old key stops working' })
+  async newHireKey(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.workforce.newHireKey(id, await this.workforce.partnerForKey(key));
+  }
+
   @Post('hires/:id/stop')
   @ApiOperation({ summary: 'Stop a hire now: its API key stops working for good (no refund)' })
   async stop(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {

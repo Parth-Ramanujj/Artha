@@ -349,6 +349,18 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Same key (id, scope, expiry) with a new secret: the old secret stops working at once. Never for admins. */
+  async reissueSecret(id: string): Promise<{ apiKey: ApiKey; rawKey: string }> {
+    const apiKey = await this.findOne(id);
+    if (apiKey.role === ApiKeyRole.ADMIN) throw new BadRequestException('Admin keys cannot be reissued');
+    const rawKey = `owa_k1_${randomBytes(32).toString('hex')}`;
+    apiKey.keyHash = this.hashKey(rawKey);
+    apiKey.keyPrefix = rawKey.substring(0, 12);
+    const saved = await this.apiKeyRepository.save(apiKey);
+    this.evictActiveSockets(id, 'authorization_changed');
+    return { apiKey: saved, rawKey };
+  }
+
   async revoke(id: string): Promise<ApiKey> {
     const apiKey = await this.findOne(id);
     const revokeKey = async (): Promise<ApiKey> => {

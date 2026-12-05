@@ -499,6 +499,17 @@ export class AiWorkforceService {
 
   /** Extend by the hire's own length, from today if it already ran out. Partners pay again. */
   /** `days` = how long to extend (e.g. a yearly plan renewing a monthly hire); defaults to the hire's own length. */
+  /** A new agent key for a running hire whose key was lost or leaked; the old key stops working. */
+  async newHireKey(id: string, partner: WorkforcePartner | null) {
+    const hire = await this.findHire(id, partner);
+    if (hire.stoppedAt || hire.endsAt <= new Date())
+      throw new BadRequestException('Only a running hire gets a new key');
+    const { apiKey, rawKey } = await this.auth.reissueSecret(hire.id);
+    await this.hires.update(hire.id, { keyPrefix: apiKey.keyPrefix });
+    this.record(AuditAction.WORKFORCE_HIRE_EDITED, { hireId: hire.id, changes: { key: 'reissued' } });
+    return { hireId: hire.id, apiKey: rawKey };
+  }
+
   async renew(id: string, partner: WorkforcePartner | null, days?: number): Promise<HireView> {
     const hire = await this.findHire(id, partner);
     if (hire.stoppedAt) throw new BadRequestException('A stopped hire cannot be renewed; hire the agent again');
