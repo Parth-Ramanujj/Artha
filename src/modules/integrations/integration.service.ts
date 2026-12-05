@@ -8,48 +8,6 @@ import * as nodemailer from 'nodemailer';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { GoogleWorkspaceService, isGoogleType } from './google/google-workspace.service';
 
-const RELAY_TIMEOUT_MS = 45_000;
-
-type RelayAnswer = { success: boolean; message?: string; messageId?: string };
-
-/**
- * Hosts like Render's free tier block outgoing SMTP ports. With SMTP_RELAY_URL and SMTP_RELAY_TOKEN set, SMTP
- * logins and sends go over HTTPS to a relay that may reach mail servers (PadosiAgent's /artha/mail-relay/).
- */
-function smtpRelay(): { url: string; token: string } | null {
-  const url = process.env.SMTP_RELAY_URL?.trim();
-  const token = process.env.SMTP_RELAY_TOKEN?.trim();
-  return url && token ? { url, token } : null;
-}
-
-async function callRelay(relay: { url: string; token: string }, body: Record<string, unknown>): Promise<RelayAnswer> {
-  try {
-    const res = await fetch(relay.url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-relay-token': relay.token },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
-    });
-    const answer = (await res.json().catch(() => null)) as RelayAnswer | null;
-    if (!answer || typeof answer.success !== 'boolean') {
-      return { success: false, message: `Mail relay answered HTTP ${res.status} without a result` };
-    }
-    return answer;
-  } catch (err) {
-    return { success: false, message: `Mail relay is not reachable: ${(err as Error).message}` };
-  }
-}
-
-/** Only what the relay needs to log in and send. */
-const relaySmtp = (smtp: SmtpConfig) => ({
-  host: smtp.host,
-  port: smtp.port,
-  username: smtp.username,
-  password: smtp.password,
-  fromAddress: smtp.fromAddress,
-  fromName: smtp.fromName ?? '',
-});
-
 /** The SMTP settings an email integration keeps in its config. */
 export interface SmtpConfig {
   host: string;
@@ -239,11 +197,6 @@ export class IntegrationService {
   /** Logs in to the SMTP server with the saved settings; nothing is sent. */
   async verifySmtp(config: Record<string, unknown> | null | undefined) {
     const smtp = readSmtpConfig(config);
-    const relay = smtpRelay();
-    if (relay) {
-      const check = await callRelay(relay, { smtp: relaySmtp(smtp), verifyOnly: true });
-      return { success: check.success, message: check.message ?? `Mail relay checked ${smtp.host}` };
-    }
     const transport = this.smtpTransport(smtp);
     try {
       await transport.verify();
@@ -262,12 +215,6 @@ export class IntegrationService {
       throw new BadRequestException('This integration is not an email integration');
     }
     const smtp = readSmtpConfig(integration.config);
-    const relay = smtpRelay();
-    if (relay) {
-      const sent = await callRelay(relay, { smtp: relaySmtp(smtp), to: msg.to, subject: msg.subject, text: msg.text });
-      if (!sent.success) throw new BadRequestException(sent.message ?? 'Mail relay did not send');
-      return { success: true, messageId: sent.messageId ?? '' };
-    }
     const transport = this.smtpTransport(smtp);
     try {
       const info = await transport.sendMail({
