@@ -137,6 +137,8 @@ export interface DiscoverInput {
   expand?: boolean;
   /** Areas or pincodes to sweep one after another; the query then needs no place. */
   areas?: string[];
+  /** Keep only businesses with a phone number: only they are found, counted, limited and made leads. */
+  phoneOnly?: boolean;
   /** ISO country code for geocoding, phone numbers and source filters. Default IN. */
   country?: string;
   /** Picked regions (from regions()) to search, each with its own centre and radius. */
@@ -174,6 +176,8 @@ export const DISCOVER_SOURCES = [
 export type DiscoverSource = (typeof DISCOVER_SOURCES)[number];
 export const DISCOVER_CHOICES = [...DISCOVER_SOURCES, 'all'] as const;
 export type DiscoverChoice = (typeof DISCOVER_CHOICES)[number];
+/** New businesses one search adds when the caller names no number. */
+export const DEFAULT_DISCOVER_LIMIT = 300;
 
 export interface SourceRun {
   source: DiscoverSource;
@@ -190,6 +194,19 @@ interface Listing {
   phone: string;
   street: string;
   city: string;
+  /** The map's own category words, from sources that give them. */
+  kind?: string;
+}
+
+/**
+ * A map hit that is the business asked for. Fuzzy map search turns "agent" into "Argent Tailor" and
+ * "bima" into "Biba", so a hit from a source that gives categories must name a business word exactly,
+ * in its category or its name. Sources without categories are kept as they come.
+ */
+export function fitsBusiness(listing: Listing, words: string[]): boolean {
+  if (listing.kind === undefined || !words.length) return true;
+  const own = tokenize(`${listing.kind} ${listing.name}`);
+  return words.some(w => own.includes(w));
 }
 
 interface GooglePlace {
@@ -439,9 +456,12 @@ export class SalesDiscoveryService {
     }
     // No upper cap: a big radius is just slower (and OpenStreetMap may time out).
     const radiusKm = Math.max(input.radiusKm ?? 10, 1);
-    const limit = Math.max(input.limit ?? 300, 1);
+    const limit = Math.max(input.limit ?? DEFAULT_DISCOVER_LIMIT, 1);
     const choice = input.source ?? 'osm';
     const queries = input.expand && business.category ? expandQueries(what, business.category.keywords) : [what];
+    const mustMatch = business.category
+      ? [...business.category.keywords, ...business.category.names]
+      : business.nameWords;
     const industry = (business.category?.label ?? business.nameWords.join(' ')).slice(0, 100);
     const understood = {
       business: industry,
@@ -487,9 +507,21 @@ export class SalesDiscoveryService {
                     `cell ${ci + 1}/${cells.length}`;
                 }
                 const at = { ...place, lat: cell.lat, lng: cell.lng };
-                const listings = await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit);
                 const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');
-                const n = await this.store(businessId, listings, industry, place, dial, seen, search.id);
+                const listings = (
+                  await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit)
+                ).filter(l => fitsBusiness(l, mustMatch) && (!input.phoneOnly || normalizePhone(l.phone, dial)));
+                const n = await this.store(
+                  businessId,
+                  listings,
+                  industry,
+                  place,
+                  dial,
+                  seen,
+                  search.id,
+                  limit - added,
+                  !!input.phoneOnly,
+                );
                 run.found += listings.length;
                 run.added += n;
                 added += n;
@@ -587,10 +619,13 @@ export class SalesDiscoveryService {
     place: Place,
     countryCode: string,
     seen: Set<string>,
-    searchId: string | null = null,
+    searchId: string | null,
+    room: number,
+    allLeads = false,
   ): Promise<number> {
     let added = 0;
     for (const l of listings) {
+      if (added >= room) break; // the daily lead limit holds inside one batch too
       if (!l.name || !l.externalId) continue;
       const website = l.website.slice(0, 300);
       const draft = {
@@ -616,7 +651,7 @@ export class SalesDiscoveryService {
       );
       added++;
       // No website to read, so the listing is all there is: a phone is enough to reach them.
-      if (!website) await this.ensureProspect(company, '', '');
+      if (!website || allLeads) await this.ensureProspect(company, '', '');
     }
     return added;
   }
@@ -773,7 +808,7 @@ export class SalesDiscoveryService {
     const key = this.keyFor('TOMTOM_API_KEY', 'TomTom');
     type Row = {
       id: string;
-      poi?: { name?: string; phone?: string; url?: string };
+      poi?: { name?: string; phone?: string; url?: string; categories?: string[] };
       address?: { freeformAddress?: string; municipality?: string };
     };
     const out: Listing[] = [];
@@ -803,6 +838,7 @@ export class SalesDiscoveryService {
           phone: r.poi?.phone ?? '',
           street: r.address?.freeformAddress ?? '',
           city: r.address?.municipality ?? '',
+          kind: (r.poi?.categories ?? []).join(' '),
         });
       }
       if (rows.length < 100) break;
@@ -816,6 +852,7 @@ export class SalesDiscoveryService {
     type Row = {
       id: string;
       title?: string;
+      categories?: Array<{ name?: string }>;
       address?: { label?: string; city?: string };
       contacts?: Array<{
         phone?: Array<{ value?: string }>;
@@ -844,6 +881,7 @@ export class SalesDiscoveryService {
         phone: c?.mobile?.[0]?.value ?? c?.phone?.[0]?.value ?? '',
         street: r.address?.label ?? '',
         city: r.address?.city ?? '',
+        kind: (r.categories ?? []).map(c => c.name ?? '').join(' '),
       };
     });
   }
@@ -1216,6 +1254,7 @@ export class SalesDiscoveryService {
     try {
       const url = `https://photon.komoot.io/api/?limit=15&lang=en&q=${encodeURIComponent(key)}`;
       const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) this.logger.warn(`Photon lookup refused: HTTP ${res.status}`);
       const body = res.ok ? ((await res.json()) as { features?: PhotonFeature[] }) : {};
       const hit = (body.features ?? []).find(f => {
         const p = f.properties;
@@ -1228,7 +1267,7 @@ export class SalesDiscoveryService {
         place = { lng: hit.geometry.coordinates[0], lat: hit.geometry.coordinates[1], label, country };
       }
     } catch (err) {
-      this.logger.debug(`Photon lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`Photon lookup failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (!place) {
       try {
@@ -1236,6 +1275,7 @@ export class SalesDiscoveryService {
           `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=${country.toLowerCase()}&q=${encodeURIComponent(key)}`,
           { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) },
         );
+        if (!res.ok) this.logger.warn(`Nominatim lookup refused: HTTP ${res.status}`);
         const rows = res.ok
           ? ((await res.json()) as Array<{ lat: string; lon: string; display_name: string; class?: string }>)
           : [];
@@ -1246,7 +1286,30 @@ export class SalesDiscoveryService {
           place = { lat: Number(row.lat), lng: Number(row.lon), label, country };
         }
       } catch (err) {
-        this.logger.debug(`Nominatim lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.logger.warn(`Nominatim lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    // Last resort: Photon and Nominatim often refuse shared cloud IPs. Open-Meteo (GeoNames) knows towns, not areas.
+    if (!place) {
+      try {
+        const res = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&countryCode=${country}&name=${encodeURIComponent(key)}`,
+          { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) },
+        );
+        const body = res.ok
+          ? ((await res.json()) as {
+              results?: Array<{ name: string; latitude: number; longitude: number; admin1?: string; admin2?: string }>;
+            })
+          : {};
+        const hit = (body.results ?? []).find(r =>
+          resembles(tokenize([r.name, r.admin2, r.admin1].filter(Boolean).join(' '))),
+        );
+        if (hit) {
+          const label = [hit.name, hit.admin1].filter(Boolean).join(', ');
+          place = { lat: hit.latitude, lng: hit.longitude, label, country };
+        }
+      } catch (err) {
+        this.logger.warn(`Open-Meteo lookup failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     if (place) this.geoCache.set(cacheKey, place);

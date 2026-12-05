@@ -57,8 +57,8 @@ import {
 const TICK_MS = 60_000;
 const RUN_EVERY_MS = 15 * 60_000;
 // Every connected map source in turn (one without a key is skipped) plus similar words: OpenStreetMap
-// alone knows few offices such as insurance agents.
-const SEARCH_WIDELY = { source: 'all', expand: true } as const;
+// alone knows few offices such as insurance agents. Only businesses with a phone: those are the leads it can reach.
+const SEARCH_WIDELY = { source: 'all', expand: true, phoneOnly: true } as const;
 
 /** Artha's own search options, offered to partners; the hire's daily lead allowance still applies. */
 export interface SearchNowInput {
@@ -1070,6 +1070,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     return this.sales().discover(businessId, {
       source: input.source ?? SEARCH_WIDELY.source,
       expand: input.expand ?? SEARCH_WIDELY.expand,
+      phoneOnly: SEARCH_WIDELY.phoneOnly,
       radiusKm: input.radiusKm,
       grid: input.grid,
       cellKm: input.cellKm,

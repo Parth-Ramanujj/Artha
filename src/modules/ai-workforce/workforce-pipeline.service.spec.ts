@@ -220,6 +220,7 @@ describe('WorkforcePipelineService', () => {
       expect(sales.discover).toHaveBeenCalledWith(business, {
         source: 'all',
         expand: true,
+        phoneOnly: true,
         query: 'dentist',
         location: 'Surat',
         limit: 10,
@@ -365,6 +366,7 @@ describe('WorkforcePipelineService', () => {
       expect(sales.discover).toHaveBeenCalledWith(business, {
         source: 'all',
         expand: true,
+        phoneOnly: true,
         query: 'gym',
         location: 'Pune',
         limit: 25,
@@ -386,6 +388,7 @@ describe('WorkforcePipelineService', () => {
         grid: true,
         cellKm: 3,
         expand: false,
+        phoneOnly: true,
         areas: ['Vesu'],
         limit: 25,
       });

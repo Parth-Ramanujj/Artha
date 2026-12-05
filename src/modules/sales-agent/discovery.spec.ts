@@ -32,9 +32,10 @@ describe('sales discovery sources', () => {
       { externalId: 'google:A', name: 'Old One', industry: 'insurance', domain: '', phone: '' },
     ]);
     const activity = repo<Partial<SalesActivity>>();
+    const prospects = repo<Partial<SalesProspect>>();
     const svc = new SalesDiscoveryService(
       companies as unknown as Repository<SalesCompany>,
-      repo() as unknown as Repository<SalesProspect>,
+      prospects as unknown as Repository<SalesProspect>,
       activity as unknown as Repository<SalesActivity>,
     );
     const s = svc as unknown as Record<string, unknown>;
@@ -50,7 +51,7 @@ describe('sales discovery sources', () => {
       const r = bySource[source];
       return r instanceof Error ? Promise.reject(r) : Promise.resolve(r ?? []);
     };
-    return { svc, companies, calls, activity };
+    return { svc, companies, calls, activity, prospects };
   }
 
   it("'all' skips a failing source and never stores the same business twice", async () => {
@@ -86,6 +87,42 @@ describe('sales discovery sources', () => {
       ['web', 0, false],
       ['outscraper', 0, false],
     ]);
+  });
+
+  it('drops fuzzy map hits that are another kind of business, and stops at the limit inside one batch', async () => {
+    const hit = (id: string, name: string, kind: string) => ({
+      ...listing(id, name, `98250${id.padStart(5, '0')}`),
+      kind,
+    });
+    const { svc, companies } = setup({
+      tomtom: [
+        hit('1', 'Argent Tailor', 'tailor'),
+        hit('2', 'Biba', 'clothing store'),
+        hit('3', 'Varsha Agent', 'insurance company'),
+        hit('4', 'The New India Assurance Co Ltd', 'company'),
+        hit('5', 'LIC Branch', ''),
+        hit('6', 'United India Insurance', ''),
+      ],
+    });
+    const res = await svc.discover('biz', { query: 'insurance agent ahmedabad', source: 'tomtom', limit: 2 });
+
+    expect(res.added).toBe(2);
+    expect(companies.rows.slice(1).map(c => c.name)).toEqual(['Varsha Agent', 'The New India Assurance Co Ltd']);
+  });
+
+  it('with phoneOnly, keeps only businesses with a phone and makes each one a lead', async () => {
+    const { svc, companies, prospects } = setup({
+      serpapi: [
+        listing('google:P', 'Cafe One', '9825022222', 'https://cafe.example'),
+        listing('google:Q', 'Cafe Two', '', 'https://two.example'),
+        listing('google:R', 'Cafe Three'),
+      ],
+    });
+    const res = await svc.discover('biz', { query: 'cafe ahmedabad', source: 'serpapi', phoneOnly: true });
+
+    expect([res.found, res.added]).toEqual([1, 1]);
+    expect(companies.rows.slice(1).map(c => c.name)).toEqual(['Cafe One']);
+    expect(prospects.rows).toHaveLength(1);
   });
 
   it('a single chosen source that fails reports its error', async () => {
@@ -135,6 +172,30 @@ describe('place lookup', () => {
     const findPlace = (svc as unknown as { findPlace: (t: string, c: string) => Promise<{ label: string } | null> })
       .findPlace;
     expect(await findPlace.call(svc, 'agent', 'IN')).toMatchObject({ label: 'Agent Nagar, Gujarat' });
+  });
+
+  it('finds a town through Open-Meteo when Photon and Nominatim refuse the server', async () => {
+    const svc = new SalesDiscoveryService(
+      repo() as unknown as Repository<SalesCompany>,
+      repo() as unknown as Repository<SalesProspect>,
+      repo() as unknown as Repository<SalesActivity>,
+    );
+    jest.spyOn(global, 'fetch').mockImplementation(url =>
+      Promise.resolve(
+        (url as string).includes('open-meteo')
+          ? ({
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  results: [{ name: 'Ahmedabad', latitude: 23.03, longitude: 72.59, admin1: 'Gujarat' }],
+                }),
+            } as Response)
+          : ({ ok: false, status: 429 } as Response),
+      ),
+    );
+    const findPlace = (svc as unknown as { findPlace: (t: string, c: string) => Promise<{ label: string } | null> })
+      .findPlace;
+    expect(await findPlace.call(svc, 'Ahmedabad', 'IN')).toMatchObject({ label: 'Ahmedabad, Gujarat', lat: 23.03 });
   });
 });
 

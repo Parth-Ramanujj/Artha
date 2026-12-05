@@ -18,7 +18,7 @@ export const CATEGORIES: Category[] = [
     label: 'insurance',
     keywords: ['insurance', 'bima', 'lic', 'policy'],
     tags: [['office', 'insurance']],
-    names: ['insurance', 'lic', 'bima'],
+    names: ['insurance', 'assurance', 'lic', 'bima'],
   },
   {
     label: 'financial advisor',

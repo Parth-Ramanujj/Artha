@@ -81,6 +81,10 @@ export class DiscoverDto {
   @IsOptional()
   @IsBoolean()
   expand?: boolean;
+  @ApiPropertyOptional({ description: 'Keep only businesses with a phone number; each one becomes a lead' })
+  @IsOptional()
+  @IsBoolean()
+  phoneOnly?: boolean;
   @ApiPropertyOptional({ type: [String], description: 'Areas or pincodes to sweep; then the query needs no place' })
   @IsOptional()
   @IsArray()
