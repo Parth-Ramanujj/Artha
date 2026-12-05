@@ -25,7 +25,10 @@ describe('WorkforceInsightsService', () => {
   let insights: WorkforceInsightsService;
   let a: WorkforcePartner;
   let b: WorkforcePartner;
-  const sessions = new Map<string, { id: string; name: string; status: string; businessId: string; phone: null }>();
+  const sessions = new Map<
+    string,
+    { id: string; name: string; status: string; businessId: string; phone: null; config?: Record<string, unknown> }
+  >();
   const salesAgent = {
     getConfig: jest.fn((businessId: string) => Promise.resolve({ businessId })),
     updateConfig: jest.fn((businessId: string, dto: unknown) => Promise.resolve({ businessId, dto })),
@@ -36,8 +39,8 @@ describe('WorkforceInsightsService', () => {
       Promise.resolve([...sessions.values()].filter(s => s.businessId === businessId)),
     ),
     findOne: jest.fn((id: string) => Promise.resolve(sessions.get(id) ?? Promise.reject(new Error('nope')))),
-    create: jest.fn(({ name }: { name: string }, businessId: string) => {
-      const s = { id: randomUUID(), name, status: 'created', businessId, phone: null };
+    create: jest.fn(({ name, config }: { name: string; config?: Record<string, unknown> }, businessId: string) => {
+      const s = { id: randomUUID(), name, status: 'created', businessId, phone: null, config };
       sessions.set(s.id, s);
       return Promise.resolve(s);
     }),
@@ -45,6 +48,7 @@ describe('WorkforceInsightsService', () => {
       sessions.get(id)!.status = 'qr_ready';
       return Promise.resolve(sessions.get(id));
     }),
+    delete: jest.fn((id: string) => Promise.resolve(void sessions.delete(id))),
     getQRCode: jest.fn(() => Promise.resolve({ qrCode: 'data:image/png;base64,QR', status: 'qr_ready' })),
   };
   const integrationService = {
@@ -289,6 +293,35 @@ describe('WorkforceInsightsService', () => {
     ).toEqual({ enabled: true, instructions: 'Be kind.' });
     await insights.updateWhatsappAssistant(a, shop.businessId, { enabled: false, instructions: '' });
     expect(await insights.whatsappAssistant(a, shop.businessId)).toEqual({ enabled: false, instructions: 'Be kind.' });
+  });
+
+  it('connects a Cloud API number only when Meta accepts it, and makes it the sales sender', async () => {
+    const shop = await customer(a, 'Shop');
+    const theirs = await customer(b, 'Theirs');
+    const meta = jest.spyOn(global, 'fetch');
+    const dto = { accessToken: 'EAA'.padEnd(30, 'x'), phoneNumberId: '1234567890' };
+    await expect(insights.connectCloudWhatsapp(a, theirs.businessId, dto)).rejects.toThrow('Customer not found');
+
+    meta.mockResolvedValueOnce({ ok: false } as Response);
+    await expect(insights.connectCloudWhatsapp(a, shop.businessId, dto)).rejects.toThrow('Meta did not accept');
+    expect(sessionService.create).not.toHaveBeenCalledWith(expect.anything(), shop.businessId);
+
+    await hire(a, shop.businessId, 'sales');
+    meta.mockResolvedValue({ ok: true } as Response);
+    const first = await insights.connectCloudWhatsapp(a, shop.businessId, dto);
+    expect(sessions.get(first!.id)!.config).toEqual({ cloudApi: { ...dto, wabaId: undefined } });
+    expect(JSON.stringify(first)).not.toContain(dto.accessToken);
+    expect(salesAgent.updateConfig).toHaveBeenLastCalledWith(shop.businessId, {
+      whatsapp: { enabled: true, sessionId: first!.id },
+    });
+
+    const again = await insights.connectCloudWhatsapp(a, shop.businessId, {
+      ...dto,
+      accessToken: 'EAA'.padEnd(30, 'y'),
+    });
+    expect(sessions.has(first!.id)).toBe(false); // a new token replaces the old one for the same number
+    expect([...sessions.values()].filter(x => x.businessId === shop.businessId).map(x => x.id)).toEqual([again!.id]);
+    meta.mockRestore();
   });
 
   it('connects a mailbox only after its login works, once, and switches email on', async () => {

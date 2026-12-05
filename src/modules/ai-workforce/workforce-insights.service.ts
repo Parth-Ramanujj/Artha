@@ -26,7 +26,12 @@ import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforceLimitsService } from './workforce-limits.service';
 import { AiWorkforceService, textDate, type HireStatus, type HireView } from './ai-workforce.service';
-import type { ConnectMailboxDto, ConnectService, WhatsappAssistantDto } from './ai-workforce.dto';
+import type {
+  ConnectCloudWhatsappDto,
+  ConnectMailboxDto,
+  ConnectService,
+  WhatsappAssistantDto,
+} from './ai-workforce.dto';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
 import { SocialAutomationService } from '../social-automation/social-automation.service';
 import { NO_DASHBOARD } from '../../common/utils/connect-result-page';
@@ -377,6 +382,41 @@ export class WorkforceInsightsService {
         if (!(err instanceof BadRequestException)) throw err;
       });
     }
+    return (await this.whatsapp(partner, customerId)).find(s => s.id === session.id) ?? null;
+  }
+
+  /**
+   * The customer's own number on the official WhatsApp Cloud API. Meta checks the token and number first;
+   * the number then becomes the sales agent's sender, and a new token for the same number replaces the old one.
+   */
+  async connectCloudWhatsapp(partner: WorkforcePartner, customerId: string, dto: ConnectCloudWhatsappDto) {
+    await this.ownCustomer(partner, customerId);
+    const cloudApi = { accessToken: dto.accessToken, phoneNumberId: dto.phoneNumberId, wabaId: dto.wabaId };
+    const res = await fetch(`https://graph.facebook.com/v21.0/${dto.phoneNumberId}?fields=display_phone_number`, {
+      headers: { Authorization: `Bearer ${dto.accessToken}` },
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    if (!res) throw new BadRequestException('Meta could not be reached. Please try again in a minute.');
+    if (!res.ok) throw new BadRequestException('Meta did not accept this access token and phone number ID');
+    const sessions = this.sessions();
+    const old = (await sessions.findAll(null, { limit: 20 }, customerId)).find(
+      s => (s.config?.cloudApi as { phoneNumberId?: string } | undefined)?.phoneNumberId === dto.phoneNumberId,
+    );
+    if (old) await sessions.delete(old.id);
+    const session = await sessions.create(
+      {
+        name: `wf-${customerId.slice(0, 8)}-cloud-${randomUUID().slice(0, 6)}`,
+        engineType: 'cloud-api',
+        config: { cloudApi },
+      },
+      customerId,
+    );
+    await sessions.start(session.id);
+    const hired = await this.assertHired(customerId, ['sales', 'team']).then(
+      () => true,
+      () => false,
+    );
+    if (hired) await this.salesAgent().updateConfig(customerId, { whatsapp: { enabled: true, sessionId: session.id } });
     return (await this.whatsapp(partner, customerId)).find(s => s.id === session.id) ?? null;
   }
 

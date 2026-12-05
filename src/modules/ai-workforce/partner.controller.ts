@@ -8,6 +8,7 @@ import { AiWorkforceService } from './ai-workforce.service';
 import {
   ActivityQueryDto,
   AgentSwitchDto,
+  ConnectCloudWhatsappDto,
   ConnectMailboxDto,
   ConnectServiceDto,
   WhatsappAssistantDto,
@@ -106,6 +107,18 @@ export class PartnerController {
   })
   async connectWhatsapp(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
     return this.insights.connectWhatsapp(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Post('customers/:id/whatsapp/cloud')
+  @ApiOperation({
+    summary: "Connect the customer's number on the official WhatsApp Cloud API; Meta checks the token first",
+  })
+  async connectCloudWhatsapp(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConnectCloudWhatsappDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.insights.connectCloudWhatsapp(await this.workforce.partnerForKey(key), id, dto);
   }
 
   @Get('customers/:id/whatsapp-assistant')

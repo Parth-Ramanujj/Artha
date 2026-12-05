@@ -453,6 +453,23 @@ export class ConnectMailboxDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) fromName?: string;
 }
 
+/** The customer's own number on the official WhatsApp Cloud API (Meta); Meta checks it before it is saved. */
+export class ConnectCloudWhatsappDto {
+  @ApiProperty({ description: 'Permanent access token (Meta system user); stored in Artha only, never returned' })
+  @IsString()
+  @Matches(/^\S{20,1000}$/, { message: 'accessToken must be the token Meta gave, with no spaces' })
+  accessToken: string;
+
+  @ApiProperty({ example: '123456789012345', description: 'Phone number ID from WhatsApp Manager' })
+  @Matches(/^\d{5,30}$/, { message: 'phoneNumberId must be digits only' })
+  phoneNumberId: string;
+
+  @ApiPropertyOptional({ example: '987654321098765', description: 'WhatsApp Business Account ID' })
+  @IsOptional()
+  @Matches(/^\d{5,30}$/, { message: 'wabaId must be digits only' })
+  wabaId?: string;
+}
+
 export class PipelineFollowUpDaysDto {
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(30) hot?: number;
   @ApiPropertyOptional({ default: 3 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(60) warm?: number;
