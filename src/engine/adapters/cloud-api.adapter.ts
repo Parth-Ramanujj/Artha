@@ -98,6 +98,13 @@ export interface CloudApiAdapterConfig {
   graphApiVersion?: string;
 }
 
+/** Meta's codes for "too many calls, wait": the token and number are fine, only the pace is not. */
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80007, 80008, 130429]);
+/** Templates change rarely; one list per few minutes keeps every send from asking Meta again (error 80008). */
+const TEMPLATE_CACHE_MS = 5 * 60_000;
+
+export class RateLimitError extends Error {}
+
 export class TokenExpiredError extends Error {
   constructor(message: string) {
     super(message);
@@ -151,6 +158,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   private displayName: string | null = null;
   private readonly lastMessageIdByChat = new Map<string, string>();
   private tokenExchangeAttempted = false;
+  private templateCache: { at: number; list: ReturnType<CloudApiAdapter['fetchMessageTemplates']> } | null = null;
   readonly sessionId: string;
 
   getPhoneNumberId(): string {
@@ -268,7 +276,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
                   ),
                 );
               } else {
-                reject(new Error(`Graph API error ${err.code}: ${err.message}`));
+                const Kind = RATE_LIMIT_CODES.has(err.code) ? RateLimitError : Error;
+                reject(new Kind(`Graph API error ${err.code}: ${err.message}`));
               }
             } else {
               resolve(data as T);
@@ -421,6 +430,15 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
         displayName: this.displayName,
       });
     } catch (error) {
+      // Meta answers "too many calls" only to a token it accepted, so the number is connected:
+      // failing here would leave it stopped until someone starts it again by hand.
+      if (error instanceof RateLimitError) {
+        this.status = EngineStatus.READY;
+        callbacks.onStateChanged?.(this.status);
+        callbacks.onReady?.(this.phoneNumber ?? this.phoneNumberId, this.displayName ?? 'Cloud API');
+        this.logger.warn('Cloud API is rate limited by Meta; connected without the number details', error.message);
+        return;
+      }
       this.status = EngineStatus.FAILED;
       callbacks.onStateChanged?.(this.status);
       const reason = error instanceof Error ? error.message : String(error);
@@ -469,8 +487,9 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     try {
       await this.graphRequest('GET', `/${this.phoneNumberId}?fields=id`);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Throttled is not dead: reconnecting would only add calls and could stop the session.
+      return error instanceof RateLimitError;
     }
   }
 
@@ -1439,7 +1458,19 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
    * The message templates of this WhatsApp Business account, with Meta's approval status. Needs the
    * WABA id (CLOUD_API_WABA_ID); without it Meta has no account to list. First 200 templates.
    */
-  async listMessageTemplates(): Promise<
+  listMessageTemplates() {
+    if (!this.templateCache || Date.now() - this.templateCache.at > TEMPLATE_CACHE_MS) {
+      const list = this.fetchMessageTemplates();
+      this.templateCache = { at: Date.now(), list };
+      // A failed fetch is not kept: the next caller asks Meta again.
+      list.catch(() => {
+        if (this.templateCache?.list === list) this.templateCache = null;
+      });
+    }
+    return this.templateCache.list;
+  }
+
+  private async fetchMessageTemplates(): Promise<
     Array<{
       id: string;
       name: string;
@@ -1622,6 +1653,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   async editMessageTemplate(templateId: string, payload: Record<string, unknown>): Promise<{ success: boolean }> {
     if (!/^\d+$/.test(templateId)) throw new Error('Unknown template');
     const res = await this.graphRequest<{ success?: boolean }>('POST', `/${templateId}`, payload);
+    this.templateCache = null;
     return { success: res.success !== false };
   }
 
@@ -1633,6 +1665,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
       `/${this.wabaId}/message_templates`,
       payload,
     );
+    this.templateCache = null;
     return { id: res.id, status: res.status ?? 'PENDING' };
   }
 
