@@ -19,6 +19,32 @@ export interface SmtpConfig {
   fromName?: string;
 }
 
+const BREVO_API = 'https://api.brevo.com/v3';
+const BREVO_TIMEOUT_MS = 20_000;
+
+/** Email through Brevo's HTTPS API: works where SMTP ports are blocked (Render's free tier). */
+export interface BrevoConfig {
+  apiKey: string;
+  fromAddress: string;
+  fromName?: string;
+  /** Where people's answers go; Brevo only sends, so replies are not read back. */
+  replyTo?: string;
+}
+
+export function readBrevoConfig(config: Record<string, unknown> | null | undefined): BrevoConfig {
+  const c = config ?? {};
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const brevo: BrevoConfig = {
+    apiKey: str(c.apiKey),
+    fromAddress: str(c.fromAddress),
+    fromName: str(c.fromName) || undefined,
+    replyTo: str(c.replyTo) || undefined,
+  };
+  const missing = (['apiKey', 'fromAddress'] as const).filter(k => !brevo[k]);
+  if (missing.length) throw new BadRequestException(`Email settings missing: ${missing.join(', ')}`);
+  return brevo;
+}
+
 export function readSmtpConfig(config: Record<string, unknown> | null | undefined): SmtpConfig {
   const c = config ?? {};
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -81,6 +107,9 @@ export class IntegrationService {
     const integration = await this.findOne(id, businessId);
     if (integration.type === (IntegrationType.EMAIL_SMTP as string)) {
       return this.verifySmtp(integration.config);
+    }
+    if (integration.type === (IntegrationType.EMAIL_BREVO as string)) {
+      return this.verifyBrevo(integration.config);
     }
     if (isGoogleType(integration.type)) {
       if (!this.google) return { success: false, message: 'Google sign-in is not available' };
@@ -208,9 +237,28 @@ export class IntegrationService {
     }
   }
 
-  /** Sends one email through the integration's SMTP account. */
+  /** Checks the Brevo key with a read-only account call; nothing is sent. */
+  async verifyBrevo(config: Record<string, unknown> | null | undefined) {
+    const brevo = readBrevoConfig(config);
+    try {
+      const res = await fetch(`${BREVO_API}/account`, {
+        headers: { 'api-key': brevo.apiKey, accept: 'application/json' },
+        signal: AbortSignal.timeout(BREVO_TIMEOUT_MS),
+      });
+      return res.ok
+        ? { success: true, message: 'Brevo key works' }
+        : { success: false, message: `Brevo refused the key (HTTP ${res.status})` };
+    } catch (err) {
+      return { success: false, message: `Brevo is not reachable: ${(err as Error).message}` };
+    }
+  }
+
+  /** Sends one email through the integration's SMTP account or Brevo key. */
   async sendEmail(id: string, businessId: string, msg: { to: string; subject: string; text: string }) {
     const integration = await this.findOne(id, businessId);
+    if (integration.type === (IntegrationType.EMAIL_BREVO as string)) {
+      return this.sendBrevo(readBrevoConfig(integration.config), msg);
+    }
     if (integration.type !== (IntegrationType.EMAIL_SMTP as string)) {
       throw new BadRequestException('This integration is not an email integration');
     }
@@ -227,6 +275,24 @@ export class IntegrationService {
     } finally {
       transport.close();
     }
+  }
+
+  private async sendBrevo(brevo: BrevoConfig, msg: { to: string; subject: string; text: string }) {
+    const res = await fetch(`${BREVO_API}/smtp/email`, {
+      method: 'POST',
+      headers: { 'api-key': brevo.apiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { email: brevo.fromAddress, ...(brevo.fromName ? { name: brevo.fromName } : {}) },
+        to: [{ email: msg.to }],
+        ...(brevo.replyTo ? { replyTo: { email: brevo.replyTo } } : {}),
+        subject: msg.subject,
+        textContent: msg.text,
+      }),
+      signal: AbortSignal.timeout(BREVO_TIMEOUT_MS),
+    });
+    const body = (await res.json().catch(() => ({}))) as { messageId?: string; message?: string };
+    if (!res.ok) throw new BadRequestException(`Brevo did not send: ${body.message ?? `HTTP ${res.status}`}`);
+    return { success: true, messageId: body.messageId ?? '' };
   }
 
   private smtpTransport(smtp: SmtpConfig) {
@@ -283,6 +349,12 @@ export class IntegrationService {
         label: 'Email (SMTP)',
         category: 'email',
         description: 'Send emails from your own mailbox through any SMTP server',
+      },
+      {
+        type: IntegrationType.EMAIL_BREVO,
+        label: 'Email (Brevo API)',
+        category: 'email',
+        description: "Send emails through Brevo's HTTPS API, for hosts that block SMTP",
       },
       {
         type: IntegrationType.GOOGLE_GMAIL,

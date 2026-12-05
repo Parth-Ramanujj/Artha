@@ -28,6 +28,7 @@ import { WorkforceLimitsService } from './workforce-limits.service';
 import { AiWorkforceService, textDate, type HireStatus, type HireView } from './ai-workforce.service';
 import type {
   ConnectCloudWhatsappDto,
+  ConnectBrevoMailboxDto,
   ConnectMailboxDto,
   ConnectService,
   WhatsappAssistantDto,
@@ -83,6 +84,9 @@ export const partnerMoneyQuery = (data: DataSource, businessId: string, since: D
     .setParameter('adj', 'adjustment');
 
 const page = (limit = 50, offset = 0) => ({ take: Math.min(Math.max(limit, 1), 200), skip: Math.max(offset, 0) });
+
+/** Sales emails through the partner's Brevo account are for trying the autopilot: a few an hour at most. */
+const BREVO_TEST_PER_HOUR = 5;
 
 /**
  * Reading and running a partner's business: paged hire queries, usage against plan limits, activity logs,
@@ -427,7 +431,6 @@ export class WorkforceInsightsService {
   async connectMailbox(partner: WorkforcePartner, customerId: string, dto: ConnectMailboxDto) {
     await this.ownCustomer(partner, customerId);
     await this.assertHired(customerId, ['sales', 'team']);
-    const integrations = this.integrations();
     const config = {
       host: dto.host,
       port: dto.port ?? 587,
@@ -436,16 +439,49 @@ export class WorkforceInsightsService {
       fromAddress: dto.fromAddress,
       fromName: dto.fromName ?? '',
     };
-    const check = await integrations.verifySmtp(config);
+    const check = await this.integrations().verifySmtp(config);
     if (!check.success) throw new BadRequestException(check.message);
-    const existing = (await integrations.findAll(customerId, IntegrationType.EMAIL_SMTP)).find(
-      i => i.businessId === customerId,
-    );
+    await this.useSalesMailbox(customerId, IntegrationType.EMAIL_SMTP, config, 0);
+    return { connected: true, fromAddress: dto.fromAddress, host: dto.host };
+  }
+
+  /** The partner's Brevo account sends the customer's sales emails over HTTPS; replies go to the customer. */
+  async connectBrevoMailbox(partner: WorkforcePartner, customerId: string, dto: ConnectBrevoMailboxDto) {
+    await this.ownCustomer(partner, customerId);
+    await this.assertHired(customerId, ['sales', 'team']);
+    const config = {
+      apiKey: dto.apiKey,
+      fromAddress: dto.fromAddress,
+      fromName: dto.fromName ?? '',
+      replyTo: dto.replyTo ?? '',
+    };
+    const check = await this.integrations().verifyBrevo(config);
+    if (!check.success) throw new BadRequestException(check.message);
+    await this.useSalesMailbox(customerId, IntegrationType.EMAIL_BREVO, config, BREVO_TEST_PER_HOUR);
+    return {
+      connected: true,
+      fromAddress: dto.fromAddress,
+      replyTo: dto.replyTo ?? null,
+      maxPerHour: BREVO_TEST_PER_HOUR,
+    };
+  }
+
+  /** Saves the customer's one sales mailbox of this type (updated in place) and switches email on with it;
+   *  maxHourlySends 0 means only the daily limit applies. */
+  private async useSalesMailbox(
+    customerId: string,
+    type: IntegrationType,
+    config: Record<string, unknown>,
+    maxHourlySends: number,
+  ) {
+    const integrations = this.integrations();
+    const existing = (await integrations.findAll(customerId, type)).find(i => i.businessId === customerId);
     const saved = existing
       ? await integrations.update(existing.id, customerId, { config })
-      : await integrations.create(customerId, { type: IntegrationType.EMAIL_SMTP, name: 'Sales mailbox', config });
-    await this.salesAgent().updateConfig(customerId, { email: { enabled: true, integrationId: saved.id } });
-    return { connected: true, fromAddress: dto.fromAddress, host: dto.host };
+      : await integrations.create(customerId, { type, name: 'Sales mailbox', config });
+    await this.salesAgent().updateConfig(customerId, {
+      email: { enabled: true, integrationId: saved.id, maxHourlySends },
+    });
   }
 
   /** Saarthi on her own: whether the AI answers the customer's WhatsApp chats, and its instructions. */

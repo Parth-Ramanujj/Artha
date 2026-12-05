@@ -74,7 +74,7 @@ export class SalesReplyHandlerService {
     conv.channel = channel;
     conv.thread = [
       ...conv.thread,
-      { from: 'prospect', text: reply.text, at: new Date().toISOString(), ref: reply.ref },
+      { from: 'prospect', text: reply.text, at: new Date().toISOString(), channel, ref: reply.ref },
     ];
 
     if (prospect.status === 'opted_out') {

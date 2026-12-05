@@ -9,6 +9,7 @@ import {
   ActivityQueryDto,
   AgentSwitchDto,
   ConnectCloudWhatsappDto,
+  ConnectBrevoMailboxDto,
   ConnectMailboxDto,
   ConnectServiceDto,
   WhatsappAssistantDto,
@@ -147,6 +148,18 @@ export class PartnerController {
     @CurrentApiKey() key?: ApiKey,
   ) {
     return this.insights.connectMailbox(await this.workforce.partnerForKey(key), id, dto);
+  }
+
+  @Post('customers/:id/mailbox/brevo')
+  @ApiOperation({
+    summary: "Send the customer's sales emails through the partner's Brevo account (HTTPS); the key is tested first",
+  })
+  async connectBrevoMailbox(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConnectBrevoMailboxDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.insights.connectBrevoMailbox(await this.workforce.partnerForKey(key), id, dto);
   }
 
   @Post('customers/:id/connect')

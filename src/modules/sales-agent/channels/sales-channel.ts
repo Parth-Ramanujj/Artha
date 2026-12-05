@@ -33,6 +33,8 @@ export interface SalesChannel {
   /** Where this prospect is reached on this channel, or null when they can't be. */
   recipientFor(prospect: SalesProspect): string | null;
   dailyCap(config: SalesAgentConfig): number;
+  /** At most this many sends in any hour; 0 or left out: no hourly limit. */
+  hourlyCap?(config: SalesAgentConfig): number;
   /** Text appended to cold (sequence step 1) messages so recipients know how to opt out. */
   footer(config: SalesAgentConfig): string;
   send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string }>;

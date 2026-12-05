@@ -57,6 +57,13 @@ describe('WorkforceInsightsService', () => {
         c.password === 'right' ? { success: true } : { success: false, message: 'SMTP login failed: bad' },
       ),
     ),
+    verifyBrevo: jest.fn((c: { apiKey: string }) =>
+      Promise.resolve(
+        c.apiKey.startsWith('xkeysib-good')
+          ? { success: true }
+          : { success: false, message: 'Brevo refused the key (HTTP 401)' },
+      ),
+    ),
     findAll: jest.fn((): Promise<Array<{ id: string; businessId: string }>> => Promise.resolve([])),
     create: jest.fn((businessId: string) => Promise.resolve({ id: 'int-1', businessId })),
     update: jest.fn((id: string, businessId: string) => Promise.resolve({ id, businessId })),
@@ -339,13 +346,44 @@ describe('WorkforceInsightsService', () => {
     expect(res).toEqual({ connected: true, fromAddress: 'me@example.com', host: 'smtp.example.com' });
     expect(JSON.stringify(res)).not.toContain('right');
     expect(salesAgent.updateConfig).toHaveBeenCalledWith(shop.businessId, {
-      email: { enabled: true, integrationId: 'int-1' },
+      email: { enabled: true, integrationId: 'int-1', maxHourlySends: 0 },
     });
 
     integrationService.findAll.mockResolvedValueOnce([{ id: 'int-1', businessId: shop.businessId }]);
     await insights.connectMailbox(a, shop.businessId, box); // updates the same mailbox
     expect(integrationService.create).toHaveBeenCalledTimes(1);
     expect(integrationService.update).toHaveBeenCalledWith('int-1', shop.businessId, expect.anything());
+  });
+
+  it('sends sales emails through a Brevo key only after the key works, with replies to the customer', async () => {
+    const shop = await customer(a, 'Brevo shop');
+    await hire(a, shop.businessId, 'sales');
+    const box = {
+      apiKey: 'xkeysib-good'.padEnd(40, 'k'),
+      fromAddress: 'noreply@partner.com',
+      replyTo: 'me@example.com',
+    };
+    await expect(
+      insights.connectBrevoMailbox(a, shop.businessId, { ...box, apiKey: 'xkeysib-bad'.padEnd(40, 'k') }),
+    ).rejects.toThrow('Brevo refused the key');
+
+    integrationService.create.mockClear();
+    salesAgent.updateConfig.mockClear();
+    const res = await insights.connectBrevoMailbox(a, shop.businessId, box);
+    expect(res).toEqual({
+      connected: true,
+      fromAddress: 'noreply@partner.com',
+      replyTo: 'me@example.com',
+      maxPerHour: 5,
+    });
+    expect(JSON.stringify(res)).not.toContain('xkeysib');
+    expect(integrationService.create).toHaveBeenCalledWith(
+      shop.businessId,
+      expect.objectContaining({ type: 'email_brevo', config: { ...box, fromName: '' } }),
+    );
+    expect(salesAgent.updateConfig).toHaveBeenCalledWith(shop.businessId, {
+      email: { enabled: true, integrationId: 'int-1', maxHourlySends: 5 },
+    });
   });
 
   it('gives a sign-in link only for its own customer with the right agent hired', async () => {

@@ -453,6 +453,30 @@ export class ConnectMailboxDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) fromName?: string;
 }
 
+/** The partner's Brevo account sends the sales agent's emails (for hosts that block SMTP); replies go to replyTo. */
+export class ConnectBrevoMailboxDto {
+  @ApiProperty({ description: 'Brevo API key; stored in Artha only, never returned' })
+  @IsString()
+  @Matches(/^\S{20,200}$/, { message: 'apiKey must be the Brevo API key, with no spaces' })
+  apiKey: string;
+
+  @ApiProperty({ example: 'noreply@partner.com', description: 'A sender verified in that Brevo account' })
+  @IsEmail()
+  @MaxLength(200)
+  fromAddress: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) fromName?: string;
+
+  @ApiPropertyOptional({
+    example: 'agent@example.com',
+    description: "The customer's own address: leads' replies go here",
+  })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(200)
+  replyTo?: string;
+}
+
 /** The customer's own number on the official WhatsApp Cloud API (Meta); Meta checks it before it is saved. */
 export class ConnectCloudWhatsappDto {
   @ApiProperty({ description: 'Permanent access token (Meta system user); stored in Artha only, never returned' })

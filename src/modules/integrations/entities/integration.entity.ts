@@ -9,6 +9,7 @@ export enum IntegrationType {
   ECOM_WOOCOMMERCE = 'ecom_woocommerce',
   CALENDAR_GOOGLE = 'calendar_google',
   EMAIL_SMTP = 'email_smtp',
+  EMAIL_BREVO = 'email_brevo',
   GOOGLE_GMAIL = 'google_gmail',
   GOOGLE_CALENDAR = 'google_calendar',
   GOOGLE_SHEETS = 'google_sheets',

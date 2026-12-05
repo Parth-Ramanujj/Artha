@@ -49,6 +49,19 @@ export class SalesSenderService {
         },
       });
       let budget = Math.min(MAX_SENDS_PER_CYCLE - sent, channel.dailyCap(config) - sentToday);
+      const hourly = channel.hourlyCap?.(config) ?? 0;
+      if (hourly > 0 && budget > 0) {
+        // Over the limit the rest simply waits for a later cycle; nothing is dropped.
+        const sentThisHour = await this.outbox.count({
+          where: {
+            businessId: config.businessId,
+            channel: channel.name,
+            status: 'sent',
+            sentAt: MoreThanOrEqual(new Date(now.getTime() - 3600_000)),
+          },
+        });
+        budget = Math.min(budget, hourly - sentThisHour);
+      }
       if (budget <= 0) continue;
 
       const due = await this.outbox.find({
@@ -170,7 +183,7 @@ export class SalesSenderService {
         stage: 'initial_outreach',
         status: 'open',
       });
-    conv.thread = [...conv.thread, { from: 'agent', text, at: new Date().toISOString() }];
+    conv.thread = [...conv.thread, { from: 'agent', text, at: new Date().toISOString(), channel: channel.name }];
     await this.conversations.save(conv);
   }
 

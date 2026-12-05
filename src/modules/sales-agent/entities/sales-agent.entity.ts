@@ -52,11 +52,13 @@ export interface SalesWhatsAppTemplate {
 
 export interface SalesEmailSettings {
   enabled: boolean;
-  /** An EMAIL_SMTP integration; its login is also used for IMAP reply reading. */
+  /** An EMAIL_SMTP (its login also reads replies over IMAP), EMAIL_BREVO or GOOGLE_GMAIL integration. */
   integrationId: string;
   imapHost: string;
   imapPort: number;
   maxDailySends: number;
+  /** 0: no hourly limit. A test mailbox (the partner's Brevo account) sends only a few an hour. */
+  maxHourlySends?: number;
   optOutLine: string;
   postalAddress: string;
 }
@@ -289,6 +291,8 @@ export interface ThreadEntry {
   from: 'agent' | 'prospect';
   text: string;
   at: string;
+  /** Where this message went or came from: one lead's chat can hold WhatsApp and email (older entries have none). */
+  channel?: SalesChannelName;
   /** Inbound WhatsApp message id / email Message-ID, so a redelivery is handled once. */
   ref?: string;
 }

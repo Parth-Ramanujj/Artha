@@ -12,8 +12,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const MAX_REPLIES_PER_POLL = 50;
 
 /**
- * Email over an existing integration: a connected Google account (Gmail API) or an SMTP account.
- * Replies are read over IMAP with the SMTP login; a Google account can only send (its scope is gmail.send).
+ * Email over an existing integration: a connected Google account (Gmail API), an SMTP account or a Brevo key.
+ * Replies are read over IMAP with the SMTP login; Google and Brevo only send (Brevo's replies go to replyTo).
  * Lives in its own provider so the whole email side can be left out of the build.
  */
 @Injectable()
@@ -36,6 +36,10 @@ export class EmailSalesChannel implements SalesChannel {
 
   dailyCap(config: SalesAgentConfig): number {
     return Math.max(0, config.email?.maxDailySends ?? 0);
+  }
+
+  hourlyCap(config: SalesAgentConfig): number {
+    return Math.max(0, config.email?.maxHourlySends ?? 0);
   }
 
   footer(config: SalesAgentConfig): string {

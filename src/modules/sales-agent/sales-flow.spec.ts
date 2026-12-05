@@ -185,6 +185,36 @@ describe('sales sending', () => {
     expect([...t.prospects.rows.values()].filter(p => p.status === 'contacted')).toHaveLength(2);
   });
 
+  it('keeps to an hourly limit: the rest waits for a later hour, nothing is dropped', async () => {
+    const t = setup();
+    const capped = { ...t.channel, dailyCap: () => 50, hourlyCap: () => 2 };
+    for (let i = 0; i < 3; i++) {
+      const p = await t.prospects.save({
+        businessId: 'biz',
+        phone: `91987654320${i}`,
+        status: 'queued',
+        channel: 'whatsapp',
+      });
+      await t.outbox.save({
+        businessId: 'biz',
+        prospectId: (p as Row).id,
+        channel: 'whatsapp',
+        kind: 'sequence',
+        step: 1,
+        subject: '',
+        body: 'Hi',
+        status: 'approved',
+        approvedBy: 'you',
+        sendAt: new Date('2026-10-24T05:00:00Z'),
+      });
+    }
+
+    expect(await t.sender.drain(config(), [capped], due)).toBe(2);
+    expect(await t.sender.drain(config(), [capped], due)).toBe(0); // same hour
+    const later = new Date(due.getTime() + 3600_000 + 1000);
+    expect(await t.sender.drain(config(), [capped], later)).toBe(1);
+  });
+
   it('never sends while paused or to prospects who already replied', async () => {
     const t = setup();
     const p = await seedProspect(t.prospects, 'replied');

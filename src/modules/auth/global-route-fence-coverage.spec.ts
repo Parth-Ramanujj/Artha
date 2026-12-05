@@ -60,6 +60,7 @@ const ALLOWLIST = new Map<string, string>([
   ['partner.controller.ts :: whatsappAssistant', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: updateWhatsappAssistant', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: connectMailbox', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: connectBrevoMailbox', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: connectCloudWhatsapp', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: connect', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: connections', 'partner-scoped via partnerForKey(apiKey)'],

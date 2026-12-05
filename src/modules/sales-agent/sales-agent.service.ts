@@ -355,6 +355,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       imapHost: str(em.imapHost, 200),
       imapPort: num(em.imapPort, 1, 65535, 993),
       maxDailySends: num(em.maxDailySends, 0, 500, 30),
+      maxHourlySends: num(em.maxHourlySends, 0, 500, 0),
       optOutLine: str(em.optOutLine, 300),
       postalAddress: str(em.postalAddress, 300),
     };
@@ -743,7 +744,10 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     if (!channel || !to || !channel.isReady(config))
       throw new BadRequestException('This lead cannot be reached on this channel now');
     await channel.send(config, { to, subject: '', body: text.trim(), name: prospect.name });
-    conv.thread = [...conv.thread, { from: 'agent', text: text.trim(), at: new Date().toISOString() }];
+    conv.thread = [
+      ...conv.thread,
+      { from: 'agent', text: text.trim(), at: new Date().toISOString(), channel: channel.name },
+    ];
     conv.status = 'open';
     return this.conversations.save(conv);
   }

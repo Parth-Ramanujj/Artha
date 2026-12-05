@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { IntegrationService, readSmtpConfig } from './integration.service';
+import { IntegrationService, readBrevoConfig, readSmtpConfig } from './integration.service';
 import { IntegrationType } from './entities/integration.entity';
 
 const service = new IntegrationService({} as never);
@@ -29,6 +29,37 @@ describe('email (SMTP) integration', () => {
     expect(() => readSmtpConfig({ host: '', port: 0 })).toThrow(BadRequestException);
     expect(() => readSmtpConfig({ host: '', port: 0 })).toThrow('host, username, password, fromAddress, port');
     expect(() => readSmtpConfig(null)).toThrow(BadRequestException);
+  });
+
+  it('sends through Brevo over HTTPS with the reply address, and reports what Brevo refused', async () => {
+    const brevo = {
+      apiKey: 'xkeysib-test',
+      fromAddress: 'noreply@partner.com',
+      fromName: 'Asha',
+      replyTo: 'asha@example.com',
+    };
+    const brevoService = new IntegrationService({} as never);
+    jest
+      .spyOn(brevoService, 'findOne')
+      .mockResolvedValue({ id: 'b1', type: IntegrationType.EMAIL_BREVO, config: brevo } as never);
+    const send = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ messageId: '<m1>' }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: 'sender not valid' }), { status: 400 }));
+    const msg = { to: 'lead@example.com', subject: 'Hi', text: 'Hello' };
+    await expect(brevoService.sendEmail('b1', 'biz', msg)).resolves.toEqual({ success: true, messageId: '<m1>' });
+    const [url, init] = send.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.brevo.com/v3/smtp/email');
+    expect(JSON.parse(init.body as string)).toEqual({
+      sender: { email: 'noreply@partner.com', name: 'Asha' },
+      to: [{ email: 'lead@example.com' }],
+      replyTo: { email: 'asha@example.com' },
+      subject: 'Hi',
+      textContent: 'Hello',
+    });
+    await expect(brevoService.sendEmail('b1', 'biz', msg)).rejects.toThrow('Brevo did not send: sender not valid');
+    expect(() => readBrevoConfig({ fromAddress: 'x@y.com' })).toThrow('apiKey');
+    send.mockRestore();
   });
 
   it('reports a failed login instead of throwing (no mail is sent)', async () => {
