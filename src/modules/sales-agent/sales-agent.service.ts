@@ -26,8 +26,10 @@ import {
   SalesConversation,
   SalesOutboxItem,
   SalesProspect,
+  type SalesWhatsAppTemplate,
 } from './entities/sales-agent.entity';
 import { SALES_CHANNELS, SalesChannel } from './channels/sales-channel';
+import type { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { DEFAULT_DISCOVER_LIMIT, SalesDiscoveryService } from './discovery.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { SalesWriterService } from './writer.service';
@@ -68,6 +70,19 @@ const list = (v: unknown) =>
     .filter(Boolean)
     .slice(0, 50);
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+
+/** A Meta template as Meta names it (lower-case words and _), or null to send free text. */
+export function cleanTemplate(v: unknown): SalesWhatsAppTemplate | null {
+  const t = (v ?? {}) as { name?: unknown; language?: unknown; params?: unknown };
+  const name = str(t.name, 512);
+  if (!/^[a-z0-9_]+$/.test(name)) return null;
+  const language = str(t.language, 10);
+  return {
+    name,
+    language: /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/.test(language) ? language : 'en',
+    params: (Array.isArray(t.params) ? t.params : []).slice(0, 10).map(x => str(x, 200) || '-'),
+  };
+}
 
 export function defaultConfig(businessId: string): Partial<SalesAgentConfig> {
   return {
@@ -331,6 +346,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       maxDailySends: num(wa.maxDailySends, 0, 500, 20),
       optOutLine: str(wa.optOutLine, 200),
       defaultCountryCode: digitsOnly(str(wa.defaultCountryCode, 4)),
+      template: cleanTemplate(wa.template),
     };
     const em = { ...config.email, ...dto.email };
     config.email = {
@@ -691,6 +707,81 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const row = await this.pendingRow(businessId, id);
     await this.outbox.update(row.id, { body: input.body.trim(), subject: input.subject?.trim() ?? row.subject });
     return this.outbox.findOne({ where: { id: row.id } });
+  }
+
+  /** The approved templates of the sales number, and the one a first message goes out as. */
+  async whatsappTemplates(businessId: string) {
+    const config = await this.getConfig(businessId);
+    if (!config.whatsapp?.sessionId) throw new BadRequestException('Connect a WhatsApp number first');
+    const templates = await this.whatsappChannel().templates(config.whatsapp.sessionId);
+    return { needed: templates !== null, templates: templates ?? [], selected: config.whatsapp.template ?? null };
+  }
+
+  /** Picks the approved template first messages go out as; an empty name goes back to free text. */
+  async setWhatsappTemplate(businessId: string, input: unknown) {
+    const config = await this.getConfig(businessId);
+    const template = cleanTemplate(input);
+    if (template && config.whatsapp?.sessionId) {
+      const approved = await this.whatsappChannel().templates(config.whatsapp.sessionId);
+      if (approved && !approved.some(t => t.name === template.name && t.language === template.language)) {
+        throw new BadRequestException('That template is not approved on this WhatsApp number');
+      }
+    }
+    config.whatsapp = { ...config.whatsapp, template };
+    await this.configs.save(config);
+    return { selected: template };
+  }
+
+  /** The owner writes to a lead themselves, inside the chat; it is kept in the conversation like any reply. */
+  async replyInConversation(businessId: string, id: string, text: string) {
+    const conv = await this.conversations.findOne({ where: { businessId, id } });
+    if (!conv) throw new NotFoundException('Conversation not found');
+    const prospect = await this.prospects.findOne({ where: { businessId, id: conv.prospectId } });
+    const channel = this.channels.find(c => c.name === conv.channel);
+    const config = await this.getConfig(businessId);
+    const to = prospect && channel?.recipientFor(prospect);
+    if (!channel || !to || !channel.isReady(config))
+      throw new BadRequestException('This lead cannot be reached on this channel now');
+    await channel.send(config, { to, subject: '', body: text.trim(), name: prospect.name });
+    conv.thread = [...conv.thread, { from: 'agent', text: text.trim(), at: new Date().toISOString() }];
+    conv.status = 'open';
+    return this.conversations.save(conv);
+  }
+
+  /**
+   * The owner messages chosen leads now: the approved template to anyone outside the 24-hour window,
+   * their own text to everyone else. Each result is kept in the lead's chat.
+   */
+  async sendNow(businessId: string, ids: string[], text = '') {
+    const config = await this.getConfig(businessId);
+    const channel = this.whatsappChannel();
+    if (!channel.isReady(config)) throw new BadRequestException('Connect a WhatsApp number first');
+    const leads = await this.prospects.find({ where: { businessId, id: In(ids) } });
+    let sent = 0;
+    const failed: Array<{ name: string; error: string }> = [];
+    for (const p of leads) {
+      const to = channel.recipientFor(p);
+      const name = p.name || p.companyName || p.phone;
+      if (!to || p.status === 'opted_out') {
+        failed.push({ name, error: to ? 'asked not to be messaged' : 'no WhatsApp number' });
+        continue;
+      }
+      try {
+        const res = await channel.send(config, { to, subject: '', body: text.trim(), name: p.name, first: true });
+        if (p.status === 'new' || p.status === 'queued') await this.prospects.update(p.id, { status: 'contacted' });
+        await this.sender.appendToThread(config, p, channel, res.template ? `Template: ${res.template}` : text.trim());
+        sent++;
+      } catch (err) {
+        failed.push({ name, error: (err instanceof Error ? err.message : String(err)).slice(0, 200) });
+      }
+    }
+    return { sent, failed };
+  }
+
+  private whatsappChannel() {
+    const channel = this.channels.find(c => c.name === 'whatsapp') as WhatsAppSalesChannel | undefined;
+    if (!channel) throw new BadRequestException('WhatsApp is not available');
+    return channel;
   }
 
   async setConversationStatus(businessId: string, id: string, status: 'open' | 'needs_human' | 'closed') {

@@ -37,6 +37,17 @@ export interface SalesWhatsAppSettings {
   optOutLine: string;
   /** Prepended to local numbers from listings, e.g. 91. */
   defaultCountryCode: string;
+  /**
+   * The Meta-approved template a first message goes out as on the official Cloud API, where free text
+   * reaches only someone who wrote in the last 24 hours. "{{name}}" in a value is the lead's name.
+   */
+  template?: SalesWhatsAppTemplate | null;
+}
+
+export interface SalesWhatsAppTemplate {
+  name: string;
+  language: string;
+  params: string[];
 }
 
 export interface SalesEmailSettings {

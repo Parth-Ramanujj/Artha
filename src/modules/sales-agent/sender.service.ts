@@ -131,7 +131,14 @@ export class SalesSenderService {
     const withFooter = row.kind === 'sequence' && footer && (channel.name === 'email' || row.step === 1);
     const body = withFooter ? `${row.body}\n\n${footer}` : row.body;
     try {
-      const res = await channel.send(config, { to, subject: row.subject, body, inReplyTo: row.inReplyTo });
+      const res = await channel.send(config, {
+        to,
+        subject: row.subject,
+        body,
+        inReplyTo: row.inReplyTo,
+        name: prospect.name,
+        first: row.kind === 'sequence' && row.step === 1,
+      });
       await this.outbox.update(row.id, {
         status: 'sent',
         sentAt: now,
@@ -152,7 +159,7 @@ export class SalesSenderService {
     return true;
   }
 
-  private async appendToThread(config: SalesAgentConfig, prospect: SalesProspect, channel: SalesChannel, text: string) {
+  async appendToThread(config: SalesAgentConfig, prospect: SalesProspect, channel: SalesChannel, text: string) {
     const conv =
       (await this.conversations.findOne({ where: { prospectId: prospect.id } })) ??
       this.conversations.create({

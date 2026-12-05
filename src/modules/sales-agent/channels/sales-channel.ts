@@ -8,6 +8,10 @@ export interface OutgoingMessage {
   subject: string;
   body: string;
   inReplyTo?: string;
+  /** The lead's name, for a template's {{name}}. */
+  name?: string;
+  /** The first message of the sequence: the only one a template stands in for. */
+  first?: boolean;
 }
 
 export interface InboundReply {

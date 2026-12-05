@@ -6,6 +6,8 @@ import type { SalesAgentConfig, SalesProspect } from '../entities/sales-agent.en
 import { phoneToChatId, SALES_AGENT_TAG } from '../sales-rules';
 import type { OutgoingMessage, SalesChannel } from './sales-channel';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class WhatsAppSalesChannel implements SalesChannel {
   readonly name = 'whatsapp' as const;
@@ -32,11 +34,47 @@ export class WhatsAppSalesChannel implements SalesChannel {
     return config.whatsapp?.optOutLine?.trim() ?? '';
   }
 
-  async send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string }> {
+  /** Approved templates of the number, or null when it sends free text (not on the official Cloud API). */
+  templates(sessionId: string) {
+    return this.messages.approvedTemplates(sessionId);
+  }
+
+  /**
+   * On the official Cloud API, free text reaches only a lead who wrote in the last 24 hours; anyone else
+   * gets the chosen approved template instead (Meta refuses anything else).
+   */
+  async send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string; template?: string }> {
     const sessionId = config.whatsapp.sessionId;
-    const res = await this.messages.sendText(sessionId, { chatId: msg.to, text: msg.body });
+    const conv = await this.conversations
+      .getOrCreateConversation(config.businessId, sessionId, msg.to)
+      .catch(() => null);
+    const open = !!conv?.lastInboundAt && Date.now() - new Date(conv.lastInboundAt).getTime() < DAY_MS;
+    const needsTemplate = !open && (await this.messages.approvedTemplates(sessionId)) !== null;
+    let res: { messageId: string };
+    if (!needsTemplate) {
+      if (!msg.body.trim()) throw new Error('This lead can get normal text: write a message');
+      res = await this.messages.sendText(sessionId, { chatId: msg.to, text: msg.body });
+    } else {
+      const t = config.whatsapp.template;
+      // The template opens the chat once; repeating it as every follow-up would only spam the lead.
+      if (!t || !msg.first) {
+        throw new Error(
+          t
+            ? 'This lead has not written in 24 hours: WhatsApp allows only an approved template now'
+            : "Pick an approved template for first messages on Saarthi's desk: WhatsApp allows only those",
+        );
+      }
+      const name = msg.name?.trim() || 'there';
+      const vars = Object.fromEntries(t.params.map((p, i) => [String(i + 1), p.split('{{name}}').join(name)]));
+      res = await this.messages.sendTemplate(sessionId, {
+        chatId: msg.to,
+        templateName: t.name,
+        language: t.language,
+        vars,
+      });
+    }
     await this.tagChat(config, msg.to, SALES_AGENT_TAG);
-    return { messageId: res.messageId };
+    return { messageId: res.messageId, template: needsTemplate ? config.whatsapp.template?.name : undefined };
   }
 
   async onOptOut(config: SalesAgentConfig, recipient: string): Promise<void> {

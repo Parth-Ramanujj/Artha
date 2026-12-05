@@ -17,6 +17,7 @@ import {
   ValidateNested,
   Matches,
   IsNumber,
+  IsUUID,
 } from 'class-validator';
 import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
 
@@ -134,6 +135,42 @@ export class AddProspectsDto {
 export class EditOutboxDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) subject?: string;
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body: string;
+}
+
+export class SendNowDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  ids: string[];
+
+  @ApiPropertyOptional({ description: 'For leads who can get normal text; others get the approved template' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  text?: string;
+}
+
+/** The approved Meta template first messages go out as; an empty name sends free text again. */
+export class WhatsappTemplateDto {
+  @ApiProperty({ example: 'insurance_intro', description: 'Template name as Meta shows it; empty to clear' })
+  @IsString()
+  @MaxLength(512)
+  name: string;
+
+  @ApiPropertyOptional({ example: 'en' }) @IsOptional() @IsString() @MaxLength(10) language?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Body values {{1}}, {{2}}…; "{{name}}" is the lead name' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  params?: string[];
+}
+
+export class ConversationReplyDto {
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) text: string;
 }
 
 export class ConversationStatusDto {

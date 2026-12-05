@@ -21,11 +21,14 @@ import { BusinessService } from '../business/business.service';
 import { SalesAgentService } from './sales-agent.service';
 import {
   AddProspectsDto,
+  ConversationReplyDto,
   ConversationStatusDto,
   DiscoverDto,
   RegionsQueryDto,
   EditOutboxDto,
   UpdateSalesAgentConfigDto,
+  WhatsappTemplateDto,
+  SendNowDto,
 } from './dto/sales-agent.dto';
 
 /** Sales agent: business-wide (it can use any of the business's numbers), so session-restricted keys are fenced out. */
@@ -213,6 +216,39 @@ export class SalesAgentController {
   @RequireRole(ApiKeyRole.OPERATOR)
   async conversations(@CurrentApiKey() apiKey: ApiKey) {
     return this.agent.listConversations(await this.businessId(apiKey));
+  }
+
+  @Post('conversations/:id/reply')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Write to the lead yourself in this chat (free text: only within 24 h on the Cloud API)' })
+  async replyInConversation(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConversationReplyDto,
+  ) {
+    return this.agent.replyInConversation(await this.businessId(apiKey), id, dto.text);
+  }
+
+  @Post('whatsapp/send')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Message chosen leads on WhatsApp now (template outside the 24-hour window)' })
+  async sendNow(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SendNowDto) {
+    return this.agent.sendNow(await this.businessId(apiKey), dto.ids, dto.text);
+  }
+
+  @Get('whatsapp/templates')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Approved WhatsApp templates of the sales number, and the one first messages use' })
+  async whatsappTemplates(@CurrentApiKey() apiKey: ApiKey) {
+    return this.agent.whatsappTemplates(await this.businessId(apiKey));
+  }
+
+  @Put('whatsapp/template')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Pick the approved template first messages go out as (Cloud API numbers)' })
+  async setWhatsappTemplate(@CurrentApiKey() apiKey: ApiKey, @Body() dto: WhatsappTemplateDto) {
+    return this.agent.setWhatsappTemplate(await this.businessId(apiKey), dto);
   }
 
   @Put('conversations/:id/status')

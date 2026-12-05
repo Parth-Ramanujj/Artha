@@ -855,6 +855,35 @@ export class MessageService {
     return { messageId: result.id, timestamp: result.timestamp };
   }
 
+  /**
+   * The number's Meta-approved templates, or null when its engine sends free text only (a WhatsApp Web
+   * number needs none). Only on the official Cloud API must a first message be one of these.
+   */
+  async approvedTemplates(
+    sessionId: string,
+  ): Promise<Array<{ name: string; language: string; category: string; body: string }> | null> {
+    const engine = this.getEngine(sessionId) as {
+      listMessageTemplates?: () => Promise<
+        Array<{
+          name: string;
+          language: string;
+          status: string;
+          category: string;
+          components: Array<Record<string, unknown>>;
+        }>
+      >;
+    };
+    if (typeof engine.listMessageTemplates !== 'function') return null;
+    return (await engine.listMessageTemplates())
+      .filter(t => t.status === 'APPROVED')
+      .map(t => ({
+        name: t.name,
+        language: t.language,
+        category: t.category,
+        body: (t.components.find(c => c.type === 'BODY')?.text as string | undefined) ?? '',
+      }));
+  }
+
   private getEngine(sessionId: string) {
     return this.engines.require(
       sessionId,
