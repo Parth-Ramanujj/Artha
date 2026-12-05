@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle, XCircle, AlertCircle, Info, X } from 'lucide-react';
 import './Toast.css';
@@ -22,8 +22,12 @@ const createToastId = (): string => crypto.randomUUID?.() ?? `t-${Date.now()}-${
 // translating the title never silently breaks the de-dupe.
 const CONNECTION_LOST_DEDUPE_KEY = 'connection-lost';
 
+/**
+ * Kept stable across renders on purpose: pages list `toast` in effect dependencies, so a value that
+ * changed whenever a toast appeared would re-run their loads — and a failing load would then toast,
+ * reload and toast again forever. The toast list itself stays inside the provider.
+ */
 interface ToastContextValue {
-  toasts: Toast[];
   addToast: (toast: Omit<Toast, 'id'>) => void;
   removeToast: (id: string) => void;
   success: (title: string, message?: string) => void;
@@ -129,8 +133,13 @@ export function ToastProvider({ children }: ToastProviderProps) {
     [addToast],
   );
 
+  const value = useMemo(
+    () => ({ addToast, removeToast, success, error, warning, info }),
+    [addToast, removeToast, success, error, warning, info],
+  );
+
   return (
-    <ToastContext.Provider value={{ toasts, addToast, removeToast, success, error, warning, info }}>
+    <ToastContext.Provider value={value}>
       {children}
       <ToastContainer toasts={toasts} removeToast={removeToast} />
     </ToastContext.Provider>

@@ -71,15 +71,31 @@ function OverviewPane({ partnerId, agents }: { partnerId: string; agents: Workfo
   const toast = useToast();
   const [period, setPeriod] = useState<'7d' | '30d' | '90d'>('30d');
   const [o, setO] = useState<WorkforceOverview | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setO(null);
+    setFailed(null);
     workforceApi
       .partnerOverview(partnerId, period)
       .then(setO)
-      .catch(err => toast.error('Could not load overview', errorText(err)));
-  }, [partnerId, period, toast]);
+      .catch(err => {
+        setFailed(errorText(err));
+        toast.error('Could not load overview', errorText(err));
+      });
+  }, [partnerId, period, attempt, toast]);
 
+  if (failed) {
+    return (
+      <div className="aw-filters">
+        <span className="aw-bad">Could not load the overview: {failed}</span>
+        <button className="btn btn-secondary" onClick={() => setAttempt(n => n + 1)}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (!o) return <p className="aw-muted">Loading…</p>;
   const tiles: [string, string | number, string?][] = [
     ['Customers', `${o.customers} / ${o.partner.maxCustomers}`],
