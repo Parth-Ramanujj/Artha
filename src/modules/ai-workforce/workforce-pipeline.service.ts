@@ -194,7 +194,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private ticking = false;
   /** Businesses whose pass has not finished yet, so a slow one never runs twice at once. */
-  private readonly running = new Set<string>();
+  /** Passes under way: config id to when the pass started. */
+  private readonly running = new Map<string, number>();
 
   constructor(
     @InjectRepository(WorkforceHire, 'data') private readonly hires: Repository<WorkforceHire>,
@@ -259,11 +260,19 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         const settings = cleanPipeline(null, config.pipeline);
         const lastRun = Date.parse(settings.lastRunAt);
         if (!settings.enabled || (Number.isFinite(lastRun) && now.getTime() - lastRun < RUN_EVERY_MS)) continue;
-        if (this.running.has(config.id)) continue;
-        this.running.add(config.id);
+        const startedAt = this.running.get(config.id);
+        if (startedAt !== undefined) {
+          if (now.getTime() - startedAt < STALE_MS) continue;
+          // A pass that old waits on something that will never answer; without this it blocked the business until a restart.
+          this.logger.error(`Lead autopilot for ${config.businessId} was stuck for an hour; starting a new pass`);
+        }
+        const started = now.getTime();
+        this.running.set(config.id, started);
         const pass = this.run(sales, config, settings, now)
           .catch(err => this.logger.error(`Lead autopilot failed for ${config.businessId}: ${message(err)}`))
-          .finally(() => this.running.delete(config.id));
+          .finally(() => {
+            if (this.running.get(config.id) === started) this.running.delete(config.id);
+          });
         if (!(await this.finishes(pass, RUN_TIMEOUT_MS))) {
           this.logger.error(`Lead autopilot for ${config.businessId} still running after 10 minutes; moving on`);
         }

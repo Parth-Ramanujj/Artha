@@ -462,7 +462,7 @@ describe('WorkforcePipelineService', () => {
       );
     });
 
-    it('a pass that hangs holds back only its own business', async () => {
+    it('a pass that hangs holds back only its own business, and starts again after an hour', async () => {
       const other = await ds.getRepository(SalesAgentConfig).save({
         ...defaultConfig(randomUUID()),
         enabled: true,
@@ -480,11 +480,15 @@ describe('WorkforcePipelineService', () => {
         await jest.advanceTimersByTimeAsync(10 * 60_000);
         await first;
         await service.tick(now);
+        expect(runs.filter(b => b === business)).toHaveLength(1);
+        const later = service.tick(new Date(now.getTime() + HOUR));
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        await later;
       } finally {
         jest.useRealTimers();
       }
-      expect(runs.filter(b => b === business)).toHaveLength(1);
-      expect(runs.filter(b => b === other.businessId)).toHaveLength(2);
+      expect(runs.filter(b => b === business)).toHaveLength(2);
+      expect(runs.filter(b => b === other.businessId)).toHaveLength(3);
     });
   });
 
