@@ -5,6 +5,7 @@ import { DND_TAG } from '../../conversation/dnd';
 import type { SalesAgentConfig, SalesProspect } from '../entities/sales-agent.entity';
 import { phoneToChatId, SALES_AGENT_TAG } from '../sales-rules';
 import type { OutgoingMessage, SalesChannel } from './sales-channel';
+import { metaTemplateComponents } from '../../campaign/campaign-meta-template';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -49,7 +50,8 @@ export class WhatsAppSalesChannel implements SalesChannel {
       .getOrCreateConversation(config.businessId, sessionId, msg.to)
       .catch(() => null);
     const open = !!conv?.lastInboundAt && Date.now() - new Date(conv.lastInboundAt).getTime() < DAY_MS;
-    const needsTemplate = !open && (await this.messages.approvedTemplates(sessionId)) !== null;
+    const approved = open ? null : await this.messages.approvedTemplates(sessionId);
+    const needsTemplate = approved !== null;
     let res: { messageId: string };
     if (!needsTemplate) {
       if (!msg.body.trim()) throw new Error('This lead can get normal text: write a message');
@@ -64,13 +66,34 @@ export class WhatsAppSalesChannel implements SalesChannel {
             : "Pick an approved template for first messages on Saarthi's desk: WhatsApp allows only those",
         );
       }
-      const name = msg.name?.trim() || 'there';
-      const vars = Object.fromEntries(t.params.map((p, i) => [String(i + 1), p.split('{{name}}').join(name)]));
+      // Filled from Meta's own copy of the template, so named variables and the header match what it expects.
+      const tpl = approved.find(a => a.name === t.name && a.language === t.language);
+      if (!tpl) throw new Error("The chosen template is no longer approved: pick another on Saarthi's desk");
+      if (tpl.headerFormat !== 'NONE' && tpl.headerFormat !== 'TEXT') {
+        throw new Error(
+          `This template has a ${tpl.headerFormat.toLowerCase()} header, which first messages cannot fill: pick one without it on Saarthi's desk`,
+        );
+      }
+      if (t.params.length < tpl.vars.length) {
+        throw new Error("This template has more blanks than saved values: fill them on Saarthi's desk and save");
+      }
+      const components = metaTemplateComponents(
+        {
+          name: t.name,
+          language: t.language,
+          bodyParams: t.params.slice(0, tpl.vars.length),
+          ...(tpl.named ? { paramNames: tpl.vars } : {}),
+          ...(tpl.headerVar
+            ? { headerParam: '{{name}}', ...(tpl.named ? { headerParamName: tpl.headerVar } : {}) }
+            : {}),
+        },
+        msg.name,
+      );
       res = await this.messages.sendTemplate(sessionId, {
         chatId: msg.to,
         templateName: t.name,
         language: t.language,
-        vars,
+        components,
       });
     }
     await this.tagChat(config, msg.to, SALES_AGENT_TAG);

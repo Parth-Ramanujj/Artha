@@ -5,7 +5,21 @@ import type { SalesAgentConfig } from '../entities/sales-agent.entity';
 import { cleanTemplate, SalesAgentService } from '../sales-agent.service';
 
 describe('WhatsApp sales channel on the official Cloud API', () => {
-  const approved = [{ name: 'insurance_intro', language: 'en', category: 'MARKETING', body: 'Hi {{1}}' }];
+  const tpl = { category: 'MARKETING', named: false, headerFormat: 'NONE', headerVar: '' };
+  const approved = [
+    { ...tpl, name: 'insurance_intro', language: 'en', body: 'Hi {{1}}, {{2}} here', vars: ['1', '2'] },
+    {
+      ...tpl,
+      name: 'named_intro',
+      language: 'en',
+      body: 'Hi {{customer}}',
+      named: true,
+      vars: ['customer'],
+      headerFormat: 'TEXT',
+      headerVar: 'who',
+    },
+    { ...tpl, name: 'photo_intro', language: 'en', body: 'Hi', vars: [], headerFormat: 'IMAGE' },
+  ];
   function setup(opts: { cloud: boolean; lastInboundAt?: Date | null }) {
     const messages = {
       approvedTemplates: jest.fn(() => Promise.resolve(opts.cloud ? approved : null)),
@@ -43,8 +57,39 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
       chatId: msg.to,
       templateName: 'insurance_intro',
       language: 'en',
-      vars: { 1: 'Ravi', 2: 'Asha' },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: 'Ravi' },
+            { type: 'text', text: 'Asha' },
+          ],
+        },
+      ],
     });
+  });
+
+  it('names each value for a template with named variables, header included (Meta error 132012 otherwise)', async () => {
+    const { channel, messages } = setup({ cloud: true });
+    await channel.send(config({ name: 'named_intro', language: 'en', params: ['{{name}}'] }), msg);
+    expect(messages.sendTemplate).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({
+        components: [
+          { type: 'header', parameters: [{ type: 'text', text: 'Ravi', parameter_name: 'who' }] },
+          { type: 'body', parameters: [{ type: 'text', text: 'Ravi', parameter_name: 'customer' }] },
+        ],
+      }),
+    );
+  });
+
+  it('says why a template cannot go out rather than letting Meta refuse it', async () => {
+    const { channel, messages } = setup({ cloud: true });
+    await expect(channel.send(config({ name: 'photo_intro', language: 'en' }), msg)).rejects.toThrow('image header');
+    await expect(channel.send(config({ name: 'insurance_intro', language: 'en', params: ['x'] }), msg)).rejects.toThrow(
+      'more blanks than saved values',
+    );
+    expect(messages.sendTemplate).not.toHaveBeenCalled();
   });
 
   it('writes free text inside the 24-hour window and on WhatsApp Web numbers', async () => {
@@ -81,7 +126,9 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
     const sender = { appendToThread: jest.fn() };
     const args: unknown[] = [[channel], null, null, null, sender, null, null, null, prospects];
     const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
-    jest.spyOn(service, 'getConfig').mockResolvedValue(config({ name: 'insurance_intro' }));
+    jest
+      .spyOn(service, 'getConfig')
+      .mockResolvedValue(config({ name: 'insurance_intro', params: ['{{name}}', 'Asha'] }));
     const res = await service.sendNow('biz', ['a', 'b', 'c']);
     expect(res).toEqual({
       sent: 1,

@@ -28,6 +28,7 @@ import { parseWaId, ensureNeutralJid } from '../../engine/identity/wa-id';
 import { resolveFeatureFlags } from '../../config/feature-flags';
 import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.service';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
+import { templateVariableNames } from '../message-studio/meta-template-payload';
 
 export interface GetMessagesOptions {
   chatId?: string;
@@ -57,6 +58,18 @@ export const DEFAULT_TEMPLATE_RENDER_MAX_CHARS = 64 * 1024;
  * `delayBetweenMessages` (default 3s) and a per-process concurrent-batch cap (see
  * `BulkMessageService`), and the global throttler enforces per-key rate limits.
  */
+/** An approved Meta template with the blanks a send must fill: body variables ("1", "2" … or names) and the header's. */
+export interface ApprovedTemplate {
+  name: string;
+  language: string;
+  category: string;
+  body: string;
+  named: boolean;
+  vars: string[];
+  headerFormat: string;
+  headerVar: string;
+}
+
 @Injectable()
 export class MessageService {
   private readonly logger = createLogger('MessageService');
@@ -859,9 +872,7 @@ export class MessageService {
    * The number's Meta-approved templates, or null when its engine sends free text only (a WhatsApp Web
    * number needs none). Only on the official Cloud API must a first message be one of these.
    */
-  async approvedTemplates(
-    sessionId: string,
-  ): Promise<Array<{ name: string; language: string; category: string; body: string }> | null> {
+  async approvedTemplates(sessionId: string): Promise<Array<ApprovedTemplate> | null> {
     const engine = this.getEngine(sessionId) as {
       listMessageTemplates?: () => Promise<
         Array<{
@@ -870,18 +881,32 @@ export class MessageService {
           status: string;
           category: string;
           components: Array<Record<string, unknown>>;
+          parameterFormat?: string;
         }>
       >;
     };
     if (typeof engine.listMessageTemplates !== 'function') return null;
     return (await engine.listMessageTemplates())
       .filter(t => t.status === 'APPROVED')
-      .map(t => ({
-        name: t.name,
-        language: t.language,
-        category: t.category,
-        body: (t.components.find(c => c.type === 'BODY')?.text as string | undefined) ?? '',
-      }));
+      .map(t => {
+        const named = t.parameterFormat?.toUpperCase() === 'NAMED';
+        const format = named ? 'NAMED' : 'POSITIONAL';
+        const part = (type: string) => t.components.find(c => String(c.type).toUpperCase() === type);
+        const body = (part('BODY')?.text as string | undefined) ?? '';
+        const header = part('HEADER');
+        // Meta wants positional values in number order, whatever order the text uses them in.
+        const vars = templateVariableNames(body, format);
+        return {
+          name: t.name,
+          language: t.language,
+          category: t.category,
+          body,
+          named,
+          vars: named ? vars : vars.sort((a, b) => Number(a) - Number(b)),
+          headerFormat: header ? (typeof header.format === 'string' ? header.format : 'TEXT').toUpperCase() : 'NONE',
+          headerVar: templateVariableNames(typeof header?.text === 'string' ? header.text : '', format)[0] ?? '',
+        };
+      });
   }
 
   private getEngine(sessionId: string) {
