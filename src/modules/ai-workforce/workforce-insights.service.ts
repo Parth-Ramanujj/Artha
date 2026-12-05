@@ -17,12 +17,17 @@ import { SessionService } from '../session/session.service';
 import { SessionStatus } from '../session/entities/session.entity';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import type { UpdateSalesAgentConfigDto } from '../sales-agent/dto/sales-agent.dto';
+import { IntegrationService } from '../integrations/integration.service';
+import { IntegrationType } from '../integrations/entities/integration.entity';
 import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
+import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService, textDate, type HireStatus, type HireView } from './ai-workforce.service';
+import type { ConnectMailboxDto, WhatsappAssistantDto } from './ai-workforce.dto';
+import { AiService } from '../ai/ai.service';
 
 const DAY_MS = 86_400_000;
 const CYCLE_DAYS = 30;
@@ -51,6 +56,26 @@ export interface PageQuery {
   limit?: number;
   offset?: number;
 }
+
+/**
+ * A partner's hire charges and top-ups since `since`, in paise. Built on the entity (not the raw table
+ * name) so TypeORM quotes the camelCase columns: Postgres folds unquoted names to lowercase and fails.
+ */
+export const partnerMoneyQuery = (data: DataSource, businessId: string, since: Date) =>
+  data
+    .getRepository(WalletTransaction)
+    .createQueryBuilder('t')
+    .select('COALESCE(SUM(CASE WHEN t.amountPaise < 0 THEN 0 - t.amountPaise ELSE 0 END), 0)', 'spent')
+    .addSelect(
+      'COALESCE(SUM(CASE WHEN t.amountPaise > 0 AND t.type = :adj THEN t.amountPaise ELSE 0 END), 0)',
+      'credited',
+    )
+    .where('t.businessId = :businessId AND t.createdAt >= :since AND t.status = :ok', {
+      businessId,
+      since,
+      ok: 'success',
+    })
+    .setParameter('adj', 'adjustment');
 
 const page = (limit = 50, offset = 0) => ({ take: Math.min(Math.max(limit, 1), 200), skip: Math.max(offset, 0) });
 const startOfIstDay = (now: Date) =>
@@ -235,21 +260,10 @@ export class WorkforceInsightsService {
     ]);
 
     // Money: the partner's wallet charges and refunds for hires in the period, in rupees.
-    const money = await this.data
-      .createQueryBuilder()
-      .select('COALESCE(SUM(CASE WHEN t.amountPaise < 0 THEN -t.amountPaise ELSE 0 END), 0)', 'spent')
-      .addSelect(
-        'COALESCE(SUM(CASE WHEN t.amountPaise > 0 AND t.type = :adj THEN t.amountPaise ELSE 0 END), 0)',
-        'credited',
-      )
-      .from('wallet_transactions', 't')
-      .where('t.businessId = :b AND t.createdAt >= :since AND t.status = :ok', {
-        b: partner.businessId,
-        since,
-        ok: 'success',
-      })
-      .setParameter('adj', 'adjustment')
-      .getRawOne<{ spent: string | number; credited: string | number }>();
+    const money = await partnerMoneyQuery(this.data, partner.businessId, since).getRawOne<{
+      spent: string | number;
+      credited: string | number;
+    }>();
 
     const byAgent = await this.hires
       .createQueryBuilder('h')
@@ -303,13 +317,13 @@ export class WorkforceInsightsService {
     return customer;
   }
 
-  private async assertHired(customerId: string, agentIds: string[]) {
+  private async assertHired(customerId: string, agentIds: string[], agent = 'the sales agent') {
     const running = await this.hires
       .createQueryBuilder('h')
       .where('h.customerBusinessId = :customerId AND h.agentId IN (:...agentIds)', { customerId, agentIds })
       .andWhere('h.stoppedAt IS NULL AND h.endsAt > :now', { now: textDate(new Date()) })
       .getCount();
-    if (!running) throw new ForbiddenException('Hire the sales agent (or the full team) for this customer first');
+    if (!running) throw new ForbiddenException(`Hire ${agent} (or the full team) for this customer first`);
   }
 
   private salesAgent(): SalesAgentService {
@@ -350,6 +364,7 @@ export class WorkforceInsightsService {
   async whatsapp(partner: WorkforcePartner, customerId: string) {
     await this.ownCustomer(partner, customerId);
     const sessions = await this.sessions().findAll(null, { limit: 20 }, customerId);
+    await this.sendSalesFrom(customerId, sessions.find(s => s.status === SessionStatus.READY)?.id);
     return Promise.all(
       sessions.map(async s => ({
         id: s.id,
@@ -365,6 +380,19 @@ export class WorkforceInsightsService {
             : null,
       })),
     );
+  }
+
+  /** A scanned number becomes the sales agent's sender when it has none: nobody had to copy its id over. */
+  private async sendSalesFrom(customerId: string, sessionId: string | undefined) {
+    if (!sessionId) return;
+    const hired = await this.assertHired(customerId, ['sales', 'team']).then(
+      () => true,
+      () => false,
+    );
+    if (!hired) return;
+    const sales = this.salesAgent();
+    if ((await sales.getConfig(customerId)).whatsapp?.sessionId) return;
+    await sales.updateConfig(customerId, { whatsapp: { enabled: true, sessionId } });
   }
 
   /**
@@ -385,6 +413,59 @@ export class WorkforceInsightsService {
       });
     }
     return (await this.whatsapp(partner, customerId)).find(s => s.id === session.id) ?? null;
+  }
+
+  /**
+   * The customer's own mailbox for the sales agent's emails: checks the SMTP login, saves it as the customer's
+   * email integration (one, updated in place) and switches the email channel on. The password is never returned.
+   */
+  async connectMailbox(partner: WorkforcePartner, customerId: string, dto: ConnectMailboxDto) {
+    await this.ownCustomer(partner, customerId);
+    await this.assertHired(customerId, ['sales', 'team']);
+    const integrations = this.integrations();
+    const config = {
+      host: dto.host,
+      port: dto.port ?? 587,
+      username: dto.username,
+      password: dto.password,
+      fromAddress: dto.fromAddress,
+      fromName: dto.fromName ?? '',
+    };
+    const check = await integrations.verifySmtp(config);
+    if (!check.success) throw new BadRequestException(check.message);
+    const existing = (await integrations.findAll(customerId, IntegrationType.EMAIL_SMTP)).find(
+      i => i.businessId === customerId,
+    );
+    const saved = existing
+      ? await integrations.update(existing.id, customerId, { config })
+      : await integrations.create(customerId, { type: IntegrationType.EMAIL_SMTP, name: 'Sales mailbox', config });
+    await this.salesAgent().updateConfig(customerId, { email: { enabled: true, integrationId: saved.id } });
+    return { connected: true, fromAddress: dto.fromAddress, host: dto.host };
+  }
+
+  /** Saarthi on her own: whether the AI answers the customer's WhatsApp chats, and its instructions. */
+  async whatsappAssistant(partner: WorkforcePartner, customerId: string) {
+    await this.ownCustomer(partner, customerId);
+    const config = await this.moduleRef.get(AiService, { strict: false }).getConfig(customerId);
+    return { enabled: config.enabled, instructions: config.systemPrompt ?? '' };
+  }
+
+  async updateWhatsappAssistant(partner: WorkforcePartner, customerId: string, dto: WhatsappAssistantDto) {
+    await this.ownCustomer(partner, customerId);
+    await this.assertHired(customerId, ['whatsapp', 'team'], 'Saarthi (WhatsApp agent)');
+    const config = await this.moduleRef.get(AiService, { strict: false }).updateConfig(customerId, {
+      enabled: dto.enabled,
+      ...(dto.instructions?.trim() ? { systemPrompt: dto.instructions.trim() } : {}),
+    });
+    return { enabled: config.enabled, instructions: config.systemPrompt ?? '' };
+  }
+
+  private integrations(): IntegrationService {
+    try {
+      return this.moduleRef.get(IntegrationService, { strict: false });
+    } catch {
+      throw new ServiceUnavailableException('Email is switched off on this server');
+    }
   }
 
   /** Customers of a partner, optionally the one with this externalId (exact). */

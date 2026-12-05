@@ -27,6 +27,7 @@ import {
   SalesProspect,
 } from '../sales-agent/entities/sales-agent.entity';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
+import { Session, SessionStatus } from '../session/entities/session.entity';
 import { fence, inQuietHours, looksLikeMetaReply, preSendProblems } from '../sales-agent/sales-rules';
 import { SalesWriterService } from '../sales-agent/writer.service';
 import { SocialPost } from '../social-automation/entities/social-automation.entity';
@@ -614,7 +615,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const sales = this.sales();
     const config = await sales.getConfig(businessId);
     const settings = cleanPipeline(null, config.pipeline);
-    const [view, hired, { rows, calls, outbox }, activity, posts] = await Promise.all([
+    const ai = this.optional(AiService);
+    const [view, hired, { rows, calls, outbox }, activity, posts, assistant, liveNumbers] = await Promise.all([
       sales.overview(businessId),
       this.hired(businessId),
       this.snapshot(businessId),
@@ -625,6 +627,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         order: { createdAt: 'DESC' },
         take: 200,
       }),
+      ai ? ai.getConfig(businessId) : null,
+      this.repo(Session).count({ where: { businessId, status: SessionStatus.READY } }),
     ]);
 
     const dayStart = localDayStart(now, config.schedule.timezone);
@@ -648,6 +652,9 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       .map(p => p.scheduledAt as Date)
       .reduce<Date | null>(sooner, null);
     const todaySearch = discoveryFor(settings, now, config.schedule.timezone);
+    // Without Arjun there are no leads to write to: Saarthi then answers the customer's own WhatsApp chats.
+    const solo = !hired.has('sales');
+    const whatsappReady = liveNumbers > 0;
     const state = (on: boolean, blocked = false) => (blocked ? 'blocked' : on ? 'working' : 'idle');
 
     const agents = [
@@ -666,12 +673,20 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       {
         id: 'whatsapp',
         hired: hired.has('sales', 'whatsapp'),
-        state: state(config.enabled && !config.sendingPaused, !channel('whatsapp')?.ready),
+        state: solo
+          ? state(!!assistant?.enabled, !whatsappReady)
+          : state(config.enabled && !config.sendingPaused, !channel('whatsapp')?.ready),
         today: sentToday('whatsapp'),
         total: rows.reduce((n, r) => n + r.sent.whatsapp, 0),
-        note: channel('whatsapp')?.ready
-          ? `Up to ${channel('whatsapp')?.dailyCap ?? 0} messages a day`
-          : 'WhatsApp number not connected',
+        note: solo
+          ? !whatsappReady
+            ? 'WhatsApp number not connected'
+            : assistant?.enabled
+              ? 'Answers your WhatsApp chats'
+              : 'AI replies are switched off'
+          : channel('whatsapp')?.ready
+            ? `Up to ${channel('whatsapp')?.dailyCap ?? 0} messages a day`
+            : 'WhatsApp number not connected',
       },
       {
         id: 'email',
@@ -717,8 +732,11 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     ];
 
     const alerts: Array<{ level: 'error' | 'warn' | 'info'; text: string }> = [];
-    if (!config.enabled) alerts.push({ level: 'error', text: 'The sales agent is not switched on yet.' });
-    if (!channel('whatsapp')?.ready) alerts.push({ level: 'error', text: 'No WhatsApp number is connected.' });
+    // Only about agents this customer hired: someone with just Saarthi or Meera never hears about Arjun.
+    if (!solo && !config.enabled) alerts.push({ level: 'error', text: 'The sales agent is not switched on yet.' });
+    if (hired.has('sales', 'whatsapp') && !(solo ? whatsappReady : channel('whatsapp')?.ready)) {
+      alerts.push({ level: 'error', text: 'No WhatsApp number is connected.' });
+    }
     if (config.sendingPaused) alerts.push({ level: 'warn', text: 'Sending is paused.' });
     if (settings.enabled && !settings.queries.length) {
       alerts.push({ level: 'warn', text: 'Autopilot is on but has nothing to look for.' });

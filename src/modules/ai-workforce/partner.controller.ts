@@ -5,6 +5,8 @@ import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import {
   ActivityQueryDto,
+  ConnectMailboxDto,
+  WhatsappAssistantDto,
   CreateCustomerDto,
   CustomerQueryDto,
   HireDto,
@@ -99,6 +101,34 @@ export class PartnerController {
   })
   async connectWhatsapp(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
     return this.insights.connectWhatsapp(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Get('customers/:id/whatsapp-assistant')
+  @ApiOperation({ summary: "Saarthi on her own: is AI answering the customer's WhatsApp chats, and how" })
+  async whatsappAssistant(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    return this.insights.whatsappAssistant(await this.workforce.partnerForKey(key), id);
+  }
+
+  @Put('customers/:id/whatsapp-assistant')
+  @ApiOperation({ summary: "Switch the AI replies on the customer's WhatsApp on or off (needs Saarthi or the team)" })
+  async updateWhatsappAssistant(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: WhatsappAssistantDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.insights.updateWhatsappAssistant(await this.workforce.partnerForKey(key), id, dto);
+  }
+
+  @Post('customers/:id/mailbox')
+  @ApiOperation({
+    summary: "Connect the customer's own mailbox (SMTP) for the sales agent's emails; the login is tested first",
+  })
+  async connectMailbox(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConnectMailboxDto,
+    @CurrentApiKey() key?: ApiKey,
+  ) {
+    return this.insights.connectMailbox(await this.workforce.partnerForKey(key), id, dto);
   }
 
   @Get('customers/:id/pipeline')

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AiService } from '../ai/ai.service';
+import { Session, SessionStatus } from '../session/entities/session.entity';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { AiCall, AiCallOutcome, AiCallStatus } from '../ai-calling/entities/ai-call.entity';
 import { DealService } from '../conversation/deal.service';
@@ -65,7 +66,10 @@ describe('WorkforcePipelineService', () => {
     write: jest.fn(() => Promise.resolve(true)),
     systemPrompt: jest.fn(() => 'You are Arjun.'),
   };
-  const ai = { complete: jest.fn(() => Promise.resolve({ content: 'Did the price sheet reach you?' })) };
+  const ai = {
+    complete: jest.fn(() => Promise.resolve({ content: 'Did the price sheet reach you?' })),
+    getConfig: jest.fn(() => Promise.resolve({ enabled: false })),
+  };
   const dealRows = new Map<string, { id: string; stage: string }>();
   const deals = {
     create: jest.fn((_b: string, dto: { stage: string }) => {
@@ -185,6 +189,7 @@ describe('WorkforcePipelineService', () => {
         SalesActivity,
         AiCall,
         SocialPost,
+        Session,
       ],
       synchronize: true,
     });
@@ -337,6 +342,25 @@ describe('WorkforcePipelineService', () => {
       expect(view.leads[2]).toMatchObject({ stage: 'stopped', next: null });
       expect(view.alerts.map(a => a.text)).toContain('2 messages are waiting for approval.');
       expect(view.agents.map(a => a.id)).toEqual(['sales', 'whatsapp', 'email', 'calling', 'social', 'crm']);
+    });
+
+    it('Saarthi alone answers chats and never hears about Arjun', async () => {
+      await hire('whatsapp');
+      let view = await service.overview(business, now);
+      const saarthi = () => view.agents.find(a => a.id === 'whatsapp');
+      const errors = () => view.alerts.filter(a => a.level === 'error').map(a => a.text);
+      expect(errors()).toEqual(['No WhatsApp number is connected.']); // nothing about Arjun
+      expect(saarthi()).toMatchObject({ hired: true, state: 'blocked', note: 'WhatsApp number not connected' });
+      expect(view.agents.find(a => a.id === 'sales')).toMatchObject({ hired: false });
+
+      await ds
+        .getRepository(Session)
+        .save({ name: 'shop', businessId: business, status: SessionStatus.READY } as Session);
+      ai.getConfig.mockResolvedValue({ enabled: true });
+      view = await service.overview(business, now);
+      expect(errors()).toEqual([]);
+      expect(saarthi()).toMatchObject({ state: 'working', note: 'Answers your WhatsApp chats' });
+      ai.getConfig.mockResolvedValue({ enabled: false });
     });
 
     it('never shows a customer the error text of the calling provider', async () => {

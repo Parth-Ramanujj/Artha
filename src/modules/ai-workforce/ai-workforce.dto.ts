@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsEmail,
   IsIn,
   IsObject,
   IsUUID,
@@ -344,6 +345,45 @@ export class RenewDto {
   @Min(1)
   @Max(3650)
   days?: number;
+}
+
+/** Saarthi on her own: the AI that answers the customer's WhatsApp chats. */
+export class WhatsappAssistantDto {
+  @ApiProperty() @ToStrictBoolean() @IsBoolean() enabled: boolean;
+
+  @ApiPropertyOptional({ description: 'How the assistant talks and what it knows about the business' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8000)
+  instructions?: string;
+}
+
+/** The customer's own mailbox for the sales agent's emails; the login is checked before it is saved. */
+export class ConnectMailboxDto {
+  @ApiProperty({ example: 'smtp.gmail.com' })
+  @IsString()
+  @Matches(/^[a-z0-9.-]{3,253}$/i, { message: 'host must be a server name like smtp.gmail.com' })
+  host: string;
+
+  @ApiPropertyOptional({ example: 587 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  port?: number;
+
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(200) username: string;
+
+  @ApiProperty({ description: 'Stored in Artha only; never returned' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  password: string;
+
+  @ApiProperty({ example: 'agent@example.com' }) @IsEmail() @MaxLength(200) fromAddress: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) fromName?: string;
 }
 
 export class PipelineFollowUpDaysDto {

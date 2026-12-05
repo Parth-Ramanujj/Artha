@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
+import { IntegrationService } from '../integrations/integration.service';
+import { AiService } from '../ai/ai.service';
 import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
@@ -9,7 +11,7 @@ import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService } from './ai-workforce.service';
-import { WorkforceInsightsService } from './workforce-insights.service';
+import { WorkforceInsightsService, partnerMoneyQuery } from './workforce-insights.service';
 
 const DAY = 86_400_000;
 
@@ -41,7 +43,33 @@ describe('WorkforceInsightsService', () => {
     }),
     getQRCode: jest.fn(() => Promise.resolve({ qrCode: 'data:image/png;base64,QR', status: 'qr_ready' })),
   };
-  const moduleRef = { get: (cls: unknown) => (cls === SalesAgentService ? salesAgent : sessionService) };
+  const integrationService = {
+    verifySmtp: jest.fn((c: { password: string }) =>
+      Promise.resolve(
+        c.password === 'right' ? { success: true } : { success: false, message: 'SMTP login failed: bad' },
+      ),
+    ),
+    findAll: jest.fn((): Promise<Array<{ id: string; businessId: string }>> => Promise.resolve([])),
+    create: jest.fn((businessId: string) => Promise.resolve({ id: 'int-1', businessId })),
+    update: jest.fn((id: string, businessId: string) => Promise.resolve({ id, businessId })),
+  };
+  const aiConfig = { enabled: false, systemPrompt: 'default' as string | null };
+  const aiService = {
+    getConfig: jest.fn(() => Promise.resolve(aiConfig)),
+    updateConfig: jest.fn((_b: string, dto: { enabled?: boolean; systemPrompt?: string }) =>
+      Promise.resolve(Object.assign(aiConfig, dto)),
+    ),
+  };
+  const moduleRef = {
+    get: (cls: unknown) =>
+      cls === SalesAgentService
+        ? salesAgent
+        : cls === IntegrationService
+          ? integrationService
+          : cls === AiService
+            ? aiService
+            : sessionService,
+  };
   const audit = {
     logInfo: jest.fn(() => Promise.resolve(null)),
     findAll: jest.fn(() => Promise.resolve({ data: [], total: 0 })),
@@ -212,6 +240,70 @@ describe('WorkforceInsightsService', () => {
     expect(sessionService.create).toHaveBeenCalledTimes(2); // otherNumber + the first connect only
   });
 
+  it('a scanned number becomes the sales agent sender when it has none', async () => {
+    const shop = await customer(a, 'Shop');
+    const number = await sessionService.create({ name: 'x' }, shop.businessId);
+    sessions.get(number.id)!.status = 'ready';
+    salesAgent.updateConfig.mockClear();
+
+    await insights.whatsapp(a, shop.businessId); // not hired yet: config untouched
+    expect(salesAgent.updateConfig).not.toHaveBeenCalled();
+
+    await hire(a, shop.businessId, 'team');
+    await insights.whatsapp(a, shop.businessId);
+    expect(salesAgent.updateConfig).toHaveBeenCalledWith(shop.businessId, {
+      whatsapp: { enabled: true, sessionId: number.id },
+    });
+
+    salesAgent.getConfig.mockResolvedValueOnce({
+      businessId: shop.businessId,
+      whatsapp: { sessionId: 'mine' },
+    } as never);
+    salesAgent.updateConfig.mockClear();
+    await insights.whatsapp(a, shop.businessId); // keeps a number the admin picked
+    expect(salesAgent.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it('Saarthi alone switches the AI replies on the customer WhatsApp', async () => {
+    const shop = await customer(a, 'Shop');
+    const theirs = await customer(b, 'Theirs');
+    await expect(insights.whatsappAssistant(a, theirs.businessId)).rejects.toThrow('Customer not found');
+    await expect(insights.updateWhatsappAssistant(a, shop.businessId, { enabled: true })).rejects.toThrow('Hire');
+    await hire(a, shop.businessId, 'social');
+    await expect(insights.updateWhatsappAssistant(a, shop.businessId, { enabled: true })).rejects.toThrow('Hire'); // Meera alone does not answer WhatsApp
+
+    await hire(a, shop.businessId, 'whatsapp');
+    expect(
+      await insights.updateWhatsappAssistant(a, shop.businessId, { enabled: true, instructions: '  Be kind.  ' }),
+    ).toEqual({ enabled: true, instructions: 'Be kind.' });
+    await insights.updateWhatsappAssistant(a, shop.businessId, { enabled: false, instructions: '' });
+    expect(await insights.whatsappAssistant(a, shop.businessId)).toEqual({ enabled: false, instructions: 'Be kind.' });
+  });
+
+  it('connects a mailbox only after its login works, once, and switches email on', async () => {
+    const shop = await customer(a, 'Shop');
+    const box = { host: 'smtp.example.com', username: 'me', password: 'right', fromAddress: 'me@example.com' };
+    await expect(insights.connectMailbox(a, shop.businessId, box)).rejects.toThrow('Hire the sales agent');
+    await hire(a, shop.businessId, 'sales');
+    await expect(insights.connectMailbox(a, shop.businessId, { ...box, password: 'wrong' })).rejects.toThrow(
+      'SMTP login failed',
+    );
+    expect(integrationService.create).not.toHaveBeenCalled();
+
+    salesAgent.updateConfig.mockClear();
+    const res = await insights.connectMailbox(a, shop.businessId, box);
+    expect(res).toEqual({ connected: true, fromAddress: 'me@example.com', host: 'smtp.example.com' });
+    expect(JSON.stringify(res)).not.toContain('right');
+    expect(salesAgent.updateConfig).toHaveBeenCalledWith(shop.businessId, {
+      email: { enabled: true, integrationId: 'int-1' },
+    });
+
+    integrationService.findAll.mockResolvedValueOnce([{ id: 'int-1', businessId: shop.businessId }]);
+    await insights.connectMailbox(a, shop.businessId, box); // updates the same mailbox
+    expect(integrationService.create).toHaveBeenCalledTimes(1);
+    expect(integrationService.update).toHaveBeenCalledWith('int-1', shop.businessId, expect.anything());
+  });
+
   it('logs cover the partner key and every agent key it hired; overview adds it up', async () => {
     const shop = await customer(a, 'Shop');
     const h = await hire(a, shop.businessId, 'sales');
@@ -237,5 +329,39 @@ describe('WorkforceInsightsService', () => {
     const found = await insights.listCustomers(a, { externalId: 'padosi-agent-7' });
     expect(found).toHaveLength(1);
     expect(found[0].partnerId).toBe(a.id);
+  });
+});
+
+describe('partner money query on Postgres', () => {
+  it('quotes camelCase columns (Postgres folds unquoted names to lowercase and fails)', async () => {
+    const pg = new DataSource({ type: 'postgres', entities: [WalletTransaction] });
+    // Builds the entity metadata without opening a connection.
+    await (pg as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
+    const sql = partnerMoneyQuery(pg, 'b1', new Date()).getQuery();
+    expect(sql).toContain('"t"."amountPaise"');
+    expect(sql).toContain('"t"."businessId"');
+    expect(sql).toContain('"t"."createdAt"');
+    expect(sql).not.toMatch(/[^"]t\.amountPaise/);
+  });
+
+  it('quotes the call-minutes and lead-search columns too', async () => {
+    const pg = new DataSource({ type: 'postgres', entities: [AiCall, WorkforceHire, WorkforceCustomer] });
+    await (pg as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
+    const calls = pg
+      .getRepository(AiCall)
+      .createQueryBuilder('c')
+      .select('COALESCE(SUM(c.durationSeconds), 0)', 'seconds')
+      .where('c.businessId = :businessId AND c.createdAt >= :since')
+      .getQuery();
+    expect(calls).toContain('SUM("c"."durationSeconds")');
+    expect(calls).toContain('"c"."businessId"');
+    const hires = pg
+      .getRepository(WorkforceHire)
+      .createQueryBuilder('h')
+      .where('h.stoppedAt IS NULL AND h.endsAt > :now')
+      .andWhere('h.customerBusinessId IN (:...ids)', { ids: ['x'] })
+      .getQuery();
+    expect(hires).toContain('"h"."stoppedAt" IS NULL AND "h"."endsAt" > :now');
+    expect(hires).toContain('"h"."customerBusinessId" IN');
   });
 });
