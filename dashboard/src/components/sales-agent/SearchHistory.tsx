@@ -3,6 +3,7 @@ import { salesAgentApi } from '../../services/api';
 import type { SalesCompany, SalesSearch } from '../../types/salesAgent';
 
 const ALL = 'all';
+const PER_PAGE = 20;
 
 function title(s: SalesSearch): string {
   return [s.business || s.query, s.place].filter(Boolean).join(' — ') || 'Search (no details saved)';
@@ -20,6 +21,7 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     salesAgentApi
@@ -34,11 +36,20 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
 
   useEffect(() => {
     const load = picked === ALL ? salesAgentApi.companies() : salesAgentApi.searchCompanies(picked);
-    load.then(setCompanies).catch((err: Error) => setError(err.message));
+    load
+      .then(list => {
+        setCompanies(list);
+        setPage(1);
+      })
+      .catch((err: Error) => setError(err.message));
   }, [picked, refreshKey, reload]);
 
   useEffect(() => {
-    if (reload) salesAgentApi.searches().then(setSearches).catch((err: Error) => setError(err.message));
+    if (reload)
+      salesAgentApi
+        .searches()
+        .then(setSearches)
+        .catch((err: Error) => setError(err.message));
   }, [reload]);
 
   /** Downloads all searches (or just `id`) as one .xlsx, a sheet per search. */
@@ -77,6 +88,8 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
   };
 
   const current = searches?.find(s => s.id === picked);
+  const pages = Math.max(1, Math.ceil((companies?.length ?? 0) / PER_PAGE));
+  const shown = companies?.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   return (
     <div className="sa-history">
       <nav className="sa-history-list" aria-label="Searches">
@@ -117,8 +130,8 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
           <p className="sa-muted">
             "{current.query}" · {current.source ?? 'osm'}
             {current.radiusKm ? ` · ${current.radiusKm} km` : ''}
-            {current.error ? ` · ${current.error}` : ''}. Businesses already found by an earlier search stay under
-            that search.
+            {current.error ? ` · ${current.error}` : ''}. Businesses already found by an earlier search stay under that
+            search.
           </p>
         )}
         {current && (
@@ -148,7 +161,7 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
               </tr>
             </thead>
             <tbody>
-              {companies?.map(c => (
+              {shown?.map(c => (
                 <tr key={c.id}>
                   <td>
                     {c.name}
@@ -172,6 +185,19 @@ export function SearchHistory({ refreshKey }: { refreshKey: number }) {
             </tbody>
           </table>
           {companies?.length === 0 && <p className="sa-muted">No businesses in this search.</p>}
+          {!!companies?.length && companies.length > PER_PAGE && (
+            <div className="sa-actions" role="navigation" aria-label="Pages">
+              <button className="btn" type="button" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
+                Previous
+              </button>
+              <span className="sa-muted">
+                Page {page} of {pages} · {companies.length} businesses
+              </span>
+              <button className="btn" type="button" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>
+                Next
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
