@@ -1,7 +1,33 @@
 # Artha - Dockerfile
 # Multi-stage build for production-ready image
 
-# ===== Stage 1: Builder =====
+# The dashboard and the API are built in separate stages. BuildKit runs independent stages at the
+# same time, and a stage is rebuilt only when its own input files change: a dashboard commit does
+# not recompile the API, an API commit does not rebuild the dashboard, and a commit that touches
+# neither (docs, scripts, tests config) rebuilds nothing. Within a stage the slow, rarely-changing
+# steps (dependency installs) come first, so they come from the build cache (Render keeps
+# intermediate layers between builds).
+
+# ===== Stage 1a: Dashboard builder =====
+# Same build-host pin as the API builder below (see its note).
+FROM --platform=$BUILDPLATFORM docker.io/node:22-slim AS dashboard
+
+WORKDIR /app/dashboard
+
+# Dashboard dependencies, from its own lockfile only. `--include=dev`: the build needs
+# vite/typescript (devDependencies), which a NODE_ENV=production build env would omit.
+COPY dashboard/package*.json ./
+RUN npm ci --include=dev
+
+# vite.config reads the version from the ROOT package.json. Copied after the install, so a root
+# dependency change does not reinstall the dashboard's dependencies.
+COPY package.json /app/package.json
+
+# The dashboard SPA (dashboard/dist/). .dockerignore keeps node_modules and dist/ out of this copy.
+COPY dashboard ./
+RUN npm run build
+
+# ===== Stage 1b: API builder =====
 # Pin the builder to the BUILD host's platform (not the target's). It only produces arch-INDEPENDENT
 # artifacts (the NestJS dist/ JS and the static dashboard SPA), so it never needs to run emulated for
 # the non-native target. On a multi-arch buildx build this avoids QEMU emulating the whole npm ci +
@@ -25,12 +51,12 @@ COPY package*.json ./
 
 # The postinstall hook is a real file (scripts/postinstall.js), and `npm ci` fails outright when
 # a lifecycle script is missing — copy it BEFORE the install. dashboard/ and the backport patcher
-# are deliberately still absent at this point, so the hook cleanly no-ops here (dashboard deps are
-# installed explicitly below; the patcher only matters for the production stage).
+# are deliberately absent from this stage, so the hook cleanly no-ops here (dashboard deps are
+# installed in the dashboard stage; the patcher only matters for the production stage).
 COPY scripts/postinstall.js ./scripts/
 
 # Install all dependencies INCLUDING devDependencies — the build needs them (`nest` from
-# @nestjs/cli, plus `vite`/`typescript` for the dashboard). `--include=dev` is REQUIRED, not
+# @nestjs/cli, plus `typescript`). `--include=dev` is REQUIRED, not
 # cosmetic: npm omits devDependencies whenever NODE_ENV=production is present in the build env.
 # Coolify (and similar PaaS) promote every ${VAR} referenced in the compose file to a build-time
 # variable, so docker-compose.yml's `NODE_ENV=${NODE_ENV:-production}` leaks NODE_ENV=production
@@ -38,28 +64,13 @@ COPY scripts/postinstall.js ./scripts/
 # (docker-compose.dev.yml hardcodes NODE_ENV=development, which is why the dev build never hit this.)
 RUN npm ci --include=dev
 
-# Layer order is what makes a deploy fast: every step below a changed file re-runs, every step
-# above it comes from the build cache (Render keeps intermediate layers between builds). So the
-# slow, rarely-changing steps (dependency installs) come first, and each part is built from only
-# its own files: a backend-only commit reuses the dashboard build, and the reverse.
-
-# Dashboard dependencies, from its own lockfile only. The root `npm ci` above ran before
-# dashboard/ existed, so its postinstall hook skipped them. `--include=dev`: the build needs
-# vite/typescript (devDependencies), which a NODE_ENV=production build env would omit.
-COPY dashboard/package*.json ./dashboard/
-RUN cd dashboard && npm ci --include=dev
-
-# The dashboard SPA (dashboard/dist/), from dashboard/ alone (vite.config reads ../package.json,
-# already here).
-COPY dashboard ./dashboard
-RUN npm run dashboard:build
-
-# The API (dist/). .dockerignore keeps node_modules and both dist/ folders out of this copy, so
-# it cannot overwrite what was installed or built above.
+# The API (dist/), from exactly what `nest build` reads: its configs and src/. Not `COPY . .`:
+# that re-ran this compile for any changed file in the repo, dashboard included.
 # Drop the incremental-build cache afterwards: it is pinned inside dist/ (so nest's deleteOutDir
 # wipes it with the output), and the production stage copies dist/ wholesale — it would otherwise
 # ship dead compiler metadata in every image.
-COPY . .
+COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY src ./src
 RUN npm run build && rm -f dist/*.tsbuildinfo
 
 # ===== Stage 2: Production =====
@@ -184,7 +195,7 @@ COPY --from=builder /app/dist ./dist
 
 # The bundled dashboard SPA; ServeStaticModule serves it from this same process/port
 # (app.module.ts resolves dashboard/dist relative to dist/). Single container, single port.
-COPY --from=builder /app/dashboard/dist ./dashboard/dist
+COPY --from=dashboard /app/dashboard/dist ./dashboard/dist
 
 # Expose port
 EXPOSE 2785
