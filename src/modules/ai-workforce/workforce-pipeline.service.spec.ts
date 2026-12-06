@@ -656,6 +656,20 @@ describe('WorkforcePipelineService', () => {
       expect((await sales.getConfig()).pipeline).toMatchObject({ enabled: true, queries: ['gym'] });
     });
 
+    it('switching autopilot on forgets the old run time, so no stale "has not run" warning', async () => {
+      const old = new Date(now.getTime() - 9 * HOUR).toISOString();
+      await ds
+        .getRepository(SalesAgentConfig)
+        .update(config.id, { pipeline: { ...settings({ enabled: false, queries: ['gym'] }), lastRunAt: old } });
+
+      await service.updateSettings(business, { enabled: true, queries: ['gym'] });
+
+      const saved = await ds.getRepository(SalesAgentConfig).findOneByOrFail({ id: config.id });
+      expect(saved.pipeline.lastRunAt).toBe('');
+      const view = await service.overview(business, now);
+      expect(view.alerts.some(a => a.text.includes('has not run'))).toBe(false);
+    });
+
     it('stops a lead by hand: messages, queued call and deal', async () => {
       const p = await prospect({ dealId: 'deal-1' });
       dealRows.set('deal-1', { id: 'deal-1', stage: 'qualified' });

@@ -1164,12 +1164,16 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
 
   async updateSettings(businessId: string, input: unknown): Promise<PipelineSettings> {
     const config = await this.sales().getConfig(businessId);
+    const wasOn = cleanPipeline(null, config.pipeline).enabled;
     const next = cleanPipeline(input, config.pipeline);
     if (next.enabled) {
       if (!next.queries.length) throw new BadRequestException('Add at least one kind of business to look for');
       if (!(await this.hired(businessId)).has('sales')) {
         throw new ForbiddenException('Hire the sales agent (or the full team) first');
       }
+      // Switching autopilot back on: forget the old run time, so the next tick starts a pass at once and it
+      // never warns "has not run for N h" about the hours it was switched off.
+      if (!wasOn) next.lastRunAt = '';
     }
     await this.repo(SalesAgentConfig).update(config.id, { pipeline: { ...next } });
     return next;
