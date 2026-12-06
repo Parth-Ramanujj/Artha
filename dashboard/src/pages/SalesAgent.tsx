@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MessagesSquare, Pause, Play, RefreshCw, Search, Send, Settings, Users } from 'lucide-react';
+import { Globe, MapPin, MessagesSquare, Pause, Play, RefreshCw, Search, Send, Settings, Users } from 'lucide-react';
 import { salesAgentApi } from '../services/api';
 import type { SalesOverview } from '../types/salesAgent';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -9,10 +9,13 @@ import { ProspectsTab } from '../components/sales-agent/ProspectsTab';
 import { ConversationsTab } from '../components/sales-agent/ConversationsTab';
 import { DiscoverTab } from '../components/sales-agent/DiscoverTab';
 import { SettingsTab } from '../components/sales-agent/SettingsTab';
+import { WebSearchTab } from '../components/sales-agent/WebSearchTab';
 import './SalesAgent.css';
 
 const TABS = [
   { id: 'discover', label: 'Find businesses', icon: Search },
+  { id: 'gmaps', label: 'Google Maps', icon: MapPin },
+  { id: 'web', label: 'Web & social', icon: Globe },
   { id: 'prospects', label: 'Prospects', icon: Users },
   { id: 'outbox', label: 'Outbox', icon: Send },
   { id: 'conversations', label: 'Conversations', icon: MessagesSquare },
@@ -147,7 +150,12 @@ export function SalesAgent() {
 
       {o && (
         <section className="sa-stats" aria-label="Pipeline">
-          <Stat label="Agent" value={o.enabled ? 'On' : 'Off'} tone={o.enabled ? 'ok' : 'muted'} onClick={() => setTab('settings')} />
+          <Stat
+            label="Agent"
+            value={o.enabled ? 'On' : 'Off'}
+            tone={o.enabled ? 'ok' : 'muted'}
+            onClick={() => setTab('settings')}
+          />
           <Stat
             label="Waiting for your approval"
             value={o.outbox.pending_review}
@@ -163,7 +171,12 @@ export function SalesAgent() {
           <Stat label="Businesses found" value={o.companies} onClick={() => setTab('discover')} />
           <Stat label="New prospects" value={o.prospects.new} onClick={() => setTab('prospects')} />
           <Stat label="Contacted" value={o.prospects.contacted} onClick={() => setTab('prospects')} />
-          <Stat label="Replied" value={o.prospects.replied} tone={o.prospects.replied ? 'ok' : undefined} onClick={() => setTab('conversations')} />
+          <Stat
+            label="Replied"
+            value={o.prospects.replied}
+            tone={o.prospects.replied ? 'ok' : undefined}
+            onClick={() => setTab('conversations')}
+          />
           {o.channels.map(c => (
             <Stat
               key={c.name}
@@ -206,6 +219,22 @@ export function SalesAgent() {
         {tab === 'conversations' && <ConversationsTab onChange={refresh} />}
         {tab === 'prospects' && <ProspectsTab onChange={refresh} />}
         {tab === 'discover' && <DiscoverTab onChange={refresh} />}
+        {tab === 'gmaps' && (
+          <DiscoverTab
+            key="gmaps"
+            onChange={refresh}
+            fixedSource="gmaps"
+            intro={
+              <p className="sa-help">
+                Reads Google Maps directly with this server&apos;s own browser: free, no API key, phone and website for
+                most listings. One search gives up to about 120 businesses; turn on Grid search under More options for a
+                whole city. Many searches in a row can get this server&apos;s internet address limited by Google for a
+                while.
+              </p>
+            }
+          />
+        )}
+        {tab === 'web' && <WebSearchTab onChange={refresh} />}
         {tab === 'settings' && <SettingsTab onChange={refresh} />}
       </div>
     </div>

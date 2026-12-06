@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { DISCOVER_CHOICES, type DiscoverChoice } from '../discovery.service';
+import { WEB_PLATFORMS, type WebPlatform } from '../web-search';
 import {
   ArrayMaxSize,
   IsArray,
@@ -179,4 +180,13 @@ export class ConversationStatusDto {
   @ApiProperty({ enum: ['open', 'needs_human', 'closed'] })
   @IsIn(['open', 'needs_human', 'closed'])
   status: 'open' | 'needs_human' | 'closed';
+}
+
+export class WebSearchDto {
+  @ApiProperty({ example: 'dentist ahmedabad' }) @IsString() @IsNotEmpty() @MaxLength(200) query: string;
+  @ApiPropertyOptional({ enum: WEB_PLATFORMS, default: 'web' })
+  @IsOptional()
+  @IsIn(WEB_PLATFORMS)
+  platform?: WebPlatform;
+  @ApiPropertyOptional({ default: 10 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(25) limit?: number;
 }

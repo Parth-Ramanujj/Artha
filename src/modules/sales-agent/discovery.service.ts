@@ -6,6 +6,7 @@ import { IsNull, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { CompanySignal, SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
+import { searchGoogleMaps } from './google-maps';
 import { normalizePhone } from './sales-rules';
 import { buildOverpassQuery, closeEnough, explicitSplit, parseBusiness, tokenize } from './search-query';
 
@@ -173,8 +174,10 @@ export const DISCOVER_SOURCES = [
   'web',
   'outscraper',
 ] as const;
-export type DiscoverSource = (typeof DISCOVER_SOURCES)[number];
-export const DISCOVER_CHOICES = [...DISCOVER_SOURCES, 'all'] as const;
+/** Google Maps read by our own browser: free, but heavy use gets the server's IP limited, so never part of 'all'. */
+export const OPT_IN_SOURCES = ['gmaps'] as const;
+export type DiscoverSource = (typeof DISCOVER_SOURCES)[number] | (typeof OPT_IN_SOURCES)[number];
+export const DISCOVER_CHOICES = [...DISCOVER_SOURCES, ...OPT_IN_SOURCES, 'all'] as const;
 export type DiscoverChoice = (typeof DISCOVER_CHOICES)[number];
 /** New businesses one search adds when the caller names no number. */
 export const DEFAULT_DISCOVER_LIMIT = 300;
@@ -600,6 +603,8 @@ export class SalesDiscoveryService {
         return this.fromFoursquare(what, place, radiusKm, limit);
       case 'google':
         return this.fromGoogle(what, place, radiusKm, limit);
+      case 'gmaps':
+        return this.fromGmaps(what, place, radiusKm, limit);
       case 'serpapi':
         return this.fromSerpApi(what, place, radiusKm, limit);
       case 'web':
@@ -729,6 +734,27 @@ export class SalesDiscoveryService {
   }
 
   /** Reads websites of companies not profiled yet and turns each into a reachable prospect. */
+  /** Google Maps through our own headless Chrome: no key; one search stops near Google's ~120 cap. */
+  private async fromGmaps(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+    const found = await searchGoogleMaps({
+      query: what,
+      lat: place.lat,
+      lng: place.lng,
+      zoom: zoomFor(radiusKm),
+      country: place.country,
+      limit,
+    });
+    // Same id as the other Google sources, so one place found twice is stored once.
+    return found.map(p => ({
+      externalId: `google:${p.placeId}`,
+      name: p.name,
+      website: p.website,
+      phone: p.phone,
+      street: p.address,
+      city: '',
+    }));
+  }
+
   async profilePending(businessId: string, countryCode: string, limit = 10): Promise<number> {
     const pending = await this.companies.find({
       where: { businessId, profiledAt: IsNull() },

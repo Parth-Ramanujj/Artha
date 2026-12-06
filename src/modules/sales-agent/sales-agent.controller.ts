@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -30,7 +31,9 @@ import {
   WhatsappTemplateDto,
   SendNowDto,
   LeadIdsDto,
+  WebSearchDto,
 } from './dto/sales-agent.dto';
+import { webSearch } from './web-search';
 
 /** Sales agent: business-wide (it can use any of the business's numbers), so session-restricted keys are fenced out. */
 @ApiTags('sales-agent')
@@ -156,6 +159,18 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Stop the running search; what it already found is kept' })
   async stopDiscover(@CurrentApiKey() apiKey: ApiKey) {
     return this.agent.stopDiscover(await this.businessId(apiKey));
+  }
+
+  @Post('web-search')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Search the web or one social platform (no key); hits show any phone or email they list' })
+  async webSearch(@Body() dto: WebSearchDto) {
+    try {
+      return await webSearch(dto.query, dto.platform ?? 'web', dto.limit ?? 10);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'Web search failed');
+    }
   }
 
   @Get('prospects')

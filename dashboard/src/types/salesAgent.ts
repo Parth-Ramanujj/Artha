@@ -131,16 +131,7 @@ export interface SalesActivity {
 }
 
 export type DiscoverSource =
-  | 'osm'
-  | 'tomtom'
-  | 'here'
-  | 'google'
-  | 'foursquare'
-  | 'serpapi'
-  | 'apify'
-  | 'web'
-  | 'outscraper'
-  | 'all';
+  'osm' | 'tomtom' | 'here' | 'google' | 'foursquare' | 'serpapi' | 'apify' | 'web' | 'outscraper' | 'gmaps' | 'all';
 
 export interface DiscoverResult {
   found: number;
@@ -199,4 +190,15 @@ export interface NewProspect {
   phone?: string;
   email?: string;
   notes?: string;
+}
+
+export type WebPlatform = 'web' | 'linkedin' | 'instagram' | 'facebook' | 'x' | 'reddit';
+
+export interface WebHit {
+  title: string;
+  url: string;
+  publishedAt: string;
+  snippet: string;
+  phones: string[];
+  emails: string[];
 }

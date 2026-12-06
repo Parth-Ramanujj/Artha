@@ -17,7 +17,8 @@ const SOURCES: Array<{ value: DiscoverSource; label: string }> = [
   { value: 'web', label: 'Google web search (SerpApi)' },
   { value: 'outscraper', label: 'Google Maps via Outscraper' },
 ];
-const labelOf = (v: DiscoverSource) => SOURCES.find(x => x.value === v)?.label ?? v;
+// Google Maps has its own tab, so it is not in the source list.
+const labelOf = (v: DiscoverSource) => (v === 'gmaps' ? 'Google Maps' : (SOURCES.find(x => x.value === v)?.label ?? v));
 
 /** One line per source, e.g. "TomTom: 120 found, 40 new · HERE: skipped (no key)". */
 function summary(job: DiscoverJob): string {
@@ -33,10 +34,19 @@ function summary(job: DiscoverJob): string {
   return [head, runs, skipped].filter(Boolean).join(' ');
 }
 
-export function DiscoverTab({ onChange }: { onChange: () => void }) {
+interface DiscoverTabProps {
+  onChange: () => void;
+  /** Searches only this source and hides the source picker (the Google Maps tab). */
+  fixedSource?: DiscoverSource;
+  /** Shown above the form. */
+  intro?: React.ReactNode;
+}
+
+export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) {
   const [query, setQuery] = useState('');
   const [radiusKm, setRadiusKm] = useState(10);
-  const [source, setSource] = useState<DiscoverSource>('osm');
+  const [pickedSource, setSource] = useState<DiscoverSource>('osm');
+  const source = fixedSource ?? pickedSource;
   const [grid, setGrid] = useState(false);
   const [cellKm, setCellKm] = useState(5);
   const [expand, setExpand] = useState(false);
@@ -115,6 +125,7 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
   const extras = [grid && `grid ${cellKm} km`, expand && 'similar words', areas.trim() && 'area list'].filter(Boolean);
   return (
     <section className="sa-panel">
+      {intro}
       <form className="sa-form" onSubmit={discover}>
         <div className="sa-form sa-inline">
           <label className="sa-grow">
@@ -127,16 +138,18 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
               onChange={e => setQuery(e.target.value)}
             />
           </label>
-          <label>
-            Source
-            <select className="input" value={source} onChange={e => setSource(e.target.value as DiscoverSource)}>
-              {SOURCES.map(s => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!fixedSource && (
+            <label>
+              Source
+              <select className="input" value={source} onChange={e => setSource(e.target.value as DiscoverSource)}>
+                {SOURCES.map(s => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {running ? (
             <button className="btn btn-secondary" type="button" onClick={stop}>
               <Square size={14} /> Stop
@@ -180,9 +193,7 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
         </fieldset>
 
         <details className="sa-more">
-          <summary>
-            More options{extras.length ? `: ${extras.join(', ')}` : ''}
-          </summary>
+          <summary>More options{extras.length ? `: ${extras.join(', ')}` : ''}</summary>
           <div className="sa-form">
             <div className="sa-form sa-inline">
               <label className="sa-check">
@@ -216,8 +227,8 @@ export function DiscoverTab({ onChange }: { onChange: () => void }) {
               />
             </label>
             <p className="sa-help">
-              "All sources" tries every source and moves on when one runs out. "Google web search" finds businesses
-              with a website but no map listing. A business already found is never added twice.
+              "All sources" tries every source and moves on when one runs out. "Google web search" finds businesses with
+              a website but no map listing. A business already found is never added twice.
             </p>
           </div>
         </details>

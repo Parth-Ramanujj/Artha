@@ -1,0 +1,149 @@
+/**
+ * Web and social search without an API key, through Exa's free hosted MCP endpoint. A platform is
+ * searched the way agent-reach (MIT, Panniantong) does it for a channel with no login: the query
+ * scoped with `site:` to that platform's public pages, and hits outside the scope dropped.
+ */
+
+export const WEB_PLATFORMS = ['web', 'linkedin', 'instagram', 'facebook', 'x', 'reddit'] as const;
+export type WebPlatform = (typeof WEB_PLATFORMS)[number];
+
+const SCOPES: Record<WebPlatform, string[]> = {
+  web: [],
+  linkedin: ['linkedin.com/company/', 'linkedin.com/in/'],
+  instagram: ['instagram.com/'],
+  facebook: ['facebook.com/'],
+  x: ['x.com/', 'twitter.com/'],
+  reddit: ['reddit.com/r/'],
+};
+
+export interface WebHit {
+  title: string;
+  url: string;
+  publishedAt: string;
+  /** The page text Exa returns (highlights), trimmed. */
+  snippet: string;
+  phones: string[];
+  emails: string[];
+}
+
+const EXA_MCP = 'https://mcp.exa.ai/mcp';
+const HEADER = /^(Title|URL|Published|Author):\s*(.*)$/;
+const LIMIT_WORDS = /\b429\b|rate[ _-]?limit|too many requests|\bquota\b|credits?/i;
+const SNIPPET_CHARS = 1_500;
+
+/** Splits Exa's `Title: / URL: / Published: / Author:` blocks into hits (agent-reach's parser). */
+export function parseExaText(text: string): Omit<WebHit, 'phones' | 'emails'>[] {
+  const out: Omit<WebHit, 'phones' | 'emails'>[] = [];
+  for (const raw of `\n${text.trim()}`.split(/\n(?=Title: )/)) {
+    const block = raw.trim();
+    if (!block.startsWith('Title:')) continue;
+    const lines = block.split('\n');
+    const fields: Record<string, string> = {};
+    let i = 0;
+    while (i < lines.length) {
+      const m = HEADER.exec(lines[i]);
+      if (!m) break;
+      fields[m[1].toLowerCase()] = m[2].trim() === 'N/A' ? '' : m[2].trim();
+      i++;
+    }
+    const body = lines
+      .slice(i)
+      .filter(l => !['Highlights:', 'Text:', '---'].includes(l.trim()))
+      .join('\n')
+      .trim();
+    out.push({
+      title: fields.title ?? '',
+      url: fields.url ?? '',
+      publishedAt: fields.published ?? '',
+      snippet: body.slice(0, SNIPPET_CHARS),
+    });
+  }
+  return out;
+}
+
+export function scopedQuery(query: string, platform: WebPlatform): string {
+  const scopes = SCOPES[platform];
+  return scopes.length ? `(${query}) (${scopes.map(s => `site:${s}`).join(' OR ')})` : query;
+}
+
+export function inScope(url: string, platform: WebPlatform): boolean {
+  const scopes = SCOPES[platform];
+  if (!scopes.length) return true;
+  let host: string;
+  let path: string;
+  try {
+    const u = new URL(url);
+    host = u.hostname.toLowerCase();
+    path = u.pathname;
+  } catch {
+    return false;
+  }
+  return scopes.some(scope => {
+    const [domain, ...rest] = scope.split('/');
+    const prefix = `/${rest.join('/')}`;
+    return (host === domain || host.endsWith(`.${domain}`)) && path.startsWith(prefix);
+  });
+}
+
+/** Phone numbers and email addresses written in a hit's text, so a hit can become a prospect. */
+export function findContacts(text: string): { phones: string[]; emails: string[] } {
+  const phones = new Set<string>();
+  // "+91 98250 12345", "+44 20 7946 0958", or an Indian mobile written without the country code.
+  for (const m of text.matchAll(/\+\d{1,3}[\s-]?\d[\d\s-]{6,13}\d|(?<![\d+])[6-9]\d{4}[\s-]?\d{5}(?!\d)/g)) {
+    phones.add(m[0].replace(/[\s-]+/g, ' ').trim());
+  }
+  const emails = new Set<string>();
+  for (const m of text.matchAll(/[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,24}/gi)) {
+    const e = m[0].toLowerCase();
+    if (!/\.(png|jpe?g|gif|webp|svg)$/.test(e) && !/^(noreply|no-reply|example)@/.test(e)) emails.add(e);
+  }
+  return { phones: [...phones].slice(0, 3), emails: [...emails].slice(0, 3) };
+}
+
+export async function webSearch(query: string, platform: WebPlatform, limit = 10): Promise<WebHit[]> {
+  const res = await fetch(EXA_MCP, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      // Ask for extra: hits outside the platform's scope are dropped below.
+      params: { name: 'web_search_exa', arguments: { query: scopedQuery(query, platform), numResults: limit * 2 } },
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const raw = await res.text();
+  if (res.status === 429 || (!res.ok && LIMIT_WORDS.test(raw))) throw limited();
+  if (!res.ok) throw new Error(`Web search failed (HTTP ${res.status}).`);
+  const payloads = raw.split('\n').filter(l => l.startsWith('data:'));
+  let msg: {
+    error?: { message?: string; code?: number };
+    result?: { isError?: boolean; content?: { type: string; text?: string }[] };
+  };
+  try {
+    msg = JSON.parse(payloads.length ? payloads[payloads.length - 1].slice(5) : raw) as typeof msg;
+  } catch {
+    throw new Error('Web search sent an answer that could not be read.');
+  }
+  const text = (msg.result?.content ?? [])
+    .filter(c => c.type === 'text')
+    .map(c => c.text ?? '')
+    .join('\n');
+  if (msg.error || msg.result?.isError) {
+    const why = msg.error?.message ?? text;
+    if (msg.error?.code === 429 || LIMIT_WORDS.test(why)) throw limited();
+    throw new Error(`Web search failed: ${why.slice(0, 200)}`);
+  }
+  return (
+    parseExaText(text)
+      // Hits become links in the dashboard: only plain web addresses.
+      .filter(h => /^https?:\/\//i.test(h.url) && inScope(h.url, platform))
+      .slice(0, limit)
+      .map(h => ({ ...h, ...findContacts(`${h.title}\n${h.snippet}`) }))
+  );
+}
+
+function limited(): Error {
+  return new Error('The free web search is busy or out of its daily allowance. Try again in a while.');
+}
