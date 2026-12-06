@@ -764,7 +764,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const config = await sales.getConfig(businessId);
     const settings = cleanPipeline(null, config.pipeline);
     const ai = this.optional(AiService);
-    const [view, hired, { rows, calls, outbox }, activity, posts, assistant, liveNumbers] = await Promise.all([
+    const [view, hired, { rows, calls, outbox }, activity, posts, assistant, liveSessions] = await Promise.all([
       sales.overview(businessId),
       this.hired(businessId),
       this.snapshot(businessId),
@@ -776,8 +776,9 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         take: 200,
       }),
       ai ? ai.getConfig(businessId) : null,
-      this.repo(Session).count({ where: { businessId, status: SessionStatus.READY } }),
+      this.repo(Session).find({ where: { businessId, status: SessionStatus.READY }, select: { id: true } }),
     ]);
+    const liveNumbers = liveSessions.length;
 
     const dayStart = localDayStart(now, config.schedule.timezone);
     const dayEnd = new Date(dayStart.getTime() + DAY_MS);
@@ -803,6 +804,16 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     // Without Arjun there are no leads to write to: Saarthi then answers the customer's own WhatsApp chats.
     const solo = !hired.has('sales');
     const whatsappReady = liveNumbers > 0;
+    // A connected number becomes the sales sender when the config has none, or its old one is gone, so the
+    // Command Center matches the admin panel without anyone reopening the WhatsApp tab. (Mirrors sendSalesFrom.)
+    if (!solo && liveSessions.length && !liveSessions.some(s => s.id === config.whatsapp.sessionId)) {
+      config.whatsapp = {
+        ...config.whatsapp,
+        sessionId: liveSessions[0].id,
+        enabled: config.whatsapp.sessionId ? config.whatsapp.enabled : true,
+      };
+      await this.repo(SalesAgentConfig).update(config.id, { whatsapp: config.whatsapp });
+    }
     const state = (on: boolean, blocked = false) => (blocked ? 'blocked' : on ? 'working' : 'idle');
     // Problems from the last pass count only while the autopilot is on.
     const problems = settings.enabled ? settings.problems : {};

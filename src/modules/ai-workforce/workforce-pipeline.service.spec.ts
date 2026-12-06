@@ -548,6 +548,23 @@ describe('WorkforcePipelineService', () => {
       });
     });
 
+    it('links a connected number to the sales sender when the config has none', async () => {
+      await ds
+        .getRepository(SalesAgentConfig)
+        .update(config.id, { whatsapp: { ...config.whatsapp, sessionId: '', enabled: false } });
+      const session = await ds
+        .getRepository(Session)
+        .save({ name: 'shop', businessId: business, status: SessionStatus.READY } as Session);
+
+      const view = await service.overview(business, now);
+
+      expect(view.alerts.map(a => a.text)).not.toContain('No WhatsApp number is connected.');
+      expect(view.agents.find(a => a.id === 'whatsapp')).not.toMatchObject({ state: 'blocked' });
+      const saved = await ds.getRepository(SalesAgentConfig).findOneByOrFail({ id: config.id });
+      expect(saved.whatsapp.sessionId).toBe(session.id);
+      expect(saved.whatsapp.enabled).toBe(true); // first link turns Saarthi on
+    });
+
     it("shows each agent's work: Arjun's exact searches with live progress, messages and calls", async () => {
       await ds.getRepository(SalesActivity).save({
         businessId: business,
