@@ -70,3 +70,15 @@ temp/
 # Subprojects
 padosi_agent_aws-main/
 
+# Not inputs of the image (the build compiles src/ and dashboard/ only). Kept out so an edit here
+# does not invalidate the cached build layers, and the build context stays small.
+brag-video/
+mobile/
+sdk/
+stich_application_screen_design/
+instagram/
+media/
+test/
+docs/
+task_plan.md
+

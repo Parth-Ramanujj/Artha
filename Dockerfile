@@ -38,18 +38,29 @@ COPY scripts/postinstall.js ./scripts/
 # (docker-compose.dev.yml hardcodes NODE_ENV=development, which is why the dev build never hit this.)
 RUN npm ci --include=dev
 
-# Copy source code
-COPY . .
+# Layer order is what makes a deploy fast: every step below a changed file re-runs, every step
+# above it comes from the build cache (Render keeps intermediate layers between builds). So the
+# slow, rarely-changing steps (dependency installs) come first, and each part is built from only
+# its own files: a backend-only commit reuses the dashboard build, and the reverse.
 
-# Build the API (dist/) and the dashboard SPA (dashboard/dist/). The root `npm ci` above
-# ran before the dashboard source was copied, so its postinstall hook skipped the dashboard
-# deps - install them explicitly here (npm ci, reproducible from dashboard/package-lock.json).
-# `--include=dev` for the same reason as above: the dashboard build needs vite/typescript
-# (devDependencies), which a NODE_ENV=production build env would otherwise omit.
+# Dashboard dependencies, from its own lockfile only. The root `npm ci` above ran before
+# dashboard/ existed, so its postinstall hook skipped them. `--include=dev`: the build needs
+# vite/typescript (devDependencies), which a NODE_ENV=production build env would omit.
+COPY dashboard/package*.json ./dashboard/
+RUN cd dashboard && npm ci --include=dev
+
+# The dashboard SPA (dashboard/dist/), from dashboard/ alone (vite.config reads ../package.json,
+# already here).
+COPY dashboard ./dashboard
+RUN npm run dashboard:build
+
+# The API (dist/). .dockerignore keeps node_modules and both dist/ folders out of this copy, so
+# it cannot overwrite what was installed or built above.
 # Drop the incremental-build cache afterwards: it is pinned inside dist/ (so nest's deleteOutDir
 # wipes it with the output), and the production stage copies dist/ wholesale — it would otherwise
 # ship dead compiler metadata in every image.
-RUN npm run build && npm run dashboard:ci -- --include=dev && npm run dashboard:build && rm -f dist/*.tsbuildinfo
+COPY . .
+RUN npm run build && rm -f dist/*.tsbuildinfo
 
 # ===== Stage 2: Production =====
 FROM docker.io/node:22-slim AS production
@@ -145,16 +156,13 @@ RUN if [ "$TARGETARCH" = arm64 ]; then \
     fi
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome
 
-# Copy built application from builder stage
-COPY --from=builder /app/dist ./dist
-
-# Copy the bundled dashboard SPA; ServeStaticModule serves it from this same process/port
-# (app.module.ts resolves dashboard/dist relative to dist/). Single container, single port.
-COPY --from=builder /app/dashboard/dist ./dashboard/dist
-
-# Create data directories with correct ownership
+# Data directories with correct ownership. Only data/ (and /app itself) is the app's to write: every
+# runtime write lands under data/. Not `chown -R /app`: that rewrote all of node_modules into a new
+# image layer on every deploy (hundreds of MB to build, push and pull for a few MB of changed code).
+# Kept above the per-commit COPY steps below so it comes from the build cache.
 RUN mkdir -p ./data/sessions ./data/media && \
-    chown -R openwa:openwa /app
+    chown openwa:openwa /app && \
+    chown -R openwa:openwa ./data
 
 # The non-root openwa user has no home of its own (`useradd -r`, no -m). Chromium resolves the home
 # dir from the passwd entry via glib's getpwuid() — it IGNORES $HOME — so it tries to read/write
@@ -170,6 +178,13 @@ ENV XDG_CACHE_HOME=/tmp/.cache
 # Copy entrypoint: runs as root to fix named-volume ownership, then drops to openwa via gosu
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# The built application: the only layers that change on an ordinary commit, so they come last.
+COPY --from=builder /app/dist ./dist
+
+# The bundled dashboard SPA; ServeStaticModule serves it from this same process/port
+# (app.module.ts resolves dashboard/dist relative to dist/). Single container, single port.
+COPY --from=builder /app/dashboard/dist ./dashboard/dist
 
 # Expose port
 EXPOSE 2785
