@@ -538,6 +538,16 @@ describe('WorkforcePipelineService', () => {
       expect(view.agents.map(a => a.id)).toEqual(['sales', 'whatsapp', 'email', 'calling', 'social', 'crm']);
     });
 
+    it('a connected number that is switched off is "off", not "no number connected"', async () => {
+      await service.setAgent(business, 'whatsapp', false);
+      const view = await service.overview(business, now);
+      expect(view.alerts.map(a => a.text)).not.toContain('No WhatsApp number is connected.');
+      expect(view.agents.find(a => a.id === 'whatsapp')).toMatchObject({
+        state: 'off',
+        note: 'Switched off: sends nothing',
+      });
+    });
+
     it("shows each agent's work: Arjun's exact searches with live progress, messages and calls", async () => {
       await ds.getRepository(SalesActivity).save({
         businessId: business,

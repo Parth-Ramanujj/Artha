@@ -909,7 +909,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const alerts: Array<{ level: 'error' | 'warn' | 'info'; text: string }> = [];
     // Only about agents this customer hired: someone with just Saarthi or Meera never hears about Arjun.
     if (!solo && !config.enabled) alerts.push({ level: 'error', text: 'The sales agent is not switched on yet.' });
-    if (hired.has('sales', 'whatsapp') && !(solo ? whatsappReady : channel('whatsapp')?.ready)) {
+    // "Connected" is a linked number, same as the Saarthi node: switched off (enabled=false) is not "no number".
+    if (hired.has('sales', 'whatsapp') && !(solo ? whatsappReady : config.whatsapp.sessionId)) {
       alerts.push({ level: 'error', text: 'No WhatsApp number is connected.' });
     }
     if (config.sendingPaused) alerts.push({ level: 'warn', text: 'Sending is paused.' });
