@@ -1,4 +1,4 @@
-import { findContacts, inScope, parseExaText, scopedQuery, webSearch } from './web-search';
+import { findContacts, inPlace, inScope, parseExaText, scopedQuery, webSearch } from './web-search';
 
 const EXA_TEXT = [
   'Title: Dr. Shah Dental',
@@ -58,7 +58,7 @@ describe('web search', () => {
     const text = `${EXA_TEXT}\n\n---\n\nTitle: Bad\nURL: javascript:alert(1)//linkedin.com/in/x\nHighlights:\nx`;
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(exaAnswer(text) as unknown as Response);
 
-    const hits = await webSearch('dentist ahmedabad', 'linkedin', 5);
+    const hits = await webSearch('dentist', 'linkedin', 5, 'Ahmedabad');
 
     expect(hits.map(h => [h.title, h.phones, h.emails])).toEqual([
       ['Dr. Shah Dental', ['+91 98250 12345'], ['clinic@shahdental.in']],
@@ -67,9 +67,29 @@ describe('web search', () => {
       params: { arguments: unknown };
     };
     expect(sent.params.arguments).toEqual({
-      query: '(dentist ahmedabad) (site:linkedin.com/company/ OR site:linkedin.com/in/)',
-      numResults: 10,
+      query: '(dentist in Ahmedabad, India) (site:linkedin.com/company/ OR site:linkedin.com/in/)',
+      numResults: 100,
+      objective: 'Pages of people or businesses located in Ahmedabad, India. Exclude anything outside India.',
     });
+  });
+
+  it('keeps only hits in the place asked for, or in India when no place is given', () => {
+    const hit = (snippet: string, url = 'https://instagram.com/x') => ({ title: 'Clinic', snippet, url });
+    expect(inPlace(hit('Dental clinic, Bopal, Ahmedabad'), 'Bopal, Ahmedabad')).toBe(true);
+    expect(inPlace(hit('Dental clinic in Ahmedabad'), 'Bopal, Ahmedabad')).toBe(true); // the city part is enough
+    expect(inPlace(hit('Dental clinic in Mumbai'), 'Ahmedabad')).toBe(false);
+    expect(inPlace(hit('Goal-driven clinic'), 'Goa')).toBe(false); // whole words only
+    expect(inPlace(hit('Best dentist in Pune, India'), '')).toBe(true);
+    expect(inPlace(hit('Call +91 98250 12345'), '')).toBe(true);
+    expect(inPlace(hit('A clinic', 'https://smile.co.in/about'), '')).toBe(true);
+    expect(inPlace(hit('Dentist in Toronto, Canada', 'https://smile.ca'), '')).toBe(false);
+  });
+
+  it('drops phone numbers of other countries', async () => {
+    const text = 'Title: Clinic\nURL: https://smile.in/\nHighlights:\nIndia +91 98250 12345, London +44 20 7946 0958';
+    jest.spyOn(global, 'fetch').mockResolvedValue(exaAnswer(text) as unknown as Response);
+    const [hit] = await webSearch('dentist', 'web');
+    expect(hit.phones).toEqual(['+91 98250 12345']);
   });
 
   it('says plainly when the free search is out of allowance', async () => {

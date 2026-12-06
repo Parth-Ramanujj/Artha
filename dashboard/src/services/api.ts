@@ -3581,8 +3581,8 @@ export const salesAgentApi = {
       method: 'POST',
       body: JSON.stringify({ prospects }),
     }),
-  webSearch: (query: string, platform: WebPlatform) =>
-    request<WebHit[]>('/sales-agent/web-search', { method: 'POST', body: JSON.stringify({ query, platform }) }),
+  webSearch: (query: string, platform: WebPlatform, place: string) =>
+    request<WebHit[]>('/sales-agent/web-search', { method: 'POST', body: JSON.stringify({ query, platform, place }) }),
   removeProspect: (id: string) =>
     request<void>(`/sales-agent/prospects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   outbox: (status?: string) => request<SalesOutboxItem[]>(`/sales-agent/outbox${statusQuery(status)}`),

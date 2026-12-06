@@ -167,7 +167,7 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Search the web or one social platform (no key); hits show any phone or email they list' })
   async webSearch(@Body() dto: WebSearchDto) {
     try {
-      return await webSearch(dto.query, dto.platform ?? 'web', dto.limit ?? 10);
+      return await webSearch(dto.query, dto.platform ?? 'web', dto.limit ?? 40, dto.place ?? '');
     } catch (err) {
       throw new BadRequestException(err instanceof Error ? err.message : 'Web search failed');
     }

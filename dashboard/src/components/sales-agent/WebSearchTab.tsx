@@ -16,6 +16,7 @@ const PLATFORMS: Array<{ value: WebPlatform; label: string }> = [
 export function WebSearchTab({ onChange }: { onChange: () => void }) {
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState<WebPlatform>('linkedin');
+  const [place, setPlace] = useState('');
   const [hits, setHits] = useState<WebHit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<Set<string>>(new Set());
@@ -28,7 +29,7 @@ export function WebSearchTab({ onChange }: { onChange: () => void }) {
     setError(null);
     setNotice(null);
     try {
-      setHits(await salesAgentApi.webSearch(query, platform));
+      setHits(await salesAgentApi.webSearch(query, platform, place));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Search failed');
     } finally {
@@ -53,8 +54,9 @@ export function WebSearchTab({ onChange }: { onChange: () => void }) {
   return (
     <section className="sa-panel">
       <p className="sa-help">
-        Searches public pages of the web or one social platform (no login, no API key). Hits that show a phone
-        number or email can be added to Prospects in one click; open the others to find a way to reach them.
+        Searches public pages of the web or one social platform (no login, no API key), in India only. With a place,
+        only pages that name that place are shown. Hits that show a phone number or email can be added to Prospects in
+        one click; open the others to find a way to reach them.
       </p>
       <form className="sa-form sa-inline" onSubmit={search}>
         <label className="sa-grow">
@@ -63,9 +65,19 @@ export function WebSearchTab({ onChange }: { onChange: () => void }) {
             className="input"
             required
             maxLength={200}
-            placeholder="e.g. dentist ahmedabad"
+            placeholder="e.g. dentist"
             value={query}
             onChange={e => setQuery(e.target.value)}
+          />
+        </label>
+        <label>
+          Place in India
+          <input
+            className="input"
+            maxLength={120}
+            placeholder="e.g. Ahmedabad or Bopal, Ahmedabad"
+            value={place}
+            onChange={e => setPlace(e.target.value)}
           />
         </label>
         <label>
@@ -93,7 +105,12 @@ export function WebSearchTab({ onChange }: { onChange: () => void }) {
           {notice}
         </p>
       )}
-      {hits && !hits.length && <p className="sa-muted">Nothing found. Try other words or another platform.</p>}
+      {hits && !hits.length && (
+        <p className="sa-muted">
+          Nothing found in that place. Try other words, a bigger place (the city instead of the area) or another
+          platform.
+        </p>
+      )}
 
       {!!hits?.length && (
         <ul className="sa-list">

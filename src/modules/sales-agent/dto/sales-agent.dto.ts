@@ -188,5 +188,13 @@ export class WebSearchDto {
   @IsOptional()
   @IsIn(WEB_PLATFORMS)
   platform?: WebPlatform;
-  @ApiPropertyOptional({ default: 10 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(25) limit?: number;
+  @ApiPropertyOptional({ default: 40 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+  @ApiPropertyOptional({
+    example: 'Bopal, Ahmedabad',
+    description: 'Only hits that name this place (India only either way)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  place?: string;
 }

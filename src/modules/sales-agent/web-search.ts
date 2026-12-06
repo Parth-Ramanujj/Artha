@@ -100,7 +100,30 @@ export function findContacts(text: string): { phones: string[]; emails: string[]
   return { phones: [...phones].slice(0, 3), emails: [...emails].slice(0, 3) };
 }
 
-export async function webSearch(query: string, platform: WebPlatform, limit = 10): Promise<WebHit[]> {
+/**
+ * India only: a hit must name the place asked for (any comma-separated part, "Bopal, Ahmedabad"), or
+ * India when no place is given. Exa has no country setting, so this is checked on the hit's own text.
+ */
+export function inPlace(hit: Pick<WebHit, 'title' | 'snippet' | 'url'>, place: string): boolean {
+  const text = `${hit.title}\n${hit.snippet}\n${hit.url}`;
+  const words = place
+    .split(',')
+    .map(w => w.trim())
+    .filter(w => w.length >= 3);
+  if (!words.length) {
+    let host = '';
+    try {
+      host = new URL(hit.url).hostname;
+    } catch {
+      /* no host: judged on the text alone */
+    }
+    return /\bindia\b|\+91/i.test(text) || host.endsWith('.in');
+  }
+  return words.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
+}
+
+export async function webSearch(query: string, platform: WebPlatform, limit = 40, place = ''): Promise<WebHit[]> {
+  const where = place.trim() ? `${place.trim()}, India` : 'India';
   const res = await fetch(EXA_MCP, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
@@ -108,8 +131,15 @@ export async function webSearch(query: string, platform: WebPlatform, limit = 10
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      // Ask for extra: hits outside the platform's scope are dropped below.
-      params: { name: 'web_search_exa', arguments: { query: scopedQuery(query, platform), numResults: limit * 2 } },
+      // Always the most Exa gives (one call costs the same): hits outside the platform or place are dropped below.
+      params: {
+        name: 'web_search_exa',
+        arguments: {
+          query: scopedQuery(`${query} in ${where}`, platform),
+          numResults: 100,
+          objective: `Pages of people or businesses located in ${where}. Exclude anything outside India.`,
+        },
+      },
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -138,9 +168,13 @@ export async function webSearch(query: string, platform: WebPlatform, limit = 10
   return (
     parseExaText(text)
       // Hits become links in the dashboard: only plain web addresses.
-      .filter(h => /^https?:\/\//i.test(h.url) && inScope(h.url, platform))
+      .filter(h => /^https?:\/\//i.test(h.url) && inScope(h.url, platform) && inPlace(h, place))
       .slice(0, limit)
-      .map(h => ({ ...h, ...findContacts(`${h.title}\n${h.snippet}`) }))
+      .map(h => {
+        const { phones, emails } = findContacts(`${h.title}\n${h.snippet}`);
+        // India only: a number with another country code is not one to message.
+        return { ...h, phones: phones.filter(p => !p.startsWith('+') || p.startsWith('+91')), emails };
+      })
   );
 }
 
