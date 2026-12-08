@@ -425,6 +425,17 @@ export class SearchNowDto {
   @IsString({ each: true })
   @MaxLength(100, { each: true })
   areas?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['380015', '380054'],
+    description: "Pincodes to search, each across its own area (exact match); they go before 'areas'",
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @Matches(/^\d{3,10}$/, { each: true, message: 'Each pincode must be digits only, e.g. 380015' })
+  pincodes?: string[];
 }
 
 export const CONNECT_SERVICES = ['google_business', 'youtube', 'instagram', 'linkedin'] as const;

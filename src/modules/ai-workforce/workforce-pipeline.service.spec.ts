@@ -379,6 +379,7 @@ describe('WorkforcePipelineService', () => {
         cellKm: 3,
         expand: false,
         areas: [' Vesu ', ''],
+        pincodes: ['395007'],
       });
       expect(sales.discover).toHaveBeenLastCalledWith(business, {
         query: 'agent',
@@ -389,7 +390,7 @@ describe('WorkforcePipelineService', () => {
         cellKm: 3,
         expand: false,
         phoneOnly: true,
-        areas: ['Vesu'],
+        areas: ['395007', 'Vesu'],
         limit: 25,
       });
       await hire('whatsapp');

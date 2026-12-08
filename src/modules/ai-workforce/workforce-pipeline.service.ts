@@ -79,6 +79,7 @@ export interface SearchNowInput {
   cellKm?: number;
   expand?: boolean;
   areas?: string[];
+  pincodes?: string[];
 }
 const DAY_MS = 86_400_000;
 /** shortcut: the newest 2000 leads of a business are worked and shown; page the snapshot when one outgrows that. */
@@ -1213,7 +1214,7 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
     const settings = cleanPipeline(null, (await this.sales().getConfig(businessId)).pipeline);
     const query = input.query?.trim() || settings.queries[0];
     if (!query) throw new BadRequestException('Say what kind of business to look for');
-    const areas = input.areas?.map(a => a.trim()).filter(Boolean);
+    const areas = [...(input.pincodes ?? []), ...(input.areas ?? [])].map(a => a.trim()).filter(Boolean);
     return this.sales().discover(businessId, {
       source: input.source ?? SEARCH_WIDELY.source,
       expand: input.expand ?? SEARCH_WIDELY.expand,
