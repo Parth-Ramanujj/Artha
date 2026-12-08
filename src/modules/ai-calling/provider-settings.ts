@@ -1,14 +1,23 @@
+import { TELEPHONY_NAMES, type TelephonyName } from './telephony-types';
+
 /** Which engine handles each part of an AI call. Stored in the database, changed from the dashboard. */
 export type SttProvider = 'sarvam' | 'deepgram' | 'chariot';
 export type TtsProvider = 'sarvam' | 'elevenlabs' | 'chariot';
 export type LlmProvider = 'groq' | 'openai-compatible';
 export type TwilioCallMode = 'auto' | 'stream' | 'gather';
+/** auto: the first phone company whose keys are all set, in the order of TELEPHONY_PRIORITY. */
+export type TelephonyChoice = 'auto' | TelephonyName;
+/** Exotel's Mumbai (India) and Singapore API clusters; an account lives in one of them. */
+export const EXOTEL_API_HOSTS = ['api.in.exotel.com', 'api.exotel.com'] as const;
 
 export interface ProviderConfig {
   /** If true, outer engine choices (STT, Voices, LLM) override individual agent settings for all calls. */
   overrideAgentSettings: boolean;
+  /** Which phone company places calls. */
+  telephony: TelephonyChoice;
   /** auto: Speech Gather on Twilio Trial accounts, Live Media Stream on Full accounts. */
   twilioMode: TwilioCallMode;
+  exotelApiHost: (typeof EXOTEL_API_HOSTS)[number];
   stt: SttProvider;
   /** Text-to-speech engine per language. Sarvam is the proven default for Gujarati and Hindi. */
   ttsGujarati: TtsProvider;
@@ -34,7 +43,9 @@ export interface ProviderConfig {
 
 export const DEFAULT_PROVIDERS: ProviderConfig = {
   overrideAgentSettings: true,
+  telephony: 'auto',
   twilioMode: 'auto',
+  exotelApiHost: 'api.in.exotel.com',
   stt: 'sarvam',
   ttsGujarati: 'sarvam',
   ttsHindi: 'sarvam',
@@ -61,23 +72,26 @@ export const SECRET_NAMES = [
   'TWILIO_ACCOUNT_SID',
   'TWILIO_AUTH_TOKEN',
   'TWILIO_PHONE_NUMBER',
+  'PLIVO_AUTH_ID',
+  'PLIVO_AUTH_TOKEN',
+  'PLIVO_PHONE_NUMBER',
+  'EXOTEL_ACCOUNT_SID',
+  'EXOTEL_API_KEY',
+  'EXOTEL_API_TOKEN',
+  'EXOTEL_CALLER_ID',
 ] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** Environment fallback for each secret, so existing Render env vars keep working. */
-export const SECRET_ENV: Record<SecretName, string> = {
-  SARVAM_API_KEY: 'SARVAM_API_KEY',
-  DEEPGRAM_API_KEY: 'DEEPGRAM_API_KEY',
-  ELEVENLABS_API_KEY: 'ELEVENLABS_API_KEY',
-  CHARIOT_API_KEY: 'CHARIOT_API_KEY',
-  LLM_API_KEY: 'LLM_API_KEY',
-  TWILIO_ACCOUNT_SID: 'TWILIO_ACCOUNT_SID',
-  TWILIO_AUTH_TOKEN: 'TWILIO_AUTH_TOKEN',
-  TWILIO_PHONE_NUMBER: 'TWILIO_PHONE_NUMBER',
-};
+export const SECRET_ENV = Object.fromEntries(SECRET_NAMES.map(n => [n, n])) as Record<SecretName, string>;
 
-const ENUMS: Record<'twilioMode' | 'stt' | 'ttsGujarati' | 'ttsHindi' | 'ttsEnglish' | 'llm', readonly string[]> = {
+const ENUMS: Record<
+  'telephony' | 'twilioMode' | 'exotelApiHost' | 'stt' | 'ttsGujarati' | 'ttsHindi' | 'ttsEnglish' | 'llm',
+  readonly string[]
+> = {
+  telephony: ['auto', ...TELEPHONY_NAMES],
   twilioMode: ['auto', 'stream', 'gather'],
+  exotelApiHost: EXOTEL_API_HOSTS,
   stt: ['sarvam', 'deepgram', 'chariot'],
   ttsGujarati: ['sarvam', 'elevenlabs', 'chariot'],
   ttsHindi: ['sarvam', 'elevenlabs', 'chariot'],

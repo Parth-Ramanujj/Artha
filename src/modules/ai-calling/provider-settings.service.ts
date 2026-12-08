@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
 import {
   DEFAULT_PROVIDERS,
@@ -12,6 +12,7 @@ import {
 } from './provider-settings';
 import { decryptSecret, encryptSecret } from '../integrations/google/google-token-crypto';
 import type { TwilioConfig } from './twilio.client';
+import { telephonyCredentials, type TelephonyCredentials } from './telephony';
 import { createLogger } from '../../common/services/logger.service';
 
 const CONFIG_KEY = 'providers.config';
@@ -73,36 +74,53 @@ export class ProviderSettingsService {
     if (name === 'TWILIO_PHONE_NUMBER' && !/^\+\d{8,15}$/.test(clean)) {
       throw new BadRequestException('Twilio number must include the country code, e.g. +15551234567');
     }
+    if (name === 'PLIVO_AUTH_ID' && !/^[MS]A[A-Z0-9]{18}$/.test(clean)) {
+      throw new BadRequestException(
+        'Plivo Auth ID starts with MA or SA and has 20 characters (Plivo Console > Overview)',
+      );
+    }
+    if ((name === 'PLIVO_PHONE_NUMBER' || name === 'EXOTEL_CALLER_ID') && !/^\+?\d{8,15}$/.test(clean)) {
+      throw new BadRequestException('Phone number: digits only, with the country code, e.g. +918069000000');
+    }
     await this.settings.save({ key: secretKey(name), value: encryptSecret(clean) });
   }
 
   /** Whether each key is set, and where it comes from. The key values are never returned. */
   async secretStatus(): Promise<Record<SecretName, 'saved' | 'environment' | 'missing'>> {
+    const saved = await this.savedSecrets();
     const out = {} as Record<SecretName, 'saved' | 'environment' | 'missing'>;
     for (const name of SECRET_NAMES) {
-      const saved = await this.settings.findOne({ where: { key: secretKey(name) } });
-      out[name] = saved ? 'saved' : process.env[SECRET_ENV[name]]?.trim() ? 'environment' : 'missing';
+      out[name] = saved.has(name) ? 'saved' : process.env[SECRET_ENV[name]]?.trim() ? 'environment' : 'missing';
     }
     return out;
   }
 
+  /** Encrypted saved keys by name, in one query (the dialer reads them every tick). */
+  private async savedSecrets(): Promise<Map<SecretName, string>> {
+    const rows = await this.settings.find({ where: { key: In(SECRET_NAMES.map(secretKey)) } });
+    return new Map(rows.map(r => [r.key.slice('secret.'.length) as SecretName, r.value]));
+  }
+
   /** Twilio credentials: the saved values, else the environment. Null until all three are set. */
   async twilio(): Promise<TwilioConfig | null> {
-    const { secrets } = await this.resolve();
-    const accountSid = secrets.TWILIO_ACCOUNT_SID;
-    const authToken = secrets.TWILIO_AUTH_TOKEN;
-    const fromNumber = secrets.TWILIO_PHONE_NUMBER;
-    return accountSid && authToken && fromNumber ? { accountSid, authToken, fromNumber } : null;
+    return (await this.telephony()).twilio;
+  }
+
+  /** Every phone company's credentials (null where any key is missing) and the chosen company. */
+  async telephony(): Promise<TelephonyCredentials> {
+    const { config, secrets } = await this.resolve();
+    return telephonyCredentials(config, secrets);
   }
 
   async resolve(): Promise<ResolvedProviders> {
+    const saved = await this.savedSecrets();
     const secrets = {} as Record<SecretName, string | null>;
     for (const name of SECRET_NAMES) {
-      const saved = await this.settings.findOne({ where: { key: secretKey(name) } });
+      const stored = saved.get(name);
       const fromEnv = process.env[SECRET_ENV[name]]?.trim() || null;
-      if (saved) {
+      if (stored) {
         try {
-          secrets[name] = decryptSecret(saved.value);
+          secrets[name] = decryptSecret(stored);
         } catch (err) {
           this.logger.warn(
             `Could not decrypt saved ${name} (falling back to environment): ${err instanceof Error ? err.message : String(err)}`,

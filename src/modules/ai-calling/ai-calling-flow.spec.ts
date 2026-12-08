@@ -168,7 +168,12 @@ describe('AI calling flow (SQLite)', () => {
     expect(await dialer.tick(tomorrowUtc(2, 0))).toBe(0); // 07:30 IST: too early
     expect(await dialer.tick(NOON_IST)).toBe(1); // concurrency 1
     const [first, second] = await calls();
-    expect(first).toMatchObject({ status: AiCallStatus.DIALING, attempts: 1, twilioCallSid: 'CA1' });
+    expect(first).toMatchObject({
+      status: AiCallStatus.DIALING,
+      attempts: 1,
+      providerCallSid: 'CA1',
+      telephonyProvider: 'twilio',
+    });
     expect(second.status).toBe(AiCallStatus.QUEUED);
 
     const body = (fetchMock.mock.calls[0] as [string, RequestInit & { body: URLSearchParams }])[1].body;
@@ -185,16 +190,86 @@ describe('AI calling flow (SQLite)', () => {
     expect(body.get('StatusCallback')).toBe('https://abc.trycloudflare.com/api/ai-calling/twilio/status');
 
     // That URL connects the answered call to the media stream with a token only this call can use.
-    const xml = await dialer.twimlFor(first.id);
+    const xml = await dialer.answerXml('twilio', first.id);
     expect(xml).toContain(
       '<Connect><Stream url="wss://abc.trycloudflare.com/api/ai-calling/stream" statusCallback="https://abc.trycloudflare.com/api/ai-calling/twilio/stream-status?callId=',
     );
     const token = /name="token" value="([^"]+)"/.exec(xml)?.[1];
     expect(runner.tokens.verify(token)).toBe(first.id);
     // A call that is not being placed (or an unknown id) is hung up.
-    expect(await dialer.twimlFor(second.id)).toContain('<Hangup/>');
-    expect(await dialer.twimlFor('nope')).toContain('<Hangup/>');
-    expect(await dialer.twimlFor(undefined)).toContain('<Hangup/>');
+    expect(await dialer.answerXml('twilio', second.id)).toContain('<Hangup/>');
+    expect(await dialer.answerXml('twilio', 'nope')).toContain('<Hangup/>');
+    expect(await dialer.answerXml('twilio', undefined)).toContain('<Hangup/>');
+  });
+
+  it('dials through Plivo once its keys are saved, even with Twilio keys set, and follows its callbacks', async () => {
+    process.env.PLIVO_AUTH_ID = 'MAXXXXXXXXXXXXXXXXXX';
+    process.env.PLIVO_AUTH_TOKEN = 'plivo-secret';
+    process.env.PLIVO_PHONE_NUMBER = '+918069000000';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ message: 'call fired', request_uuid: 'REQ1' }), { status: 201 })),
+    );
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    expect(await dialer.tick(NOON_IST)).toBe(1);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.plivo.com/v1/Account/MAXXXXXXXXXXXXXXXXXX/Call/');
+    const body = JSON.parse(init.body as string) as Record<string, string>;
+    expect(body).toMatchObject({ from: '918069000000', to: '919876543210', answer_method: 'POST' });
+    let [call] = await calls();
+    expect(call).toMatchObject({ status: AiCallStatus.DIALING, telephonyProvider: 'plivo', providerCallSid: 'REQ1' });
+    const answer = new URL(body.answer_url);
+    expect(answer.pathname).toBe('/api/ai-calling/voice/plivo/answer');
+    expect(runner.tokens.isCallKey(call.id, answer.searchParams.get('key') ?? undefined)).toBe(true);
+
+    // Answered: Plivo names the real call id; the XML streams mu-law to the Plivo audio path with a call token.
+    const xml = await dialer.answerXml('plivo', call.id, 'CALL-UUID-1');
+    expect(xml).toContain('<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-mulaw;rate=8000">');
+    const stream = new URL(/>(wss:[^<]+)</.exec(xml)![1].replace(/&amp;/g, '&'));
+    expect(`${stream.host}${stream.pathname}`).toBe('abc.trycloudflare.com/api/ai-calling/stream/plivo');
+    expect(runner.tokens.verify(stream.searchParams.get('token') ?? undefined)).toBe(call.id);
+    [call] = await calls();
+    expect(call.providerCallSid).toBe('CALL-UUID-1');
+    // A Twilio answer request for a Plivo call hangs up instead of streaming.
+    expect(await dialer.answerXml('twilio', call.id)).toContain('<Hangup/>');
+
+    // Busy: the hang-up callback queues a retry; a callback for another provider is ignored.
+    await dialer.onProviderStatus('exotel', call.id, { Status: 'completed' });
+    await dialer.onProviderStatus('plivo', call.id, { CallUUID: 'CALL-UUID-1', CallStatus: 'busy' });
+    [call] = await calls();
+    expect(call).toMatchObject({ status: AiCallStatus.QUEUED, providerCallSid: null, error: 'Busy — will retry' });
+  });
+
+  it('dials through Exotel straight into the audio stream', async () => {
+    process.env.EXOTEL_ACCOUNT_SID = 'acme1';
+    process.env.EXOTEL_API_KEY = 'key';
+    process.env.EXOTEL_API_TOKEN = 'token';
+    process.env.EXOTEL_CALLER_ID = '08047000000';
+    await new ProviderSettingsService(ds.getRepository(AiCallingSetting)).saveConfig({ telephony: 'exotel' });
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ Call: { Sid: 'EXO1', Status: 'in-progress' } }), { status: 200 })),
+    );
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    expect(await dialer.tick(NOON_IST)).toBe(1);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { body: URLSearchParams }];
+    expect(url).toBe('https://api.in.exotel.com/v1/Accounts/acme1/Calls/connect.json');
+    expect(init.body.get('From')).toBe('+919876543210');
+    expect(init.body.get('CallerId')).toBe('08047000000');
+    expect(init.body.get('StreamType')).toBe('bidirectional');
+    expect(init.body.getAll('StatusCallbackEvents[]')).toEqual(['ringing', 'terminal']);
+    let [call] = await calls();
+    expect(call).toMatchObject({ telephonyProvider: 'exotel', providerCallSid: 'EXO1' });
+    const stream = new URL(init.body.get('StreamUrl')!);
+    expect(stream.pathname).toBe('/api/ai-calling/stream/exotel');
+    expect(runner.tokens.verify(stream.searchParams.get('token') ?? undefined)).toBe(call.id);
+
+    await dialer.onProviderStatus('exotel', call.id, { CallSid: 'EXO1', EventType: 'ringing', Status: 'ringing' });
+    [call] = await calls();
+    expect(call.status).toBe(AiCallStatus.RINGING);
+    await dialer.onProviderStatus('exotel', call.id, { CallSid: 'EXO1', EventType: 'terminal', Status: 'failed' });
+    [call] = await calls();
+    expect(call).toMatchObject({ status: AiCallStatus.FAILED, error: 'Exotel could not connect the call' });
   });
 
   it('does not dial a paused list, and cancelling it cancels its queue', async () => {
@@ -541,7 +616,7 @@ describe('AI calling flow (SQLite)', () => {
     await calling.queueCall(BIZ, { phone: '9876543211' });
     await dialer.tick(NOON_IST);
     const [first] = await calls();
-    await dialer.twimlFor(first.id); // the answered call reached the AI
+    await dialer.answerXml('twilio', first.id); // the answered call reached the AI
     await dialer.onTwilioStatus({ CallSid: 'CA1', CallStatus: 'completed', CallDuration: '0' });
     expect((await calls())[0].error).toContain('the audio stream to the AI never opened');
 
@@ -554,7 +629,7 @@ describe('AI calling flow (SQLite)', () => {
     await calling.queueCall(BIZ, { phone: '9876543210' });
     await dialer.tick(NOON_IST);
     const [call] = await calls();
-    await dialer.twimlFor(call.id);
+    await dialer.answerXml('twilio', call.id);
     await dialer.onStreamEvent(call.id, 'stream-error', '31924 WebSocket handshake failed');
     await dialer.onTwilioStatus({ CallSid: 'CA1', CallStatus: 'completed', CallDuration: '4' });
     expect((await calls())[0].error).toContain('31924 WebSocket handshake failed');
@@ -580,7 +655,7 @@ describe('AI calling flow (SQLite)', () => {
     await calling.queueCall(BIZ, { phone: '9876543210' });
     await dialer.tick(NOON_IST);
     const [call] = await calls();
-    await dialer.twimlFor(call.id);
+    await dialer.answerXml('twilio', call.id);
     await dialer.onTwilioStatus({ CallSid: 'CA1', CallStatus: 'completed', CallDuration: '7' });
     expect((await calls())[0].error).toBe('Twilio error 31920: Stream - Connection timeout');
   });

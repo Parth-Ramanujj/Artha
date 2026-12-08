@@ -23,6 +23,7 @@ import {
   aiCallingApi,
   type AiCallingSetup,
   type AiProviderConfig,
+  type AiTelephonyName,
   type AiProvidersState,
   type AiSecretName,
   type AiTtsProvider,
@@ -42,7 +43,12 @@ const POPULAR_ELEVEN_VOICES = [
   { id: 'XB0fDUnXU5powFXDhCwa', name: 'Charlotte (Gentle)' },
 ];
 
-const KEYS_META: { name: AiSecretName; label: string; group: 'voice' | 'llm' | 'twilio'; hint?: string }[] = [
+const KEYS_META: {
+  name: AiSecretName;
+  label: string;
+  group: 'voice' | 'llm' | 'twilio' | 'plivo' | 'exotel';
+  hint?: string;
+}[] = [
   {
     name: 'SARVAM_API_KEY',
     label: 'Sarvam API Key (Speech & Voice)',
@@ -86,7 +92,41 @@ const KEYS_META: { name: AiSecretName; label: string; group: 'voice' | 'llm' | '
     group: 'twilio',
     hint: 'e.g. +15551234567',
   },
+  {
+    name: 'PLIVO_AUTH_ID',
+    label: 'Plivo Auth ID (starts with MA or SA)',
+    group: 'plivo',
+    hint: 'console.plivo.com > Overview. For Indian numbers the account must be in the India region.',
+  },
+  { name: 'PLIVO_AUTH_TOKEN', label: 'Plivo Auth Token', group: 'plivo', hint: 'console.plivo.com > Overview' },
+  {
+    name: 'PLIVO_PHONE_NUMBER',
+    label: 'Plivo Phone Number (+CountryCode)',
+    group: 'plivo',
+    hint: 'A number rented in Plivo with KYC accepted, e.g. +918069000000',
+  },
+  {
+    name: 'EXOTEL_ACCOUNT_SID',
+    label: 'Exotel Account SID',
+    group: 'exotel',
+    hint: 'Exotel dashboard > Developer settings',
+  },
+  { name: 'EXOTEL_API_KEY', label: 'Exotel API Key', group: 'exotel', hint: 'Exotel dashboard > Developer settings' },
+  {
+    name: 'EXOTEL_API_TOKEN',
+    label: 'Exotel API Token',
+    group: 'exotel',
+    hint: 'Exotel dashboard > Developer settings',
+  },
+  {
+    name: 'EXOTEL_CALLER_ID',
+    label: 'Exotel ExoPhone (caller ID)',
+    group: 'exotel',
+    hint: 'The ExoPhone customers see, e.g. 08047000000. Connect Voice AI must be enabled by Exotel.',
+  },
 ];
+
+const TELEPHONY_LABEL: Record<AiTelephonyName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel' };
 
 const STATE_BADGE: Record<'saved' | 'environment' | 'missing', { label: string; color: string; bg: string }> = {
   saved: { label: 'Configured (Encrypted in DB)', color: '#22c55e', bg: '#22c55e1a' },
@@ -347,7 +387,19 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
             >
               {providers?.config.overrideAgentSettings ? 'Global Override: ON' : 'Agent Defaults: Active'}
             </span>
-            {setup.twilioAccountType && (
+            <span
+              style={{
+                fontSize: 12,
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'var(--bg-primary)',
+                border: '1px solid var(--border)',
+                color: setup.telephonyProvider && !setup.telephonyError ? 'var(--text-secondary)' : '#ef4444',
+              }}
+            >
+              Phone: {setup.telephonyProvider ? TELEPHONY_LABEL[setup.telephonyProvider] : 'not set up'}
+            </span>
+            {setup.telephonyProvider === 'twilio' && setup.twilioAccountType && (
               <span
                 style={{
                   fontSize: 12,
@@ -435,8 +487,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
           <CircleAlert size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
             <b>Action needed before placing real phone calls:</b>{' '}
-            {setup.twilioError
-              ? `Twilio says: ${setup.twilioError}`
+            {setup.telephonyError
+              ? `${setup.telephonyProvider ? TELEPHONY_LABEL[setup.telephonyProvider] : 'The phone company'} says: ${setup.telephonyError}`
               : 'Ensure Sarvam API key is configured, Twilio credentials are saved, and the public webhook URL is reachable.'}
           </div>
         </div>
@@ -929,6 +981,49 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                   </select>
                 </div>
               )}
+            </div>
+
+            {/* Phone company */}
+            <div
+              style={{
+                background: 'var(--bg-primary)',
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+              }}
+            >
+              <label style={labelStyle} htmlFor="telephony-choice">
+                <Phone size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                Phone company
+              </label>
+              <select
+                id="telephony-choice"
+                style={inputStyle}
+                value={draft.telephony || 'auto'}
+                onChange={e => setDraft({ ...draft, telephony: e.target.value as AiProviderConfig['telephony'] })}
+              >
+                <option value="auto">Auto — the first with all keys saved: Plivo, then Exotel, then Twilio</option>
+                <option value="plivo">Plivo (Indian numbers)</option>
+                <option value="exotel">Exotel (Indian numbers)</option>
+                <option value="twilio">Twilio</option>
+              </select>
+              {(draft.telephony === 'exotel' || draft.telephony === 'auto') && (
+                <select
+                  aria-label="Exotel region"
+                  style={{ ...inputStyle, marginTop: 8 }}
+                  value={draft.exotelApiHost || 'api.in.exotel.com'}
+                  onChange={e =>
+                    setDraft({ ...draft, exotelApiHost: e.target.value as AiProviderConfig['exotelApiHost'] })
+                  }
+                >
+                  <option value="api.in.exotel.com">Exotel account in Mumbai (my.in.exotel.com)</option>
+                  <option value="api.exotel.com">Exotel account in Singapore (my.exotel.com)</option>
+                </select>
+              )}
+              <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                Save a company&apos;s keys below and the next call uses it. Calls already placed finish on their own
+                company.
+              </p>
             </div>
 
             {/* Twilio Call Mode */}

@@ -11,6 +11,8 @@ import { hasDndTag } from '../conversation/dnd';
 import { DEFAULT_AGENT } from './call-brain';
 import { CallContact, chatIdFor, toE164 } from './contacts';
 import { TwilioClient, type TwilioConfig } from './twilio.client';
+import { telephonyClient, type TelephonyCredentials } from './telephony';
+import type { TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
 import { createLogger } from '../../common/services/logger.service';
 
@@ -31,6 +33,10 @@ export interface CallFilters {
 export interface SetupStatus {
   sarvamKey: boolean;
   groqKey: boolean;
+  /** The phone company that places calls now (auto picks the first with all keys set), or null. */
+  telephonyProvider: TelephonyName | null;
+  /** The active company's answer when asked whether the account can place calls; null when it can. */
+  telephonyError: string | null;
   twilioConfigured: boolean;
   twilioAccountType: string | null;
   twilioNumberOwned: boolean | null;
@@ -65,6 +71,16 @@ export class AiCallingService {
     return this.providers.twilio();
   }
 
+  /** Every phone company's credentials and which one places new calls. */
+  async telephonyCredentials(): Promise<TelephonyCredentials> {
+    return this.providers.telephony();
+  }
+
+  /** Hangs up a call through the company that placed it. */
+  async hangup(name: TelephonyName, callSid: string): Promise<void> {
+    await telephonyClient(await this.telephonyCredentials(), name)?.hangup(callSid);
+  }
+
   // ── settings ──
 
   async getPublicUrl(): Promise<string | null> {
@@ -85,7 +101,8 @@ export class AiCallingService {
   }
 
   async setupStatus(): Promise<SetupStatus> {
-    const twilio = await this.twilioConfig();
+    const creds = await this.telephonyCredentials();
+    const twilio = creds.active === 'twilio' ? creds.twilio : null;
     const publicUrl = await this.getPublicUrl();
     const resolved = await this.providers.resolve();
     const sarvamKey = Boolean(resolved.secrets.SARVAM_API_KEY || process.env.SARVAM_API_KEY?.trim());
@@ -114,7 +131,9 @@ export class AiCallingService {
     const status: SetupStatus = {
       sarvamKey: Boolean(sarvamKey || speechReady),
       groqKey: Boolean(groqKey),
-      twilioConfigured: Boolean(twilio),
+      telephonyProvider: creds.active,
+      telephonyError: null,
+      twilioConfigured: Boolean(creds.twilio),
       twilioAccountType: null,
       twilioNumberOwned: null,
       twilioVerifiedCallerIds: null,
@@ -137,6 +156,13 @@ export class AiCallingService {
         status.twilioError = err instanceof Error ? err.message : String(err);
       }
     }
+    const other = creds.active && creds.active !== 'twilio' ? telephonyClient(creds, creds.active) : null;
+    status.telephonyError = other
+      ? await other.verify().then(
+          () => null,
+          (err: unknown) => (err instanceof Error ? err.message : String(err)),
+        )
+      : status.twilioError;
     if (publicUrl) {
       status.publicUrlReachable = await fetch(`${publicUrl}/api/health`, { signal: AbortSignal.timeout(8000) })
         .then(r => r.ok)
@@ -145,10 +171,11 @@ export class AiCallingService {
     status.readyForPhoneCalls =
       status.sarvamKey &&
       status.groqKey &&
-      status.twilioConfigured &&
-      // Twilio answered that the account cannot place calls (expired trial, wrong token, no funds).
+      Boolean(creds.active) &&
+      // The phone company answered that the account cannot place calls (expired trial, wrong keys, no funds).
       !status.twilioError &&
-      status.twilioNumberOwned !== false &&
+      !status.telephonyError &&
+      (creds.active !== 'twilio' || status.twilioNumberOwned !== false) &&
       status.publicUrlReachable === true;
     return status;
   }

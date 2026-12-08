@@ -1,4 +1,10 @@
-import { TelephonyApiError, type TelephonyProvider } from './telephony-types';
+import {
+  TelephonyApiError,
+  type CallLinks,
+  type ProviderCallState,
+  type StatusUpdate,
+  type TelephonyProvider,
+} from './telephony-types';
 import { createHmac, timingSafeEqual } from 'crypto';
 
 export interface TwilioConfig {
@@ -134,34 +140,28 @@ export class TwilioClient implements TelephonyProvider {
   }
 
   /**
-   * Places a call whose instructions Twilio fetches from `twimlUrl` once it is answered. Only
+   * Places a call whose instructions Twilio fetches from `answerUrl` once it is answered. Only
    * parameters trial accounts accept are sent: they reject Twiml, Method, Timeout and
    * StatusCallbackMethod, and the defaults (POST, 60 s ring) are what we want anyway.
    */
-  async createCall(input: { to: string; twimlUrl: string; statusCallback?: string }): Promise<TwilioCallResult> {
-    const form: Record<string, string | string[]> = {
+  async createCall(input: {
+    to: string;
+    links: Pick<CallLinks, 'answerUrl' | 'statusUrl'>;
+  }): Promise<TwilioCallResult> {
+    const json = await this.post('/Calls.json', {
       To: input.to,
       From: this.config.fromNumber,
-      Url: input.twimlUrl,
-    };
-    if (input.statusCallback) {
-      form.StatusCallback = input.statusCallback;
-      form.StatusCallbackEvent = ['initiated', 'ringing', 'answered', 'completed'];
-    }
-    const json = await this.post('/Calls.json', form);
+      Url: input.links.answerUrl,
+      StatusCallback: input.links.statusUrl,
+      StatusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
+    });
     return { sid: String(json.sid), status: String(json.status) };
   }
 
   /** A call's current status and duration, for when its status callback never arrived. */
-  async getCall(callSid: string): Promise<{ status: string; duration: string | null }> {
-    const res = await fetch(`${API}/Accounts/${this.config.accountSid}/Calls/${callSid}.json`, {
-      headers: { Authorization: this.auth },
-      signal: AbortSignal.timeout(10000),
-    });
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok)
-      throw new TwilioApiError(typeof json.message === 'string' ? json.message : `HTTP ${res.status}`, res.status);
-    return { status: String(json.status), duration: typeof json.duration === 'string' ? json.duration : null };
+  async getCall(callSid: string): Promise<ProviderCallState> {
+    const json = await this.getJson(`/Calls/${encodeURIComponent(callSid)}.json`);
+    return { status: String(json.status), duration: Number(json.duration) || 0 };
   }
 
   async hangup(callSid: string): Promise<void> {
@@ -182,6 +182,10 @@ export class TwilioClient implements TelephonyProvider {
       );
     }
     return json;
+  }
+
+  async verify(): Promise<void> {
+    await this.check();
   }
 
   /** "Trial" or "Full": one quick lookup, for choosing the call mode while Twilio waits for TwiML. */
@@ -275,4 +279,14 @@ function parseNotifications(raw: unknown): TwilioNotification[] {
       };
     })
     .filter(n => n.errorCode || n.messageText);
+}
+
+/** Twilio's status callback in the dialer's vocabulary (Twilio's own words are that vocabulary). */
+export function parseTwilioStatus(body: Record<string, string>): StatusUpdate {
+  return {
+    sid: body.CallSid || undefined,
+    status: body.CallStatus ?? '',
+    duration: Number(body.CallDuration ?? 0) || 0,
+    error: body.ErrorMessage || undefined,
+  };
 }

@@ -361,7 +361,7 @@ export class AiCallingTwilioController {
   ): Promise<string> {
     // The URL carries a key only we can make for this call; Twilio's signature is the fallback.
     if (!this.runner.tokens.isCallKey(callId, key)) await this.assertFromTwilio(body, req, 'TwiML');
-    return this.dialer.twimlFor(callId);
+    return this.dialer.answerXml('twilio', callId);
   }
 
   /** Speech Recognition turn webhook for Twilio Free Trial / Gather calls. */
@@ -428,5 +428,49 @@ export class AiCallingTwilioController {
   async status(@Body() body: Record<string, string>, @Req() req: express.Request): Promise<void> {
     await this.assertFromTwilio(body, req, 'status callback');
     await this.dialer.onTwilioStatus(body);
+  }
+}
+
+/**
+ * Plivo and Exotel callbacks. Public, but each URL carries a key only this server can make for that one
+ * call (Exotel does not sign its requests), so a forged request, or one for another call, is refused.
+ */
+@ApiTags('ai-calling')
+@Controller('ai-calling/voice')
+export class AiCallingVoiceController {
+  constructor(
+    private readonly dialer: DialerService,
+    private readonly runner: CallRunnerService,
+  ) {}
+
+  private assertKey(callId: string | undefined, key: string | undefined): string {
+    if (!callId || !this.runner.tokens.isCallKey(callId, key)) throw new ForbiddenException('Invalid call key');
+    return callId;
+  }
+
+  /** Plivo fetches this when the call is answered; it connects the call to the audio stream. */
+  @Public()
+  @Post('plivo/answer')
+  @HttpCode(HttpStatus.OK)
+  @Header('Content-Type', 'text/xml')
+  async plivoAnswer(
+    @Body() body: Record<string, string>,
+    @Query('callId') callId: string | undefined,
+    @Query('key') key: string | undefined,
+  ): Promise<string> {
+    return this.dialer.answerXml('plivo', this.assertKey(callId, key), body?.CallUUID || undefined);
+  }
+
+  @Public()
+  @Post(':provider/status')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async status(
+    @Param('provider') provider: string,
+    @Body() body: Record<string, unknown>,
+    @Query('callId') callId: string | undefined,
+    @Query('key') key: string | undefined,
+  ): Promise<void> {
+    if (provider !== 'plivo' && provider !== 'exotel') throw new NotFoundException();
+    await this.dialer.onProviderStatus(provider, this.assertKey(callId, key), body ?? {});
   }
 }

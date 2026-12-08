@@ -7,6 +7,9 @@ function fakeRepo() {
     rows,
     findOne: ({ where }: { where: { key: string } }) =>
       Promise.resolve(rows.has(where.key) ? { key: where.key, value: rows.get(where.key)! } : null),
+    // Only find({ where: { key: In([...]) } }) is used: TypeORM's In() keeps the list in `.value`.
+    find: ({ where }: { where: { key: { value: string[] } } }) =>
+      Promise.resolve(where.key.value.filter(k => rows.has(k)).map(k => ({ key: k, value: rows.get(k)! }))),
     save: ({ key, value }: { key: string; value: string }) => {
       rows.set(key, value);
       return Promise.resolve({ key, value });

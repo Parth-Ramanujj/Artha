@@ -1,6 +1,6 @@
 import { CallTokens } from './transports';
 import { CallRunnerService } from './call-runner.service';
-import { telephonyFrom } from './telephony';
+import { telephonyClient, telephonyCredentials } from './telephony';
 import { TelephonyApiError } from './telephony-types';
 import { TwilioApiError, TwilioClient, twilioConfigFromEnv } from './twilio.client';
 import type { SpeechFactory } from './sarvam';
@@ -41,13 +41,23 @@ describe('telephony seam', () => {
       TWILIO_AUTH_TOKEN: 'tok',
       TWILIO_PHONE_NUMBER: '+15551234567',
     } as NodeJS.ProcessEnv;
-    const provider = telephonyFrom(twilioConfigFromEnv(env));
+    const twilio = twilioConfigFromEnv(env)!;
+    const creds = telephonyCredentials(
+      { telephony: 'auto', exotelApiHost: 'api.in.exotel.com' },
+      {
+        TWILIO_ACCOUNT_SID: twilio.accountSid,
+        TWILIO_AUTH_TOKEN: twilio.authToken,
+        TWILIO_PHONE_NUMBER: twilio.fromNumber,
+      },
+    );
+    const provider = telephonyClient(creds, creds.active);
     expect(provider).toBeInstanceOf(TwilioClient);
     expect(provider?.name).toBe('twilio');
   });
 
   it('no provider without Twilio env', () => {
-    expect(telephonyFrom(twilioConfigFromEnv({}))).toBeNull();
+    const creds = telephonyCredentials({ telephony: 'auto', exotelApiHost: 'api.in.exotel.com' }, {});
+    expect(telephonyClient(creds, creds.active)).toBeNull();
   });
 });
 

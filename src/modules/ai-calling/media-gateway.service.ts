@@ -2,21 +2,19 @@ import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/com
 import { HttpAdapterHost } from '@nestjs/core';
 import type { IncomingMessage, Server } from 'http';
 import type { Duplex } from 'stream';
-import { WebSocketServer } from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import { CallRunnerService } from './call-runner.service';
-import { BrowserTransport, TwilioTransport } from './transports';
-import { TwilioClient, type TwilioConfig } from './twilio.client';
+import { BrowserTransport, ExotelTransport, PhoneStreamTransport, PlivoTransport, TwilioTransport } from './transports';
 import { AiCallingService } from './ai-calling.service';
+import { STREAM_PATHS } from './telephony';
+import { TELEPHONY_NAMES, type TelephonyName } from './telephony-types';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 
-/** Ends a Twilio call through the API, so the TwiML after <Connect> (the failure message) does not play. */
-async function endTwilioCall(config: TwilioConfig | null, callSid: string): Promise<void> {
-  if (config) await new TwilioClient(config).hangup(callSid);
-}
-
-export const TWILIO_STREAM_PATH = '/api/ai-calling/stream';
+export const TWILIO_STREAM_PATH = STREAM_PATHS.twilio;
 export const BROWSER_STREAM_PATH = '/api/ai-calling/browser';
+/** Phone company by audio websocket path. */
+const PHONE_PATHS = new Map<string, TelephonyName>(TELEPHONY_NAMES.map(name => [STREAM_PATHS[name], name]));
 // The first message (Twilio "start" / browser "start") must carry the call token within this time.
 const START_TIMEOUT_MS = 10_000;
 const MAX_PAYLOAD = 256 * 1024;
@@ -49,8 +47,15 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
     this.wss.close();
   }
 
-  private async hangupTwilio(callSid: string): Promise<void> {
-    await endTwilioCall(await this.calling.twilioConfig(), callSid);
+  /**
+   * A phone company's stream for its path. Twilio and Plivo calls are hung up through their API (on Twilio,
+   * so the TwiML after <Connect>, the failure message, does not play); Exotel ends when the socket closes.
+   */
+  private phoneTransport(name: TelephonyName, ws: WebSocket): PhoneStreamTransport {
+    const endCall = (sid: string) => this.calling.hangup(name, sid);
+    if (name === 'plivo') return new PlivoTransport(ws, endCall);
+    if (name === 'exotel') return new ExotelTransport(ws);
+    return new TwilioTransport(ws, endCall);
   }
 
   private handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -60,26 +65,30 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
         `Websocket upgrade request for ${path || '/'} from ${req.headers['user-agent'] ?? 'unknown client'}`,
       );
     }
-    if (path !== TWILIO_STREAM_PATH && path !== BROWSER_STREAM_PATH) return; // socket.io and others handle theirs
+    const phone = PHONE_PATHS.get(path);
+    if (!phone && path !== BROWSER_STREAM_PATH) return; // socket.io and others handle theirs
+    // Plivo and Exotel carry the call token in the stream URL; Twilio sends it in its start message.
+    const urlToken = new URL(req.url ?? '/', 'http://local').searchParams.get('token') ?? undefined;
     this.wss.handleUpgrade(req, socket, head, ws => {
       if (req.headers['x-openwa-probe'] === 'diagnostics') {
         ws.close(1000, 'diagnostic-probe');
         return;
       }
-      const browser = path === BROWSER_STREAM_PATH;
-      const transport = browser ? new BrowserTransport(ws) : new TwilioTransport(ws, sid => this.hangupTwilio(sid));
-      this.logger.log(`${browser ? 'Browser' : 'Twilio'} audio websocket opened`);
-      aiCallingLog.info('media', `${browser ? 'Browser' : 'Twilio'} audio websocket opened`, {
+      const browser = !phone;
+      const transport = phone ? this.phoneTransport(phone, ws) : new BrowserTransport(ws);
+      const label = phone ? phone[0].toUpperCase() + phone.slice(1) : 'Browser';
+      this.logger.log(`${label} audio websocket opened`);
+      aiCallingLog.info('media', `${label} audio websocket opened`, {
         channel: browser ? 'browser' : 'phone',
       });
       let started = false;
       ws.on('error', err => {
-        this.logger.warn(`${browser ? 'Browser' : 'Twilio'} audio websocket error: ${err instanceof Error ? err.message : String(err)}`);
+        this.logger.warn(`${label} audio websocket error: ${err instanceof Error ? err.message : String(err)}`);
       });
       ws.once('close', code => {
         if (!started) {
-          this.logger.warn(`${browser ? 'Browser' : 'Twilio'} audio websocket closed before it started (code ${code})`);
-          aiCallingLog.warn('media', `${browser ? 'Browser' : 'Twilio'} audio websocket closed before it started (code ${code})`, {
+          this.logger.warn(`${label} audio websocket closed before it started (code ${code})`);
+          aiCallingLog.warn('media', `${label} audio websocket closed before it started (code ${code})`, {
             channel: browser ? 'browser' : 'phone',
             details: { code },
           });
@@ -96,11 +105,11 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
         started = true;
         clearTimeout(timeout);
         void this.runner
-          .attach(token, transport, browser ? 'browser' : 'phone', callId)
+          .attach(token ?? urlToken, transport, browser ? 'browser' : 'phone', callId)
           .then(ok => {
             if (!ok) {
-              this.logger.warn(`Rejected ${browser ? 'browser' : 'Twilio'} stream with an invalid or stale token`);
-              aiCallingLog.warn('media', `Rejected ${browser ? 'browser' : 'Twilio'} stream with an invalid or stale token`, {
+              this.logger.warn(`Rejected ${label} stream with an invalid or stale token`);
+              aiCallingLog.warn('media', `Rejected ${label} stream with an invalid or stale token`, {
                 callId: callId ?? null,
                 channel: browser ? 'browser' : 'phone',
               });
@@ -108,11 +117,15 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
           })
           .catch(err => {
             this.logger.error('Could not start AI call', err instanceof Error ? err.message : String(err));
-            aiCallingLog.error('media', `Could not start AI call: ${err instanceof Error ? err.message : String(err)}`, {
-              callId: callId ?? null,
-              channel: browser ? 'browser' : 'phone',
-              details: { error: err instanceof Error ? err.message : String(err) },
-            });
+            aiCallingLog.error(
+              'media',
+              `Could not start AI call: ${err instanceof Error ? err.message : String(err)}`,
+              {
+                callId: callId ?? null,
+                channel: browser ? 'browser' : 'phone',
+                details: { error: err instanceof Error ? err.message : String(err) },
+              },
+            );
             try {
               ws.close();
             } catch {

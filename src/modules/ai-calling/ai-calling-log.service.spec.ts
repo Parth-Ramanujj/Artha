@@ -128,6 +128,7 @@ describe('AiCallingLogService', () => {
         secrets: { SARVAM_API_KEY: 'test-sarvam-key' },
       }),
       twilio: jest.fn().mockResolvedValue(null),
+      telephony: jest.fn().mockResolvedValue({ twilio: null, plivo: null, exotel: null, active: null }),
     };
 
     const svc = new AiCallingLogService(undefined, mockProviders as any);
@@ -179,6 +180,7 @@ describe('AiCallingLogService', () => {
         secrets: { DEEPGRAM_API_KEY: 'dg', ELEVENLABS_API_KEY: 'el' },
       }),
       twilio: jest.fn().mockResolvedValue({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' }),
+      telephony: jest.fn().mockResolvedValue({ twilio: { accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' }, plivo: null, exotel: null, active: 'twilio' }),
     };
 
     const svc = new AiCallingLogService(undefined, mockProviders as any);
@@ -209,6 +211,7 @@ describe('AiCallingLogService', () => {
         secrets: { SARVAM_API_KEY: 'test-key' },
       }),
       twilio: jest.fn().mockResolvedValue({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+17372508034' }),
+      telephony: jest.fn().mockResolvedValue({ twilio: { accountSid: 'AC1', authToken: 'tok', fromNumber: '+17372508034' }, plivo: null, exotel: null, active: 'twilio' }),
     };
 
     const svc = new AiCallingLogService(undefined, mockProviders as any);

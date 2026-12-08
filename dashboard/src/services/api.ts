@@ -2075,6 +2075,10 @@ export interface AiCallingSetup {
   suggestedPublicUrl?: string | null;
   sarvamKey: boolean;
   groqKey: boolean;
+  /** The phone company placing calls now, or null when none has all its keys. */
+  telephonyProvider: AiTelephonyName | null;
+  /** Why the active phone company cannot place calls, when it said so. */
+  telephonyError: string | null;
   twilioConfigured: boolean;
   twilioAccountType: string | null;
   twilioNumberOwned: boolean | null;
@@ -2094,9 +2098,13 @@ export interface CallContact {
 
 export type AiTtsProvider = 'sarvam' | 'elevenlabs' | 'chariot';
 
+export type AiTelephonyName = 'twilio' | 'plivo' | 'exotel';
+
 export interface AiProviderConfig {
   overrideAgentSettings: boolean;
+  telephony?: 'auto' | AiTelephonyName;
   twilioMode?: 'auto' | 'stream' | 'gather';
+  exotelApiHost?: 'api.in.exotel.com' | 'api.exotel.com';
   stt: 'sarvam' | 'deepgram' | 'chariot';
   ttsGujarati: AiTtsProvider;
   ttsHindi: AiTtsProvider;
@@ -2121,7 +2129,14 @@ export type AiSecretName =
   | 'LLM_API_KEY'
   | 'TWILIO_ACCOUNT_SID'
   | 'TWILIO_AUTH_TOKEN'
-  | 'TWILIO_PHONE_NUMBER';
+  | 'TWILIO_PHONE_NUMBER'
+  | 'PLIVO_AUTH_ID'
+  | 'PLIVO_AUTH_TOKEN'
+  | 'PLIVO_PHONE_NUMBER'
+  | 'EXOTEL_ACCOUNT_SID'
+  | 'EXOTEL_API_KEY'
+  | 'EXOTEL_API_TOKEN'
+  | 'EXOTEL_CALLER_ID';
 
 export interface AiProvidersState {
   config: AiProviderConfig;

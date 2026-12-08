@@ -1,3 +1,4 @@
+import type { TelephonyName } from '../telephony-types';
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
 import { jsonColumnType, dateColumnType } from '../../../common/utils/column-types';
@@ -99,8 +100,13 @@ export class AiCall {
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   nextAttemptAt: Date | null;
 
-  @Column({ type: 'varchar', length: 64, nullable: true })
-  twilioCallSid: string | null;
+  /** The phone company's id for the call (Twilio CallSid, Plivo CallUUID, Exotel CallSid). */
+  @Column({ name: 'twilioCallSid', type: 'varchar', length: 64, nullable: true })
+  providerCallSid: string | null;
+
+  /** Which phone company placed the call; null on calls from before Plivo and Exotel (all Twilio). */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  telephonyProvider: TelephonyName | null;
 
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   startedAt: Date | null;

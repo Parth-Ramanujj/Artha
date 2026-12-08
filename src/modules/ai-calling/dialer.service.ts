@@ -9,9 +9,11 @@ import { CallRunnerService } from './call-runner.service';
 import { CallOutcomeService } from './call-outcome.service';
 import { ProviderSettingsService } from './provider-settings.service';
 import { TwilioGatherService } from './twilio-gather.service';
-import { TwilioClient, streamTwiml } from './twilio.client';
-import { TelephonyApiError, type TelephonyProvider } from './telephony-types';
-import { telephonyFrom } from './telephony';
+import { TwilioClient, parseTwilioStatus, streamTwiml } from './twilio.client';
+import { parsePlivoStatus, plivoStreamXml } from './plivo.client';
+import { parseExotelStatus } from './exotel.client';
+import { TelephonyApiError, type StatusUpdate, type TelephonyName, type TelephonyProvider } from './telephony-types';
+import { callLinks, telephonyClient } from './telephony';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
@@ -54,14 +56,18 @@ export function withinCallingHours(
   return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
 
-const TWILIO_FINAL: Record<string, AiCallStatus> = {
+/** Final call states, in the dialer's (Twilio's) words; every phone company's adapter maps onto them. */
+const FINAL_STATUS: Record<string, AiCallStatus> = {
   busy: AiCallStatus.BUSY,
   'no-answer': AiCallStatus.NO_ANSWER,
   failed: AiCallStatus.FAILED,
   canceled: AiCallStatus.CANCELED,
 };
 
-/** Places queued calls through Twilio and keeps their status in step with Twilio's callbacks. */
+const LABEL: Record<TelephonyName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel' };
+const HANGUP_XML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
+
+/** Places queued calls through the active phone company and keeps their status in step with its callbacks. */
 @Injectable()
 export class DialerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('AiCallDialer');
@@ -72,7 +78,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   /** When each quiet call was last checked with Twilio, so it is asked at most every 90 s. */
   private readonly reconciled = new Map<string, number>();
   private accountTypeCache: { sid: string; type: string; checkedAt: number } | null = null;
-  /** Twilio refused the account, not one number: nothing is dialled until then, and queued calls say why. */
+  /** The phone company refused the account, not one number: nothing is dialled until then, and queued calls say why. */
   private accountBlocked: { until: number; reason: string } | null = null;
 
   constructor(
@@ -132,7 +138,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     this.ticking = true;
     try {
       await this.recoverStale(now);
-      await this.reconcileWithTwilio(now);
+      await this.reconcileWithProviders(now);
       return await this.dialDue(now);
     } catch (err) {
       this.logger.warn(`Dialer tick failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -163,10 +169,11 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       await this.completeFinishedBatches();
       return 0;
     }
-    const telephony = telephonyFrom(await this.calling.twilioConfig());
+    const creds = await this.calling.telephonyCredentials();
+    const telephony = telephonyClient(creds, creds.active);
     const publicUrl = await this.calling.getPublicUrl();
     const missing = !telephony
-      ? 'Waiting: phone calls are not configured (Twilio: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)'
+      ? 'Waiting: no phone company is set up. Save the Plivo, Exotel or Twilio keys in AI Calling setup'
       : !publicUrl
         ? 'Waiting: save the public https address of this server in AI Calling setup, then queued calls start'
         : this.accountBlocked && this.accountBlocked.until > now.getTime()
@@ -251,28 +258,29 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       if (!claim.affected) continue;
       active.set(agent.id, (active.get(agent.id) ?? 0) + 1);
 
+      const label = LABEL[client.name];
       try {
         const result = await client.createCall({
           to: call.phone,
-          twimlUrl: `${publicUrl}/api/ai-calling/twilio/twiml?callId=${encodeURIComponent(call.id)}&key=${this.runner.tokens.callKey(call.id)}`,
-          statusCallback: `${publicUrl}/api/ai-calling/twilio/status`,
+          links: callLinks(client.name, publicUrl, call.id, this.runner.tokens),
         });
-        await this.callRepo.update(call.id, { twilioCallSid: result.sid });
+        await this.callRepo.update(call.id, { providerCallSid: result.sid, telephonyProvider: client.name });
         dialled++;
-        this.logger.log(`Dialling ${call.phone} (call ${call.id})`);
-        aiCallingLog.info('dialer', `Twilio outbound call created for ${call.phone}`, {
+        this.logger.log(`Dialling ${call.phone} through ${label} (call ${call.id})`);
+        aiCallingLog.info('dialer', `${label} outbound call created for ${call.phone}`, {
           callId: call.id,
           channel: 'phone',
-          details: { sid: result.sid, status: result.status, publicUrl },
+          details: { provider: client.name, sid: result.sid, status: result.status, publicUrl },
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         active.set(agent.id, (active.get(agent.id) ?? 1) - 1);
-        // Rate limits, Twilio outages and network timeouts pass; a rejected number does not.
+        // Rate limits, provider outages and network timeouts pass; a rejected number does not.
         const transient = !(err instanceof TelephonyApiError) || err.status === 429 || err.status >= 500;
-        if (err instanceof TelephonyApiError && err.status === 401) {
+        // 401/403: the account (wrong keys, expired, a feature not enabled), not this number, was refused.
+        if (err instanceof TelephonyApiError && (err.status === 401 || err.status === 403)) {
           // The account, not this number, was refused: failing every queued call would empty the whole list.
-          const reason = `Waiting: Twilio refused the account (${message}). Fix it in the Twilio Console; queued calls then start by themselves`;
+          const reason = `Waiting: ${label} refused the account (${message}). Fix the keys or the account in ${label}; queued calls then start by themselves`;
           this.accountBlocked = { until: now.getTime() + ACCOUNT_RETRY_MS, reason };
           await this.callRepo.update(call.id, { status: AiCallStatus.QUEUED, attempts: call.attempts, error: reason });
         } else if (transient) {
@@ -280,7 +288,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
             status: AiCallStatus.QUEUED,
             attempts: call.attempts,
             nextAttemptAt: new Date(now.getTime() + TRANSIENT_RETRY_MS),
-            error: `Waiting: Twilio did not accept the call (${message}); trying again in a minute`,
+            error: `Waiting: ${label} did not accept the call (${message}); trying again in a minute`,
           });
         } else {
           await this.callRepo.update(call.id, { status: AiCallStatus.FAILED, error: message, endedAt: new Date() });
@@ -320,36 +328,33 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * A status callback lost on the way (tunnel hiccup, server restart) would leave a finished call
-   * "dialing" and block the agent's line; ask Twilio for the real status of calls that went quiet.
+   * "dialing" and block the agent's line; ask its phone company for the real status of calls that went quiet.
    */
-  private async reconcileWithTwilio(now: Date): Promise<void> {
-    // Cheap query first: resolving the Twilio config costs ~9 settings reads + decrypts per tick.
+  private async reconcileWithProviders(now: Date): Promise<void> {
+    // Cheap query first: resolving the provider keys costs a settings read and decrypts per tick.
     const open = await this.callRepo.find({
-      where: { status: In(ACTIVE_CALL_STATUSES), channel: 'phone', twilioCallSid: Not(IsNull()) },
+      where: { status: In(ACTIVE_CALL_STATUSES), channel: 'phone', providerCallSid: Not(IsNull()) },
     });
-    if (!open.length) return;
-    const telephony = telephonyFrom(await this.calling.twilioConfig());
-    if (!telephony) return;
-    const client = telephony;
-    for (const call of open) {
-      const quietFor = now.getTime() - call.updatedAt.getTime();
-      if (this.runner.isLive(call.id) || quietFor < RECONCILE_AFTER_MS) continue;
-      const lastCheck = this.reconciled.get(call.id) ?? 0;
-      if (now.getTime() - lastCheck < RECONCILE_AFTER_MS) continue;
+    const quiet = open.filter(call => {
+      if (this.runner.isLive(call.id) || now.getTime() - call.updatedAt.getTime() < RECONCILE_AFTER_MS) return false;
+      return now.getTime() - (this.reconciled.get(call.id) ?? 0) >= RECONCILE_AFTER_MS;
+    });
+    if (!quiet.length) return;
+    const creds = await this.calling.telephonyCredentials();
+    for (const call of quiet) {
+      // Calls from before Plivo and Exotel have no provider stored; they were all Twilio.
+      const client = telephonyClient(creds, call.telephonyProvider ?? 'twilio');
+      if (!client) continue;
       this.reconciled.set(call.id, now.getTime());
       try {
-        const remote = await client.getCall(call.twilioCallSid!);
-        if (remote.status === 'completed' || TWILIO_FINAL[remote.status]) {
+        const remote = await client.getCall(call.providerCallSid!);
+        if (remote.status === 'completed' || FINAL_STATUS[remote.status]) {
           this.reconciled.delete(call.id);
-          await this.onTwilioStatus({
-            CallSid: call.twilioCallSid!,
-            CallStatus: remote.status,
-            CallDuration: remote.duration ?? '0',
-          });
+          await this.applyStatus(call, { status: remote.status, duration: remote.duration });
         }
       } catch (err) {
         this.logger.warn(
-          `Could not check call ${call.id} with Twilio: ${err instanceof Error ? err.message : String(err)}`,
+          `Could not check call ${call.id} with ${LABEL[client.name]}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
@@ -390,30 +395,44 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * TwiML for an answered call (Twilio fetches it, signature already checked): connects the call to
-   * our media stream (or Speech Gather on Twilio Trial) with a fresh token, or hangs up a call we no longer want.
+   * Instructions for an answered call (the request is already checked): connects the call to our media
+   * stream with a fresh token (or Speech Gather on a Twilio Trial), or hangs up a call we no longer want.
+   * `providerCallSid` is Plivo's CallUUID: its dial request only returned a request id.
    */
-  async twimlFor(callId: string | undefined): Promise<string> {
-    const hangup = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
+  async answerXml(name: 'twilio' | 'plivo', callId: string | undefined, providerCallSid?: string): Promise<string> {
     const call = callId ? await this.callRepo.findOne({ where: { id: callId } }) : null;
     const publicUrl = await this.calling.getPublicUrl();
-    if (!call || !publicUrl || call.channel !== 'phone' || !ACTIVE_CALL_STATUSES.includes(call.status)) return hangup;
-    const mode = await this.resolveTwilioMode();
-    if (mode === 'gather' && this.gather) {
+    const provider = call?.telephonyProvider ?? 'twilio';
+    if (
+      !call ||
+      !publicUrl ||
+      call.channel !== 'phone' ||
+      provider !== name ||
+      !ACTIVE_CALL_STATUSES.includes(call.status)
+    ) {
+      return HANGUP_XML;
+    }
+    if (providerCallSid && providerCallSid !== call.providerCallSid) {
+      await this.callRepo.update(call.id, { providerCallSid });
+    }
+    if (name === 'twilio' && (await this.resolveTwilioMode()) === 'gather' && this.gather) {
       return this.gather.startCall(call, publicUrl);
     }
-    const host = publicUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
     this.connecting.add(call.id);
     this.logger.log(`Connecting answered call ${call.id} to the AI agent`);
+    const links = callLinks(name, publicUrl, call.id, this.runner.tokens);
+    aiCallingLog.info(
+      'dialer',
+      `${LABEL[name]} fetched the call instructions -> streaming to ${links.streamUrl.split('?')[0]}`,
+      {
+        callId: call.id,
+        channel: 'phone',
+      },
+    );
+    if (name === 'plivo') return plivoStreamXml(links.streamUrl);
     // Twilio reports stream start, stop and errors (e.g. it could not reach the websocket) here.
-    const streamUrl = `wss://${host}/api/ai-calling/stream`;
     const streamStatus = `${publicUrl}/api/ai-calling/twilio/stream-status?callId=${encodeURIComponent(call.id)}&key=${this.runner.tokens.callKey(call.id)}`;
-    aiCallingLog.info('dialer', `Twilio fetched TwiML -> streaming to ${streamUrl}`, {
-      callId: call.id,
-      channel: 'phone',
-      details: { streamUrl, streamStatus },
-    });
-    return streamTwiml(streamUrl, { token: this.runner.tokens.issue(call.id), callId: call.id }, streamStatus);
+    return streamTwiml(links.streamUrl, { token: this.runner.tokens.issue(call.id), callId: call.id }, streamStatus);
   }
 
   /** A Twilio stream error is the real reason a call never reached the AI; keep it on the call and log it. */
@@ -432,15 +451,33 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Twilio status callback (already signature-checked). */
+  /** Twilio status callback (already signature-checked); Twilio's callback only names the call by its CallSid. */
   async onTwilioStatus(params: Record<string, string>): Promise<void> {
-    const sid = params.CallSid;
-    if (!sid) return;
-    const call = await this.callRepo.findOne({ where: { twilioCallSid: sid } });
-    if (!call) return;
-    const status = params.CallStatus;
-    // Finished on Twilio's side: nothing left to reconcile for this call.
-    if (status === 'completed' || TWILIO_FINAL[status]) this.reconciled.delete(call.id);
+    const update = parseTwilioStatus(params);
+    if (!update.sid) return;
+    const call = await this.callRepo.findOne({ where: { providerCallSid: update.sid } });
+    if (call) await this.applyStatus(call, update);
+  }
+
+  /** Plivo or Exotel status callback for one of our calls (its URL key already checked). */
+  async onProviderStatus(name: 'plivo' | 'exotel', callId: string, body: Record<string, unknown>): Promise<void> {
+    const call = await this.callRepo.findOne({ where: { id: callId } });
+    if (!call || call.telephonyProvider !== name) return;
+    const update = name === 'plivo' ? parsePlivoStatus(body) : parseExotelStatus(body);
+    if (!update.status) return;
+    if (update.sid && update.sid !== call.providerCallSid && ACTIVE_CALL_STATUSES.includes(call.status)) {
+      await this.callRepo.update(call.id, { providerCallSid: update.sid });
+      call.providerCallSid = update.sid;
+    }
+    await this.applyStatus(call, update);
+  }
+
+  /** Moves a call on from a phone company's status, in the dialer's (Twilio's) vocabulary. */
+  private async applyStatus(call: AiCall, update: StatusUpdate): Promise<void> {
+    const { status } = update;
+    const provider = call.telephonyProvider ?? 'twilio';
+    // Finished on the provider's side: nothing left to reconcile for this call.
+    if (status === 'completed' || FINAL_STATUS[status]) this.reconciled.delete(call.id);
 
     if (status === 'ringing' && call.status === AiCallStatus.DIALING) {
       await this.callRepo.update({ id: call.id, status: AiCallStatus.DIALING }, { status: AiCallStatus.RINGING });
@@ -448,13 +485,13 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     }
     // A live conversation saves its own result; a finished call keeps the result it has.
     if (this.runner.isLive(call.id) || !ACTIVE_CALL_STATUSES.includes(call.status)) {
-      if (status === 'completed' || TWILIO_FINAL[status]) this.connecting.delete(call.id);
+      if (status === 'completed' || FINAL_STATUS[status]) this.connecting.delete(call.id);
       return;
     }
     if (status === 'completed') {
-      if (this.gather?.hasActiveCall(call.id)) {
+      if (provider === 'twilio' && this.gather?.hasActiveCall(call.id)) {
         this.connecting.delete(call.id);
-        await this.gather.onTwilioCompleted(call.id, Number(params.CallDuration ?? 0) || 0);
+        await this.gather.onTwilioCompleted(call.id, update.duration);
         return;
       }
       const reached = this.connecting.delete(call.id);
@@ -464,42 +501,29 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
           new Date(),
           'The server restarted during the call; the transcript up to then was kept',
         );
-      } else {
-        let twilioError = call.error ?? null;
-        if (!twilioError && sid) {
-          const twilioCfg = await this.calling.twilioConfig();
-          if (twilioCfg) {
-            const notes = await new TwilioClient(twilioCfg).getCallNotifications(sid);
-            if (notes.length > 0) {
-              const first = notes[0];
-              const codeLabel = first.errorCode ? `Twilio error ${first.errorCode}` : 'Twilio notification';
-              twilioError = `${codeLabel}: ${first.messageText || 'Call notification reported by Twilio'}`;
-              aiCallingLog.error('dialer', twilioError, {
-                callId: call.id,
-                channel: 'phone',
-                details: { callSid: sid, notifications: notes },
-              });
-            }
-          }
-        }
-        await this.callRepo.update(
-          { id: call.id, status: In(ACTIVE_CALL_STATUSES) },
-          {
-            status: AiCallStatus.COMPLETED,
-            endedAt: new Date(),
-            durationSeconds: Number(params.CallDuration ?? 0) || 0,
-            // Preserve any concrete stream/startup or Twilio notification error before generic fallback.
-            error:
-              twilioError ||
-              (reached
-                ? 'The call was answered but the audio stream to the AI never opened. On a Twilio trial account, press any key after Twilio\x27s message, or the call ends.'
-                : 'The call ended before it reached the AI. On a Twilio trial account, press any key after Twilio\x27s message.'),
-          },
-        );
+        return;
       }
+      const providerError =
+        call.error ?? update.error ?? (provider === 'twilio' ? await this.twilioNotice(call) : null);
+      const trialHint =
+        provider === 'twilio' ? " On a Twilio trial account, press any key after Twilio's message." : '';
+      await this.callRepo.update(
+        { id: call.id, status: In(ACTIVE_CALL_STATUSES) },
+        {
+          status: AiCallStatus.COMPLETED,
+          endedAt: new Date(),
+          durationSeconds: update.duration,
+          // Preserve any concrete stream/startup or provider error before the generic explanation.
+          error:
+            providerError ||
+            (reached
+              ? `The call was answered but the audio stream to the AI never opened.${trialHint}`
+              : `The call ended before it reached the AI.${trialHint}`),
+        },
+      );
       return;
     }
-    const final = TWILIO_FINAL[status];
+    const final = FINAL_STATUS[status];
     if (!final) return;
     // Not connected any more; a retry starts a new attempt tracked from scratch.
     this.connecting.delete(call.id);
@@ -522,7 +546,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
           status: AiCallStatus.QUEUED,
           nextAttemptAt: new Date(Date.now() + agent.retryAfterMinutes * 60 * 1000),
           error: final === AiCallStatus.BUSY ? 'Busy — will retry' : 'No answer — will retry',
-          twilioCallSid: null,
+          providerCallSid: null,
         },
       );
     } else {
@@ -531,10 +555,28 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         {
           status: final,
           endedAt: new Date(),
-          error: params.ErrorMessage || (final === AiCallStatus.FAILED ? 'Twilio could not connect the call' : null),
+          error:
+            update.error || (final === AiCallStatus.FAILED ? `${LABEL[provider]} could not connect the call` : null),
         },
       );
     }
+  }
+
+  /** Twilio's Debugger note for a call that ended without reaching the AI, if it recorded one. */
+  private async twilioNotice(call: AiCall): Promise<string | null> {
+    const twilio = await this.calling.twilioConfig();
+    if (!twilio || !call.providerCallSid) return null;
+    const notes = await new TwilioClient(twilio).getCallNotifications(call.providerCallSid);
+    if (!notes.length) return null;
+    const first = notes[0];
+    const codeLabel = first.errorCode ? `Twilio error ${first.errorCode}` : 'Twilio notification';
+    const message = `${codeLabel}: ${first.messageText || 'Call notification reported by Twilio'}`;
+    aiCallingLog.error('dialer', message, {
+      callId: call.id,
+      channel: 'phone',
+      details: { callSid: call.providerCallSid, notifications: notes },
+    });
+    return message;
   }
 
   private async completeFinishedBatches(): Promise<void> {

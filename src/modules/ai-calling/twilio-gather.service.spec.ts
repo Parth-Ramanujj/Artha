@@ -197,7 +197,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
         agentId: agent.id,
         phone: '+919898555437',
       });
-      await ds.getRepository(AiCall).update(call.id, { twilioCallSid: 'CA_GATHER_1' });
+      await ds.getRepository(AiCall).update(call.id, { providerCallSid: 'CA_GATHER_1' });
       await gather.startCall(call, 'https://artha.example.com');
       await gather.handleTurn(call.id, { SpeechResult: 'હેલ્લો' }, 'https://artha.example.com');
 
@@ -223,7 +223,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
       // twimlFor only serves calls that are DIALING/RINGING/IN_PROGRESS (Twilio fetches after dial)
       const trialCall = await calling.queueCall('biz-1', { agentId: agent.id, phone: '+919898555437' });
       await callRepo.update(trialCall.id, { status: AiCallStatus.DIALING });
-      const trialTwiml = await dialer.twimlFor(trialCall.id);
+      const trialTwiml = await dialer.answerXml('twilio', trialCall.id);
       expect(trialTwiml).toContain('<Gather input="speech"');
       expect(trialTwiml).not.toContain('<Connect><Stream');
 
@@ -231,7 +231,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
       await providers.saveConfig({ twilioMode: 'stream' });
       const streamCall = await calling.queueCall('biz-1', { agentId: agent.id, phone: '+919898555438' });
       await callRepo.update(streamCall.id, { status: AiCallStatus.DIALING });
-      const streamXml = await dialer.twimlFor(streamCall.id);
+      const streamXml = await dialer.answerXml('twilio', streamCall.id);
       expect(streamXml).toContain('<Connect><Stream url="wss://artha.example.com/api/ai-calling/stream"');
 
       // Reset to auto + clear cache simulation via explicit Full check
@@ -246,7 +246,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
       (dialer as any).accountTypeCache = null;
       const fullCall = await calling.queueCall('biz-1', { agentId: agent.id, phone: '+919898555439' });
       await callRepo.update(fullCall.id, { status: AiCallStatus.DIALING });
-      const fullXml = await dialer.twimlFor(fullCall.id);
+      const fullXml = await dialer.answerXml('twilio', fullCall.id);
       expect(fullXml).toContain('<Connect><Stream url="wss://artha.example.com/api/ai-calling/stream"');
 
       fetchSpy.mockRestore();

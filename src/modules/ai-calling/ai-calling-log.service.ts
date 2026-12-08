@@ -5,6 +5,7 @@ import WebSocket from 'ws';
 import { AiCall, AiCallStatus } from './entities/ai-call.entity';
 import { ProviderSettingsService } from './provider-settings.service';
 import { TwilioClient } from './twilio.client';
+import { telephonyClient } from './telephony';
 import { createLogger } from '../../common/services/logger.service';
 
 export type AiLogSubsystem = 'stt' | 'tts' | 'llm' | 'media' | 'dialer' | 'call' | 'config';
@@ -481,8 +482,26 @@ export class AiCallingLogService {
     }
 
     // 4. Media & Telephony Gateway
-    const twilio = this.providers ? await this.providers.twilio() : null;
-    if (!twilio) {
+    const creds = this.providers ? await this.providers.telephony() : null;
+    const india = creds?.active === 'plivo' || creds?.active === 'exotel' ? creds.active : null;
+    const twilio = india ? null : (creds?.twilio ?? null);
+    if (india && creds) {
+      const name = india === 'plivo' ? 'Plivo' : 'Exotel';
+      const client = telephonyClient(creds, india)!;
+      const error = live
+        ? await client.verify().then(
+            () => null,
+            (err: unknown) => String(err instanceof Error ? err.message : err),
+          )
+        : null;
+      items.push({
+        key: `telephony_${india}`,
+        name: `${name} Outbound Phone Service`,
+        subsystem: 'dialer',
+        status: error ? 'error' : 'ok',
+        message: error ? `${name} API check failed: ${error}` : `${name} keys saved; it places the calls.`,
+      });
+    } else if (!twilio) {
       items.push({
         key: 'telephony_twilio',
         name: 'Twilio Outbound Phone Service',
