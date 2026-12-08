@@ -617,6 +617,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       // Without a place in the query, the first target place from settings is used.
       location: dto.location || config.icp.geography[0],
       countryCode: config.whatsapp.defaultCountryCode || '91',
+      // The owner's other target businesses, tried when this one finds nothing new.
+      fallbackQueries: [
+        ...config.icp.industries,
+        ...(Array.isArray(config.pipeline?.queries) ? (config.pipeline.queries as unknown[]) : []),
+      ].filter((q): q is string => typeof q === 'string'),
     });
   }
 

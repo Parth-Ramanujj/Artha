@@ -122,6 +122,8 @@ const INBOX_PREFERRED = ['owner', 'office', 'info', 'contact', 'hello', 'sales',
 export interface DiscoverInput {
   /** Free text, e.g. "insurance agent ahmedabad" or "dentist near Bopal". */
   query: string;
+  /** Other kinds of business the owner sells to, tried in turn while a search adds nothing new. */
+  fallbackQueries?: string[];
   /** Optional place, used when the query names none. */
   location?: string;
   radiusKm?: number;
@@ -429,11 +431,40 @@ export class SalesDiscoveryService {
       startedAt: new Date().toISOString(),
     };
     this.jobs.set(businessId, job);
-    this.discover(businessId, input, job)
+    this.discoverWithFallback(businessId, input, job)
       .then(result => Object.assign(job, { result, progress: job.stop ? 'Stopped' : 'Done' }))
       .catch(err => Object.assign(job, { error: err instanceof Error ? err.message : String(err) }))
       .finally(() => (job.running = false));
     return job;
+  }
+
+  /**
+   * Searches the asked kind of business; while that adds no new business, moves on to the owner's other
+   * kinds of business, same place. Each kind is its own search in the Searches list.
+   */
+  async discoverWithFallback(businessId: string, input: DiscoverInput, job?: DiscoverJob): Promise<DiscoverResult> {
+    const kinds = new Map<string, string>();
+    for (const q of [input.query, ...(input.fallbackQueries ?? [])]) {
+      if (q.trim() && !kinds.has(q.trim().toLowerCase())) kinds.set(q.trim().toLowerCase(), q.trim());
+    }
+    let result: DiscoverResult | undefined;
+    let error: unknown;
+    let where = input;
+    for (const query of kinds.values()) {
+      if (job?.stop) break;
+      try {
+        result = await this.discover(businessId, { ...where, query }, job);
+        error = undefined;
+        if (result.added > 0) break;
+        // "doctors in Bopal" named its place in the text: the next kinds search the same place.
+        if (!input.places?.length && !input.areas?.length) where = { ...input, location: result.understood.place };
+      } catch (err) {
+        error = err; // e.g. this kind names no place: the next one may still work
+      }
+      if (job) job.progress = `Nothing new for "${query}", trying the next kind of business…`;
+    }
+    if (!result) throw error;
+    return result;
   }
 
   jobStatus(businessId: string): DiscoverJob | null {

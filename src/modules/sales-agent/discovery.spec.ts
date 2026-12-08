@@ -297,3 +297,35 @@ describe('region lists', () => {
     expect(again).toBe(a);
   });
 });
+
+describe('fallback to other kinds of business', () => {
+  it('moves on to the next kind, same place, until one adds something new', async () => {
+    const svc = new SalesDiscoveryService(
+      repo() as unknown as Repository<SalesCompany>,
+      repo() as unknown as Repository<SalesProspect>,
+      repo() as unknown as Repository<SalesActivity>,
+    );
+    const result = (added: number) => ({
+      found: added,
+      added,
+      understood: { business: '', nameWords: [], place: 'Bopal', radiusKm: 10, source: 'osm' as const },
+      sources: [],
+      skippedAreas: [],
+    });
+    const discover = jest
+      .spyOn(svc, 'discover')
+      .mockResolvedValueOnce(result(0))
+      .mockRejectedValueOnce(new Error('quota'))
+      .mockResolvedValueOnce(result(4));
+    const out = await svc.discoverWithFallback('b1', {
+      query: 'doctors in Bopal',
+      fallbackQueries: ['Doctors in Bopal', 'gym', 'dentist', 'cafe'],
+    });
+    expect(out.added).toBe(4);
+    expect(discover.mock.calls.map(c => [c[1].query, c[1].location])).toEqual([
+      ['doctors in Bopal', undefined],
+      ['gym', 'Bopal'],
+      ['dentist', 'Bopal'],
+    ]);
+  });
+});
