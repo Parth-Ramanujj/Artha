@@ -51,6 +51,7 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
   const [cellKm, setCellKm] = useState(5);
   const [expand, setExpand] = useState(false);
   const [areas, setAreas] = useState('');
+  const [pincodes, setPincodes] = useState('');
   const [loc, setLoc] = useState<PickedLocation>({ country: 'IN', region: null, children: [] });
   const [eachSubArea, setEachSubArea] = useState(false);
   const [job, setJob] = useState<DiscoverJob | null>(null);
@@ -92,8 +93,9 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
         .split(/[\n,]/)
         .map(a => a.trim())
         .filter(Boolean);
-      // A picked area (or each area under it) is searched with its own size; otherwise the text says where.
-      const picked = eachSubArea && loc.children.length ? loc.children : loc.region ? [loc.region] : [];
+      const pins = pincodes.split(/[\s,]+/).filter(Boolean);
+      // Typed pincodes win over a picked area. A picked area (or each area under it) is searched with its own size; otherwise the text says where.
+      const picked = pins.length ? [] : eachSubArea && loc.children.length ? loc.children : loc.region ? [loc.region] : [];
       setJob(
         await salesAgentApi.discover({
           query,
@@ -103,7 +105,7 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
           cellKm,
           expand,
           country: loc.country,
-          areas: !picked.length && areaList.length ? areaList : undefined,
+          areas: pins.length ? [...pins, ...areaList] : !picked.length && areaList.length ? areaList : undefined,
           places: picked.length
             ? picked.map(r => ({ name: r.name, lat: r.lat, lng: r.lng, radiusKm: Math.max(r.radiusKm, 0.5) }))
             : undefined,
@@ -121,7 +123,7 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
       .catch((err: Error) => setError(err.message));
   };
 
-  const placePicked = !!loc.region || (eachSubArea && loc.children.length > 0);
+  const placePicked = !!pincodes.trim() || !!loc.region || (eachSubArea && loc.children.length > 0);
   const extras = [grid && `grid ${cellKm} km`, expand && 'similar words', areas.trim() && 'area list'].filter(Boolean);
   return (
     <section className="sa-panel">
@@ -165,6 +167,16 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
           <legend>Where?</legend>
           <LocationPicker value={loc} onChange={setLoc} />
           <div className="sa-form sa-inline">
+            <label>
+              Pincode(s)
+              <input
+                className="input"
+                inputMode="numeric"
+                placeholder="e.g. 380015, 380054"
+                value={pincodes}
+                onChange={e => setPincodes(e.target.value)}
+              />
+            </label>
             {!placePicked && (
               <label className="sa-narrow">
                 Radius (km)
@@ -187,8 +199,10 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
           </div>
           <p className="sa-help">
             {placePicked
-              ? 'The picked area sets the size of the search, no radius needed.'
-              : 'Pick a state, district or town above, or just type the place in the box: "dentist in Bopal".'}
+              ? pincodes.trim()
+                ? 'Each pincode is searched across its own area, no radius needed.'
+                : 'The picked area sets the size of the search, no radius needed.'
+              : 'Pick a state, district or town above, enter pincodes, or type the place in the box: "dentist in Bopal".'}
           </p>
         </fieldset>
 

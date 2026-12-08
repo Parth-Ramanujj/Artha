@@ -197,6 +197,41 @@ describe('place lookup', () => {
       .findPlace;
     expect(await findPlace.call(svc, 'Ahmedabad', 'IN')).toMatchObject({ label: 'Ahmedabad, Gujarat', lat: 23.03 });
   });
+
+  it('finds a pincode only by exact match, sized by its boundary', async () => {
+    const svc = new SalesDiscoveryService(
+      repo() as unknown as Repository<SalesCompany>,
+      repo() as unknown as Repository<SalesProspect>,
+      repo() as unknown as Repository<SalesActivity>,
+    );
+    const pin = (name: string, countrycode: string) => ({
+      geometry: { coordinates: [72.528, 23.022] },
+      properties: {
+        name,
+        countrycode,
+        osm_key: 'place',
+        osm_value: 'postcode',
+        county: 'Vejalpur Taluka',
+        state: 'Gujarat',
+        extent: [72.479, 23.067, 72.577, 22.977],
+      },
+    });
+    const answer = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(url =>
+        (url as string).includes('photon')
+          ? answer({ features: [pin('380015', 'SG'), pin('380016', 'IN'), pin('380015', 'IN')] })
+          : answer([]),
+      );
+    const findPlace = (
+      svc as unknown as { findPlace: (t: string, c: string) => Promise<{ label: string; radiusKm?: number } | null> }
+    ).findPlace;
+    const place = await findPlace.call(svc, '380015', 'IN');
+    expect(place).toMatchObject({ label: '380015, Vejalpur Taluka, Gujarat', lat: 23.022 });
+    expect(place?.radiusKm).toBeCloseTo(5.1, 0);
+    expect(await findPlace.call(svc, '380099', 'IN')).toBeNull();
+  });
 });
 
 describe('search helpers', () => {

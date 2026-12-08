@@ -328,7 +328,17 @@ interface PhotonFeature {
     state?: string;
     countrycode?: string;
     osm_key: string;
+    osm_value?: string;
+    /** [minLng, maxLat, maxLng, minLat] */
+    extent?: [number, number, number, number];
   };
+}
+
+/** Radius (km) that covers a lat/lng box from its centre, at least 1 km. */
+export function boxRadiusKm(minLat: number, maxLat: number, minLng: number, maxLng: number): number {
+  const h = ((maxLat - minLat) / 2) * 111;
+  const w = ((maxLng - minLng) / 2) * 111 * Math.cos((((minLat + maxLat) / 2) * Math.PI) / 180);
+  return Math.max(1, Math.round(Math.max(h, w) * 10) / 10);
 }
 
 export function domainOf(url: string): string {
@@ -1277,6 +1287,12 @@ export class SalesDiscoveryService {
     const typed = tokenize(key);
     const resembles = (known: string[]) => typed.every(t => known.some(k => closeEnough(t, k)));
     let place: Place | null = null;
+    // A pincode must match exactly: fuzzy matching would land 380016 on 380015.
+    if (/^\d{3,10}$/.test(key)) {
+      place = await this.findPostcode(key, country);
+      if (place) this.geoCache.set(cacheKey, place);
+      return place;
+    }
     try {
       const url = `https://photon.komoot.io/api/?limit=15&lang=en&q=${encodeURIComponent(key)}`;
       const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) });
@@ -1340,6 +1356,57 @@ export class SalesDiscoveryService {
     }
     if (place) this.geoCache.set(cacheKey, place);
     return place;
+  }
+
+  /** The area of a postal code (pincode/ZIP), sized by its boundary, or null. Photon first, Nominatim as backup. */
+  private async findPostcode(code: string, country: string): Promise<Place | null> {
+    try {
+      const url = `https://photon.komoot.io/api/?limit=15&q=${encodeURIComponent(code)}`;
+      const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) });
+      const body = res.ok ? ((await res.json()) as { features?: PhotonFeature[] }) : {};
+      const hit = (body.features ?? []).find(
+        f =>
+          f.properties.countrycode?.toUpperCase() === country &&
+          f.properties.osm_value === 'postcode' &&
+          f.properties.name?.replace(/\s/g, '') === code,
+      );
+      if (hit) {
+        const p = hit.properties;
+        const e = p.extent;
+        return {
+          lng: hit.geometry.coordinates[0],
+          lat: hit.geometry.coordinates[1],
+          label: [code, p.county ?? p.district ?? p.city, p.state].filter(Boolean).join(', '),
+          country,
+          radiusKm: e ? boxRadiusKm(e[3], e[1], e[0], e[2]) : 3,
+        };
+      }
+    } catch (err) {
+      this.logger.warn(`Photon pincode lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=${country.toLowerCase()}&postalcode=${encodeURIComponent(code)}`,
+        { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) },
+      );
+      const rows = res.ok
+        ? ((await res.json()) as Array<{ lat: string; lon: string; display_name: string; boundingbox?: string[] }>)
+        : [];
+      const row = rows[0];
+      if (row) {
+        const b = row.boundingbox?.map(Number);
+        return {
+          lat: Number(row.lat),
+          lng: Number(row.lon),
+          label: row.display_name.split(',').slice(0, 3).join(','),
+          country,
+          radiusKm: b?.length === 4 ? boxRadiusKm(b[0], b[1], b[2], b[3]) : 3,
+        };
+      }
+    } catch (err) {
+      this.logger.warn(`Nominatim pincode lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return null;
   }
 
   /**
