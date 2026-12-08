@@ -190,6 +190,20 @@ export interface SourceRun {
 }
 
 /** One business from any source, before it is stored. */
+export interface LookupInput {
+  query: string;
+  pincode: string;
+  limit?: number;
+  source?: DiscoverChoice;
+  countryCode?: string;
+}
+
+export interface LookupBusiness {
+  name: string;
+  phone: string;
+  location: string;
+}
+
 interface Listing {
   externalId: string;
   name: string;
@@ -430,6 +444,50 @@ export class SalesDiscoveryService {
     const job = this.jobs.get(businessId);
     if (job?.running) job.stop = true;
     return job ?? null;
+  }
+
+  /**
+   * Businesses with a phone inside one Indian pincode, for a partner to pass on (e.g. as leads to its
+   * own agents). Nothing is stored: they never join this account's companies or leads, so the sales
+   * agent never contacts them. One quick map search per source, no grid.
+   */
+  async lookup(input: LookupInput): Promise<LookupBusiness[]> {
+    const business = parseBusiness(input.query);
+    if (!business.category && !business.nameWords.length) {
+      throw new BadRequestException('Say what kind of business to find, e.g. "grocery" or "clinic"');
+    }
+    let place: Place;
+    try {
+      place = await this.geocode(input.pincode, 'IN');
+    } catch {
+      throw new BadRequestException(`Pincode ${input.pincode} was not found`);
+    }
+    const limit = Math.min(Math.max(input.limit ?? 5, 1), 50);
+    const choice = input.source ?? 'osm';
+    const mustMatch = business.category
+      ? [...business.category.keywords, ...business.category.names]
+      : business.nameWords;
+    const out: LookupBusiness[] = [];
+    const phones = new Set<string>();
+    for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
+      if (out.length >= limit) break;
+      let listings: Listing[];
+      try {
+        listings = await this.fetchListings(source, input.query, business, place, place.radiusKm ?? 3, limit * 4);
+      } catch (err) {
+        if (choice !== 'all') throw err;
+        continue; // out of quota, no key or down: try the next source
+      }
+      for (const l of listings) {
+        const phone = normalizePhone(l.phone, input.countryCode || '91');
+        if (!l.name || !phone || phones.has(phone) || !fitsBusiness(l, mustMatch)) continue;
+        phones.add(phone);
+        const location = [l.street, l.city].filter(Boolean).join(', ');
+        out.push({ name: l.name.slice(0, 200), phone, location: location.slice(0, 200) });
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
   }
 
   /**

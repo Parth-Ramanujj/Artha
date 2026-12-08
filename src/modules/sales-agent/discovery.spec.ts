@@ -125,6 +125,27 @@ describe('sales discovery sources', () => {
     expect(prospects.rows).toHaveLength(1);
   });
 
+  it('lookup returns businesses with a phone in a pincode and stores nothing', async () => {
+    const { svc, companies, prospects, activity, calls } = setup({
+      osm: [
+        listing('osm:1', 'Grocery One', '9825011111'),
+        listing('osm:2', 'Grocery Two'),
+        listing('osm:3', 'Grocery One Copy', '+91 98250 11111'),
+        listing('osm:4', 'Grocery Four', '9825044444'),
+        listing('osm:5', 'Grocery Five', '9825055555'),
+      ],
+    });
+    const found = await svc.lookup({ query: 'grocery', pincode: '380015', limit: 2 });
+
+    expect(found.map(b => [b.name, b.phone])).toEqual([
+      ['Grocery One', '919825011111'],
+      ['Grocery Four', '919825044444'],
+    ]);
+    expect(calls).toEqual(['osm|grocery|380015|23.000,72.500']);
+    expect([companies.rows.length, prospects.rows.length, activity.rows.length]).toEqual([1, 0, 0]);
+    await expect(svc.lookup({ query: 'grocery', pincode: 'nowhere' })).rejects.toThrow('not found');
+  });
+
   it('a single chosen source that fails reports its error', async () => {
     const { svc } = setup({ serpapi: new Error('SerpApi: out of searches') });
     await expect(svc.discover('biz', { query: 'insurance agent ahmedabad', source: 'serpapi' })).rejects.toThrow(

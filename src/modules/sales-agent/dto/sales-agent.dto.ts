@@ -44,6 +44,27 @@ export class DiscoverPlaceDto {
   @ApiProperty() @IsNumber() @Min(0.1) @Max(5000) radiusKm: number;
 }
 
+export class LookupDto {
+  @ApiProperty({ example: 'grocery', description: 'What kind of business to find' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  query: string;
+  @ApiProperty({ example: '380015', description: 'A 6-digit Indian pincode' })
+  @Matches(/^[1-9]\d{5}$/, { message: 'pincode must be 6 digits' })
+  pincode: string;
+  @ApiPropertyOptional({ default: 5, description: 'How many businesses (up to 50)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+  @ApiPropertyOptional({ enum: DISCOVER_CHOICES, default: 'osm', description: "'all' tries every source in turn" })
+  @IsOptional()
+  @IsIn(DISCOVER_CHOICES)
+  source?: DiscoverChoice;
+}
+
 export class DiscoverDto {
   @ApiProperty({ example: 'insurance agent ahmedabad', description: 'What and where, in plain words (India only)' })
   @IsString()

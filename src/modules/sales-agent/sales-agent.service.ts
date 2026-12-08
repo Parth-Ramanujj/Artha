@@ -36,7 +36,7 @@ import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { digitsOnly, inQuietHours, normalizePhone } from './sales-rules';
-import type { DiscoverDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
+import type { DiscoverDto, LookupDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
 
 const TICK_MS = 60_000;
 const WRITES_PER_CYCLE = 5;
@@ -618,6 +618,15 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       location: dto.location || config.icp.geography[0],
       countryCode: config.whatsapp.defaultCountryCode || '91',
     });
+  }
+
+  /** Businesses in one pincode, returned and not saved (see SalesDiscoveryService.lookup). */
+  async lookup(businessId: string, dto: LookupDto) {
+    const allowance = await this.limits?.allowance(businessId, 'sales');
+    if (allowance?.blocked) throw new ForbiddenException(allowance.blocked);
+    const config = await this.getConfig(businessId);
+    const countryCode = config.whatsapp.defaultCountryCode || '91';
+    return { businesses: await this.discovery.lookup({ ...dto, countryCode }) };
   }
 
   regions(country: string, parent?: string) {

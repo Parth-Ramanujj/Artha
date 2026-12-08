@@ -25,6 +25,7 @@ import {
   ConversationReplyDto,
   ConversationStatusDto,
   DiscoverDto,
+  LookupDto,
   RegionsQueryDto,
   EditOutboxDto,
   UpdateSalesAgentConfigDto,
@@ -137,6 +138,16 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Start finding businesses (runs in the background) and add the new ones as companies' })
   async discover(@CurrentApiKey() apiKey: ApiKey, @Body() dto: DiscoverDto) {
     return this.agent.discover(await this.businessId(apiKey), dto);
+  }
+
+  @Post('lookup')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({
+    summary: 'Businesses with a phone in one pincode, returned and not saved (they never become leads here)',
+  })
+  async lookup(@CurrentApiKey() apiKey: ApiKey, @Body() dto: LookupDto) {
+    return this.agent.lookup(await this.businessId(apiKey), dto);
   }
 
   @Get('regions')
