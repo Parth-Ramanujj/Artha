@@ -92,8 +92,13 @@ export function SalesAgent() {
             {o && (
               <button
                 className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => act(() => salesAgentApi.updateConfig({ sendingPaused: !o.sendingPaused }))}
+                // Never disabled: it must work while "Run now" is still sending.
+                onClick={() =>
+                  salesAgentApi
+                    .updateConfig({ sendingPaused: !o.sendingPaused })
+                    .then(refresh)
+                    .catch((err: Error) => setError(err.message))
+                }
               >
                 {o.sendingPaused ? <Play size={14} /> : <Pause size={14} />}
                 {o.sendingPaused ? 'Resume sending' : 'Pause sending'}

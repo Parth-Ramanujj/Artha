@@ -186,6 +186,34 @@ describe('sales sending', () => {
     expect([...t.prospects.rows.values()].filter(p => p.status === 'contacted')).toHaveLength(2);
   });
 
+  it('stops mid-cycle when sending is paused, leaving the rest approved', async () => {
+    const t = setup();
+    for (let i = 0; i < 2; i++) {
+      const p = await t.prospects.save({
+        businessId: 'biz',
+        phone: `91987654321${i}`,
+        status: 'queued',
+        channel: 'whatsapp',
+      });
+      await t.outbox.save({
+        businessId: 'biz',
+        prospectId: (p as Row).id,
+        channel: 'whatsapp',
+        kind: 'sequence',
+        step: 1,
+        subject: '',
+        body: 'Hi there, quick question?',
+        status: 'approved',
+        approvedBy: 'you',
+        sendAt: new Date('2026-10-24T05:00:00Z'),
+      });
+    }
+
+    // Pause is pressed right after the first message goes out.
+    expect(await t.sender.drain(config(), [t.channel], due, () => Promise.resolve(t.sent.length > 0))).toBe(1);
+    expect([...t.outbox.rows.values()].map(r => r.status).sort()).toEqual(['approved', 'sent']);
+  });
+
   it('keeps to an hourly limit: the rest waits for a later hour, nothing is dropped', async () => {
     const t = setup();
     const capped = { ...t.channel, dailyCap: () => 50, hourlyCap: () => 2 };

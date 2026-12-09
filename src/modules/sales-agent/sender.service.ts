@@ -28,7 +28,13 @@ export class SalesSenderService {
   ) {}
 
   /** Sends due, approved outbox rows within each channel's daily cap. Returns how many went out. */
-  async drain(config: SalesAgentConfig, channels: SalesChannel[], now = new Date()): Promise<number> {
+  async drain(
+    config: SalesAgentConfig,
+    channels: SalesChannel[],
+    now = new Date(),
+    // `config` is a snapshot from the start of the cycle; this reads the pause switch as it is now.
+    paused: () => Promise<boolean> = () => Promise.resolve(config.sendingPaused),
+  ): Promise<number> {
     // A row left in `sending` may or may not have gone out; never retry it blind.
     await this.outbox.update(
       {
@@ -38,7 +44,7 @@ export class SalesSenderService {
       },
       { status: 'failed', error: 'may have gone out: the send never finished' },
     );
-    if (config.sendingPaused) return 0;
+    if (await paused()) return 0;
 
     let sent = 0;
     for (const channel of channels) {
@@ -81,6 +87,8 @@ export class SalesSenderService {
       });
       for (const row of due) {
         if (budget <= 0) break;
+        // Pause pressed mid-cycle: the rest stay approved and go out after Resume.
+        if (await paused()) return sent;
         if (!(await this.sendOne(config, channel, row, now))) continue;
         sent++;
         budget--;

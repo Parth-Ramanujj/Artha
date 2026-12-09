@@ -219,7 +219,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
           PROFILES_PER_CYCLE,
         );
         summary.written = await this.writePending(config);
-        summary.sent = await this.sender.drain(config, this.channels, now);
+        summary.sent = await this.sender.drain(
+          config,
+          this.channels,
+          now,
+          async () => (await this.configs.findOne({ where: { id: config.id } }))?.sendingPaused ?? true,
+        );
       }
       await this.configs.update(config.id, { lastCycleAt: now });
       // Quiet cycles are not logged, so the activity feed only shows work.
