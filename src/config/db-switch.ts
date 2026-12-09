@@ -14,9 +14,18 @@ export const BANNER_LEAD_MS = 24 * 60 * 60 * 1000; // banner from day 29
 export const RENDER_DOWN_GRACE_MS = 30 * 60 * 1000;
 const DOWN_TABLE = 'artha_render_down';
 
-/** Fail over once past the auto-switch time, or once Render has been unreachable for the grace window. */
-export function shouldFallBack(now: Date, autoSwitchAt: Date, downSince: Date): boolean {
-  return now >= autoSwitchAt || now.getTime() - downSince.getTime() >= RENDER_DOWN_GRACE_MS;
+/** Render's reply for a suspended or expired database: it is not coming back, so no grace window. */
+const RENDER_GONE = /service temporarily unavailable/i;
+
+/**
+ * Fail over once past the auto-switch time, once Render has been unreachable for the grace window, or
+ * at once when Render says the database is suspended. (A failed deploy is not retried, so waiting out
+ * the grace window by crash-restarting would leave the old instance stuck on the dead database.)
+ */
+export function shouldFallBack(now: Date, autoSwitchAt: Date, downSince: Date, renderError = ''): boolean {
+  return (
+    now >= autoSwitchAt || now.getTime() - downSince.getTime() >= RENDER_DOWN_GRACE_MS || RENDER_GONE.test(renderError)
+  );
 }
 
 export interface PgTarget {
@@ -91,16 +100,16 @@ export const SUPABASE_SSL = { rejectUnauthorized: false };
 
 type PgOpts = PgTarget & { ssl: false | { rejectUnauthorized: boolean } };
 
-/** Runs `sqls` in order on a throwaway connection; returns the last result, or null if anything failed. */
-async function run(opts: PgOpts, sqls: string[]): Promise<unknown[] | null> {
+/** Runs `sqls` in order on a throwaway connection; returns the last result, or the error if anything failed. */
+async function run(opts: PgOpts, sqls: string[]): Promise<unknown[] | Error> {
   const ds = new DataSource({ type: 'postgres', ...opts, connectTimeoutMS: 8000, extra: { max: 1 } });
   try {
     await ds.initialize();
     let last: unknown[] = [];
     for (const sql of sqls) last = await ds.query<unknown[]>(sql);
     return last;
-  } catch {
-    return null;
+  } catch (err) {
+    return err instanceof Error ? err : new Error(String(err));
   } finally {
     if (ds.isInitialized) await ds.destroy().catch(() => undefined);
   }
@@ -108,7 +117,7 @@ async function run(opts: PgOpts, sqls: string[]): Promise<unknown[] | null> {
 
 async function probe(opts: PgOpts, sql?: string): Promise<boolean> {
   const rows = await run(opts, [sql ?? 'SELECT 1']);
-  return !!rows && rows.length > 0;
+  return Array.isArray(rows) && rows.length > 0;
 }
 
 /** Records (once) when Render was first seen down; returns that time, or null if Supabase is unreachable. */
@@ -117,8 +126,8 @@ async function noteRenderDown(supa: PgOpts, now: Date): Promise<Date | null> {
     `CREATE TABLE IF NOT EXISTS ${DOWN_TABLE} (id int PRIMARY KEY, since timestamptz NOT NULL)`,
     `INSERT INTO ${DOWN_TABLE} (id, since) VALUES (1, '${now.toISOString()}') ON CONFLICT (id) DO NOTHING`,
     `SELECT since FROM ${DOWN_TABLE} WHERE id = 1`,
-  ])) as { since: Date | string }[] | null;
-  return rows?.[0] ? new Date(rows[0].since) : null;
+  ])) as { since: Date | string }[] | Error;
+  return Array.isArray(rows) && rows[0] ? new Date(rows[0].since) : null;
 }
 
 function pointEnvAtSupabase(env: NodeJS.ProcessEnv, s: PgTarget): void {
@@ -168,7 +177,9 @@ export async function resolveActiveDatabase(
     database: env.DATABASE_NAME || 'openwa',
     ssl: sslOption(env),
   };
-  if ((await probe(render)) || (await probe(render))) {
+  let renderResult = await run(render, ['SELECT 1']);
+  if (renderResult instanceof Error) renderResult = await run(render, ['SELECT 1']);
+  if (!(renderResult instanceof Error)) {
     void run(supa, [`DELETE FROM ${DOWN_TABLE}`]); // Render is back: restart the outage clock (best-effort)
     return;
   }
@@ -178,7 +189,7 @@ export async function resolveActiveDatabase(
     log.warn('Database: Render unreachable and Supabase unreachable too — staying on Render config');
     return;
   }
-  if (!shouldFallBack(now, cfg.autoSwitchAt, downSince)) {
+  if (!shouldFallBack(now, cfg.autoSwitchAt, downSince, renderResult.message)) {
     log.warn(
       `Database: Render unreachable since ${downSince.toISOString()} — switching to Supabase once it has been down 30 min`,
     );

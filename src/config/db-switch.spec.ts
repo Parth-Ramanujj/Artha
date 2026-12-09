@@ -64,5 +64,8 @@ describe('db-switch helpers', () => {
     expect(shouldFallBack(now, autoSwitchAt, minsAgo(5))).toBe(false); // short outage, date not reached
     expect(shouldFallBack(now, autoSwitchAt, minsAgo(30))).toBe(true); // wrong/late expiry date
     expect(shouldFallBack(new Date('2026-12-30T01:00:00Z'), autoSwitchAt, new Date('2026-12-30T01:00:00Z'))).toBe(true);
+    // Render's reply for a suspended/expired DB: no grace window (a failed deploy is never retried).
+    expect(shouldFallBack(now, autoSwitchAt, minsAgo(0), 'service temporarily unavailable')).toBe(true);
+    expect(shouldFallBack(now, autoSwitchAt, minsAgo(0), 'connect ECONNREFUSED')).toBe(false);
   });
 });
