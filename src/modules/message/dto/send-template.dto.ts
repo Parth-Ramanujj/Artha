@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsOptional, IsObject, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsArray, IsString, IsNotEmpty, IsOptional, IsObject, ValidateIf } from 'class-validator';
 
 export class SendTemplateMessageDto {
   @ApiProperty({
@@ -58,5 +59,9 @@ export class SendTemplateMessageDto {
     description: 'Native Cloud API template components array',
   })
   @IsOptional()
+  @IsArray()
+  @IsObject({ each: true })
+  // Implicit conversion would rebuild each object as an empty array (Meta then refuses the send).
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.components)
   components?: Array<Record<string, unknown>>;
 }
