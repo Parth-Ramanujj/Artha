@@ -10,6 +10,14 @@ import { DataSource } from 'typeorm';
 export const DB_SWITCH_MARKER_TABLE = 'artha_db_switch';
 export const AUTO_SWITCH_LEAD_MS = 5 * 60 * 60 * 1000; // auto-switch 5h before expiry
 export const BANNER_LEAD_MS = 24 * 60 * 60 * 1000; // banner from day 29
+/** Render down this long (recorded in Supabase, so it survives restarts) → fail over even before the expiry date. */
+export const RENDER_DOWN_GRACE_MS = 30 * 60 * 1000;
+const DOWN_TABLE = 'artha_render_down';
+
+/** Fail over once past the auto-switch time, or once Render has been unreachable for the grace window. */
+export function shouldFallBack(now: Date, autoSwitchAt: Date, downSince: Date): boolean {
+  return now >= autoSwitchAt || now.getTime() - downSince.getTime() >= RENDER_DOWN_GRACE_MS;
+}
 
 export interface PgTarget {
   host: string;
@@ -81,20 +89,36 @@ function sslOption(env: NodeJS.ProcessEnv): false | { rejectUnauthorized: boolea
 /** Supabase needs TLS; its pooler certificate is not in Node's default CA store. */
 export const SUPABASE_SSL = { rejectUnauthorized: false };
 
-async function probe(
-  opts: PgTarget & { ssl: false | { rejectUnauthorized: boolean } },
-  sql?: string,
-): Promise<boolean> {
+type PgOpts = PgTarget & { ssl: false | { rejectUnauthorized: boolean } };
+
+/** Runs `sqls` in order on a throwaway connection; returns the last result, or null if anything failed. */
+async function run(opts: PgOpts, sqls: string[]): Promise<unknown[] | null> {
   const ds = new DataSource({ type: 'postgres', ...opts, connectTimeoutMS: 8000, extra: { max: 1 } });
   try {
     await ds.initialize();
-    if (sql) return (await ds.query<unknown[]>(sql)).length > 0;
-    return true;
+    let last: unknown[] = [];
+    for (const sql of sqls) last = await ds.query<unknown[]>(sql);
+    return last;
   } catch {
-    return false;
+    return null;
   } finally {
     if (ds.isInitialized) await ds.destroy().catch(() => undefined);
   }
+}
+
+async function probe(opts: PgOpts, sql?: string): Promise<boolean> {
+  const rows = await run(opts, [sql ?? 'SELECT 1']);
+  return !!rows && rows.length > 0;
+}
+
+/** Records (once) when Render was first seen down; returns that time, or null if Supabase is unreachable. */
+async function noteRenderDown(supa: PgOpts, now: Date): Promise<Date | null> {
+  const rows = (await run(supa, [
+    `CREATE TABLE IF NOT EXISTS ${DOWN_TABLE} (id int PRIMARY KEY, since timestamptz NOT NULL)`,
+    `INSERT INTO ${DOWN_TABLE} (id, since) VALUES (1, '${now.toISOString()}') ON CONFLICT (id) DO NOTHING`,
+    `SELECT since FROM ${DOWN_TABLE} WHERE id = 1`,
+  ])) as { since: Date | string }[] | null;
+  return rows?.[0] ? new Date(rows[0].since) : null;
 }
 
 function pointEnvAtSupabase(env: NodeJS.ProcessEnv, s: PgTarget): void {
@@ -112,8 +136,9 @@ function pointEnvAtSupabase(env: NodeJS.ProcessEnv, s: PgTarget): void {
 /**
  * Runs once at boot, BEFORE Nest reads config: rewrites DATABASE_* to Supabase when
  *  - the switch already happened (marker table present in Supabase), or
- *  - Render is unreachable AND we are past the auto-switch time (fallback when the switch failed).
- * Before the auto-switch time a Render outage is NOT failed over: an empty Supabase would split data.
+ *  - Render is unreachable AND (we are past the auto-switch time, or Render has been down 30 min —
+ *    covers an expiry date that is wrong or a DB Render dropped early).
+ * A shorter outage before the auto-switch time is NOT failed over: an empty Supabase would split data.
  * Sets DB_SWITCH_ACTIVE / DB_SWITCH_REASON for the status endpoint.
  */
 export async function resolveActiveDatabase(
@@ -135,8 +160,6 @@ export async function resolveActiveDatabase(
     return;
   }
 
-  if (now < cfg.autoSwitchAt) return;
-
   const render = {
     host: env.DATABASE_HOST || 'localhost',
     port: Number(env.DATABASE_PORT || 5432),
@@ -145,12 +168,27 @@ export async function resolveActiveDatabase(
     database: env.DATABASE_NAME || 'openwa',
     ssl: sslOption(env),
   };
-  if ((await probe(render)) || (await probe(render))) return;
+  if ((await probe(render)) || (await probe(render))) {
+    void run(supa, [`DELETE FROM ${DOWN_TABLE}`]); // Render is back: restart the outage clock (best-effort)
+    return;
+  }
 
-  if (!(await probe(supa))) {
+  const downSince = await noteRenderDown(supa, now);
+  if (!downSince) {
     log.warn('Database: Render unreachable and Supabase unreachable too — staying on Render config');
     return;
   }
+  if (!shouldFallBack(now, cfg.autoSwitchAt, downSince)) {
+    log.warn(
+      `Database: Render unreachable since ${downSince.toISOString()} — switching to Supabase once it has been down 30 min`,
+    );
+    return;
+  }
+  // Pin the switch so a later Render comeback can't split data between the two databases.
+  await run(supa, [
+    `CREATE TABLE IF NOT EXISTS ${DB_SWITCH_MARKER_TABLE} (id int PRIMARY KEY, switched_at timestamptz NOT NULL DEFAULT now())`,
+    `INSERT INTO ${DB_SWITCH_MARKER_TABLE} (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
+  ]);
   pointEnvAtSupabase(env, cfg.supabase);
   env.DB_SWITCH_ACTIVE = 'supabase';
   env.DB_SWITCH_REASON = 'fallback';

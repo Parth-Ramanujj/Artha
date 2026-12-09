@@ -13,6 +13,9 @@ import { createLogger } from '../../common/services/logger.service';
 
 const BATCH = 500;
 const CHECK_EVERY_MS = 10 * 60 * 1000;
+const WATCH_EVERY_MS = 60 * 1000;
+/** Consecutive failed DB pings before restarting, so the boot check can fail over to Supabase. */
+export const WATCH_FAILURES_BEFORE_RESTART = 3;
 
 export interface DbSwitchStatus {
   enabled: boolean;
@@ -32,6 +35,8 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('DbSwitch');
   private readonly cfg = readDbSwitchConfig();
   private timer?: NodeJS.Timeout;
+  private watchTimer?: NodeJS.Timeout;
+  private failedPings = 0;
   private switching = false;
   private lastError: string | null = null;
 
@@ -45,11 +50,36 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
     if (!this.cfg) return;
     this.timer = setInterval(() => void this.autoCheck(), CHECK_EVERY_MS);
     this.timer.unref();
+    this.watchTimer = setInterval(() => void this.watchRender(), WATCH_EVERY_MS);
+    this.watchTimer.unref();
     void this.autoCheck();
   }
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.watchTimer) clearInterval(this.watchTimer);
+  }
+
+  /**
+   * The fallback decision only runs at boot, and a process stuck on a dead Render DB still passes the
+   * liveness check, so nothing would restart it. When Render stops answering, restart: boot then
+   * records the outage in Supabase and fails over once it has lasted long enough.
+   */
+  async watchRender(): Promise<void> {
+    if (this.active !== 'render' || this.switching) return;
+    try {
+      await Promise.race([
+        this.data.query('SELECT 1'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10_000).unref()),
+      ]);
+      this.failedPings = 0;
+    } catch {
+      this.failedPings++;
+      if (this.failedPings < WATCH_FAILURES_BEFORE_RESTART) return;
+      this.logger.error('Render database unreachable — restarting so boot can fail over to Supabase');
+      this.failedPings = 0;
+      this.shutdown.shutdown();
+    }
   }
 
   private get active(): 'render' | 'supabase' {

@@ -1,4 +1,10 @@
-import { orderTablesByForeignKeys, parsePgUrl, readDbSwitchConfig, resolveActiveDatabase } from './db-switch';
+import {
+  orderTablesByForeignKeys,
+  parsePgUrl,
+  readDbSwitchConfig,
+  resolveActiveDatabase,
+  shouldFallBack,
+} from './db-switch';
 
 describe('db-switch helpers', () => {
   it('parses a Supabase pooler URL with an encoded password', () => {
@@ -49,5 +55,14 @@ describe('db-switch helpers', () => {
     const env: NodeJS.ProcessEnv = { DATABASE_TYPE: 'sqlite' };
     await resolveActiveDatabase({ log: jest.fn(), warn: jest.fn() }, env);
     expect(env.DB_SWITCH_ACTIVE).toBeUndefined();
+  });
+
+  it('fails over past the auto-switch time, or after Render has been down 30 min', () => {
+    const autoSwitchAt = new Date('2026-12-30T00:00:00Z');
+    const now = new Date('2026-12-09T09:00:00Z');
+    const minsAgo = (m: number) => new Date(now.getTime() - m * 60_000);
+    expect(shouldFallBack(now, autoSwitchAt, minsAgo(5))).toBe(false); // short outage, date not reached
+    expect(shouldFallBack(now, autoSwitchAt, minsAgo(30))).toBe(true); // wrong/late expiry date
+    expect(shouldFallBack(new Date('2026-12-30T01:00:00Z'), autoSwitchAt, new Date('2026-12-30T01:00:00Z'))).toBe(true);
   });
 });
