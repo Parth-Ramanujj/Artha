@@ -54,6 +54,21 @@ describe('sales discovery sources', () => {
     return { svc, companies, calls, activity, prospects };
   }
 
+  it('Stop ends a search at once, even while one fetch is still running', async () => {
+    const { svc, companies, activity } = setup({});
+    (svc as unknown as Record<string, unknown>).fetchListings = () => new Promise(() => undefined); // never answers
+    const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+
+    svc.startDiscover('biz', { query: 'insurance agent ahmedabad', source: 'gmaps' });
+    await tick(); // now waiting on the fetch
+    expect(svc.stopDiscover('biz')?.progress).toBe('Stopping…');
+    await tick();
+
+    expect(svc.jobStatus('biz')).toMatchObject({ running: false, progress: 'Stopped' });
+    expect(activity.rows[0].details).toMatchObject({ running: false });
+    expect(companies.rows).toHaveLength(1); // nothing new stored
+  });
+
   it("'all' skips a failing source and never stores the same business twice", async () => {
     const { svc, companies, activity } = setup({
       osm: [listing('osm:node/1', 'Shree Insurance', '+91 98250 11111')],

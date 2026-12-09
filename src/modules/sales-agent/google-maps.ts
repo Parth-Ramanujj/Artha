@@ -31,6 +31,8 @@ export interface MapsSearch {
   limit: number;
   /** Whole search, in ms. */
   timeoutMs?: number;
+  /** Aborted when the owner presses Stop: the scroll ends and Chrome closes. */
+  signal?: AbortSignal;
 }
 
 const BATCH_URL = /^https:\/\/www\.google\.[a-z.]+\/search\?.*tbm=map/;
@@ -102,6 +104,7 @@ export function searchGoogleMaps(s: MapsSearch): Promise<MapsPlace[]> {
 }
 
 async function search(s: MapsSearch): Promise<MapsPlace[]> {
+  if (s.signal?.aborted) return []; // stopped while waiting its turn: no Chrome at all
   const deadline = Date.now() + (s.timeoutMs ?? 120_000);
   const browser = await puppeteer.launch({
     headless: true,
@@ -148,7 +151,7 @@ async function search(s: MapsSearch): Promise<MapsPlace[]> {
       () => false,
     );
     if (hasFeed) {
-      while (places.size < s.limit && Date.now() < deadline) {
+      while (places.size < s.limit && Date.now() < deadline && !s.signal?.aborted) {
         if (limited || page.url().includes('/sorry/')) break;
         const ended = await page.evaluate(() => {
           const f = document.querySelector('div[role="feed"]');

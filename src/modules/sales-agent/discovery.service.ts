@@ -416,6 +416,8 @@ export class SalesDiscoveryService {
   ) {}
 
   private readonly jobs = new Map<string, DiscoverJob>();
+  /** Stop aborts this, so a fetch in flight (one Google Maps scrape takes minutes) is not waited for. */
+  private readonly aborts = new WeakMap<DiscoverJob, AbortController>();
 
   /** Starts a search in the background (grid and area sweeps can take a long time); poll with jobStatus(). */
   startDiscover(businessId: string, input: DiscoverInput): DiscoverJob {
@@ -431,9 +433,16 @@ export class SalesDiscoveryService {
       startedAt: new Date().toISOString(),
     };
     this.jobs.set(businessId, job);
+    this.aborts.set(job, new AbortController());
     this.discoverWithFallback(businessId, input, job)
       .then(result => Object.assign(job, { result, progress: job.stop ? 'Stopped' : 'Done' }))
-      .catch(err => Object.assign(job, { error: err instanceof Error ? err.message : String(err) }))
+      .catch(err =>
+        // Stopped before anything was found is not a failure.
+        Object.assign(
+          job,
+          job.stop ? { progress: 'Stopped' } : { error: err instanceof Error ? err.message : String(err) },
+        ),
+      )
       .finally(() => (job.running = false));
     return job;
   }
@@ -473,7 +482,10 @@ export class SalesDiscoveryService {
 
   stopDiscover(businessId: string): DiscoverJob | null {
     const job = this.jobs.get(businessId);
-    if (job?.running) job.stop = true;
+    if (job?.running) {
+      Object.assign(job, { stop: true, progress: 'Stopping…' });
+      this.aborts.get(job)?.abort();
+    }
     return job ?? null;
   }
 
@@ -536,6 +548,7 @@ export class SalesDiscoveryService {
         places.push({ lat: p.lat, lng: p.lng, label: p.name, country, radiusKm: p.radiusKm });
     } else if (areas.length) {
       for (const area of areas) {
+        if (job?.stop) break;
         try {
           places.push(await this.geocode(area, country));
         } catch {
@@ -585,6 +598,11 @@ export class SalesDiscoveryService {
     const sources: SourceRun[] = [];
     let added = 0;
     let failure: string | undefined;
+    const signal = job && this.aborts.get(job)?.signal;
+    const stopped = new Promise<null>(resolve => {
+      if (signal?.aborted) resolve(null);
+      signal?.addEventListener('abort', () => resolve(null), { once: true });
+    });
     try {
       for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
         if (added >= limit || job?.stop) break; // 'all' stops once enough new businesses are in
@@ -610,9 +628,15 @@ export class SalesDiscoveryService {
                 }
                 const at = { ...place, lat: cell.lat, lng: cell.lng };
                 const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');
-                const listings = (
-                  await this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit)
-                ).filter(l => fitsBusiness(l, mustMatch) && (!input.phoneOnly || normalizePhone(l.phone, dial)));
+                // Stop pressed mid-fetch: the fetch is left behind and whatever it returns is dropped.
+                const fetched = await Promise.race([
+                  this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit, signal),
+                  stopped,
+                ]);
+                if (!fetched) break;
+                const listings = fetched.filter(
+                  l => fitsBusiness(l, mustMatch) && (!input.phoneOnly || normalizePhone(l.phone, dial)),
+                );
                 const n = await this.store(
                   businessId,
                   listings,
@@ -690,6 +714,7 @@ export class SalesDiscoveryService {
     place: Place,
     radiusKm: number,
     limit: number,
+    signal?: AbortSignal,
   ): Promise<Listing[]> {
     switch (source) {
       case 'osm':
@@ -703,7 +728,7 @@ export class SalesDiscoveryService {
       case 'google':
         return this.fromGoogle(what, place, radiusKm, limit);
       case 'gmaps':
-        return this.fromGmaps(what, place, radiusKm, limit);
+        return this.fromGmaps(what, place, radiusKm, limit, signal);
       case 'serpapi':
         return this.fromSerpApi(what, place, radiusKm, limit);
       case 'web':
@@ -834,8 +859,15 @@ export class SalesDiscoveryService {
 
   /** Reads websites of companies not profiled yet and turns each into a reachable prospect. */
   /** Google Maps through our own headless Chrome: no key; one search stops near Google's ~120 cap. */
-  private async fromGmaps(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromGmaps(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<Listing[]> {
     const found = await searchGoogleMaps({
+      signal,
       query: what,
       lat: place.lat,
       lng: place.lng,
