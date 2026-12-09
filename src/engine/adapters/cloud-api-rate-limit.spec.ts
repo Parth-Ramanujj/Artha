@@ -1,4 +1,11 @@
-import { CloudApiAdapter, GraphApiError, RateLimitError, retryLater, TokenExpiredError } from './cloud-api.adapter';
+import {
+  CloudApiAdapter,
+  GraphApiError,
+  RateLimitError,
+  retryLater,
+  TEMPLATE_COOLDOWN_MS,
+  TokenExpiredError,
+} from './cloud-api.adapter';
 import { EngineStatus } from '../interfaces/whatsapp-engine.interface';
 
 describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
@@ -25,11 +32,44 @@ describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
   });
 
   it('asks again after a failed fetch', async () => {
-    const graph = jest.fn().mockImplementationOnce(throttled).mockResolvedValue({ data: [] });
+    const graph = jest
+      .fn()
+      .mockRejectedValueOnce(new GraphApiError('Graph API error 100: bad request', 100))
+      .mockResolvedValue({ data: [] });
     const adapter = setup(graph);
-    await expect(adapter.listMessageTemplates()).rejects.toThrow('80008');
+    await expect(adapter.listMessageTemplates()).rejects.toThrow('100');
     await expect(adapter.listMessageTemplates()).resolves.toEqual([]);
     expect(graph).toHaveBeenCalledTimes(2);
+  });
+
+  describe('after Meta throttles template calls', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('asks Meta nothing until the cool-down ends, then asks again', async () => {
+      jest.useFakeTimers({ now: 0 });
+      const graph = jest.fn().mockImplementationOnce(throttled).mockResolvedValue({ data: [] });
+      const adapter = setup(graph);
+      await expect(adapter.listMessageTemplates()).rejects.toThrow('80008');
+      await expect(adapter.listMessageTemplates()).rejects.toThrow('try again after');
+      await expect(adapter.createMessageTemplate({ name: 'x' })).rejects.toThrow('try again after');
+      expect(graph).toHaveBeenCalledTimes(1);
+      jest.setSystemTime(TEMPLATE_COOLDOWN_MS + 1);
+      await expect(adapter.listMessageTemplates()).resolves.toEqual([]);
+      expect(graph).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps serving the last list it had', async () => {
+      jest.useFakeTimers({ now: 0 });
+      const graph = jest.fn().mockResolvedValueOnce({ data: [{ id: '1', name: 'intro', status: 'APPROVED' }] });
+      const adapter = setup(graph);
+      await adapter.listMessageTemplates();
+      jest.setSystemTime(10 * 60_000); // past the list cache
+      graph.mockImplementationOnce(throttled);
+      await expect(adapter.listMessageTemplates()).rejects.toThrow('80008');
+      const again = await adapter.listMessageTemplates();
+      expect(again[0].name).toBe('intro');
+      expect(graph).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('stays connected while Meta throttles the account', async () => {

@@ -102,6 +102,8 @@ export interface CloudApiAdapterConfig {
 const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80007, 80008, 130429]);
 /** Templates change rarely; one list per few minutes keeps every send from asking Meta again (error 80008). */
 const TEMPLATE_CACHE_MS = 5 * 60_000;
+/** After Meta throttles template calls, wait this long: every call made while blocked pushes the unblock later. */
+export const TEMPLATE_COOLDOWN_MS = 15 * 60_000;
 
 export class GraphApiError extends Error {
   constructor(
@@ -188,6 +190,9 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   /** First wait before trying a busy Graph call again; it triples each time. */
   retryDelayMs = 1000;
   private templateCache: { at: number; list: ReturnType<CloudApiAdapter['fetchMessageTemplates']> } | null = null;
+  /** The last list Meta gave, served while template calls cool down. */
+  private lastTemplates: Awaited<ReturnType<CloudApiAdapter['fetchMessageTemplates']>> | null = null;
+  private templatesBlockedUntil = 0;
   readonly sessionId: string;
 
   getPhoneNumberId(): string {
@@ -1514,15 +1519,36 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
    * WABA id (CLOUD_API_WABA_ID); without it Meta has no account to list. First 200 templates.
    */
   listMessageTemplates() {
+    if (Date.now() < this.templatesBlockedUntil && this.lastTemplates) return Promise.resolve(this.lastTemplates);
     if (!this.templateCache || Date.now() - this.templateCache.at > TEMPLATE_CACHE_MS) {
       const list = this.fetchMessageTemplates();
       this.templateCache = { at: Date.now(), list };
-      // A failed fetch is not kept: the next caller asks Meta again.
-      list.catch(() => {
-        if (this.templateCache?.list === list) this.templateCache = null;
-      });
+      // A failed fetch is not kept: the next caller asks again (after the cool-down, if Meta throttled us).
+      list.then(
+        l => (this.lastTemplates = l),
+        () => {
+          if (this.templateCache?.list === list) this.templateCache = null;
+        },
+      );
     }
     return this.templateCache.list;
+  }
+
+  /** A call on the account's templates; none goes to Meta while it throttles them (error 80008). */
+  private async templateCall<T>(call: () => Promise<T>): Promise<T> {
+    if (Date.now() < this.templatesBlockedUntil) {
+      const at = new Date(this.templatesBlockedUntil).toISOString().slice(11, 16);
+      throw new RateLimitError(
+        `Meta is limiting template calls for this account (error 80008); try again after ${at} UTC`,
+        80008,
+      );
+    }
+    try {
+      return await call();
+    } catch (err) {
+      if (err instanceof RateLimitError) this.templatesBlockedUntil = Date.now() + TEMPLATE_COOLDOWN_MS;
+      throw err;
+    }
   }
 
   private async fetchMessageTemplates(): Promise<
@@ -1536,9 +1562,11 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     }>
   > {
     if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
-    const res = await this.graphRequest<{ data?: Array<Record<string, unknown>> }>(
-      'GET',
-      `/${this.wabaId}/message_templates?fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=200`,
+    const res = await this.templateCall(() =>
+      this.graphRequest<{ data?: Array<Record<string, unknown>> }>(
+        'GET',
+        `/${this.wabaId}/message_templates?fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=200`,
+      ),
     );
     return (res.data ?? []).map(t => ({
       id: scalarToString(t.id),
@@ -1707,7 +1735,9 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
    */
   async editMessageTemplate(templateId: string, payload: Record<string, unknown>): Promise<{ success: boolean }> {
     if (!/^\d+$/.test(templateId)) throw new Error('Unknown template');
-    const res = await this.graphRequest<{ success?: boolean }>('POST', `/${templateId}`, payload);
+    const res = await this.templateCall(() =>
+      this.graphRequest<{ success?: boolean }>('POST', `/${templateId}`, payload),
+    );
     this.templateCache = null;
     return { success: res.success !== false };
   }
@@ -1715,10 +1745,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   /** Submits a template to this WhatsApp Business account for Meta's review. */
   async createMessageTemplate(payload: Record<string, unknown>): Promise<{ id: string; status: string }> {
     if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
-    const res = await this.graphRequest<{ id: string; status?: string }>(
-      'POST',
-      `/${this.wabaId}/message_templates`,
-      payload,
+    const res = await this.templateCall(() =>
+      this.graphRequest<{ id: string; status?: string }>('POST', `/${this.wabaId}/message_templates`, payload),
     );
     this.templateCache = null;
     return { id: res.id, status: res.status ?? 'PENDING' };

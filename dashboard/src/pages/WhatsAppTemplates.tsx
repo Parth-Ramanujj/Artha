@@ -44,9 +44,16 @@ export function WhatsAppTemplates() {
   const cloudSessions = (sessions.data ?? []).filter(s => s.engineType === 'cloud-api');
   const activeId = sessionId || cloudSessions[0]?.id || '';
 
+  // Only a "Check status" click asks Meta directly; loads, focus and the minute poll use Artha's short cache,
+  // so an open page can't use up Meta's hourly template-call limit (error 80008).
+  const askMeta = useRef(false);
   const templates = useQuery({
     queryKey: ['message-studio', 'meta-templates', activeId],
-    queryFn: () => messageStudioApi.templates(activeId, true),
+    queryFn: () => {
+      const refresh = askMeta.current;
+      askMeta.current = false;
+      return messageStudioApi.templates(activeId, refresh);
+    },
     enabled: Boolean(activeId),
     // While Meta is reviewing something, look again every minute.
     refetchInterval: q => (q.state.data?.templates?.some(t => t.status === 'PENDING') ? 60_000 : false),
@@ -152,7 +159,10 @@ export function WhatsAppTemplates() {
             <button
               className="btn btn-secondary"
               disabled={templates.isFetching}
-              onClick={() => void Promise.all([templates.refetch(), tests.refetch()])}
+              onClick={() => {
+                askMeta.current = true;
+                void Promise.all([templates.refetch(), tests.refetch()]);
+              }}
             >
               <RefreshCw size={15} /> {templates.isFetching ? 'Checking…' : 'Check status'}
             </button>
