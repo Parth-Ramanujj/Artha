@@ -1144,6 +1144,11 @@ export const apiKeyApi = {
   delete: (id: string) => request<void>(`/auth/api-keys/${id}`, { method: 'DELETE' }),
   revoke: (id: string) => request<ApiKey>(`/auth/api-keys/${id}/revoke`, { method: 'POST' }),
   exportAll: () => request<AllCredentialsExport>('/auth/api-keys/export-all'),
+  importAll: (file: AllCredentialsExport) =>
+    request<{ socialAccounts: number; integrations: number; aiSecrets: string[]; envOnly: string[]; skipped: string[] }>(
+      '/auth/api-keys/import-all',
+      { method: 'POST', body: JSON.stringify(file) },
+    ),
 };
 
 /** AI Workforce price list: public read (for the brochure), super-admin save. */

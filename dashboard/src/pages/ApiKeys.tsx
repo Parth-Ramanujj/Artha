@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   AlertCircle,
   Download,
+  Upload,
 } from 'lucide-react';
 import { businessApi, apiKeyApi, type ApiKey, type AllCredentialsExport } from '../services/api';
 import { FEATURE_IDS } from '../utils/features';
@@ -103,6 +104,29 @@ export function ApiKeys() {
       toast.error('Export Failed', err instanceof Error ? err.message : 'Could not export credentials');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const [isImporting, setIsImporting] = useState(false);
+
+  // Restores social accounts, integrations and AI keys from a file saved with "Extract All Credentials".
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setIsImporting(true);
+      const r = await apiKeyApi.importAll(JSON.parse(await file.text()) as AllCredentialsExport);
+      toast.success(
+        'Credentials restored',
+        `${r.socialAccounts} social accounts, ${r.integrations} integrations, ${r.aiSecrets.length} AI keys` +
+          (r.envOnly.length ? `. Set these in Render env: ${r.envOnly.join(', ')}` : '') +
+          (r.skipped.length ? `. Skipped: ${r.skipped.join('; ')}` : ''),
+      );
+    } catch (err) {
+      toast.error('Restore Failed', err instanceof Error ? err.message : 'Could not read that file');
+    } finally {
+      setIsImporting(false);
     }
   };
 
@@ -341,6 +365,21 @@ export function ApiKeys() {
               {isExporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               Extract All Credentials
             </button>
+            <label
+              className="btn-secondary"
+              title="Upload a file saved with Extract All Credentials to restore social accounts, integrations and AI keys"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+            >
+              {isImporting ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+              Restore from Export
+              <input
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+                disabled={isImporting}
+                style={{ display: 'none' }}
+              />
+            </label>
             <button className="btn-primary" onClick={() => setShowModal(true)}>
               <Plus size={18} />
               {t('apiKeys.createBtn')}

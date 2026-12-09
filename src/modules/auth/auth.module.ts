@@ -7,6 +7,7 @@ import { Business } from '../business/entities/business.entity';
 import { AuthService } from './auth.service';
 import { ApiKeyUsageTracker } from './api-key-usage-tracker.service';
 import { CredentialsExportService } from './credentials-export.service';
+import { CredentialsImportService } from './credentials-import.service';
 import { AuthController } from './auth.controller';
 import { AuthValidateController } from './auth-validate.controller';
 import { ApiKeyGuard } from './guards/api-key.guard';
@@ -21,6 +22,7 @@ import { ProxyAwareThrottlerGuard } from '../../common/security/proxy-aware-thro
     AuthService,
     ApiKeyUsageTracker,
     CredentialsExportService,
+    CredentialsImportService,
     {
       provide: APP_GUARD,
       useClass: ProxyAwareThrottlerGuard,

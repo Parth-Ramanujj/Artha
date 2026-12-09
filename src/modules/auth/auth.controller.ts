@@ -1,8 +1,22 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Req, HttpCode, HttpStatus, Optional } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Req,
+  HttpCode,
+  HttpStatus,
+  Optional,
+  BadRequestException,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
-import { CredentialsExportService } from './credentials-export.service';
+import { CredentialsExportService, type CredentialsExportResult } from './credentials-export.service';
+import { CredentialsImportService } from './credentials-import.service';
 import { CreateApiKeyDto, UpdateApiKeyDto, ApiKeyResponseDto, ApiKeyCreatedResponseDto } from './dto';
 import { RequireRole, CurrentApiKey, RequireUnscopedKey } from './decorators/auth.decorators';
 import { type ApiKey, ApiKeyRole } from './entities/api-key.entity';
@@ -20,6 +34,8 @@ export class AuthController {
     private readonly auditService: AuditService,
     @Optional()
     private readonly credentialsExportService?: CredentialsExportService,
+    @Optional()
+    private readonly credentialsImportService?: CredentialsImportService,
   ) {}
 
   // Build the request-context block for an API-key lifecycle audit entry: who did it (the admin key from
@@ -106,10 +122,7 @@ export class AuthController {
     status: 200,
     description: 'All system credentials, API keys, and connected account secrets',
   })
-  async exportAll(
-    @Req() req: Request,
-    @CurrentApiKey() actor?: ApiKey,
-  ) {
+  async exportAll(@Req() req: Request, @CurrentApiKey() actor?: ApiKey) {
     const result = await this.credentialsExportService?.exportAll();
     await this.auditService.logInfo(AuditAction.INFRA_DATA_EXPORTED, {
       ...this.auditContext(req, actor),
@@ -119,6 +132,25 @@ export class AuthController {
         integrationsCount: result?.summary.totalIntegrations,
         socialAccountsCount: result?.summary.totalSocialAccounts,
         keysCount: result?.summary.totalSystemApiKeys,
+      },
+    });
+    return result;
+  }
+
+  @Post('import-all')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Restore social accounts, integrations and AI keys from an export-all file (admin only)' })
+  async importAll(@Body() body: CredentialsExportResult, @Req() req: Request, @CurrentApiKey() actor?: ApiKey) {
+    if (!this.credentialsImportService) throw new BadRequestException('Import is not available');
+    const result = await this.credentialsImportService.importAll(body);
+    await this.auditService.logInfo(AuditAction.INFRA_DATA_IMPORTED, {
+      ...this.auditContext(req, actor),
+      metadata: {
+        action: 'credentials_imported',
+        socialAccountsCount: result.socialAccounts,
+        integrationsCount: result.integrations,
+        aiSecrets: result.aiSecrets,
       },
     });
     return result;
