@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { Film, Image as ImageIcon, Loader2, Sparkles } from 'lucide-react';
 import { socialAutomationApi } from '../../services/api';
 import type { SocialPlatform } from '../../types/socialAutomation';
 
@@ -19,8 +19,16 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
   const [busy, setBusy] = useState<'caption' | 'image' | 'video' | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [imageProvider, setImageProvider] = useState(''); // '' = Auto
+  const [providers, setProviders] = useState<Array<{ name: string; ready: boolean }>>([]);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    socialAutomationApi
+      .aiImageProviders()
+      .then(setProviders)
+      .catch(() => setProviders([])); // the picker then offers Auto only
+  }, []);
 
   const run = async (kind: 'caption' | 'image' | 'video', job: () => Promise<void>) => {
     setBusy(kind);
@@ -30,6 +38,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
       await job();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI could not do this');
+      setNote(null);
       setBusy(null);
     }
   };
@@ -44,11 +53,15 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
 
   const image = () =>
     run('image', async () => {
-      setNote('Drawing the image, about 10 to 40 seconds…');
+      setNote(
+        imageProvider
+          ? `Drawing the image with ${imageProvider}, about 10 to 40 seconds…`
+          : 'Drawing the image (Auto: tries each platform in turn until one works), about 10 to 40 seconds…',
+      );
       const shape = platform === 'instagram' ? 'portrait' : 'square';
-      const res = await socialAutomationApi.aiImage({ prompt: idea, shape });
+      const res = await socialAutomationApi.aiImage({ prompt: idea, shape, provider: imageProvider || undefined });
       onMedia(res.url, 'IMAGE');
-      setNote(`Made by ${res.provider}`);
+      setNote(`✓ Image made by ${res.provider}`);
       setBusy(null);
     });
 
@@ -58,7 +71,9 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
         prompt: idea,
         aspectRatio: platform === 'youtube' ? '16:9' : '9:16',
       });
-      setNote('Making the video, usually under a minute (free mode) or 1 to 5 minutes with a paid AI video key. You can keep editing the post.');
+      setNote(
+        'Making the video, usually under a minute (free mode) or 1 to 5 minutes with a paid AI video key. You can keep editing the post.',
+      );
       const poll = async () => {
         try {
           const st = await socialAutomationApi.aiVideoStatus(requestId);
@@ -112,6 +127,24 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
           <Sparkles size={14} /> {busy === 'caption' ? 'Writing…' : 'Write caption'}
         </button>
         {!textOnly(platform) && platform !== 'youtube' && (
+          <select
+            className="input"
+            style={{ width: 'auto' }}
+            aria-label="Image platform"
+            value={imageProvider}
+            disabled={!!busy}
+            onChange={e => setImageProvider(e.target.value)}
+          >
+            <option value="">Image: Auto</option>
+            {providers.map(p => (
+              <option key={p.name} value={p.name} disabled={!p.ready}>
+                {p.name}
+                {p.ready ? '' : ' (not set up)'}
+              </option>
+            ))}
+          </select>
+        )}
+        {!textOnly(platform) && platform !== 'youtube' && (
           <button
             type="button"
             className="btn btn-secondary"
@@ -134,7 +167,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
       </div>
       {note && (
         <span className="sa-help" role="status">
-          {note}
+          {busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} {note}
         </span>
       )}
       {error && (

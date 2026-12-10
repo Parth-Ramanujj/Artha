@@ -18,6 +18,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
+import { IMAGE_PROVIDER_CHOICES, type ImageProviderChoice } from '../social-ai-providers';
 import type { RuleMatchType, SocialMediaType, SocialPlatform } from '../entities/social-automation.entity';
 
 const PLATFORMS = ['instagram', 'facebook'] as const;
@@ -376,6 +377,11 @@ export class SocialAiImageDto {
   @IsOptional()
   @IsIn(['square', 'portrait', 'story'])
   shape?: 'square' | 'portrait' | 'story';
+
+  @ApiPropertyOptional({ enum: IMAGE_PROVIDER_CHOICES, description: 'Leave out for Auto (every provider in order)' })
+  @IsOptional()
+  @IsIn(IMAGE_PROVIDER_CHOICES)
+  provider?: ImageProviderChoice;
 }
 
 export class SocialAiVideoDto {

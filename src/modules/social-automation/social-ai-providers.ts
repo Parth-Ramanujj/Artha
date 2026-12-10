@@ -184,6 +184,15 @@ async function huggingFaceImage(prompt: string, width: number, height: number): 
   return { data: Buffer.from(await res.arrayBuffer()), mimetype: type };
 }
 
+/** Image providers a person can pick; 'Pollinations' also covers its retry after the wait. */
+export const IMAGE_PROVIDER_CHOICES = [
+  'Cloudflare FLUX.2 klein',
+  'Cloudflare FLUX.1 schnell',
+  'Pollinations',
+  'Hugging Face',
+] as const;
+export type ImageProviderChoice = (typeof IMAGE_PROVIDER_CHOICES)[number];
+
 export function imageProviders(prompt: string, width: number, height: number): Provider<GeneratedImage>[] {
   let limitedFor = 0; // set when keyless Pollinations says "wait N seconds"
   const cloudflareReady = () => !!(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN'));

@@ -1145,10 +1145,13 @@ export const apiKeyApi = {
   revoke: (id: string) => request<ApiKey>(`/auth/api-keys/${id}/revoke`, { method: 'POST' }),
   exportAll: () => request<AllCredentialsExport>('/auth/api-keys/export-all'),
   importAll: (file: AllCredentialsExport) =>
-    request<{ socialAccounts: number; integrations: number; aiSecrets: string[]; envOnly: string[]; skipped: string[] }>(
-      '/auth/api-keys/import-all',
-      { method: 'POST', body: JSON.stringify(file) },
-    ),
+    request<{
+      socialAccounts: number;
+      integrations: number;
+      aiSecrets: string[];
+      envOnly: string[];
+      skipped: string[];
+    }>('/auth/api-keys/import-all', { method: 'POST', body: JSON.stringify(file) }),
 };
 
 /** AI Workforce price list: public read (for the brochure), super-admin save. */
@@ -1275,12 +1278,13 @@ const toQuery = (q: object) => {
 
 export const workforceApi = {
   getCatalog: () => request<{ catalog: WorkforceCatalog | null }>('/ai-workforce/public/catalog'),
-  saveCatalog: (catalog: WorkforceCatalog) => request<WorkforceCatalog>('/ai-workforce/catalog', jsonBody('PUT', catalog)),
+  saveCatalog: (catalog: WorkforceCatalog) =>
+    request<WorkforceCatalog>('/ai-workforce/catalog', jsonBody('PUT', catalog)),
 
   getBilling: () => request<{ enabled: boolean }>('/ai-workforce/billing'),
-  setBilling: (enabled: boolean) => request<{ enabled: boolean }>('/ai-workforce/billing', jsonBody('PUT', { enabled })),
-  hires: (q: WorkforceHireQuery = {}) =>
-    request<Paged<WorkforceHireRow>>(`/ai-workforce/hires${toQuery(q)}`),
+  setBilling: (enabled: boolean) =>
+    request<{ enabled: boolean }>('/ai-workforce/billing', jsonBody('PUT', { enabled })),
+  hires: (q: WorkforceHireQuery = {}) => request<Paged<WorkforceHireRow>>(`/ai-workforce/hires${toQuery(q)}`),
   hireUsage: (id: string) => request<WorkforceUsage>(`/ai-workforce/hires/${id}/usage`),
   hire: (data: { customerId: string; agentId: string; days: number; price: number; setupFee: number }) =>
     request<{ hire: WorkforceHireRow; apiKey: string }>('/ai-workforce/hires', jsonBody('POST', data)),
@@ -3995,8 +3999,9 @@ export const socialAutomationApi = {
     ),
   aiCaption: (input: { platform: SocialPostInput['platform']; topic: string; language: string }) =>
     request<{ text: string; provider: string }>(social('/ai/caption'), { method: 'POST', body: JSON.stringify(input) }),
-  aiImage: (input: { prompt: string; shape: 'square' | 'portrait' | 'story' }) =>
+  aiImage: (input: { prompt: string; shape: 'square' | 'portrait' | 'story'; provider?: string }) =>
     request<{ url: string; provider: string }>(social('/ai/image'), { method: 'POST', body: JSON.stringify(input) }),
+  aiImageProviders: () => request<Array<{ name: string; ready: boolean }>>(social('/ai/image/providers')),
   aiVideo: (input: { prompt: string; aspectRatio: '16:9' | '9:16' | '1:1' }) =>
     request<{ requestId: string }>(social('/ai/video'), { method: 'POST', body: JSON.stringify(input) }),
   aiVideoStatus: (requestId: string) =>

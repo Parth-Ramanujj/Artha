@@ -159,7 +159,14 @@ export class SocialAutomationController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI image from a prompt; returns a public HTTPS URL usable as the post media' })
   aiImage(@Body() dto: SocialAiImageDto, @Req() req: Request) {
-    return this.aiMedia.image(dto.prompt, dto.shape, serverOriginFor(req));
+    return this.aiMedia.image(dto.prompt, dto.shape, serverOriginFor(req), dto.provider);
+  }
+
+  @Get('ai/image/providers')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Image providers and whether each one has its key on this server' })
+  aiImageProviders() {
+    return this.aiMedia.imageProviderStatus();
   }
 
   @Post('ai/video')

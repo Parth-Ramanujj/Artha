@@ -7,7 +7,15 @@ import { AiService } from '../ai/ai.service';
 import { fence, UNTRUSTED_RULE } from '../sales-agent/sales-rules';
 import type { SocialPlatform } from './entities/social-automation.entity';
 import { run } from './services/video-splitter';
-import { ChatMessage, firstWorking, GeneratedImage, imageProviders, textProviders } from './social-ai-providers';
+import {
+  ChatMessage,
+  firstWorking,
+  GeneratedImage,
+  IMAGE_PROVIDER_CHOICES,
+  ImageProviderChoice,
+  imageProviders,
+  textProviders,
+} from './social-ai-providers';
 
 /** Free AI videos and images from key-only providers live here and are served by SocialWebhookController (GET ai-media/:file). */
 export const AI_MEDIA_DIR = path.resolve(DEFAULT_DATA_DIR, 'media', 'social-ai');
@@ -76,9 +84,14 @@ export class SocialAiMediaService {
   }
 
   /** AI image as a public URL: the provider's own (Pollinations) or ours for providers that return bytes. */
-  async image(prompt: string, shape: ImageShape = 'square', origin = ''): Promise<{ url: string; provider: string }> {
+  async image(
+    prompt: string,
+    shape: ImageShape = 'square',
+    origin = '',
+    only?: ImageProviderChoice,
+  ): Promise<{ url: string; provider: string }> {
     const [width, height] = IMAGE_SIZE[shape];
-    const { value, provider } = await this.renderImage(prompt, width, height);
+    const { value, provider } = await this.renderImage(prompt, width, height, only);
     if (value.url) return { url: value.url, provider };
     const ext = value.mimetype === 'image/png' ? 'png' : value.mimetype === 'image/webp' ? 'webp' : 'jpg';
     const file = `${randomUUID()}.${ext}`;
@@ -86,8 +99,21 @@ export class SocialAiMediaService {
     return { url: this.mediaUrl(file, origin), provider };
   }
 
-  private renderImage(prompt: string, width: number, height: number) {
-    return firstWorking<GeneratedImage>('image', imageProviders(prompt, width, height), m => this.logger.warn(m));
+  /** Which image providers have their keys on this server, in the order Auto tries them. */
+  imageProviderStatus(): Array<{ name: ImageProviderChoice; ready: boolean }> {
+    const all = imageProviders('', 16, 16);
+    return IMAGE_PROVIDER_CHOICES.map(name => ({ name, ready: all.some(p => p.name === name && p.ready()) }));
+  }
+
+  /** Auto tries every provider in order; a chosen one runs alone so the person sees its own result. */
+  private renderImage(prompt: string, width: number, height: number, only?: ImageProviderChoice) {
+    let providers = imageProviders(prompt, width, height);
+    if (only) {
+      providers = providers.filter(p => p.name.startsWith(only));
+      if (!providers.some(p => p.ready()))
+        throw new BadRequestException(`${only} is not set up on this server. Add its key to .env, or pick Auto.`);
+    }
+    return firstWorking<GeneratedImage>('image', providers, m => this.logger.warn(m));
   }
 
   private mediaUrl(file: string, origin: string): string {
