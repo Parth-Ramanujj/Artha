@@ -15,6 +15,12 @@ export interface SocialAccount {
   webhookVerifyToken: string | null;
   /** Absent on servers older than this field. */
   aiAutoReply?: boolean;
+  /** Test mode: automated replies, DMs and scheduled posts are logged, not sent. */
+  dryRun?: boolean;
+  /** Nothing is sent or published on this account. */
+  paused?: boolean;
+  dailyReplyCap?: number;
+  dailyDmCap?: number;
   status: 'connected' | 'disconnected';
   tokenExpiresAt: string | null;
   metadata: string;
@@ -133,6 +139,10 @@ export interface SocialAccountInput {
   pageId?: string;
   webhookVerifyToken?: string;
   aiAutoReply?: boolean;
+  dryRun?: boolean;
+  paused?: boolean;
+  dailyReplyCap?: number;
+  dailyDmCap?: number;
   /** X only: the other three keys of the app (the access token goes in accessToken). */
   apiKey?: string;
   apiSecret?: string;

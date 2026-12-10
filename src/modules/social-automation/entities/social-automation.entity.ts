@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { dateColumnType } from '../../../common/utils/column-types';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
+import { secretTransformer } from './secret.transformer';
 
 export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' | 'x' | 'linkedin';
 export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
@@ -31,7 +32,7 @@ export class SocialAccount {
   accountId: string;
 
   /** Long-lived Page Access Token. Never returned by the API (select: false). */
-  @Column({ type: 'text', select: false })
+  @Column({ type: 'text', select: false, transformer: secretTransformer })
   accessToken: string;
 
   /** Associated Facebook Page ID (required for Instagram Graph API) */
@@ -45,6 +46,22 @@ export class SocialAccount {
   /** The business's AI chatbot answers DMs on this account that no rule answered. */
   @Column({ type: 'boolean', default: false })
   aiAutoReply: boolean;
+
+  /** Test mode: automated replies, DMs and scheduled posts are logged, not sent. New Meta accounts start here. */
+  @Column({ type: 'boolean', default: false })
+  dryRun: boolean;
+
+  /** Kill switch for this account: nothing is sent or published, reads continue. */
+  @Column({ type: 'boolean', default: false })
+  paused: boolean;
+
+  /** Most automated comment replies (incl. private replies) per day. */
+  @Column({ type: 'integer', default: 200 })
+  dailyReplyCap: number;
+
+  /** Most automated DMs per day. */
+  @Column({ type: 'integer', default: 200 })
+  dailyDmCap: number;
 
   @Column({ type: 'varchar', length: 20, default: 'connected' })
   status: 'connected' | 'disconnected';

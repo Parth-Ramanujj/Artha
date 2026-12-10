@@ -24,6 +24,7 @@ import { MetaGraphService } from './services/meta-graph.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { SocialAutomationService } from './social-automation.service';
 import { SocialInboxService } from './social-inbox.service';
+import { SocialSafetyService } from './social-safety.service';
 import { SocialAiMediaService } from './social-ai-media.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { YoutubeStudioController } from './controllers/youtube-studio.controller';
@@ -51,6 +52,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
   providers: [
     SocialAutomationService,
     MetaGraphService,
+    SocialSafetyService,
     SocialInboxService,
     SocialYoutubeService,
     MetaAdsService,

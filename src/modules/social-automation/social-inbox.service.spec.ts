@@ -13,6 +13,11 @@ import {
 import { MetaGraphService } from './services/meta-graph.service';
 import { SocialAutomationService } from './social-automation.service';
 import { SocialInboxService } from './social-inbox.service';
+import { SocialSafetyService } from './social-safety.service';
+import { AddSocialAccountSafety1791200000000 } from '../../database/migrations/1791200000000-AddSocialAccountSafety';
+
+const safetyFor = (ds: DataSource) =>
+  new SocialSafetyService(ds.getRepository(SocialMessage), ds.getRepository(SocialCommentLog));
 
 describe('extractMessages', () => {
   it('reads Instagram DMs and echoes, skipping reads and reactions', () => {
@@ -64,6 +69,7 @@ describe('SocialInboxService', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr); // idempotent
     account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
@@ -84,6 +90,7 @@ describe('SocialInboxService', () => {
       ds.getRepository(SocialMessage),
       new MetaGraphService(),
       social as unknown as SocialAutomationService,
+      safetyFor(ds),
     );
   });
 
@@ -130,6 +137,22 @@ describe('SocialInboxService', () => {
     expect(await inbox.listMessages('b', account.id, 'cust')).toHaveLength(2);
     await expect(inbox.sendMessage('other-business', account.id, 'cust', 'x')).rejects.toThrow('Account not found');
   });
+
+  it('keeps the bot quiet when the customer asks for a refund or a person', async () => {
+    autoReply = { reply: 'Rs 499', delaySeconds: 0 };
+    await inbox.handleIncomingMessage(incoming('m1', 'I want a refund'));
+    expect(social.dmAutoReply).not.toHaveBeenCalled();
+    expect(await inbox.listMessages('b', account.id, 'cust')).toHaveLength(1);
+  });
+
+  it('in dry-run an automated DM is not sent or stored, a person in the dashboard still sends', async () => {
+    await ds.getRepository(SocialAccount).update(account.id, { dryRun: true });
+    await inbox.handleIncomingMessage(incoming('m1', 'price?'));
+    await inbox.sendMessage('b', account.id, 'cust', 'bot reply');
+    expect(await inbox.listMessages('b', account.id, 'cust')).toHaveLength(1);
+    await inbox.sendMessage('b', account.id, 'cust', 'typed reply', { automated: false });
+    expect(await inbox.listMessages('b', account.id, 'cust')).toHaveLength(2);
+  });
 });
 
 describe('SocialInboxService auto-reply', () => {
@@ -144,6 +167,7 @@ describe('SocialInboxService auto-reply', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'facebook',
@@ -159,6 +183,7 @@ describe('SocialInboxService auto-reply', () => {
       ds.getRepository(SocialMessage),
       new MetaGraphService(),
       { noteUnmatchedAccount: jest.fn(), dmAutoReply } as unknown as SocialAutomationService,
+      safetyFor(ds),
     );
     const dm = {
       platform: 'facebook' as const,
@@ -203,6 +228,7 @@ describe('SocialInboxService AI agent', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     const repo = ds.getRepository(SocialAccount);
     const base = {
       businessId: 'b',
@@ -214,11 +240,17 @@ describe('SocialInboxService AI agent', () => {
     const on = await repo.save({ ...base, accountName: 'On', accountId: 'ig-on', aiAutoReply: true });
     const off = await repo.save({ ...base, accountName: 'Off', accountId: 'ig-off' });
     const aiAgentReply = jest.fn().mockResolvedValue('Our shop opens at 10.');
-    const inbox = new SocialInboxService(repo, ds.getRepository(SocialMessage), new MetaGraphService(), {
-      noteUnmatchedAccount: jest.fn(),
-      dmAutoReply: jest.fn().mockResolvedValue(null),
-      aiAgentReply,
-    } as unknown as SocialAutomationService);
+    const inbox = new SocialInboxService(
+      repo,
+      ds.getRepository(SocialMessage),
+      new MetaGraphService(),
+      {
+        noteUnmatchedAccount: jest.fn(),
+        dmAutoReply: jest.fn().mockResolvedValue(null),
+        aiAgentReply,
+      } as unknown as SocialAutomationService,
+      safetyFor(ds),
+    );
     const dm = (accountId: string, mid: string) => ({
       platform: 'instagram' as const,
       targetAccountId: accountId,
@@ -253,6 +285,7 @@ describe('SocialInboxService contacts and leads', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     const repo = ds.getRepository(SocialAccount);
     const account = await repo.save({
       businessId: 'b',
@@ -277,6 +310,7 @@ describe('SocialInboxService contacts and leads', () => {
         noteUnmatchedAccount: jest.fn(),
         dmAutoReply: jest.fn().mockResolvedValue(null),
       } as unknown as SocialAutomationService,
+      safetyFor(ds),
       conversations as never,
       leads as never,
       classifier as never,
@@ -316,6 +350,7 @@ describe('SocialInboxService media', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'instagram',
@@ -325,10 +360,26 @@ describe('SocialInboxService media', () => {
       pageId: '99',
       metadata: '{}',
     });
+    // The customer wrote first, so the shop may answer within Meta's 24-hour window.
+    await ds.getRepository(SocialMessage).save({
+      businessId: 'b',
+      accountId: account.id,
+      platform: 'instagram',
+      threadId: 'cust',
+      direction: 'in',
+      text: 'hi',
+      createdAt: new Date(),
+    });
     const graph = new MetaGraphService();
-    const inbox = new SocialInboxService(ds.getRepository(SocialAccount), ds.getRepository(SocialMessage), graph, {
-      noteUnmatchedAccount: jest.fn(),
-    } as unknown as SocialAutomationService);
+    const inbox = new SocialInboxService(
+      ds.getRepository(SocialAccount),
+      ds.getRepository(SocialMessage),
+      graph,
+      {
+        noteUnmatchedAccount: jest.fn(),
+      } as unknown as SocialAutomationService,
+      safetyFor(ds),
+    );
     const png = Buffer.from('fake-png').toString('base64');
     const prev = process.env.BASE_URL;
 
@@ -367,6 +418,7 @@ describe('SocialInboxService workflows', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'facebook',
@@ -385,6 +437,7 @@ describe('SocialInboxService workflows', () => {
       ds.getRepository(SocialMessage),
       new MetaGraphService(),
       { noteUnmatchedAccount: jest.fn(), dmAutoReply, aiAgentReply: jest.fn() } as unknown as SocialAutomationService,
+      safetyFor(ds),
       undefined,
       undefined,
       undefined,
@@ -430,6 +483,7 @@ describe('SocialInboxService broadcast', () => {
     await new AddSocialAutomation1788600000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'instagram',
@@ -455,9 +509,15 @@ describe('SocialInboxService broadcast', () => {
     await row('fresh', 'in', 1);
     await row('stale', 'in', 30);
     await row('onlyOut', 'out', 1);
-    const inbox = new SocialInboxService(ds.getRepository(SocialAccount), messages, new MetaGraphService(), {
-      noteUnmatchedAccount: jest.fn(),
-    } as unknown as SocialAutomationService);
+    const inbox = new SocialInboxService(
+      ds.getRepository(SocialAccount),
+      messages,
+      new MetaGraphService(),
+      {
+        noteUnmatchedAccount: jest.fn(),
+      } as unknown as SocialAutomationService,
+      safetyFor(ds),
+    );
 
     expect(await inbox.broadcastAudience('b', 'instagram')).toEqual([{ accountId: account.id, threadId: 'fresh' }]);
     expect(await inbox.broadcastAudience('b', 'facebook')).toEqual([]);

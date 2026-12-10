@@ -75,3 +75,16 @@ export async function instagramExchangeCode(
   if (!userId) throw new Error('Instagram did not return the account id');
   return { accessToken, userId, expiresAt: new Date(Date.now() + Number(long.expires_in ?? 5_184_000) * 1000) };
 }
+
+/** Swaps a long-lived Instagram token (at least 24 hours old, not expired) for a fresh 60-day one. */
+export async function instagramRefreshToken(accessToken: string): Promise<{ accessToken: string; expiresAt: Date }> {
+  const qs = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: accessToken });
+  const res = await json(
+    await fetch(`https://graph.instagram.com/refresh_access_token?${qs.toString()}`, {
+      signal: AbortSignal.timeout(20_000),
+    }),
+  );
+  const fresh = str(res.access_token);
+  if (!fresh) throw new Error('Instagram did not return a refreshed token');
+  return { accessToken: fresh, expiresAt: new Date(Date.now() + Number(res.expires_in ?? 5_184_000) * 1000) };
+}

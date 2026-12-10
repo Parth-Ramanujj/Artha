@@ -3990,6 +3990,12 @@ export const socialAutomationApi = {
   updateAccount: (id: string, input: Partial<SocialAccountInput> & { status?: 'connected' | 'disconnected' }) =>
     request<SocialAccount>(socialId('accounts', id), { method: 'PUT', body: JSON.stringify(input) }),
   deleteAccount: (id: string) => request<{ success: boolean }>(socialId('accounts', id), { method: 'DELETE' }),
+  /** Kill switch for the whole business: pauses or resumes every account. */
+  setPaused: (paused: boolean) =>
+    request<{ paused: boolean; accounts: number }>(social('/safety/pause'), {
+      method: 'POST',
+      body: JSON.stringify({ paused }),
+    }),
   testAccount: (id: string) =>
     request<{ valid: boolean; name?: string; error?: string; webhookError?: string }>(
       socialId('accounts', id, '/test'),

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { loadRemoteMediaBuffer } from '../../../common/media/load-remote-media';
 import type { SocialMediaType, SocialPlatform } from '../entities/social-automation.entity';
 import { fitForInstagram } from './instagram-image';
@@ -30,6 +30,45 @@ const VIDEO_POLL_ATTEMPTS = 36; // ~3 minutes
 // Meta fetches the photo while creating the container, within seconds; 15 minutes covers retries.
 const FITTED_IMAGE_TTL_MS = 15 * 60_000;
 
+// Error codes Meta uses for throttling: the call was refused, so it is safe to send again.
+const THROTTLE_CODES = new Set([4, 17, 32, 613, 80002]);
+const MAX_ATTEMPTS = 4;
+const BACKOFF_BASE_MS = 1_000;
+const BACKOFF_MAX_MS = 30_000;
+/** Above this share of Meta's quota we slow down before Meta starts refusing calls. */
+const USAGE_SLOWDOWN_PCT = 75;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** Exponential backoff with full jitter: random wait in [0, base * 2^attempt], capped. */
+export const backoffMs = (attempt: number, random = Math.random()): number =>
+  Math.round(random * Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** attempt));
+
+/**
+ * Highest usage % in Meta's X-App-Usage / X-Business-Use-Case-Usage headers, plus Meta's own "wait this long"
+ * (estimated_time_to_regain_access, minutes) when it gives one.
+ */
+export function readUsage(headers: { get(name: string): string | null }): { pct: number; regainMs: number } {
+  let pct = 0;
+  let regainMs = 0;
+  const take = (row: unknown) => {
+    if (!row || typeof row !== 'object') return;
+    const r = row as Record<string, unknown>;
+    for (const k of ['call_count', 'total_cputime', 'total_time']) pct = Math.max(pct, Number(r[k]) || 0);
+    regainMs = Math.max(regainMs, (Number(r.estimated_time_to_regain_access) || 0) * 60_000);
+  };
+  for (const name of ['x-app-usage', 'x-business-use-case-usage']) {
+    try {
+      const parsed: unknown = JSON.parse(headers.get(name) || 'null');
+      if (name === 'x-app-usage') take(parsed);
+      else if (parsed && typeof parsed === 'object')
+        for (const rows of Object.values(parsed)) [rows].flat().forEach(take);
+    } catch {
+      // A malformed header is not worth failing the call over.
+    }
+  }
+  return { pct, regainMs };
+}
+
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 
@@ -38,6 +77,8 @@ export class MetaGraphService {
   private readonly logger = new Logger(MetaGraphService.name);
   // shortcut: in-memory, so it assumes one API instance; use shared storage if the API is scaled out.
   private readonly hostedMedia = new Map<string, { data: Buffer; mimetype: string; expires: number }>();
+  /** Until when calls with a token wait, after Meta reported high usage. Keyed by a token hash, never the token. */
+  private readonly slowUntil = new Map<string, number>();
 
   /** Calls the Graph API and throws with Meta's own error message on failure. */
   private async graph(
@@ -47,14 +88,54 @@ export class MetaGraphService {
     params: Record<string, string> = {},
     jsonBody?: unknown,
   ): Promise<GraphResponse> {
+    const igHost = isInstagramLoginToken(accessToken);
     const qs = new URLSearchParams({ ...params, access_token: accessToken });
-    const res = await fetch(`${isInstagramLoginToken(accessToken) ? IG_GRAPH : GRAPH}/${path}?${qs.toString()}`, {
-      method,
-      headers: jsonBody ? { 'Content-Type': 'application/json' } : undefined,
-      body: jsonBody ? JSON.stringify(jsonBody) : undefined,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const data = (await res.json().catch(() => ({}))) as GraphResponse;
+    // appsecret_proof is documented for graph.facebook.com only; Instagram Login tokens go without it.
+    const secret = process.env.META_APP_SECRET?.trim();
+    if (secret && !igHost) qs.set('appsecret_proof', createHmac('sha256', secret).update(accessToken).digest('hex'));
+    const tokenKey = createHmac('sha256', 'usage').update(accessToken).digest('hex').slice(0, 16);
+
+    let res: Response;
+    let data: GraphResponse;
+    for (let attempt = 0; ; attempt++) {
+      const wait = (this.slowUntil.get(tokenKey) ?? 0) - Date.now();
+      if (wait > BACKOFF_MAX_MS) {
+        throw new Error(`Meta rate limit: paused for ${Math.ceil(wait / 60_000)} more minute(s), try again later`);
+      }
+      if (wait > 0) await sleep(wait);
+      res = await fetch(`${igHost ? IG_GRAPH : GRAPH}/${path}?${qs.toString()}`, {
+        method,
+        headers: jsonBody ? { 'Content-Type': 'application/json' } : undefined,
+        body: jsonBody ? JSON.stringify(jsonBody) : undefined,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      data = (await res.json().catch(() => ({}))) as GraphResponse;
+
+      // A token from another Meta app fails the proof; it is still valid without one, so send it plain.
+      if (qs.has('appsecret_proof') && /appsecret_proof/i.test(data.error?.message ?? '')) {
+        this.logger.warn(
+          'This token belongs to a different Meta app than META_APP_SECRET; calling without appsecret_proof',
+        );
+        qs.delete('appsecret_proof');
+        continue;
+      }
+
+      const usage = readUsage(res.headers ?? { get: () => null });
+      if (usage.pct > USAGE_SLOWDOWN_PCT) {
+        // The nearer to 100%, the longer the pause; Meta's own estimate wins when it gives one.
+        const pause = usage.regainMs || Math.round(((usage.pct - USAGE_SLOWDOWN_PCT) / 25) * 60_000);
+        this.slowUntil.set(tokenKey, Date.now() + pause);
+        this.logger.warn(`Meta usage at ${usage.pct}%: slowing calls for ${Math.round(pause / 1000)}s`);
+      }
+
+      const throttled = res.status === 429 || THROTTLE_CODES.has(data.error?.code ?? -1);
+      // A 5xx POST may have gone through (a DM sent, a post published): only reads are retried on 5xx.
+      const retry = throttled || (res.status >= 500 && method === 'GET');
+      if (!retry || attempt + 1 >= MAX_ATTEMPTS) break;
+      const delay = backoffMs(attempt + 1);
+      this.logger.warn(`Meta ${res.status} (code ${data.error?.code ?? '-'}) on ${method}; retrying in ${delay}ms`);
+      await sleep(delay);
+    }
     if (!res.ok || data.error) {
       const code = data.error?.code;
       let message = data.error?.message || `HTTP ${res.status}`;

@@ -25,7 +25,7 @@ function setup(account: Record<string, unknown>) {
     update: jest.fn(),
   };
   const none = {} as never;
-  const service = new SocialAutomationService(accountRepo as never, none, none, none, none, none);
+  const service = new SocialAutomationService(accountRepo as never, none, none, none, none, none, none);
   return { service, accountRepo };
 }
 
@@ -94,7 +94,7 @@ describe('connecting a YouTube channel', () => {
       }),
     };
     const none = {} as never;
-    const service = new SocialAutomationService(accountRepo as never, none, none, none, none, none, undefined, {
+    const service = new SocialAutomationService(accountRepo as never, none, none, none, none, none, none, undefined, {
       channel,
     } as never);
     return { service, accountRepo };

@@ -11,6 +11,7 @@ import {
 } from './entities/social-automation.entity';
 import { MetaGraphService } from './services/meta-graph.service';
 import { findMatchingRule, SocialAutomationService } from './social-automation.service';
+import { SocialSafetyService } from './social-safety.service';
 
 const rule = (over: Partial<SocialCommentRule> = {}): SocialCommentRule =>
   ({
@@ -139,6 +140,7 @@ describe('SocialAutomationService', () => {
     create: jest.fn((x: object) => ({ ...x })),
     save: jest.fn((x: object) => Promise.resolve(x)),
   };
+  const safety = { check: jest.fn(() => Promise.resolve({ mode: 'live' })), record: jest.fn() };
   const meta = {
     verifyAccountToken: jest.fn(),
     connectAccount: jest.fn(),
@@ -182,6 +184,7 @@ describe('SocialAutomationService', () => {
         { provide: getRepositoryToken(SocialCommentLog, 'data'), useValue: logRepo },
         { provide: getRepositoryToken(SocialMessage, 'data'), useValue: {} },
         { provide: MetaGraphService, useValue: meta },
+        { provide: SocialSafetyService, useValue: safety },
       ],
     }).compile();
     service = moduleRef.get(SocialAutomationService);
@@ -193,6 +196,46 @@ describe('SocialAutomationService', () => {
     expect(meta.likeComment).not.toHaveBeenCalled();
     expect(log).toMatchObject({ businessId: 'biz-1', replied: true, status: 'success' });
     expect(ruleRepo.increment).toHaveBeenCalledWith({ id: 'r1' }, 'triggerCount', 1);
+  });
+
+  it('holds a complaint for a person instead of auto-replying', async () => {
+    const log = await service.handleIncomingComment({ ...comment, commentText: 'I want a refund now' });
+    expect(meta.replyToComment).not.toHaveBeenCalled();
+    expect(meta.sendPrivateReply).not.toHaveBeenCalled();
+    expect(log).toMatchObject({ status: 'ignored', error: 'Held for a person: sensitive' });
+    expect(safety.record).toHaveBeenCalledWith(
+      expect.anything(),
+      'escalated',
+      expect.objectContaining({ mode: 'held' }),
+    );
+  });
+
+  it('in dry-run keeps the drafted reply but sends nothing', async () => {
+    safety.check.mockResolvedValueOnce({ mode: 'dry_run' });
+    const log = await service.handleIncomingComment(comment);
+    expect(meta.replyToComment).not.toHaveBeenCalled();
+    expect(meta.sendPrivateReply).not.toHaveBeenCalled();
+    expect(log).toMatchObject({ replied: false, replyText: 'Hi pooja, check your DM!', status: 'ignored' });
+  });
+
+  it('a scheduled post on a dry-run account goes back to draft unpublished', async () => {
+    const due = {
+      id: 'p1',
+      businessId: 'biz-1',
+      platform: 'instagram',
+      status: 'scheduled',
+      caption: 'c',
+      mediaUrl: 'https://x/y.jpg',
+      mediaType: 'IMAGE',
+      accountId: null,
+    };
+    postRepo.find.mockResolvedValue([due]);
+    postRepo.update.mockResolvedValue({ affected: 1 });
+    safety.check.mockResolvedValueOnce({ mode: 'dry_run' });
+    await service.tick();
+    expect(safety.check).toHaveBeenCalledWith(expect.anything(), 'publish', { automated: true });
+    expect(meta.publishToInstagram).not.toHaveBeenCalled();
+    expect(postRepo.update).toHaveBeenCalledWith('p1', expect.objectContaining({ status: 'draft' }));
   });
 
   it('ignores comments for unknown accounts, our own comments and repeat deliveries', async () => {

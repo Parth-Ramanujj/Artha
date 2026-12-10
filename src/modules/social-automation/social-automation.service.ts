@@ -29,7 +29,8 @@ import {
   SocialPlatform,
   SocialPost,
 } from './entities/social-automation.entity';
-import { MetaGraphService } from './services/meta-graph.service';
+import { isInstagramLoginToken, MetaGraphService } from './services/meta-graph.service';
+import { needsHuman, SocialSafetyService, type SafetyVerdict } from './social-safety.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { readYoutubeSettings, whatsappLink } from './youtube-studio.helpers';
@@ -43,7 +44,14 @@ import {
   linkedinPost,
   type LinkedinApp,
 } from './services/linkedin.api';
-import { instagramAuthorizeUrl, instagramExchangeCode, type InstagramApp } from './services/instagram-login.api';
+import {
+  instagramAuthorizeUrl,
+  instagramExchangeCode,
+  instagramRefreshToken,
+  type InstagramApp,
+} from './services/instagram-login.api';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction, AuditSeverity } from '../audit/entities/audit-log.entity';
 import { Session } from '../session/entities/session.entity';
 import { WebhookService } from '../webhook/webhook.service';
 
@@ -53,6 +61,11 @@ const DUE_BATCH = 10;
 // A post left in 'publishing' this long (process crashed mid-publish) is failed so it never sticks.
 const STUCK_PUBLISHING_MS = 15 * 60_000;
 const MAX_REPLY_DELAY_S = 10;
+const DAY_MS = 24 * 60 * 60_000;
+const TOKEN_CHECK_MS = 12 * 60 * 60_000;
+// Instagram tokens live 60 days; refresh once fewer than 30 are left, warn when 7 are left.
+const TOKEN_REFRESH_BEFORE_MS = 30 * DAY_MS;
+const TOKEN_WARN_BEFORE_MS = 7 * DAY_MS;
 const MAX_COMMENT_CHARS = 2200; // Instagram's own comment limit
 const MAX_REGEX_CHARS = 200;
 const DEFAULT_AI_PROMPT = 'You are a friendly brand social media assistant. Write a short, polite, engaging reply.';
@@ -150,6 +163,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   private ticking = false;
   private polling = false;
   private lastYoutubePoll = 0;
+  private lastTokenCheck = 0;
 
   constructor(
     @InjectRepository(SocialAccount, 'data')
@@ -163,11 +177,13 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(SocialMessage, 'data')
     private readonly messageRepo: Repository<SocialMessage>,
     private readonly metaGraph: MetaGraphService,
+    private readonly safety: SocialSafetyService,
     @Optional() private readonly aiService?: AiService,
     @Optional() private readonly youtube?: SocialYoutubeService,
     @Optional() private readonly youtubeStudio?: YoutubeStudioService,
     @Optional() @InjectRepository(Session, 'data') private readonly sessionRepo?: Repository<Session>,
     @Optional() private readonly webhooks?: WebhookService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   onModuleInit(): void {
@@ -317,6 +333,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         pageId,
         webhookVerifyToken: dto.webhookVerifyToken?.trim() || randomBytes(18).toString('hex'),
         aiAutoReply: dto.aiAutoReply ?? false,
+        dryRun: true, // new Meta accounts start in test mode until someone switches them to Live
         status: check.valid ? 'connected' : 'disconnected',
         metadata: connectionMetadata(check),
       }),
@@ -340,6 +357,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (account.platform === 'facebook') account.pageId = account.accountId;
     if (dto.webhookVerifyToken) account.webhookVerifyToken = dto.webhookVerifyToken.trim();
     if (dto.aiAutoReply !== undefined) account.aiAutoReply = dto.aiAutoReply;
+    if (dto.dryRun !== undefined) account.dryRun = dto.dryRun;
+    if (dto.paused !== undefined) account.paused = dto.paused;
+    if (dto.dailyReplyCap !== undefined) account.dailyReplyCap = dto.dailyReplyCap;
+    if (dto.dailyDmCap !== undefined) account.dailyDmCap = dto.dailyDmCap;
     if (account.platform === 'instagram' && !account.pageId) {
       throw new BadRequestException('Instagram accounts need the linked Facebook Page ID');
     }
@@ -537,12 +558,19 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         pageId: userId,
         webhookVerifyToken: existing?.webhookVerifyToken ?? null,
         aiAutoReply: existing?.aiAutoReply ?? false,
+        dryRun: existing ? existing.dryRun : true,
         status: 'connected',
         tokenExpiresAt: expiresAt,
         metadata: JSON.stringify({ name: check.name, profilePictureUrl: check.profilePictureUrl }),
       }),
     );
     return { returnTo: pending.returnTo };
+  }
+
+  /** Business-wide kill switch: pauses (or resumes) every connected account at once. */
+  async setPaused(businessId: string, paused: boolean): Promise<{ paused: boolean; accounts: number }> {
+    const res = await this.accountRepo.update({ businessId }, { paused });
+    return { paused, accounts: res.affected ?? 0 };
   }
 
   async deleteAccount(businessId: string, id: string): Promise<void> {
@@ -709,10 +737,11 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       { status: 'publishing', error: null },
     );
     if (!claim.affected) throw new ConflictException('This post is already being published');
-    return this.publishClaimed(post);
+    return this.publishClaimed(post, false);
   }
 
-  private async publishClaimed(post: SocialPost): Promise<SocialPost> {
+  /** `automated`: the scheduler published it (dry-run applies), not a person pressing "publish now". */
+  private async publishClaimed(post: SocialPost, automated: boolean): Promise<SocialPost> {
     const finish = async (patch: Partial<SocialPost>): Promise<SocialPost> => {
       await this.postRepo.update(post.id, patch);
       return { ...post, ...patch };
@@ -728,6 +757,15 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       if (!account) return await finish({ status: 'failed', error: `No connected ${post.platform} account` });
       if (account.status !== 'connected') {
         return await finish({ status: 'failed', error: `${account.accountName} is disconnected; reconnect it first` });
+      }
+      const verdict = await this.safety.check(account, 'publish', { automated });
+      if (verdict.mode === 'blocked')
+        return await finish({ status: 'failed', error: `Not published: ${verdict.reason}` });
+      if (verdict.mode === 'dry_run') {
+        return await finish({
+          status: 'draft',
+          error: 'Dry run: not published. Switch the account to Live to publish.',
+        });
       }
 
       if (post.platform === 'linkedin') {
@@ -809,6 +847,41 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
    * Comments on YouTube arrive by polling (no webhook): every 5 minutes, 1 quota unit per connected channel.
    * Each reply costs 50 units of the project's default 10,000/day, so about 190 replies/day fit (see the docs).
    */
+  /**
+   * Keeps "Business Login for Instagram" tokens alive: refreshed once fewer than 30 of their 60 days are
+   * left. If refreshing fails with a week or less to go, it is logged and audited so someone reconnects.
+   */
+  async refreshInstagramTokens(now = new Date()): Promise<void> {
+    try {
+      const accounts = await this.withToken().where('a.platform = :p', { p: 'instagram' }).getMany();
+      for (const account of accounts) {
+        const expires = account.tokenExpiresAt?.getTime();
+        if (!expires || !isInstagramLoginToken(account.accessToken)) continue;
+        if (expires - now.getTime() > TOKEN_REFRESH_BEFORE_MS) continue;
+        try {
+          const fresh = await instagramRefreshToken(account.accessToken);
+          await this.accountRepo.update(account.id, {
+            accessToken: fresh.accessToken,
+            tokenExpiresAt: fresh.expiresAt,
+          });
+          this.logger.log(`Refreshed the Instagram token of ${account.accountName}`);
+        } catch (err) {
+          if (expires - now.getTime() > TOKEN_WARN_BEFORE_MS) continue;
+          const days = Math.max(0, Math.ceil((expires - now.getTime()) / DAY_MS));
+          const message = `Instagram token of ${account.accountName} expires in ${days} day(s) and could not be refreshed: ${errMsg(err)}. Reconnect the account.`;
+          this.logger.warn(message);
+          void this.audit?.log(
+            AuditAction.SOCIAL_TOKEN_REFRESH_FAILED,
+            { businessId: account.businessId, metadata: { accountId: account.id }, errorMessage: message },
+            AuditSeverity.WARN,
+          );
+        }
+      }
+    } catch (err) {
+      this.logger.error(`Instagram token refresh check failed: ${errMsg(err)}`);
+    }
+  }
+
   private async pollYoutube(now: number): Promise<void> {
     if (!this.youtube || this.polling || now - this.lastYoutubePoll < YOUTUBE_POLL_MS) return;
     this.polling = true;
@@ -829,6 +902,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
   async tick(now = new Date()): Promise<void> {
     void this.pollYoutube(now.getTime());
+    if (now.getTime() - this.lastTokenCheck >= TOKEN_CHECK_MS) {
+      this.lastTokenCheck = now.getTime();
+      void this.refreshInstagramTokens(now);
+    }
     if (this.ticking) return;
     this.ticking = true;
     try {
@@ -843,7 +920,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       });
       for (const post of due) {
         const claim = await this.postRepo.update({ id: post.id, status: 'scheduled' }, { status: 'publishing' });
-        if (claim.affected) await this.publishClaimed(post);
+        if (claim.affected) await this.publishClaimed(post, true);
       }
     } catch (err) {
       this.logger.error(`Social post scheduler tick failed: ${errMsg(err)}`);
@@ -1072,6 +1149,21 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // Complaints and stop/human requests go to a person whether or not a rule matches.
+    const flagged = needsHuman(commentText);
+    if (flagged) {
+      this.safety.record(account, 'escalated', { mode: 'held', reason: `Comment needs a person (${flagged})` });
+      return this.logRepo.save(
+        this.logRepo.create({
+          ...base,
+          liked: false,
+          replied: false,
+          status: 'ignored',
+          error: `Held for a person: ${flagged}`,
+        }),
+      );
+    }
+
     const rules = (
       await this.ruleRepo.find({ where: { businessId, enabled: true }, order: { createdAt: 'ASC' } })
     ).filter(r => r.appliesTo !== 'dms');
@@ -1091,8 +1183,11 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
     const errors: string[] = [];
     const username = event.fromUserName || 'friend';
+    const verdict: SafetyVerdict = await this.safety.check(account, 'comment_reply', { automated: true });
+    if (verdict.mode === 'blocked') errors.push(`Not sent: ${verdict.reason}`);
+    const live = verdict.mode === 'live';
 
-    if (rule.autoLike && event.platform === 'facebook') {
+    if (live && rule.autoLike && event.platform === 'facebook') {
       const res = await this.metaGraph.likeComment(event.platform, event.commentId, account.accessToken);
       log.liked = res.success;
       if (!res.success) errors.push(`Like failed: ${res.error}`);
@@ -1101,7 +1196,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const templates = parseList(rule.replyTemplates).filter(t => t.trim());
     let reply = await this.aiReply(rule, username, commentText);
     if (!reply && templates.length) reply = templates[Math.floor(Math.random() * templates.length)];
-    if (reply) {
+    if (reply && !live) {
+      log.replyText = fill(reply, username, commentText);
+      if (verdict.mode === 'dry_run') errors.push('Dry run: reply not sent');
+    } else if (reply) {
       const vars: Record<string, string> =
         event.platform === 'youtube'
           ? {
@@ -1123,7 +1221,13 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       if (!res.success) errors.push(`Reply failed: ${res.error}`);
     }
 
-    if (rule.autoDm && rule.autoDmTemplate && account.pageId && event.platform !== 'youtube') {
+    const dm =
+      live && rule.autoDm && rule.autoDmTemplate && account.pageId && event.platform !== 'youtube'
+        ? await this.safety.check(account, 'private_reply', { automated: true })
+        : null;
+    if (dm && dm.mode !== 'live')
+      errors.push(dm.mode === 'blocked' ? `DM not sent: ${dm.reason}` : 'Dry run: DM not sent');
+    if (dm?.mode === 'live' && rule.autoDmTemplate && account.pageId) {
       const res = await this.metaGraph.sendPrivateReply(
         event.commentId,
         fill(rule.autoDmTemplate, username, commentText),
@@ -1135,7 +1239,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
     await this.ruleRepo.increment({ id: rule.id }, 'triggerCount', 1);
     log.error = errors.length ? errors.join('; ').slice(0, 2000) : null;
-    log.status = errors.length && !log.liked && !log.replied ? 'failed' : 'success';
+    log.status =
+      verdict.mode === 'dry_run' ? 'ignored' : errors.length && !log.liked && !log.replied ? 'failed' : 'success';
     const saved = await this.logRepo.save(log);
     void this.notifyCommentWebhooks(account, saved);
     return saved;

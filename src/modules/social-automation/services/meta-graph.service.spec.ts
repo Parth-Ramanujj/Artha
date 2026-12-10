@@ -1,4 +1,5 @@
-import { MetaGraphService } from './meta-graph.service';
+import { createHmac } from 'node:crypto';
+import { backoffMs, MetaGraphService, readUsage } from './meta-graph.service';
 
 type Call = { url: string; method: string };
 
@@ -51,5 +52,95 @@ describe('MetaGraphService.connectAccount', () => {
     const res = await new MetaGraphService().connectAccount('instagram', '178', 'BAD', '99');
     expect(res).toMatchObject({ valid: false, error: 'Invalid OAuth access token' });
     expect(calls.some(c => c.url.includes('subscribed_apps'))).toBe(false);
+  });
+});
+
+describe('MetaGraphService rate limits and appsecret_proof', () => {
+  const realFetch = global.fetch;
+  const prevSecret = process.env.META_APP_SECRET;
+  let calls: string[];
+
+  /** Answers each call with the next queued response. */
+  const queue = (...responses: { status: number; body: object; headers?: Record<string, string> }[]) => {
+    calls = [];
+    global.fetch = jest.fn((url: string) => {
+      calls.push(url);
+      const r = responses.shift() ?? { status: 500, body: { error: { message: 'no more responses' } } };
+      return Promise.resolve(new Response(JSON.stringify(r.body), { status: r.status, headers: r.headers }));
+    }) as typeof fetch;
+  };
+
+  beforeEach(() => jest.spyOn(Math, 'random').mockReturnValue(0)); // zero backoff in tests
+  afterEach(() => {
+    global.fetch = realFetch;
+    jest.restoreAllMocks();
+    if (prevSecret === undefined) delete process.env.META_APP_SECRET;
+    else process.env.META_APP_SECRET = prevSecret;
+  });
+
+  it('backoffMs grows exponentially, is capped, and is jittered', () => {
+    expect(backoffMs(1, 1)).toBe(2_000);
+    expect(backoffMs(3, 1)).toBe(8_000);
+    expect(backoffMs(10, 1)).toBe(30_000);
+    expect(backoffMs(3, 0.5)).toBe(4_000);
+  });
+
+  it('readUsage takes the highest share from both headers', () => {
+    const headers = new Headers({
+      'x-app-usage': JSON.stringify({ call_count: 10, total_time: 20, total_cputime: 5 }),
+      'x-business-use-case-usage': JSON.stringify({
+        '178': [{ type: 'instagram', call_count: 80, total_time: 3, estimated_time_to_regain_access: 2 }],
+      }),
+    });
+    expect(readUsage(headers)).toEqual({ pct: 80, regainMs: 120_000 });
+    expect(readUsage(new Headers({ 'x-app-usage': 'not json' }))).toEqual({ pct: 0, regainMs: 0 });
+  });
+
+  it('retries a throttled call (code 4) and then succeeds', async () => {
+    queue(
+      { status: 400, body: { error: { message: 'Application request limit reached', code: 4 } } },
+      { status: 200, body: { id: 'r1' } },
+    );
+    const res = await new MetaGraphService().replyToComment('instagram', 'c1', 'thanks', 'EAAtoken');
+    expect(res).toEqual({ replyId: 'r1', success: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('never resends a POST after a 5xx, which may have gone through', async () => {
+    queue({ status: 500, body: { error: { message: 'Internal error', code: 2 } } });
+    const res = await new MetaGraphService().replyToComment('instagram', 'c1', 'thanks', 'EAAtoken');
+    expect(res.success).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('stops retrying after 4 throttled attempts', async () => {
+    const limited = { status: 429, body: { error: { message: 'Too many calls', code: 80002 } } };
+    queue(limited, limited, limited, limited, limited);
+    const res = await new MetaGraphService().replyToComment('instagram', 'c1', 'thanks', 'EAAtoken');
+    expect(res.success).toBe(false);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('signs graph.facebook.com calls with appsecret_proof, not graph.instagram.com ones', async () => {
+    process.env.META_APP_SECRET = 'app-secret';
+    queue({ status: 200, body: { id: 'r1' } }, { status: 200, body: { id: 'r2' } });
+    await new MetaGraphService().replyToComment('instagram', 'c1', 'hi', 'EAAtoken');
+    await new MetaGraphService().replyToComment('instagram', 'c1', 'hi', 'IGAAtoken');
+    const proof = createHmac('sha256', 'app-secret').update('EAAtoken').digest('hex');
+    expect(calls[0]).toContain('graph.facebook.com');
+    expect(calls[0]).toContain(`appsecret_proof=${proof}`);
+    expect(calls[1]).toContain('graph.instagram.com');
+    expect(calls[1]).not.toContain('appsecret_proof');
+  });
+
+  it('drops appsecret_proof once for a token from another Meta app', async () => {
+    process.env.META_APP_SECRET = 'app-secret';
+    queue(
+      { status: 400, body: { error: { message: 'Invalid appsecret_proof provided in the API argument', code: 100 } } },
+      { status: 200, body: { id: 'r1' } },
+    );
+    const res = await new MetaGraphService().replyToComment('instagram', 'c1', 'hi', 'EAAtoken');
+    expect(res.success).toBe(true);
+    expect(calls[1]).not.toContain('appsecret_proof');
   });
 });

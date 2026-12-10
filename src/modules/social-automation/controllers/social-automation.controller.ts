@@ -18,6 +18,7 @@ import {
   CreateSocialAccountDto,
   CreateSocialPostDto,
   SendSocialMediaDto,
+  SetSocialPausedDto,
   SocialBroadcastDto,
   SendSocialMessageDto,
   SocialAiCaptionDto,
@@ -31,6 +32,7 @@ import {
 } from '../dto/social-automation.dto';
 import { SocialAutomationService } from '../social-automation.service';
 import { SocialInboxService } from '../social-inbox.service';
+import { agentPaused } from '../social-safety.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -91,6 +93,32 @@ export class SocialAutomationController {
     @Body() dto: UpdateSocialAccountDto,
   ) {
     return this.socialService.updateAccount(await this.businessId(apiKey), id, dto);
+  }
+
+  @Get('safety')
+  @ApiOperation({ summary: 'Kill switch state: server-wide AGENT_PAUSED and per-account pause / dry-run / caps' })
+  async safetyStatus(@CurrentApiKey() apiKey: ApiKey) {
+    const accounts = await this.socialService.listAccounts(await this.businessId(apiKey));
+    return {
+      serverPaused: agentPaused(),
+      accounts: accounts.map(a => ({
+        id: a.id,
+        accountName: a.accountName,
+        platform: a.platform,
+        paused: a.paused,
+        dryRun: a.dryRun,
+        dailyReplyCap: a.dailyReplyCap,
+        dailyDmCap: a.dailyDmCap,
+      })),
+    };
+  }
+
+  @Post('safety/pause')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Pause or resume every account of the business (reads continue)' })
+  async setPaused(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SetSocialPausedDto) {
+    return this.socialService.setPaused(await this.businessId(apiKey), dto.paused);
   }
 
   @Delete('accounts/:id')
@@ -336,7 +364,7 @@ export class SocialAutomationController {
     @Param('threadId') threadId: string,
     @Body() dto: SendSocialMessageDto,
   ) {
-    return this.inbox.sendMessage(await this.businessId(apiKey), accountId, threadId, dto.text);
+    return this.inbox.sendMessage(await this.businessId(apiKey), accountId, threadId, dto.text, { automated: false });
   }
 
   @Post('inbox/:accountId/:threadId/media')

@@ -2,6 +2,8 @@ import { DataSource, In } from 'typeorm';
 import { AddSocialAutomation1788600000000 } from './migrations/1788600000000-AddSocialAutomation';
 import { AddRuleAppliesTo1789500000000 } from './migrations/1789500000000-AddRuleAppliesTo';
 import { AddSocialAccountAiAutoReply1789600000000 } from './migrations/1789600000000-AddSocialAccountAiAutoReply';
+import { AddSocialAccountSafety1791200000000 } from './migrations/1791200000000-AddSocialAccountSafety';
+import { AddSocialPostOptions1790300000000 } from './migrations/1790300000000-AddSocialPostOptions';
 import {
   SocialAccount,
   SocialCommentLog,
@@ -25,6 +27,9 @@ describe('AddSocialAutomation migration', () => {
     await new AddRuleAppliesTo1789500000000().up(qr); // idempotent
     await new AddSocialAccountAiAutoReply1789600000000().up(qr);
     await new AddSocialAccountAiAutoReply1789600000000().up(qr); // idempotent
+    await new AddSocialAccountSafety1791200000000().up(qr);
+    await new AddSocialAccountSafety1791200000000().up(qr); // idempotent
+    await new AddSocialPostOptions1790300000000().up(qr);
 
     const acc = await ds.getRepository(SocialAccount).save({
       businessId: 'b',

@@ -109,6 +109,41 @@ export class UpdateSocialAccountDto extends PartialType(CreateSocialAccountDto) 
   @IsIn(['connected', 'disconnected'])
   @IsOptional()
   status?: 'connected' | 'disconnected';
+
+  @ApiPropertyOptional({ description: 'Test mode: automated replies, DMs and scheduled posts are logged, not sent' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  dryRun?: boolean;
+
+  @ApiPropertyOptional({ description: 'Stop every send and publish on this account' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  paused?: boolean;
+
+  @ApiPropertyOptional({ description: 'Most automated comment replies per day', minimum: 0, maximum: 5000 })
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(5000)
+  @IsOptional()
+  dailyReplyCap?: number;
+
+  @ApiPropertyOptional({ description: 'Most automated DMs per day', minimum: 0, maximum: 5000 })
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(5000)
+  @IsOptional()
+  dailyDmCap?: number;
+}
+
+export class SetSocialPausedDto {
+  @ApiProperty({ description: 'true pauses every account of the business, false resumes them' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  paused: boolean;
 }
 
 export class CreateSocialPostDto {

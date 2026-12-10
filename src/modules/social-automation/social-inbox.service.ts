@@ -5,6 +5,7 @@ import { SocialAccount, SocialMessage, SocialPlatform } from './entities/social-
 import { MetaGraphService } from './services/meta-graph.service';
 import { telegramSendFile, telegramSendMessage } from './services/telegram.api';
 import { SocialAutomationService } from './social-automation.service';
+import { needsHuman, REPLY_WINDOW_MS, SocialSafetyService } from './social-safety.service';
 import { ConversationService } from '../conversation/conversation.service';
 import { LeadService } from '../workflow/lead.service';
 import { LeadClassifierService } from '../workflow/lead-classifier.service';
@@ -43,8 +44,6 @@ export interface InboxThread {
 const THREAD_SCAN = 1000;
 // Under the 25 MB request cap once base64-encoded; also within Meta's attachment limits.
 const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
-// Meta allows messages within 24 hours of the customer's last message; a little margin for the send itself.
-const REPLY_WINDOW_MS = 23.5 * 60 * 60 * 1000;
 const BROADCAST_GAP_MS = 400;
 const CHAT_PREFIX: Record<SocialPlatform, string> = {
   instagram: 'ig',
@@ -66,6 +65,7 @@ export class SocialInboxService implements OnModuleInit {
     private readonly messageRepo: Repository<SocialMessage>,
     private readonly metaGraph: MetaGraphService,
     private readonly social: SocialAutomationService,
+    private readonly safety: SocialSafetyService,
     @Optional() private readonly conversations?: ConversationService,
     @Optional() private readonly leads?: LeadService,
     @Optional() private readonly classifier?: LeadClassifierService,
@@ -231,6 +231,23 @@ export class SocialInboxService implements OnModuleInit {
       .reverse()
       .filter(m => m.text)
       .map(m => ({ from: m.direction === 'in' ? ('customer' as const) : ('business' as const), text: m.text ?? '' }));
+    // shortcut: a stop/human request turns the bot off only while it is among the last 10 messages.
+    const flagged = recent
+      .filter(m => m.direction === 'in')
+      .map(m => needsHuman(m.text))
+      .find(Boolean);
+    if (flagged) {
+      this.safety.record(
+        account,
+        'escalated',
+        { mode: 'held', reason: `Customer message needs a person (${flagged})` },
+        {
+          automated: true,
+          threadId: msg.threadId,
+        },
+      );
+      return;
+    }
     const name = msg.customerName?.replace(/^@/, '') || 'friend';
     let auto = await this.social.dmAutoReply(account.businessId, account.platform, name, chat);
     if (!auto && account.aiAutoReply) {
@@ -330,6 +347,8 @@ export class SocialInboxService implements OnModuleInit {
       .where('a.id = :accountId AND a.businessId = :businessId', { accountId, businessId })
       .getOne();
     if (!account) throw new NotFoundException('Account not found');
+    const verdict = await this.safety.check(account, 'dm', { automated: false, threadId });
+    if (verdict.mode === 'blocked') throw new BadRequestException(verdict.reason);
     if (account.platform === 'telegram') return this.sendTelegramFile(account, threadId, file);
     const pageId = account.platform === 'facebook' ? account.accountId : account.pageId;
     if (!pageId) throw new BadRequestException('This Instagram account has no linked Facebook Page');
@@ -413,11 +432,35 @@ export class SocialInboxService implements OnModuleInit {
     );
   }
 
-  async sendMessage(businessId: string, accountId: string, threadId: string, text: string): Promise<SocialMessage> {
+  /**
+   * Sends a text DM. `automated` (the default) holds the send to every safety rule (caps, dry-run);
+   * a person typing in the dashboard passes false and is stopped only by pause and the 24-hour window.
+   */
+  async sendMessage(
+    businessId: string,
+    accountId: string,
+    threadId: string,
+    text: string,
+    { automated = true }: { automated?: boolean } = {},
+  ): Promise<SocialMessage> {
     const account = await this.accountWithToken()
       .where('a.id = :accountId AND a.businessId = :businessId', { accountId, businessId })
       .getOne();
     if (!account) throw new NotFoundException('Account not found');
+    const verdict = await this.safety.check(account, 'dm', { automated, threadId });
+    if (verdict.mode === 'blocked') throw new BadRequestException(verdict.reason);
+    if (verdict.mode === 'dry_run') {
+      // Not stored: a dry-run reply must not count as sent or show in the customer's chat. The audit log has it.
+      this.logger.log(`Dry run, DM not sent to ${threadId} on ${account.accountName}: ${text.slice(0, 200)}`);
+      return this.messageRepo.create({
+        businessId,
+        accountId,
+        platform: account.platform,
+        threadId,
+        direction: 'out',
+        text,
+      });
+    }
     let res: { success: boolean; messageId?: string; error?: string };
     if (account.platform === 'telegram') {
       res = await telegramSendMessage(account.accessToken, threadId, text).then(

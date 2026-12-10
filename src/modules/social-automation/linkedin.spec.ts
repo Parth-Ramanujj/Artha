@@ -72,7 +72,10 @@ describe('LinkedIn sign-in', () => {
       save: jest.fn((v: unknown) => Promise.resolve(v)),
     };
     const none = {} as never;
-    return { service: new SocialAutomationService(accountRepo as never, none, none, none, none, none), accountRepo };
+    return {
+      service: new SocialAutomationService(accountRepo as never, none, none, none, none, none, none),
+      accountRepo,
+    };
   }
 
   it('connects the member once per sign-in link and refuses a reused or unknown state', async () => {

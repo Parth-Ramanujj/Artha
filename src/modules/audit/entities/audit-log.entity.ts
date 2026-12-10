@@ -63,6 +63,11 @@ export enum AuditAction {
   WORKFORCE_HIRE_STOPPED = 'workforce_hire_stopped',
   WORKFORCE_BILLING_CHANGED = 'workforce_billing_changed',
 
+  // Instagram/Facebook agent: every outbound action (live, dry-run, blocked, held for a person).
+  SOCIAL_OUTBOUND = 'social_outbound',
+  // A long-lived Instagram token could not be refreshed and expires soon.
+  SOCIAL_TOKEN_REFRESH_FAILED = 'social_token_refresh_failed',
+
   // Every API change (POST/PUT/PATCH/DELETE) and every failed API call, with its status.
   API_REQUEST = 'api_request',
   // Errors, warnings and info lines written by the server's own logger.

@@ -555,6 +555,32 @@ export function SocialAutomation() {
     }
   };
 
+  /** Test mode / pause switches; going live asks first because sends become real. */
+  const handleSafety = async (acc: SocialAccount, patch: { dryRun?: boolean; paused?: boolean }) => {
+    if (
+      patch.dryRun === false &&
+      !window.confirm(`Switch ${acc.accountName} to Live? Automated replies, DMs and scheduled posts will really be sent.`)
+    )
+      return;
+    try {
+      await socialAutomationApi.updateAccount(acc.id, patch);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the account');
+    }
+  };
+
+  const handlePauseAll = async (paused: boolean) => {
+    try {
+      const res = await socialAutomationApi.setPaused(paused);
+      setError(null);
+      setNotice(paused ? `Paused ${res.accounts} account(s): nothing will be sent.` : `Resumed ${res.accounts} account(s).`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the pause');
+    }
+  };
+
   const handleDeleteAccount = async (id: string) => {
     if (!window.confirm('Disconnect this account?')) return;
     try {
@@ -1002,6 +1028,15 @@ export function SocialAutomation() {
                 <button className="btn btn-secondary" onClick={() => setActiveTab('guide')}>
                   <BookOpen size={14} /> Setup Guide
                 </button>
+                {accounts.length > 0 && (
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => void handlePauseAll(!accounts.every(a => a.paused))}
+                    title="Kill switch: stop or restart every send, reply and publish"
+                  >
+                    {accounts.every(a => a.paused) ? '▶ Resume all' : '⏸ Pause all'}
+                  </button>
+                )}
                 <button className="btn btn-primary" onClick={() => handleOpenNewAccountModal()}>
                   <Plus size={14} /> Connect Account
                 </button>
@@ -1082,6 +1117,16 @@ export function SocialAutomation() {
                                   {acc.platform}
                                 </span>
                                 {acc.aiAutoReply && <span className="sa-help" style={{ fontSize: '0.7rem' }}>🤖 AI DMs</span>}
+                                {acc.dryRun && (
+                                  <span className="sa-chip warn" style={{ fontSize: '0.7rem' }} title="Automated sends are logged, not sent">
+                                    🧪 Test mode
+                                  </span>
+                                )}
+                                {acc.paused && (
+                                  <span className="sa-chip warn" style={{ fontSize: '0.7rem' }}>
+                                    ⏸ Paused
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1116,6 +1161,22 @@ export function SocialAutomation() {
                               title="Test Meta connection"
                             >
                               <CheckCircle2 size={12} /> Test
+                            </button>
+                            {(acc.platform === 'instagram' || acc.platform === 'facebook') && (
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => void handleSafety(acc, { dryRun: !acc.dryRun })}
+                                title={acc.dryRun ? 'Start really sending automated replies and posts' : 'Log automated sends instead of sending them'}
+                              >
+                                {acc.dryRun ? 'Go live' : 'Test mode'}
+                              </button>
+                            )}
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => void handleSafety(acc, { paused: !acc.paused })}
+                              title={acc.paused ? 'Allow sending again' : 'Stop every send and publish on this account'}
+                            >
+                              {acc.paused ? 'Resume' : 'Pause'}
                             </button>
                             <button
                               className="btn btn-secondary btn-sm"
