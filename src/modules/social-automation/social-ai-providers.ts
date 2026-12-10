@@ -138,20 +138,36 @@ async function pollinationsImage(prompt: string, width: number, height: number):
   throw new Error(`HTTP ${res.status} ${body.slice(0, 160)}`);
 }
 
-async function cloudflareImage(prompt: string): Promise<GeneratedImage> {
+/** Workers AI image models share the free 10,000 Neurons a day and answer with a base64 image. */
+async function cloudflareImage(model: string, body: string | FormData): Promise<GeneratedImage> {
   const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env('CLOUDFLARE_ACCOUNT_ID'))}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env('CLOUDFLARE_ACCOUNT_ID'))}/ai/run/${model}`,
     {
       method: 'POST',
-      headers: { Authorization: `Bearer ${env('CLOUDFLARE_API_TOKEN')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: prompt.trim(), steps: 4 }),
+      // FormData sets its own multipart Content-Type with the boundary.
+      headers: {
+        Authorization: `Bearer ${env('CLOUDFLARE_API_TOKEN')}`,
+        ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body,
       signal: AbortSignal.timeout(120_000),
     },
   );
   const data = (await res.json().catch(() => ({}))) as { result?: { image?: string }; errors?: unknown };
   if (!res.ok || !data.result?.image)
     throw new Error(`HTTP ${res.status} ${JSON.stringify(data.errors ?? '').slice(0, 160)}`);
-  return { data: Buffer.from(data.result.image, 'base64'), mimetype: 'image/jpeg' };
+  const bytes = Buffer.from(data.result.image, 'base64');
+  return { data: bytes, mimetype: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' };
+}
+
+/** FLUX.2 klein 4B: better pictures than schnell at the asked size (~100 Neurons a square image). */
+function cloudflareKlein(prompt: string, width: number, height: number): Promise<GeneratedImage> {
+  const form = new FormData();
+  form.append('prompt', prompt.trim());
+  // The model wants sides in multiples of 16; 1080 becomes 1072.
+  form.append('width', String(width - (width % 16)));
+  form.append('height', String(height - (height % 16)));
+  return cloudflareImage('@cf/black-forest-labs/flux-2-klein-4b', form);
 }
 
 async function huggingFaceImage(prompt: string, width: number, height: number): Promise<GeneratedImage> {
@@ -170,7 +186,16 @@ async function huggingFaceImage(prompt: string, width: number, height: number): 
 
 export function imageProviders(prompt: string, width: number, height: number): Provider<GeneratedImage>[] {
   let limitedFor = 0; // set when keyless Pollinations says "wait N seconds"
+  const cloudflareReady = () => !!(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN'));
   return [
+    // Cloudflare first when set up: free daily quota, steady quality. Klein looks better; schnell costs half.
+    { name: 'Cloudflare FLUX.2 klein', ready: cloudflareReady, run: () => cloudflareKlein(prompt, width, height) },
+    {
+      name: 'Cloudflare FLUX.1 schnell',
+      ready: cloudflareReady,
+      run: () =>
+        cloudflareImage('@cf/black-forest-labs/flux-1-schnell', JSON.stringify({ prompt: prompt.trim(), steps: 4 })),
+    },
     {
       name: 'Pollinations',
       ready: () => true,
@@ -179,11 +204,6 @@ export function imageProviders(prompt: string, width: number, height: number): P
           if (err instanceof RateLimited) limitedFor = err.waitSeconds;
           throw err;
         }),
-    },
-    {
-      name: 'Cloudflare Workers AI',
-      ready: () => !!(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')),
-      run: () => cloudflareImage(prompt),
     },
     { name: 'Hugging Face', ready: () => !!env('HF_TOKEN'), run: () => huggingFaceImage(prompt, width, height) },
     {

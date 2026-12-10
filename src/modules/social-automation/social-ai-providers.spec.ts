@@ -49,4 +49,41 @@ describe('AI provider fallback', () => {
     ).toEqual(['Pollinations', 'Hugging Face']);
     process.env = saved;
   });
+
+  it('tries Cloudflare FLUX.2 klein first, with sides rounded to 16, then schnell', async () => {
+    const saved = { ...process.env };
+    const realFetch = global.fetch;
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'acc';
+    process.env.CLOUDFLARE_API_TOKEN = 'tok';
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ result: { image: png } }) });
+    global.fetch = fetchMock as never;
+    try {
+      const images = imageProviders('diwali offer', 1080, 1350);
+      expect(
+        images
+          .filter(p => p.ready())
+          .map(p => p.name)
+          .slice(0, 3),
+      ).toEqual(['Cloudflare FLUX.2 klein', 'Cloudflare FLUX.1 schnell', 'Pollinations']);
+      const res = await images[0].run();
+      expect(res.mimetype).toBe('image/png');
+      const [url, init] = fetchMock.mock.calls[0] as [string, { body: FormData; headers: Record<string, string> }];
+      expect(url).toBe(
+        'https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/black-forest-labs/flux-2-klein-4b',
+      );
+      expect(init.headers.Authorization).toBe('Bearer tok');
+      expect(init.headers['Content-Type']).toBeUndefined();
+      expect([init.body.get('prompt'), init.body.get('width'), init.body.get('height')]).toEqual([
+        'diwali offer',
+        '1072',
+        '1344',
+      ]);
+    } finally {
+      global.fetch = realFetch;
+      process.env = saved;
+    }
+  });
 });
