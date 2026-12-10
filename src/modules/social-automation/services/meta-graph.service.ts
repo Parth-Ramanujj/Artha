@@ -69,6 +69,26 @@ export function readUsage(headers: { get(name: string): string | null }): { pct:
   return { pct, regainMs };
 }
 
+export const FACEBOOK_LOGIN_ONLY =
+  'Meta offers this only for accounts connected with Facebook Login (through a Facebook Page), not Instagram Login';
+
+export interface PublicAccount {
+  username: string;
+  name?: string;
+  followersCount: number | null;
+  mediaCount: number | null;
+  posts: { likes: number | null; comments: number | null; timestamp: string; mediaType?: string; permalink?: string }[];
+}
+
+export interface HashtagPost {
+  likes: number | null;
+  comments: number | null;
+  caption?: string;
+  mediaType?: string;
+  permalink?: string;
+  timestamp?: string;
+}
+
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 
@@ -460,6 +480,82 @@ export class MetaGraphService {
     } catch (err) {
       return { success: false, error: errMsg(err) };
     }
+  }
+
+  /**
+   * Public counts of another Business/Creator account (Business Discovery). Facebook Login only: an
+   * Instagram Login token cannot call it. `username` must already be a clean Instagram username.
+   */
+  async businessDiscovery(igUserId: string, username: string, accessToken: string): Promise<PublicAccount> {
+    if (!/^[a-z0-9._]{1,30}$/.test(username)) throw new Error('Not a valid Instagram username');
+    if (isInstagramLoginToken(accessToken)) throw new Error(FACEBOOK_LOGIN_ONLY);
+    if (this.isTestToken(accessToken)) {
+      return { username, followersCount: 1000, mediaCount: 50, posts: [{ likes: 40, comments: 4, timestamp: '' }] };
+    }
+    const media = 'media.limit(12){like_count,comments_count,timestamp,media_type,permalink}';
+    const data = await this.graph('GET', encodeURIComponent(igUserId), accessToken, {
+      fields: `business_discovery.username(${username}){username,name,followers_count,media_count,${media}}`,
+    });
+    const bd = (data.business_discovery ?? {}) as Record<string, unknown>;
+    const items = ((bd.media as { data?: unknown[] } | undefined)?.data ?? []) as Record<string, unknown>[];
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    return {
+      username: text(bd.username) || username,
+      name: text(bd.name) || undefined,
+      followersCount: num(bd.followers_count),
+      mediaCount: num(bd.media_count),
+      // like_count is left out by Meta when the owner hides likes.
+      posts: items.map(m => ({
+        likes: num(m.like_count),
+        comments: num(m.comments_count),
+        timestamp: text(m.timestamp),
+        mediaType: text(m.media_type) || undefined,
+        permalink: text(m.permalink) || undefined,
+      })),
+    };
+  }
+
+  /**
+   * Hashtag Search: the hashtag's id, then its top posts. Facebook Login only, and the app needs Meta's
+   * Instagram Public Content Access feature. Each call counts toward 30 hashtags per 7 days (the caller checks).
+   */
+  async hashtagTopMedia(
+    igUserId: string,
+    hashtag: string,
+    accessToken: string,
+    knownId?: string | null,
+  ): Promise<{ hashtagId: string; posts: HashtagPost[] }> {
+    if (isInstagramLoginToken(accessToken)) throw new Error(FACEBOOK_LOGIN_ONLY);
+    if (this.isTestToken(accessToken)) {
+      return {
+        hashtagId: knownId ?? '17843000000000000',
+        posts: [{ likes: 120, comments: 8, caption: `Fresh #${hashtag} #surat`, mediaType: 'IMAGE' }],
+      };
+    }
+    let hashtagId = knownId ?? '';
+    if (!hashtagId) {
+      const found = await this.graph('GET', 'ig_hashtag_search', accessToken, { user_id: igUserId, q: hashtag });
+      hashtagId = text((found.data as { id?: unknown }[] | undefined)?.[0]?.id);
+      if (!hashtagId) throw new Error(`Instagram has no hashtag #${hashtag}`);
+    }
+    const data = await this.graph('GET', `${encodeURIComponent(hashtagId)}/top_media`, accessToken, {
+      user_id: igUserId,
+      fields: 'id,media_type,like_count,comments_count,caption,permalink,timestamp',
+      limit: '50',
+    });
+    const items = (data.data ?? []) as Record<string, unknown>[];
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    return {
+      hashtagId,
+      posts: items.map(m => ({
+        likes: num(m.like_count),
+        comments: num(m.comments_count),
+        caption: text(m.caption) || undefined,
+        mediaType: text(m.media_type) || undefined,
+        permalink: text(m.permalink) || undefined,
+        timestamp: text(m.timestamp) || undefined,
+      })),
+    };
   }
 
   /** Hides a comment on the account's own post (it is never deleted); the commenter still sees it. */

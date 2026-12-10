@@ -61,6 +61,10 @@ import type {
   ContentProfile,
   AgentSettings,
   SocialDmThread,
+  CompetitorRow,
+  HashtagResult,
+  HashtagUsage,
+  TrendIdea,
   ContentPlan,
   CaptionPack,
   ContentLanguage,
@@ -1942,7 +1946,16 @@ export const workflowApi = {
   seedInsuranceWorkflow: () => request<WorkflowDefinition>('/workflows/presets/seed-insurance', { method: 'POST' }),
 };
 
-export type LeadStatus = 'new' | 'qualified' | 'assigned' | 'contacted' | 'in_progress' | 'closed' | 'unassigned';
+export type LeadStatus =
+  | 'new'
+  | 'qualified'
+  | 'assigned'
+  | 'contacted'
+  | 'in_progress'
+  | 'closed'
+  | 'unassigned'
+  | 'converted'
+  | 'lost';
 export type LeadTemperature = 'hot' | 'warm' | 'cold';
 export type LeadInterest = 'insurance' | 'mutual_fund' | 'claim_support' | 'general';
 
@@ -1987,6 +2000,8 @@ export const leadApi = {
       method: 'PATCH',
       body: JSON.stringify(change),
     }),
+  remove: (id: string) =>
+    request<{ deleted: true }>(`/workflows/leads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 // ── AI calling agent ──
@@ -4005,6 +4020,19 @@ export const socialAutomationApi = {
   refreshAnalytics: (accountId: string) =>
     request<{ posts: number }>(socialId('analytics', accountId, '/refresh'), { method: 'POST' }),
   contentProfile: (accountId: string) => request<ContentProfile>(socialId('content', accountId, '/profile')),
+  trendIdeas: (accountId: string, notes: string) =>
+    request<{ ideas: TrendIdea[] }>(socialId('content', accountId, '/trends'), {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    }),
+  competitors: (accountId: string) =>
+    request<{ competitors: CompetitorRow[] }>(socialId('growth', accountId, '/competitors')),
+  hashtagUsage: (accountId: string) => request<HashtagUsage>(socialId('growth', accountId, '/hashtags')),
+  searchHashtag: (accountId: string, hashtag: string) =>
+    request<HashtagResult>(socialId('growth', accountId, '/hashtags'), {
+      method: 'POST',
+      body: JSON.stringify({ hashtag }),
+    }),
   saveContentProfile: (accountId: string, profile: ContentProfile) =>
     request<ContentProfile>(socialId('content', accountId, '/profile'), {
       method: 'PUT',

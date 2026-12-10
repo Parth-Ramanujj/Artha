@@ -52,6 +52,13 @@ export interface CaptionPack {
   notes: string[];
 }
 
+/** Instagram usernames: lower case, no @, letters/digits/._ up to 30, at most 10. */
+export function cleanUsernames(input: unknown): string[] {
+  const list = Array.isArray(input) ? input : [];
+  const names = list.map(u => (typeof u === 'string' ? u.trim().replace(/^@/, '').toLowerCase() : ''));
+  return [...new Set(names.filter(u => /^[a-z0-9._]{1,30}$/.test(u)))].slice(0, 10);
+}
+
 export function readProfile(raw: string | null | undefined): ContentProfile {
   try {
     const p = JSON.parse(raw || '{}') as ContentProfile;
@@ -123,6 +130,7 @@ export class SocialContentService {
       language: LANGUAGES.includes(input.language as ContentLanguage) ? input.language : 'gu-latn',
       festivals: text(input.festivals, 3000),
       brandColor: /^#[0-9a-f]{6}$/i.test(input.brandColor ?? '') ? input.brandColor : undefined,
+      competitors: cleanUsernames(input.competitors),
     };
     await this.accountRepo.update(account.id, { contentProfile: JSON.stringify(profile) });
     return profile;
@@ -190,6 +198,58 @@ export class SocialContentService {
       festivals: festivalsIn(month, profile.festivals),
       createdAt: plan?.createdAt ?? null,
     };
+  }
+
+  // ── Trend ideas ──
+
+  /**
+   * Topic and format ideas from the account's own best posts of the last 90 days and the agency's notes
+   * (trends they saw, news, a hashtag search). Nothing is scraped from Instagram.
+   */
+  async trendIdeas(businessId: string, accountId: string, notes = '', now = new Date()) {
+    const account = await this.account(businessId, accountId);
+    const profile = readProfile(account.contentProfile);
+    const works = await this.whatWorks(account, now);
+    const since = new Date(now.getTime() - 90 * 24 * 3600_000);
+    const rows = await this.insightRepo.find({ where: { accountId: account.id, postedAt: MoreThanOrEqual(since) } });
+    const score = (raw: string) => {
+      const m = JSON.parse(raw || '{}') as Record<string, number | null>;
+      return m.total_interactions ?? (m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saved ?? 0);
+    };
+    const top = rows
+      .sort((a, b) => score(b.metrics) - score(a.metrics))
+      .slice(0, 5)
+      .map(r => `${r.productType}: ${(r.caption ?? '(no caption)').slice(0, 300)}`);
+    const prompt = [
+      'Suggest 8 fresh Instagram post ideas for this business.',
+      SocialContentService.brief(profile),
+      top.length
+        ? `This account's best posts of the last 90 days (most engagement first):\n${fence(top.join('\n'), 'top-posts')}`
+        : 'No past post data yet.',
+      works.posts >= 6 ? `Best format lately: ${works.bestType ?? 'unknown'}.` : '',
+      notes.trim()
+        ? `Trends and notes from the agency:\n${fence(notes.trim().slice(0, 3000), 'agency-notes')}`
+        : 'No agency notes: build on the best posts and the season.',
+      'Do not quote statistics, prices or offers. "why" says which best post or note the idea builds on.',
+      'Return ONLY a JSON array; each item {"topic":"short title","format":"FEED"|"REELS"|"STORY"|"CAROUSEL","idea":"one or two sentences","why":"one short sentence"}. Write in English.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const raw = parseJson<unknown>(await this.ask(prompt, 1500));
+    const formats = ['FEED', 'REELS', 'STORY', 'CAROUSEL'];
+    const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const ideas = (Array.isArray(raw) ? raw : [])
+      .map(i => i as Record<string, unknown>)
+      .map(i => ({
+        topic: str(i.topic, 120),
+        format: formats.includes(str(i.format, 10).toUpperCase()) ? str(i.format, 10).toUpperCase() : 'FEED',
+        idea: str(i.idea, 500),
+        why: str(i.why, 300),
+      }))
+      .filter(i => i.topic && i.idea)
+      .slice(0, 10);
+    if (!ideas.length) throw new ServiceUnavailableException('The AI did not return usable ideas. Try again.');
+    return { ideas, basedOn: { topPosts: top.length, notes: !!notes.trim() } };
   }
 
   // ── Captions, hashtags, alt text, reel script ──

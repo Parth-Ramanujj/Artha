@@ -87,6 +87,40 @@ export interface ContentProfile {
   /** One per line: "YYYY-MM-DD Name". */
   festivals?: string;
   brandColor?: string;
+  competitors?: string[];
+}
+
+export interface CompetitorRow {
+  username: string;
+  name?: string | null;
+  followers?: number | null;
+  posts?: number | null;
+  avgLikes?: number | null;
+  avgComments?: number | null;
+  engagementRate?: number | null;
+  postsPerWeek?: number | null;
+  error: string | null;
+}
+
+export interface HashtagUsage {
+  limit: number;
+  used: number;
+  hashtags: { hashtag: string; firstSearchedAt: string; freesAt: string }[];
+}
+
+export interface HashtagResult {
+  hashtag: string;
+  avgLikes: number | null;
+  avgComments: number | null;
+  related: { tag: string; posts: number }[];
+  posts: { likes: number | null; comments: number | null; caption?: string; mediaType?: string; permalink?: string }[];
+}
+
+export interface TrendIdea {
+  topic: string;
+  format: string;
+  idea: string;
+  why: string;
 }
 
 export interface ContentPlanItem {

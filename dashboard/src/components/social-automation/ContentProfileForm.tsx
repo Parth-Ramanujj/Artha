@@ -75,6 +75,14 @@ export function ContentProfileForm({ accountId }: { accountId: string }) {
           other moon-calendar festivals change every year, so add their dates here from your panchang.
         </p>
         <label>
+          Competitors to benchmark (Instagram usernames, one per line, up to 10)
+          <textarea
+            rows={3}
+            value={(profile.competitors ?? []).join('\n')}
+            onChange={e => setProfile({ ...profile, competitors: e.target.value.split('\n') })}
+          />
+        </label>
+        <label>
           Brand colour{' '}
           <input
             type="color"

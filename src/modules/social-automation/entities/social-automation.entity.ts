@@ -574,3 +574,38 @@ export class SocialDmThread {
   @UpdateDateColumn()
   updatedAt: Date;
 }
+
+/**
+ * Hashtags an Instagram account looked up through the Hashtag Search API. Meta allows 30 different
+ * hashtags per account in a rolling 7 days; a repeat inside that time is free and does not restart it.
+ */
+@Entity('social_hashtag_searches')
+@Index(['accountId', 'hashtag'], { unique: true })
+export class SocialHashtagSearch {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 36 })
+  businessId: string;
+
+  /** SocialAccount.id */
+  @Column({ type: 'varchar', length: 36 })
+  accountId: string;
+
+  @Column({ type: 'varchar', length: 100 })
+  hashtag: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  hashtagId: string | null;
+
+  /** Start of this hashtag's 7-day slot. */
+  @Column({ type: dateColumnType(), transformer: DateTransformer })
+  firstSearchedAt: Date;
+
+  @Column({ type: dateColumnType(), transformer: DateTransformer })
+  lastSearchedAt: Date;
+
+  /** Last result (top posts and related hashtags), JSON. */
+  @Column({ type: 'text', default: '{}' })
+  result: string;
+}

@@ -221,6 +221,7 @@ const ALLOWLIST = new Map<string, string>([
   ['workflow.controller.ts :: listLeads', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: updateLeadStatus', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: updateLeadClassification', 'business-scoped via getBusinessId(apiKey)'],
+  ['workflow.controller.ts :: deleteLead', 'business-scoped via getBusinessId(apiKey); OwnBusinessAdmin'],
   ['workflow.controller.ts :: seedInsurancePreset', 'business-scoped via getBusinessId(apiKey)'],
   ['ai-calling.controller.ts :: setup', 'server-wide readiness flags only (no secrets, no tenant data)'],
   ['ai-calling.controller.ts :: setPublicUrl', 'server-wide tunnel URL; ADMIN role only'],

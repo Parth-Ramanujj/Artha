@@ -222,4 +222,53 @@ describe('SocialContentService', () => {
     complete.mockResolvedValue({ content: 'Sorry, I cannot help' });
     await expect(service.captionPack('b', account.id, { topic: 'x' })).rejects.toThrow('did not return a caption');
   });
+
+  it('trend ideas: built from the best posts and the agency notes (fenced), cleaned', async () => {
+    const insights = ds.getRepository(SocialMediaInsight);
+    for (const [caption, likes] of [
+      ['Kaju katli making reel', 900],
+      ['Shop photo', 10],
+    ] as const) {
+      await insights.save({
+        businessId: 'b',
+        accountId: account.id,
+        mediaId: caption,
+        productType: 'REELS',
+        caption,
+        postedAt: new Date(),
+        metrics: JSON.stringify({ likes }),
+      });
+    }
+    complete.mockResolvedValue({
+      content: JSON.stringify([
+        {
+          topic: 'Behind the counter',
+          format: 'reels',
+          idea: 'Show sweets being made.',
+          why: 'Best post was a making reel',
+        },
+        { topic: '', idea: 'dropped: no topic' },
+        { topic: 'Odd format', format: 'LIVE', idea: 'Falls back to a feed post.', why: 'note' },
+      ]),
+    });
+    const res = await service.trendIdeas('b', account.id, 'Uttarayan kite songs are trending');
+    expect(res.ideas).toEqual([
+      {
+        topic: 'Behind the counter',
+        format: 'REELS',
+        idea: 'Show sweets being made.',
+        why: 'Best post was a making reel',
+      },
+      { topic: 'Odd format', format: 'FEED', idea: 'Falls back to a feed post.', why: 'note' },
+    ]);
+    const prompt = (complete.mock.calls[0] as [{ content: string }[]])[0][1].content;
+    expect(prompt.indexOf('Kaju katli')).toBeLessThan(prompt.indexOf('Shop photo'));
+    expect(prompt).toContain('Uttarayan kite songs are trending');
+    expect(res.basedOn).toEqual({ topPosts: 2, notes: true });
+  });
+
+  it('keeps up to 10 clean competitor usernames in the profile', async () => {
+    const saved = await service.saveProfile('b', account.id, { competitors: ['@Rival', 'rival', 'bad name'] });
+    expect(saved.competitors).toEqual(['rival']);
+  });
 });

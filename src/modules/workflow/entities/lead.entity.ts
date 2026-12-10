@@ -29,6 +29,8 @@ export enum LeadStatus {
   IN_PROGRESS = 'in_progress',
   CLOSED = 'closed',
   UNASSIGNED = 'unassigned',
+  CONVERTED = 'converted',
+  LOST = 'lost',
 }
 
 @Entity('workflow_leads')

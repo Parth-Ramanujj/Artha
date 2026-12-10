@@ -217,6 +217,29 @@ export class SocialContentProfileDto {
   @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'brandColor must look like #c2410c' })
   @IsOptional()
   brandColor?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Competitor Instagram usernames (Business/Creator), up to 10' })
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(31, { each: true })
+  @IsOptional()
+  competitors?: string[];
+}
+
+export class SocialTrendIdeasDto {
+  @ApiPropertyOptional({ description: 'Trends, news or hashtag findings the agency noticed' })
+  @IsString()
+  @MaxLength(3000)
+  @IsOptional()
+  notes?: string;
+}
+
+export class SocialHashtagDto {
+  @ApiProperty({ example: 'suratfood' })
+  @IsString()
+  @MaxLength(101)
+  hashtag: string;
 }
 
 export class SocialContentPlanDto {

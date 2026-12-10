@@ -277,6 +277,27 @@ export class LeadService {
     return this.leadRepo.findOne({ where: { id } });
   }
 
+  /**
+   * Deletes a lead when the customer asks. For an Instagram/Facebook chat (chatId ig:/fb:) the DM agent's
+   * collected details and the stored chat messages go too; the account row (sessionId) scopes them.
+   */
+  async deleteLead(id: string, businessId?: string): Promise<{ deleted: true }> {
+    const lead = await this.leadRepo.findOne({ where: { id, ...(businessId ? { businessId } : {}) } });
+    if (!lead) throw new NotFoundException('Lead not found');
+    const social = /^(ig|fb):(.+)$/.exec(lead.chatId);
+    await this.leadRepo.manager.transaction(async m => {
+      await m.delete(Lead, { id: lead.id });
+      if (!social || !lead.sessionId) return;
+      const where = { businessId: lead.businessId, accountId: lead.sessionId, threadId: social[2] };
+      // Entities of the social module, looked up by name so workflow does not import it.
+      for (const entity of ['SocialDmThread', 'SocialMessage']) {
+        if (m.connection.hasMetadata(entity)) await m.delete(entity, where);
+      }
+    });
+    this.logger.log(`Deleted lead ${lead.leadNumber} on request`);
+    return { deleted: true };
+  }
+
   async updateLeadStatus(id: string, status: LeadStatus, businessId?: string): Promise<Lead> {
     const lead = await this.leadRepo.findOne({ where: { id, ...(businessId ? { businessId } : {}) } });
     if (!lead) throw new NotFoundException('Lead not found');

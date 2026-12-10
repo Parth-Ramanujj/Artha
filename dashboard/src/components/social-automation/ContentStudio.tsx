@@ -3,6 +3,9 @@ import type { SocialAccount } from '../../types/socialAutomation';
 import { CaptionTool } from './CaptionTool';
 import { ContentPlanner } from './ContentPlanner';
 import { ContentProfileForm } from './ContentProfileForm';
+import { Competitors } from './Competitors';
+import { HashtagSearch } from './HashtagSearch';
+import { TrendIdeas } from './TrendIdeas';
 
 /** Brand profile, monthly content calendar, caption packs and brand creatives for an Instagram account. */
 export function ContentStudio({ accounts }: { accounts: SocialAccount[] }) {
@@ -27,6 +30,9 @@ export function ContentStudio({ accounts }: { accounts: SocialAccount[] }) {
       )}
       <ContentProfileForm key={`p-${accountId}`} accountId={accountId} />
       <ContentPlanner key={`c-${accountId}`} accountId={accountId} onPick={setTopic} />
+      <TrendIdeas key={`i-${accountId}`} accountId={accountId} onPick={setTopic} />
+      <HashtagSearch key={`h-${accountId}`} accountId={accountId} />
+      <Competitors key={`b-${accountId}`} accountId={accountId} />
       <CaptionTool key={`t-${accountId}`} accountId={accountId} topic={topic} onTopic={setTopic} />
     </div>
   );

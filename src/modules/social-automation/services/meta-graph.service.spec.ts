@@ -256,3 +256,56 @@ describe('MetaGraphService DM extras', () => {
     );
   });
 });
+
+describe('MetaGraphService growth reads', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('Business Discovery asks only for public counts and recent posts of that username', async () => {
+    const urls: string[] = [];
+    global.fetch = jest.fn((url: string) => {
+      urls.push(url);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            business_discovery: {
+              username: 'rival',
+              followers_count: 900,
+              media_count: 40,
+              media: { data: [{ like_count: 12, comments_count: 3, timestamp: '2026-12-01T10:00:00+0000' }] },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    }) as typeof fetch;
+    const res = await new MetaGraphService().businessDiscovery('1784', 'rival', 'EAAtoken');
+    expect(res).toMatchObject({ username: 'rival', followersCount: 900, mediaCount: 40, posts: [{ likes: 12 }] });
+    const url = new URL(urls[0]);
+    expect(url.pathname).toMatch(/\/1784$/);
+    expect(url.searchParams.get('fields')).toMatch(/^business_discovery\.username\(rival\)\{.*followers_count/);
+    await expect(new MetaGraphService().businessDiscovery('1784', 'rival){x', 'EAAtoken')).rejects.toThrow(
+      'valid Instagram username',
+    );
+  });
+
+  it('Hashtag Search finds the id once, then reads top_media with user_id', async () => {
+    const urls: string[] = [];
+    global.fetch = jest.fn((url: string) => {
+      urls.push(url);
+      const body = url.includes('ig_hashtag_search') ? { data: [{ id: '178' }] } : { data: [{ like_count: 5 }] };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    }) as typeof fetch;
+    const res = await new MetaGraphService().hashtagTopMedia('1784', 'food', 'EAAtoken');
+    expect(res).toMatchObject({ hashtagId: '178', posts: [{ likes: 5 }] });
+    expect(new URL(urls[0]).searchParams.get('q')).toBe('food');
+    expect(new URL(urls[1]).pathname).toMatch(/\/178\/top_media$/);
+    expect(new URL(urls[1]).searchParams.get('user_id')).toBe('1784');
+
+    urls.length = 0;
+    await new MetaGraphService().hashtagTopMedia('1784', 'food', 'EAAtoken', '178');
+    expect(urls).toHaveLength(1);
+  });
+});

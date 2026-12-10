@@ -18,6 +18,7 @@ import {
   SocialAccountStat,
   SocialCommentLog,
   SocialDmThread,
+  SocialHashtagSearch,
   SocialMediaInsight,
   SocialCommentRule,
   SocialMessage,
@@ -37,6 +38,7 @@ import { SocialApprovalService } from './social-approval.service';
 import { SocialAlertService } from './social-alert.service';
 import { SocialCommentAgentService } from './social-comment-agent.service';
 import { SocialDmAgentService } from './social-dm-agent.service';
+import { SocialGrowthService } from './social-growth.service';
 import { SocialAiMediaService } from './social-ai-media.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { YoutubeStudioController } from './controllers/youtube-studio.controller';
@@ -55,6 +57,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
         SocialCommentRule,
         SocialCommentLog,
         SocialDmThread,
+        SocialHashtagSearch,
         SocialMessage,
         SocialAccountStat,
         SocialMediaInsight,
@@ -85,6 +88,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
     SocialAlertService,
     SocialCommentAgentService,
     SocialDmAgentService,
+    SocialGrowthService,
     SocialInboxService,
     SocialYoutubeService,
     MetaAdsService,

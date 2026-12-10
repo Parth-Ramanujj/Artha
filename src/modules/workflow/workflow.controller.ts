@@ -102,6 +102,16 @@ export class WorkflowController {
     return this.leadService.updateLeadStatus(id, dto.status, this.getBusinessId(apiKey) || undefined);
   }
 
+  @Delete('leads/:id')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Delete a lead on the customer request (with its Instagram/Facebook chat data)' })
+  @ApiParam({ name: 'id', description: 'Lead ID' })
+  async deleteLead(@CurrentApiKey() apiKey: ApiKey, @Param('id') id: string) {
+    if (!this.leadService) throw new BadRequestException('Leads are not available');
+    return this.leadService.deleteLead(id, this.getBusinessId(apiKey) || undefined);
+  }
+
   @Patch('leads/:id/classification')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Set a lead temperature (hot/warm/cold) and interest by hand' })

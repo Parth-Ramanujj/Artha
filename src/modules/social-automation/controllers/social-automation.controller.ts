@@ -21,6 +21,8 @@ import {
   SetSocialPausedDto,
   GenerateSocialReportDto,
   SocialCaptionPackDto,
+  SocialHashtagDto,
+  SocialTrendIdeasDto,
   SocialContentPlanDto,
   SocialContentProfileDto,
   SocialCreativeDto,
@@ -48,6 +50,7 @@ import { SocialContentService } from '../social-content.service';
 import { SocialApprovalService } from '../social-approval.service';
 import { SocialCommentAgentService } from '../social-comment-agent.service';
 import { SocialDmAgentService } from '../social-dm-agent.service';
+import { SocialGrowthService } from '../social-growth.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -69,6 +72,7 @@ export class SocialAutomationController {
     private readonly approval: SocialApprovalService,
     private readonly commentAgent: SocialCommentAgentService,
     private readonly dmAgent: SocialDmAgentService,
+    private readonly growth: SocialGrowthService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -174,6 +178,42 @@ export class SocialAutomationController {
     @Body() dto: SocialContentPlanDto,
   ) {
     return this.content.plan(await this.businessId(apiKey), accountId, dto.month, dto.postsPerWeek);
+  }
+
+  @Post('content/:accountId/trends')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: "Post ideas from the account's own best posts and the agency's trend notes (no scraping)" })
+  async trendIdeas(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialTrendIdeasDto,
+  ) {
+    return this.content.trendIdeas(await this.businessId(apiKey), accountId, dto.notes);
+  }
+
+  @Get('growth/:accountId/competitors')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Benchmark competitors through the official Business Discovery API (public counts only)' })
+  async competitors(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.growth.competitors(await this.businessId(apiKey), accountId);
+  }
+
+  @Get('growth/:accountId/hashtags')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: "Hashtags searched in the last 7 days, out of Meta's 30" })
+  async hashtagUsage(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.growth.hashtagUsage(await this.businessId(apiKey), accountId);
+  }
+
+  @Post('growth/:accountId/hashtags')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Top posts and related hashtags for one hashtag (official Hashtag Search API)' })
+  async searchHashtag(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialHashtagDto,
+  ) {
+    return this.growth.hashtag(await this.businessId(apiKey), accountId, dto.hashtag);
   }
 
   @Post('content/:accountId/caption')

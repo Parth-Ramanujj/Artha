@@ -18,6 +18,8 @@ export interface ContentProfile {
   festivals?: string;
   /** Brand colour for creatives, #rrggbb. */
   brandColor?: string;
+  /** Instagram usernames of competitors (Business/Creator accounts) to benchmark through Business Discovery. */
+  competitors?: string[];
 }
 
 export interface PlanItem {

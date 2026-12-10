@@ -11,7 +11,10 @@ import {
   Send,
   MessageCircle,
   Flame,
+  Download,
+  Trash2,
 } from 'lucide-react';
+import { escapeCsvCell } from '../utils/csv';
 import {
   aiCallingApi,
   leadApi,
@@ -30,6 +33,8 @@ const STATUS_OPTIONS: { value: LeadStatus; label: string; color: string }[] = [
   { value: 'contacted', label: 'Contacted', color: '#f59e0b' },
   { value: 'in_progress', label: 'In Progress', color: '#ec4899' },
   { value: 'closed', label: 'Closed', color: '#22c55e' },
+  { value: 'converted', label: 'Converted', color: '#16a34a' },
+  { value: 'lost', label: 'Lost', color: '#64748b' },
   { value: 'unassigned', label: 'Unassigned', color: '#94a3b8' },
 ];
 
@@ -181,6 +186,22 @@ export function Leads() {
     }
   };
 
+  // Deletes the lead on the customer's request; Instagram/Facebook chat details and messages go with it.
+  const remove = async (lead: Lead) => {
+    const who = lead.customerName || lead.customerPhone || lead.leadNumber;
+    if (!window.confirm(`Delete ${who} and their chat data? This cannot be undone.`)) return;
+    setSavingId(lead.id);
+    try {
+      await leadApi.remove(lead.id);
+      setLeads(prev => prev.filter(l => l.id !== lead.id));
+      toast.success(`${lead.leadNumber} deleted`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete lead');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const aiCall = async (lead: Lead) => {
     setCallingId(lead.id);
     try {
@@ -211,6 +232,32 @@ export function Leads() {
       );
     });
   }, [leads, search, statusFilter, temperatureFilter]);
+
+  /** The leads now shown (filters applied) as a CSV file. */
+  const exportCsv = () => {
+    const head = ['Lead', 'Name', 'Phone', 'Source', 'Status', 'Temperature', 'First message', 'Received'];
+    const rows = filtered.map(l =>
+      [
+        l.leadNumber,
+        l.customerName,
+        l.customerPhone,
+        l.selectedService,
+        l.status,
+        l.temperature,
+        l.firstMessage,
+        l.createdAt,
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+    const blob = new Blob([[head.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
@@ -294,6 +341,9 @@ export function Leads() {
             </option>
           ))}
         </select>
+        <button className="btn-secondary" disabled={!filtered.length} onClick={exportCsv}>
+          <Download size={14} /> Export CSV
+        </button>
       </div>
 
       {loading ? (
@@ -471,6 +521,16 @@ export function Leads() {
                         <PhoneOutgoing size={14} />
                       )}{' '}
                       AI Call
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      disabled={savingId === lead.id}
+                      onClick={() => void remove(lead)}
+                      aria-label={`Delete ${lead.leadNumber}`}
+                      title="Delete on the customer's request"
+                      style={{ marginLeft: 6 }}
+                    >
+                      <Trash2 size={14} />
                     </button>
                   </td>
                 </tr>
