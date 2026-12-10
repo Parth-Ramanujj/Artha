@@ -1,0 +1,63 @@
+/* Scraping page; builds on the shared .sa-* styles in SalesAgent.css. */
+
+.sa-page .sc-pre {
+  margin: 0.35rem 0 0;
+  padding: 0.75rem;
+  max-height: 520px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.sa-page .sc-markdown {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sa-page .sc-urls {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sa-page .sc-scroll {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.sa-page .sc-progress {
+  width: 100%;
+  accent-color: var(--primary, #25d366);
+}
+
+.sa-page .sc-wide {
+  max-width: 420px;
+}
+
+.sa-page .sc-answer {
+  white-space: pre-wrap;
+  font-size: 0.95rem;
+}
+
+.sa-page .sc-field-row {
+  align-items: flex-end;
+}
+
+.sa-page td .sa-error {
+  font-size: 0.8rem;
+}
+
+.sc-shot {
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

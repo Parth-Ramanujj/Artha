@@ -52,6 +52,7 @@ const WhatsAppTemplates = lazy(() =>
 );
 const WhatsAppForms = lazy(() => import('./pages/WhatsAppForms').then(m => ({ default: m.WhatsAppForms })));
 const SalesAgent = lazy(() => import('./pages/SalesAgent').then(m => ({ default: m.SalesAgent })));
+const Scraping = lazy(() => import('./pages/Scraping').then(m => ({ default: m.Scraping })));
 const Library = lazy(() => import('./pages/Library').then(m => ({ default: m.Library })));
 const CustomerCare = lazy(() => import('./pages/CustomerCare').then(m => ({ default: m.CustomerCare })));
 const AssistantChat = lazy(() => import('./pages/AssistantChat').then(m => ({ default: m.AssistantChat })));
@@ -216,6 +217,7 @@ function AppContent() {
               <Route path="wa-pricing" element={<WaPricingRules />} />
               <Route path="sales-pipeline" element={<SalesPipeline />} />
               <Route path="sales-agent" element={<SalesAgent />} />
+              <Route path="scraping" element={<Scraping />} />
               <Route path="google-business" element={<GoogleBusiness />} />
               <Route path="library" element={<Library />} />
               <Route path="customer-care" element={<CustomerCare />} />

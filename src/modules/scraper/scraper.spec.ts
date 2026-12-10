@@ -1,0 +1,458 @@
+import AdmZip from 'adm-zip';
+import * as cheerio from 'cheerio';
+import { isTag } from 'domhandler';
+import { findSimilar, fingerprint, ratio, relocate } from './scraper-adaptive';
+import type { Page } from 'puppeteer';
+import { runAgent } from './scraper-agent';
+import { decodeHtml, parseProxies, ScraperFetchService } from './scraper-fetch.service';
+import { docKind, docxToMarkdown } from './scraper-docs';
+import { changeSince, pageProblem, parseMarkdownPage, parsePage } from './scraper-html';
+import { csvCell, ScraperService } from './scraper.service';
+import { matchesPath, normalizeUrl, parseRobots, parseSitemap, sameSite, toUrl, urlKey } from './scraper-urls';
+
+describe('scraper urls', () => {
+  it('gives one form per page', () => {
+    expect(normalizeUrl('/a?utm_source=x&b=2&a=1#top', 'https://Site.test/dir/')).toBe('https://site.test/a?a=1&b=2');
+    expect(normalizeUrl('mailto:a@b.co')).toBe('');
+    expect(toUrl('example.com/pricing')).toBe('https://example.com/pricing');
+    expect(urlKey('http://www.site.test/blog/index.html')).toBe(urlKey('https://site.test/blog'));
+    expect(sameSite('https://shop.site.test/x', 'https://www.site.test/', true)).toBe(true);
+    expect(sameSite('https://shop.site.test/x', 'https://www.site.test/')).toBe(false);
+  });
+
+  it('matches path patterns from the start, "*" as anything', () => {
+    expect(matchesPath(['/blog/*'], 'https://s.test/blog/post-1')).toBe(true);
+    expect(matchesPath(['/blog/*'], 'https://s.test/about/blog/x')).toBe(false);
+    expect(matchesPath(['*/print'], 'https://s.test/a/b/print')).toBe(true);
+    expect(matchesPath(['blog'], 'https://s.test/blog')).toBe(true);
+    expect(matchesPath([], 'https://s.test/blog')).toBe(false);
+  });
+
+  it('reads robots.txt as Google does: longest rule wins, Allow wins a tie', () => {
+    const robots = parseRobots(
+      [
+        'User-agent: *',
+        'Disallow: /private/',
+        'Allow: /private/open',
+        'Disallow: /*.pdf$',
+        'Crawl-delay: 2',
+        'Sitemap: https://s.test/map.xml',
+        '',
+        'User-agent: openwa',
+        'Disallow: /only-me',
+      ].join('\n'),
+    );
+    // A group naming this crawler replaces the "*" group.
+    expect(robots.allowed('https://s.test/private/x')).toBe(true);
+    expect(robots.allowed('https://s.test/only-me')).toBe(false);
+    expect(robots.sitemaps).toEqual(['https://s.test/map.xml']);
+
+    const any = parseRobots(
+      'User-agent: *\nDisallow: /private/\nAllow: /private/open\nDisallow: /*.pdf$\nCrawl-delay: 2',
+    );
+    expect(any.allowed('https://s.test/private/x')).toBe(false);
+    expect(any.allowed('https://s.test/private/open/page')).toBe(true);
+    expect(any.allowed('https://s.test/files/a.pdf')).toBe(false);
+    expect(any.allowed('https://s.test/files/a.pdf?x=1')).toBe(true);
+    expect(any.crawlDelay).toBe(2);
+    expect(parseRobots('').allowed('https://s.test/anything')).toBe(true);
+  });
+
+  it('tells a sitemap from a sitemap index', () => {
+    const index = '<sitemapindex><sitemap><loc>https://s.test/a.xml</loc></sitemap></sitemapindex>';
+    expect(parseSitemap(index)).toEqual({ urls: [], sitemaps: ['https://s.test/a.xml'] });
+    const set = '<urlset><url><loc><![CDATA[https://s.test/p?a=1&amp;b=2]]></loc></url></urlset>';
+    expect(parseSitemap(set)).toEqual({ urls: ['https://s.test/p?a=1&b=2'], sitemaps: [] });
+  });
+});
+
+const ARTICLE = `<!doctype html><html lang="en"><head><title>Pricing | Acme</title>
+<meta name="description" content="Plans and prices">
+<script type="application/ld+json">{"@type":"Product","name":"Acme Pro"}</script></head><body>
+<nav class="navbar"><a href="/">Home</a><a href="/login">Login</a></nav>
+<article>
+  <header><h1>Pricing</h1></header>
+  <p>Simple plans for <strong>every</strong> team. See the <a href="/docs?utm_source=x#start">docs</a>.</p>
+  <ul><li>Starter</li><li>Pro<ul><li>Priority support</li></ul></li></ul>
+  <table><tr><th>Plan</th><th>Price</th></tr><tr><td>Starter</td><td>₹499</td></tr></table>
+  <pre><code class="language-js">const a = 1;</code></pre>
+  <p>${'Real content sentence. '.repeat(20)}</p>
+</article>
+<footer class="footer">
+  <a href="mailto:Sales@Acme.test?subject=Hi">Mail us</a> <a href="tel:+91 98250 12345">Call</a>
+  <a href="https://wa.me/919825099999">WhatsApp</a>
+  <a href="https://www.instagram.com/acme">Instagram</a>
+  <a href="https://www.facebook.com/sharer/sharer.php?u=https://acme.test">Share</a>
+</footer></body></html>`;
+
+describe('scraper html', () => {
+  it('keeps the main content as markdown and drops page furniture', () => {
+    const page = parsePage(ARTICLE, 'https://acme.test/pricing');
+    expect(page.title).toBe('Pricing | Acme');
+    expect(page.metadata).toMatchObject({ description: 'Plans and prices', language: 'en' });
+    expect(page.markdown).toContain('# Pricing'); // a <header> holding the h1 is content, not furniture
+    expect(page.markdown).toContain('**every**');
+    expect(page.markdown).toContain('[docs](https://acme.test/docs)'); // absolute, tracking and #fragment gone
+    expect(page.markdown).toContain('- Starter\n- Pro\n  - Priority support');
+    expect(page.markdown).toContain('| Plan | Price |\n| --- | --- |\n| Starter | ₹499 |');
+    expect(page.markdown).toContain('```js\nconst a = 1;\n```');
+    expect(page.markdown).not.toContain('Login');
+    expect(page.markdown).not.toContain('Mail us');
+    expect(page.structured).toEqual([{ '@type': 'Product', name: 'Acme Pro' }]);
+  });
+
+  it('finds contacts anywhere on the page, even in the footer it drops from the text', () => {
+    const { contacts } = parsePage(ARTICLE, 'https://acme.test/pricing');
+    expect(contacts.emails).toEqual(['sales@acme.test']);
+    expect(contacts.phones).toEqual(expect.arrayContaining(['+919825012345', '+919825099999']));
+    expect(contacts.phones).toHaveLength(2); // the same number written in the text is not listed twice
+    expect(contacts.socials).toEqual(['https://www.instagram.com/acme']); // a profile, not the share button
+  });
+
+  it('keeps the whole page when cleaning would throw the content away', () => {
+    const text = 'Everything on this site lives in a block named top. '.repeat(10);
+    const page = parsePage(`<body><div class="top"><p>${text}</p></div></body>`, 'https://s.test/');
+    expect(page.markdown).toContain('Everything on this site');
+    expect(parsePage(ARTICLE, 'https://acme.test/', { onlyMainContent: false }).markdown).toContain('Login');
+    expect(parsePage(ARTICLE, 'https://acme.test/', { includeTags: ['table'] }).markdown).toMatch(/^\| Plan/);
+    expect(parsePage(ARTICLE, 'https://acme.test/', { excludeTags: ['table', '!!bad'] }).markdown).not.toContain(
+      '₹499',
+    );
+  });
+
+  it('says why a fetched page is not good enough', () => {
+    const wall = '<html><head><title>Just a moment...</title></head><body><script>x</script>Checking</body></html>';
+    expect(pageProblem(200, wall)).toBe('blocked');
+    expect(pageProblem(403, ARTICLE)).toBe('blocked');
+    expect(pageProblem(404, ARTICLE)).toBe('gone');
+    expect(pageProblem(500, ARTICLE)).toBe('error');
+    expect(pageProblem(200, '<html><body><div id="root"></div><script src="/app.js"></script></body></html>')).toBe(
+      'javascript',
+    );
+    // A long article that talks about captchas and Cloudflare is not a bot wall.
+    const essay = `<p>${'How sites verify you are human with a captcha. '.repeat(60)}</p>`;
+    expect(pageProblem(200, essay)).toBeNull();
+    expect(pageProblem(200, ARTICLE)).toBeNull();
+    expect(pageProblem(200, 'short', true)).toBe('empty');
+  });
+
+  it('reads a reader-engine markdown page', () => {
+    const page = parseMarkdownPage(
+      '# Hello\n\n[Docs](https://s.test/docs) mail a@s.test ![x](https://s.test/i.png)',
+      'https://s.test/',
+    );
+    expect(page.title).toBe('Hello');
+    expect(page.links).toEqual([{ url: 'https://s.test/docs', text: 'Docs' }]);
+    expect(page.contacts.emails).toEqual(['a@s.test']);
+    expect(page.images).toEqual(['https://s.test/i.png']);
+  });
+
+  it('decodes a page in its own charset', () => {
+    const bytes = Buffer.from([0x3c, 0x70, 0x3e, 0xe9, 0x3c, 0x2f, 0x70, 0x3e]); // <p>é</p> in latin-1
+    expect(decodeHtml(bytes, 'text/html; charset=iso-8859-1')).toBe('<p>é</p>');
+    expect(decodeHtml(Buffer.from('<meta charset="utf-8"><p>é</p>'), 'text/html')).toContain('é');
+  });
+});
+
+const SHOP_V1 = `<body><div class="grid">
+  <div class="card"><h2 class="name">Chair</h2><span class="price" id="p1">₹1,200</span><a class="buy" href="/buy/1">Buy</a></div>
+  <div class="card"><h2 class="name">Table</h2><span class="price">₹5,400</span><a class="buy" href="/buy/2">Buy</a></div>
+  <div class="card"><h2 class="name">Lamp</h2><span class="price">₹800</span><a class="buy" href="/buy/3">Buy</a></div>
+</div><p class="note">Free delivery</p></body>`;
+// After a redesign: every class renamed, the price moved before the name, new wrapper attributes.
+const SHOP_V2 = `<body><div class="products-list">
+  <div class="product-tile"><span class="amount" id="p1">₹1,250</span><h2 class="title">Chair</h2><a class="cta" href="/buy/1">Buy</a></div>
+  <div class="product-tile"><span class="amount">₹5,400</span><h2 class="title">Table</h2><a class="cta" href="/buy/2">Buy</a></div>
+</div><p class="note">Free delivery</p></body>`;
+
+describe('adaptive selectors', () => {
+  it('scores how alike two sequences are', () => {
+    expect(ratio('abcd', 'abcd')).toBe(1);
+    expect(ratio('abcd', 'wxyz')).toBe(0);
+    expect(ratio('abcd', 'abxd')).toBeCloseTo(0.75);
+    expect(ratio('', '')).toBe(1);
+  });
+
+  it('finds an element again after the site renamed its classes', () => {
+    const before = cheerio.load(SHOP_V1);
+    const stored = fingerprint(before('#p1').toArray().filter(isTag)[0]);
+    const after = cheerio.load(SHOP_V2);
+    expect(after('.price').length).toBe(0); // the old selector is dead
+    const found = relocate(after, stored);
+    expect(found && after(found.el).text()).toBe('₹1,250');
+  });
+
+  it('picks fields, saving fingerprints and using them when the selector stops matching', () => {
+    const fields = [
+      { name: 'price', selector: '.card .price' },
+      { name: 'links', selector: 'a.buy', attr: 'href', all: true },
+      { name: 'missing', selector: '.nope' },
+    ];
+    const first = parsePage(SHOP_V1, 'https://shop.test/', { fields });
+    expect(first.fields).toEqual({
+      price: '₹1,200',
+      links: ['https://shop.test/buy/1', 'https://shop.test/buy/2', 'https://shop.test/buy/3'],
+      missing: null,
+    });
+    expect(Object.keys(first.fingerprints ?? {})).toEqual(['.card .price', 'a.buy']);
+
+    const later = parsePage(SHOP_V2, 'https://shop.test/', { fields, fingerprints: first.fingerprints });
+    expect(later.fields?.price).toBe('₹1,250');
+    expect(later.relocated).toEqual(expect.arrayContaining(['price']));
+  });
+
+  it('returns every element built like the example', () => {
+    const $ = cheerio.load(SHOP_V1);
+    const example = $('.name').toArray().filter(isTag)[0];
+    expect(findSimilar($, example).map(el => $(el).text())).toEqual(['Chair', 'Table', 'Lamp']);
+    const page = parsePage(SHOP_V1, 'https://shop.test/', {
+      fields: [{ name: 'names', selector: '.name', similar: true }],
+    });
+    expect(page.fields?.names).toEqual(['Chair', 'Table', 'Lamp']);
+  });
+});
+
+describe('scraper service', () => {
+  it('defuses spreadsheet formulas in CSV cells', () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('a,b')).toBe('"a,b"');
+    expect(csvCell(null)).toBe('');
+    expect(csvCell({ a: 1 })).toBe('"{""a"":1}"');
+  });
+
+  const SITE: Record<string, string> = {
+    '/': '<a href="/a">A</a> <a href="/b?utm_source=x">B</a> <a href="/private/x">P</a> <a href="https://other.test/">O</a> <a href="/file.pdf">F</a>',
+    '/a': '<a href="/">Home</a> <a href="/b">B again</a> <a href="/c">C</a>',
+    '/b': '<a href="/a#frag">A again</a>',
+    '/c': '<a href="/d">D</a>',
+    '/d': 'deep',
+    '/private/x': 'secret',
+  };
+
+  function makeService() {
+    const saved: Array<Record<string, unknown>> = [];
+    let n = 0;
+    const repo = (store?: Array<Record<string, unknown>>) => ({
+      create: (x: object) => ({ ...x }),
+      save: (x: Record<string, unknown>) => {
+        if (!x.id) {
+          x.id = `id-${++n}`;
+          store?.push(x);
+        }
+        return Promise.resolve(x);
+      },
+      update: () => Promise.resolve(),
+      // Enough of a table for the tests: the first page of rows, and the newest row.
+      find: (q?: { skip?: number }) => Promise.resolve(q?.skip ? [] : (store ?? [])),
+      findOne: () => Promise.resolve(store?.[store.length - 1] ?? null),
+      delete: () => Promise.resolve(),
+    });
+    const fetched: string[] = [];
+    const fetcher = {
+      http: (url: string) =>
+        Promise.resolve(
+          url.endsWith('/robots.txt')
+            ? { url, status: 200, html: 'User-agent: *\nDisallow: /private/' }
+            : { url, status: 404, html: '' },
+        ),
+      fetch: (url: string) => {
+        const path = new URL(url).pathname;
+        fetched.push(path);
+        const body = SITE[path];
+        return Promise.resolve({
+          url,
+          status: body ? 200 : 404,
+          html: `<html><body><main><p>${'Page text. '.repeat(30)}</p>${body ?? ''}</main></body></html>`,
+          engine: 'http',
+          problem: body ? null : 'gone',
+          tried: ['http: ok'],
+        });
+      },
+    };
+    const svc = new ScraperService(
+      repo([]) as never,
+      repo(saved) as never,
+      repo() as never,
+      fetcher as never,
+      {} as never,
+    );
+    return { svc, saved, fetched };
+  }
+
+  async function finished<T extends { status: string }>(job: T): Promise<T> {
+    for (let i = 0; i < 200 && job.status === 'running'; i++) await new Promise(r => setTimeout(r, 10));
+    return job;
+  }
+
+  it('crawls a site once per page, inside the site, obeying robots.txt and the depth', async () => {
+    const { svc, fetched, saved } = makeService();
+    const job = await finished(await svc.startCrawl('b1', { url: 'https://site.test/', maxDepth: 2, delayMs: 0 }));
+    expect(job.status).toBe('done');
+    // /private is disallowed, other.test is another site, the PDF is not a page, /d is 3 hops away.
+    expect([...fetched].sort()).toEqual(['/', '/a', '/b', '/c']);
+    expect(saved).toHaveLength(4);
+    expect(job).toMatchObject({ done: 4, failed: 0 });
+  });
+
+  it('stops at the page limit and runs one job per business', async () => {
+    const { svc, fetched } = makeService();
+    const first = await svc.startCrawl('b1', { url: 'https://site.test/', limit: 2, delayMs: 0, ignoreRobots: true });
+    await expect(svc.startCrawl('b1', { url: 'https://site.test/' })).rejects.toThrow(/already running/);
+    await finished(first);
+    expect(fetched).toHaveLength(2);
+    // Finished: the business can start another.
+    await finished(await svc.startBatch('b1', { urls: ['site.test/a', 'https://site.test/a/', 'not a url'] }));
+    expect(fetched.filter(p => p === '/a' || p === '/a/')).toHaveLength(2); // once in the crawl at most, once in the batch
+  });
+
+  it('goes on with a stopped crawl without reading its saved pages again', async () => {
+    const { svc, fetched, saved } = makeService();
+    const job = await finished(
+      await svc.startCrawl('b1', { url: 'https://site.test/', limit: 2, maxDepth: 2, delayMs: 0 }),
+    );
+    expect(fetched).toHaveLength(2);
+    // As if it had been stopped after two pages of a longer crawl.
+    Object.assign(job, { status: 'stopped', input: { ...job.input, limit: 50 } });
+    const again = await finished(await svc.resume('b1', job.id));
+    expect(again).toMatchObject({ status: 'done', done: 4, failed: 0 });
+    expect([...fetched].sort()).toEqual(['/', '/a', '/b', '/c']); // each page once across both runs
+    expect(saved).toHaveLength(4);
+    await expect(svc.resume('b1', job.id)).rejects.toThrow(/Only a stopped/);
+  });
+
+  it('reuses a fresh copy read with the same options instead of fetching again', async () => {
+    const { svc, fetched } = makeService();
+    await svc.scrape('b1', { url: 'https://site.test/a' });
+    const again = await svc.scrape('b1', { url: 'https://site.test/a', maxAgeMinutes: 60 });
+    expect(fetched).toEqual(['/a']);
+    expect(again.cached).toBe(true);
+    // Other reading options: the saved copy does not answer them.
+    await svc.scrape('b1', { url: 'https://site.test/a', maxAgeMinutes: 60, onlyMainContent: false });
+    expect(fetched).toEqual(['/a', '/a']);
+  });
+
+  it('rejects what is not a web address', async () => {
+    const { svc } = makeService();
+    await expect(svc.scrape('b1', { url: 'javascript:alert(1)' })).rejects.toThrow(/web address/);
+  });
+});
+
+describe('proxy and vision', () => {
+  const page = (text: string) => `<html><body><article><h1>Shop</h1><p>${text.repeat(30)}</p></article></body></html>`;
+
+  it('reads the proxy list and drops what is not a proxy address', () => {
+    expect(parseProxies('http://u:p@one.example:8000, socks5://two.example:1080 ftp://x.example nonsense')).toEqual([
+      'http://u:p@one.example:8000',
+      'socks5://two.example:1080',
+    ]);
+    expect(parseProxies('')).toEqual([]);
+  });
+
+  it('goes through the proxy only after the site refused a direct visit, then remembers it', async () => {
+    process.env.SCRAPER_PROXIES = 'http://u:p@proxy.example:8000';
+    const fetcher = new ScraperFetchService();
+    delete process.env.SCRAPER_PROXIES;
+    const read = (_url: string, _o: unknown, proxy?: string) =>
+      Promise.resolve({ url: 'https://shop.example/', status: proxy ? 200 : 403, html: page('Real content. ') });
+    const http = jest.spyOn(fetcher, 'http').mockImplementation(read);
+    jest.spyOn(fetcher as never, 'viaBrowser').mockImplementation(read as never);
+
+    const first = await fetcher.fetch('https://shop.example/');
+    expect(first.tried).toEqual(['http: blocked', 'browser: blocked', 'http+proxy: ok']);
+    expect(http).toHaveBeenLastCalledWith('https://shop.example/', expect.anything(), 'http://u:p@proxy.example:8000');
+    expect((await fetcher.fetch('https://shop.example/a')).tried).toEqual(['http+proxy: ok']);
+    // never keeps a paid proxy out of it even for a site that refuses.
+    expect((await fetcher.fetch('https://shop.example/b', { proxy: 'never', engine: 'http' })).tried).toEqual([
+      'http: blocked',
+    ]);
+  });
+
+  it('does not touch the proxy for a site that answers, and refuses always when none is set up', async () => {
+    process.env.SCRAPER_PROXIES = 'http://proxy.example:8000';
+    const withProxy = new ScraperFetchService();
+    delete process.env.SCRAPER_PROXIES;
+    jest
+      .spyOn(withProxy, 'http')
+      .mockResolvedValue({ url: 'https://open.example/', status: 200, html: page('Open content. ') });
+    expect((await withProxy.fetch('https://open.example/')).tried).toEqual(['http: ok']);
+    await expect(new ScraperFetchService().fetch('https://open.example/', { proxy: 'always' })).rejects.toThrow(
+      /No proxy/,
+    );
+  });
+
+  it('shows the AI a screenshot, and goes on with text alone when the model does not take pictures', async () => {
+    const fake = {
+      url: () => 'https://shop.example/',
+      title: () => Promise.resolve('Shop'),
+      content: () => Promise.resolve(page('Chart of sales. ')),
+      viewport: () => ({ width: 1366, height: 900 }),
+      screenshot: () => Promise.resolve('QUJD'),
+      evaluateOnNewDocument: () => Promise.resolve(),
+      evaluate: () => Promise.resolve({ lines: ['[1]<a href="/x">More</a>'], scrolled: 0, more: false }),
+    } as unknown as Page;
+    const seen: unknown[] = [];
+    const answer = { content: '{"action":{"name":"done","success":true,"answer":"42"}}' };
+    const run = (takesPictures: boolean) =>
+      runAgent(
+        fake,
+        (messages, options) => {
+          const content = messages[1].content;
+          seen.push(typeof content === 'string' ? 'text' : [content[1], options.model]);
+          return typeof content !== 'string' && !takesPictures
+            ? Promise.reject(new Error('content must be a string'))
+            : Promise.resolve(answer);
+        },
+        {
+          url: 'https://shop.example/',
+          goal: 'Read the chart',
+          maxSteps: 3,
+          visionModel: 'eyes',
+          open: async () => {},
+        },
+      );
+
+    expect(await run(true)).toMatchObject({ success: true, answer: '42', steps: [] });
+    expect(seen).toEqual([[{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } }, 'eyes']]);
+
+    const fallback = await run(false);
+    expect(fallback).toMatchObject({ success: true, answer: '42' });
+    expect(fallback.steps[0].action).toBe('screenshots turned off');
+    expect(seen[2]).toBe('text');
+  });
+});
+
+describe('documents and changes', () => {
+  it('says what changed in a page since the last read', () => {
+    expect(changeSince(undefined, 'a\nb')).toEqual({ status: 'new', added: [], removed: [] });
+    expect(changeSince('Price: 10\nIn stock', '  Price: 10  \n\nIn stock')).toMatchObject({ status: 'same' });
+    expect(changeSince('Price: 10\nIn stock', 'Price: 12\nIn stock')).toEqual({
+      status: 'changed',
+      added: ['Price: 12'],
+      removed: ['Price: 10'],
+    });
+  });
+
+  it('tells documents from pages by type, or by address when the type says nothing', () => {
+    expect(docKind('application/pdf', 'https://x.test/get?id=1')).toBe('pdf');
+    expect(docKind('application/octet-stream', 'https://x.test/a/report.PDF?v=2')).toBe('pdf');
+    expect(docKind('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'https://x.test/f')).toBe(
+      'docx',
+    );
+    expect(docKind('text/html', 'https://x.test/report.pdf')).toBeNull();
+  });
+
+  it('reads a Word file as text with its headings, and refuses a zip that is not one', () => {
+    const zip = new AdmZip();
+    zip.addFile(
+      'word/document.xml',
+      Buffer.from(
+        '<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Price list</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t xml:space="preserve">Tea &amp; </w:t></w:r><w:r><w:t>coffee</w:t><w:tab/><w:t>40</w:t></w:r></w:p></w:body></w:document>',
+      ),
+    );
+    expect(docxToMarkdown(zip.toBuffer())).toBe('# Price list\n\nTea & coffee\t40');
+    const other = new AdmZip();
+    other.addFile('readme.txt', Buffer.from('hello'));
+    expect(() => docxToMarkdown(other.toBuffer())).toThrow(/Word document/);
+  });
+});

@@ -597,7 +597,11 @@ export class AiService implements OnModuleInit {
    * can tell a real answer from a failure (unlike chat(), which returns the business fallback text).
    */
   async complete(
-    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+    messages: Array<{
+      role: 'system' | 'user' | 'assistant';
+      // Text, or text plus pictures for a model that takes them (the scraper's AI browser).
+      content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
+    }>,
     options: {
       model?: string;
       maxTokens?: number;

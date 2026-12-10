@@ -19,6 +19,7 @@ export const FEATURE_IDS = [
   'growth',
   'socialAutomation',
   'commerce',
+  'scraping',
   'integrations',
 ] as const;
 
@@ -61,6 +62,7 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
   '/integrations': 'integrations',
   '/sync': 'integrations',
   '/commerce': 'commerce',
+  '/scraping': 'scraping',
 };
 
 /** null = every feature (super admin and legacy keys). */

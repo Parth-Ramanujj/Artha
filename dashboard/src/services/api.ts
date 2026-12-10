@@ -42,6 +42,7 @@ import type {
   SalesOverview,
   SalesProspect,
 } from '../types/salesAgent';
+import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
 import type {
   AdCampaignList,
@@ -4003,6 +4004,36 @@ export const youtubeStudioApi = {
     }),
 };
 const socialId = (kind: string, id: string, rest = '') => social(`/${kind}/${encodeURIComponent(id)}${rest}`);
+
+const postJson = <T>(endpoint: string, body: unknown) =>
+  request<T>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+
+/** Scraping section: one page and site maps answer directly; the rest start a job that is polled. */
+export const scrapingApi = {
+  scrape: (url: string, options: PageOptions) => postJson<ScrapedPage>('/scraper/scrape', { url, ...options }),
+  map: (input: { url: string; search?: string; limit?: number; allowSubdomains?: boolean }) =>
+    postJson<MapResult>('/scraper/map', input),
+  crawl: (input: Record<string, unknown>) => postJson<ScrapeJob>('/scraper/crawl', input),
+  batch: (urls: string[], options: PageOptions, webhookUrl?: string) =>
+    postJson<ScrapeJob>('/scraper/batch', { urls, options, webhookUrl }),
+  search: (query: string, limit: number, options: PageOptions, webhookUrl?: string) =>
+    postJson<ScrapeJob>('/scraper/search', { query, limit, options, webhookUrl }),
+  research: (question: string, maxPages: number) => postJson<ScrapeJob>('/scraper/research', { question, maxPages }),
+  resume: (id: string) => postJson<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}/resume`, {}),
+  screenshot: (pageId: string) => requestBlob(`/scraper/pages/${encodeURIComponent(pageId)}/screenshot`),
+  agent: (input: { url: string; goal: string; maxSteps: number; vision?: boolean; proxy?: boolean }) =>
+    postJson<ScrapeJob>('/scraper/agent', input),
+  capabilities: () => request<{ proxy: boolean }>('/scraper/capabilities'),
+  jobs: () => request<ScrapeJob[]>('/scraper/jobs'),
+  job: (id: string) => request<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}`),
+  pages: (id: string, offset = 0) =>
+    request<{ total: number; pages: PageRow[] }>(`/scraper/jobs/${encodeURIComponent(id)}/pages?offset=${offset}`),
+  page: (id: string) => request<ScrapedPage>(`/scraper/pages/${encodeURIComponent(id)}`),
+  stop: (id: string) => postJson<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}/stop`, {}),
+  remove: (id: string) => request<void>(`/scraper/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  exportJob: (id: string, format: 'json' | 'csv' | 'md') =>
+    requestBlob(`/scraper/jobs/${encodeURIComponent(id)}/export?format=${format}`),
+};
 
 export const socialAutomationApi = {
   overview: () => request<SocialOverview>(social('/overview')),

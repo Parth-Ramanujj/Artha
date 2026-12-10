@@ -1,0 +1,24 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AiModule } from '../ai/ai.module';
+import { BusinessModule } from '../business/business.module';
+import { ScrapeFingerprint, ScrapeJob, ScrapePage } from './entities/scraper.entity';
+import { ScraperController } from './scraper.controller';
+import { ScraperFetchService } from './scraper-fetch.service';
+import { ScraperService } from './scraper.service';
+
+/**
+ * Scraping section: read one page, crawl a site, map its URLs, read a list or search results, or let
+ * an AI drive the browser. Built from the ideas of Firecrawl (engine waterfall, main-content markdown,
+ * crawl/map), Scrapling (adaptive selectors, find-similar) and browser-use (the browsing agent).
+ *
+ * Switches (env): SCRAPER_ENABLED=false leaves the module out (see app.module.ts);
+ * SCRAPER_READER=false never uses the public reader service; SCRAPER_BROWSER_PAGES (default 2) and
+ * SCRAPER_MAX_JOBS (default 3) bound Chrome tabs and background jobs.
+ */
+@Module({
+  imports: [TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint], 'data'), AiModule, BusinessModule],
+  controllers: [ScraperController],
+  providers: [ScraperFetchService, ScraperService],
+})
+export class ScraperModule {}

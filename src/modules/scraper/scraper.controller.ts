@@ -1,0 +1,199 @@
+import { createReadStream } from 'fs';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
+import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
+import { BusinessService } from '../business/business.service';
+import { AgentDto, BatchDto, CrawlDto, MapDto, ResearchDto, ScrapeDto, SearchScrapeDto } from './dto/scraper.dto';
+import { ScraperService } from './scraper.service';
+
+const EXPORTS = {
+  json: { type: 'application/json', ext: 'json' },
+  csv: { type: 'text/csv; charset=utf-8', ext: 'csv' },
+  md: { type: 'text/markdown; charset=utf-8', ext: 'md' },
+} as const;
+
+/** Web scraping: business-wide (not tied to one WhatsApp number), so session-restricted keys are fenced out. */
+@ApiTags('scraper')
+@Controller('scraper')
+@RequireActiveBusiness()
+@RequireUnscopedKey()
+export class ScraperController {
+  constructor(
+    private readonly scraper: ScraperService,
+    private readonly businessService: BusinessService,
+  ) {}
+
+  private async businessId(apiKey?: ApiKey): Promise<string> {
+    return apiKey?.businessId ?? (await this.businessService.getOrCreateDefaultBusiness()).id;
+  }
+
+  @Post('scrape')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({
+    summary: 'Read one page: clean markdown, links, contacts, structured data, picked fields, AI extract',
+  })
+  async scrape(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ScrapeDto) {
+    return this.scraper.scrape(await this.businessId(apiKey), dto);
+  }
+
+  @Post('map')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: "List a site's page addresses from its sitemaps and start page, without reading them" })
+  async map(@CurrentApiKey() apiKey: ApiKey, @Body() dto: MapDto) {
+    return this.scraper.map(await this.businessId(apiKey), dto);
+  }
+
+  @Post('crawl')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Start reading a whole site in the background; poll the job for progress' })
+  async crawl(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CrawlDto) {
+    return this.scraper.startCrawl(await this.businessId(apiKey), dto);
+  }
+
+  @Post('batch')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Start reading a list of URLs in the background' })
+  async batch(@CurrentApiKey() apiKey: ApiKey, @Body() dto: BatchDto) {
+    return this.scraper.startBatch(await this.businessId(apiKey), dto);
+  }
+
+  @Post('search')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Search the web (no key) and read the top results in the background' })
+  async search(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SearchScrapeDto) {
+    return this.scraper.startSearch(await this.businessId(apiKey), dto);
+  }
+
+  @Post('agent')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({
+    summary: 'Start an AI that browses (clicks, types, scrolls) to complete a task and report the result',
+  })
+  async agent(@CurrentApiKey() apiKey: ApiKey, @Body() dto: AgentDto) {
+    return this.scraper.startAgent(await this.businessId(apiKey), dto);
+  }
+
+  @Post('research')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Research a question: search, read the best pages, write a report with sources' })
+  async research(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ResearchDto) {
+    return this.scraper.startResearch(await this.businessId(apiKey), dto);
+  }
+
+  @Get('capabilities')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'What this server offers: whether a proxy is set up' })
+  capabilities() {
+    return this.scraper.capabilities();
+  }
+
+  @Get('jobs')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Recent scrapes, newest first' })
+  async jobs(@CurrentApiKey() apiKey: ApiKey) {
+    return this.scraper.listJobs(await this.businessId(apiKey));
+  }
+
+  @Get('jobs/:id')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'One scrape with its live progress and result' })
+  async job(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.scraper.getJob(await this.businessId(apiKey), id);
+  }
+
+  @Get('jobs/:id/pages')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'The pages a scrape read (without their text), 50 at a time' })
+  async pages(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('offset') offset?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.scraper.listPages(await this.businessId(apiKey), id, Number(offset) || 0, Number(limit) || 50);
+  }
+
+  @Get('jobs/:id/export')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Download every page of a scrape as JSON, CSV or one markdown file' })
+  async export(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('format') format: string = 'json',
+    @Res() res: Response,
+  ) {
+    if (!(format in EXPORTS)) throw new BadRequestException('format must be json, csv or md');
+    const kind = EXPORTS[format as keyof typeof EXPORTS];
+    const chunks = this.scraper.export(await this.businessId(apiKey), id, format as keyof typeof EXPORTS);
+    // The first piece is read before any header goes out, so "not found" is still a normal error.
+    let next = await chunks.next();
+    res.set({ 'Content-Type': kind.type, 'Content-Disposition': `attachment; filename="scrape-${id}.${kind.ext}"` });
+    // The byte-order mark is what makes Excel read a CSV as UTF-8.
+    if (format === 'csv') res.write('﻿');
+    for (; !next.done; next = await chunks.next()) res.write(next.value);
+    res.end();
+  }
+
+  @Post('jobs/:id/stop')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Stop a running scrape; the pages it already read are kept' })
+  async stop(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.scraper.stop(await this.businessId(apiKey), id);
+  }
+
+  @Post('jobs/:id/resume')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Go on with a stopped, failed or interrupted site or list read where it left off' })
+  async resume(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.scraper.resume(await this.businessId(apiKey), id);
+  }
+
+  @Delete('jobs/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Delete a scrape and its pages' })
+  async remove(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    await this.scraper.remove(await this.businessId(apiKey), id);
+  }
+
+  @Get('pages/:id')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'One page in full: markdown, links, contacts, structured data, fields, AI extract' })
+  async page(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.scraper.getPage(await this.businessId(apiKey), id);
+  }
+
+  @Get('pages/:id/screenshot')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'The picture of a page read with the screenshot option (JPEG)' })
+  async screenshot(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    const file = await this.scraper.screenshotFile(await this.businessId(apiKey), id);
+    return new StreamableFile(createReadStream(file), { type: 'image/jpeg' });
+  }
+}

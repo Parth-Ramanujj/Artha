@@ -61,6 +61,7 @@ import {
   ScrollText,
   Wrench,
   Search,
+  Globe,
 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { type UserRole } from '../hooks/useRole';
@@ -116,6 +117,7 @@ const allNavItems = [
   { to: '/followup', icon: UserSearch, key: 'followup' as const, adminOnly: false },
   { to: '/sales-pipeline', icon: TrendingUp, key: 'salesPipeline' as const, adminOnly: false },
   { to: '/sales-agent', icon: Briefcase, key: 'salesAgent' as const, adminOnly: false },
+  { to: '/scraping', icon: Globe, key: 'scraping' as const, adminOnly: false },
   { to: '/google-business', icon: Store, key: 'googleBusiness' as const, adminOnly: false },
   { to: '/library', icon: Library, key: 'library' as const, adminOnly: false },
   { to: '/growth', icon: Rocket, key: 'growth' as const, adminOnly: false },
@@ -155,6 +157,7 @@ const NAV_HINTS: Record<string, string> = {
   '/ai-agents': 'Separate AI agents with their own instructions and voice',
   '/ai-workforce': 'Sell named AI agents to customers on monthly or yearly plans',
   '/sales-agent': 'Finds new business prospects and messages them',
+  '/scraping': 'Read any website: pages, whole sites, contacts and data, or let AI browse it',
   '/growth': 'QR code, website chat button, greetings and daily summary',
   '/library': 'Posts for WhatsApp Status and chats',
   '/followup': 'Re-engage chats that went quiet',
@@ -184,7 +187,7 @@ const navSections: { id: string; paths: string[] }[] = [
       '/wa-pricing',
     ],
   },
-  { id: 'crm', paths: ['/leads', '/sales-pipeline', '/contact-segments', '/sales-agent'] },
+  { id: 'crm', paths: ['/leads', '/sales-pipeline', '/contact-segments', '/sales-agent', '/scraping'] },
   // Reaching people in bulk and on other channels.
   {
     id: 'marketing',

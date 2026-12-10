@@ -86,7 +86,7 @@ export function inScope(url: string, platform: WebPlatform): boolean {
 }
 
 /** Phone numbers and email addresses written in a hit's text, so a hit can become a prospect. */
-export function findContacts(text: string): { phones: string[]; emails: string[] } {
+export function findContacts(text: string, max = 3): { phones: string[]; emails: string[] } {
   const phones = new Set<string>();
   // "+91 98250 12345", "+44 20 7946 0958", or an Indian mobile written without the country code.
   for (const m of text.matchAll(/\+\d{1,3}[\s-]?\d[\d\s-]{6,13}\d|(?<![\d+])[6-9]\d{4}[\s-]?\d{5}(?!\d)/g)) {
@@ -97,7 +97,7 @@ export function findContacts(text: string): { phones: string[]; emails: string[]
     const e = m[0].toLowerCase();
     if (!/\.(png|jpe?g|gif|webp|svg)$/.test(e) && !/^(noreply|no-reply|example)@/.test(e)) emails.add(e);
   }
-  return { phones: [...phones].slice(0, 3), emails: [...emails].slice(0, 3) };
+  return { phones: [...phones].slice(0, max), emails: [...emails].slice(0, max) };
 }
 
 /**
@@ -124,6 +124,25 @@ export function inPlace(hit: Pick<WebHit, 'title' | 'snippet' | 'url'>, place: s
 
 export async function webSearch(query: string, platform: WebPlatform, limit = 40, place = ''): Promise<WebHit[]> {
   const where = place.trim() ? `${place.trim()}, India` : 'India';
+  const hits = await exaSearch(
+    scopedQuery(`${query} in ${where}`, platform),
+    `Pages of people or businesses located in ${where}. Exclude anything outside India.`,
+  );
+  return (
+    hits
+      // Hits become links in the dashboard: only plain web addresses.
+      .filter(h => /^https?:\/\//i.test(h.url) && inScope(h.url, platform) && inPlace(h, place))
+      .slice(0, limit)
+      .map(h => {
+        const { phones, emails } = findContacts(`${h.title}\n${h.snippet}`);
+        // India only: a number with another country code is not one to message.
+        return { ...h, phones: phones.filter(p => !p.startsWith('+') || p.startsWith('+91')), emails };
+      })
+  );
+}
+
+/** One keyless Exa search, anywhere in the world; the hits as Exa gives them. */
+export async function exaSearch(query: string, objective?: string): Promise<Omit<WebHit, 'phones' | 'emails'>[]> {
   const res = await fetch(EXA_MCP, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
@@ -134,11 +153,7 @@ export async function webSearch(query: string, platform: WebPlatform, limit = 40
       // Always the most Exa gives (one call costs the same): hits outside the platform or place are dropped below.
       params: {
         name: 'web_search_exa',
-        arguments: {
-          query: scopedQuery(`${query} in ${where}`, platform),
-          numResults: 100,
-          objective: `Pages of people or businesses located in ${where}. Exclude anything outside India.`,
-        },
+        arguments: { query, numResults: 100, ...(objective ? { objective } : {}) },
       },
     }),
     signal: AbortSignal.timeout(30_000),
@@ -165,17 +180,7 @@ export async function webSearch(query: string, platform: WebPlatform, limit = 40
     if (msg.error?.code === 429 || LIMIT_WORDS.test(why)) throw limited();
     throw new Error(`Web search failed: ${why.slice(0, 200)}`);
   }
-  return (
-    parseExaText(text)
-      // Hits become links in the dashboard: only plain web addresses.
-      .filter(h => /^https?:\/\//i.test(h.url) && inScope(h.url, platform) && inPlace(h, place))
-      .slice(0, limit)
-      .map(h => {
-        const { phones, emails } = findContacts(`${h.title}\n${h.snippet}`);
-        // India only: a number with another country code is not one to message.
-        return { ...h, phones: phones.filter(p => !p.startsWith('+') || p.startsWith('+91')), emails };
-      })
-  );
+  return parseExaText(text);
 }
 
 function limited(): Error {

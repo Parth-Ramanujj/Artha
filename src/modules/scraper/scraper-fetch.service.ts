@@ -1,0 +1,525 @@
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import puppeteer, { Browser, BrowserContext, KeyInput, Page } from 'puppeteer';
+import { fetch as undiciFetch, ProxyAgent, type RequestInit, type Response } from 'undici';
+import {
+  assertSafeFetchUrl,
+  isSsrfProtectionEnabled,
+  redactSsrfError,
+  SsrfBlockedError,
+  withSafeFetch,
+} from '../../common/security/ssrf-guard';
+import { docKind, docxToMarkdown, pdfToMarkdown } from './scraper-docs';
+import { pageProblem, PageProblem, visibleTextLength } from './scraper-html';
+
+export type Engine = 'http' | 'browser' | 'reader';
+export type EngineChoice = 'auto' | Engine;
+/** auto: go through a proxy only after the site refused this server's own address (proxy data is paid for). */
+export type ProxyChoice = 'auto' | 'always' | 'never';
+
+/** Things to do in the browser before the page is read (browser engine only). */
+export type PageAction =
+  | { type: 'click'; selector: string }
+  | { type: 'type'; selector: string; text: string }
+  | { type: 'press'; key: string }
+  | { type: 'wait'; ms: number }
+  | { type: 'scroll' };
+
+export interface FetchOptions {
+  engine?: EngineChoice;
+  proxy?: ProxyChoice;
+  /** Extra wait after the page settles, for content that appears late. */
+  waitMs?: number;
+  /** Scroll to the bottom until nothing new loads (lazy lists, infinite scroll). */
+  scroll?: boolean;
+  actions?: PageAction[];
+  /** A picture of the whole page (uses the browser). */
+  screenshot?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface Fetched {
+  /** Final URL after redirects. */
+  url: string;
+  status: number;
+  html: string;
+  engine: Engine;
+  /** Set by the reader engine, which returns the page already as markdown. */
+  markdown?: string;
+  title?: string;
+  /** JPEG of the page, when asked for. */
+  screenshot?: Buffer;
+  /** What still looks wrong with the best answer any engine gave, if anything. */
+  problem: PageProblem | null;
+  /** Engines tried, in order, e.g. ["http: blocked", "browser: blocked", "http+proxy: ok"]. */
+  tried: string[];
+}
+
+type RawPage = Pick<Fetched, 'url' | 'status' | 'html' | 'markdown' | 'title' | 'screenshot'>;
+type Route = { engine: Engine; proxy: boolean };
+
+const MAX_HTML_BYTES = 5_000_000;
+const MAX_DOC_BYTES = 20_000_000;
+const MAX_SHOT_HEIGHT = 6000;
+const NAV_TIMEOUT_MS = 30_000;
+const BROWSER_IDLE_MS = 60_000;
+const ENGINE_MEMORY_MS = 15 * 60_000;
+const CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+/** What Chrome sends when a person clicks a search result: plain bot-looking requests get refused far more often. */
+const BROWSER_HEADERS: Record<string, string> = {
+  'User-Agent': CHROME_UA,
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Sec-Ch-Ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+  'Sec-Ch-Ua-Mobile': '?0',
+  'Sec-Ch-Ua-Platform': '"Windows"',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'cross-site',
+  'Sec-Fetch-User': '?1',
+  'Upgrade-Insecure-Requests': '1',
+  Referer: 'https://www.google.com/',
+};
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>(resolve => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
+  });
+
+/** Proxy addresses from SCRAPER_PROXIES ("http://user:pass@host:port, …"); anything else in the list is dropped. */
+export function parseProxies(raw = process.env.SCRAPER_PROXIES ?? ''): string[] {
+  return raw.split(/[\s,]+/).filter(p => {
+    try {
+      return /^(https?|socks5):$/.test(new URL(p).protocol);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Bytes as text in the page's own charset (header, then <meta>), so non-UTF-8 sites are not garbled. */
+export function decodeHtml(bytes: Uint8Array, contentType: string): string {
+  const head = Buffer.from(bytes.subarray(0, 2048)).toString('latin1');
+  const charset = /charset=["']?([\w-]+)/i.exec(contentType)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1];
+  try {
+    return new TextDecoder(charset || 'utf-8').decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes); // a charset name this Node does not know
+  }
+}
+
+/**
+ * Gets a page with the cheapest engine that works, in the manner of Firecrawl's engine waterfall:
+ * plain HTTP → this server's headless Chrome (JavaScript sites, bot walls) → the same two through a
+ * proxy when the site refused this server's address → a public reader service.
+ * It remembers per site which route worked, so the rest of a crawl does not repeat the failed tries.
+ */
+@Injectable()
+export class ScraperFetchService implements OnModuleDestroy {
+  private readonly logger = new Logger(ScraperFetchService.name);
+  private readonly routeFor = new Map<string, { route: Route; at: number }>();
+  private readonly proxies = parseProxies();
+  private proxyTurn = 0;
+  private chrome: Promise<Browser> | null = null;
+  private openPages = 0;
+  private idleTimer: NodeJS.Timeout | null = null;
+  private slots = Math.max(1, Number(process.env.SCRAPER_BROWSER_PAGES) || 2);
+  private readonly waiting: Array<() => void> = [];
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    await this.closeBrowser();
+  }
+
+  get hasProxy(): boolean {
+    return this.proxies.length > 0;
+  }
+
+  /** The next proxy in turn, or nothing when none is set up. */
+  nextProxy(): string | undefined {
+    return this.proxies.length ? this.proxies[this.proxyTurn++ % this.proxies.length] : undefined;
+  }
+
+  async fetch(rawUrl: string, opts: FetchOptions = {}): Promise<Fetched> {
+    const choice = opts.engine ?? 'auto';
+    const host = new URL(rawUrl).hostname;
+    const needsBrowser = !!(opts.actions?.length || opts.scroll || opts.screenshot);
+    if (opts.proxy === 'always' && !this.hasProxy) throw new Error('No proxy is set up on this server');
+    const proxyChoice = this.hasProxy ? (opts.proxy ?? 'auto') : 'never';
+    let order: Engine[];
+    if (choice !== 'auto') order = [choice];
+    else if (needsBrowser) order = ['browser'];
+    else order = process.env.SCRAPER_READER === 'false' ? ['http', 'browser'] : ['http', 'browser', 'reader'];
+    const own = order.filter(e => e !== 'reader'); // the reader is someone else's server: a proxy means nothing to it
+    const routes: Route[] = [
+      ...(proxyChoice !== 'always' ? own.map(engine => ({ engine, proxy: false })) : []),
+      ...(proxyChoice !== 'never' ? own.map(engine => ({ engine, proxy: true })) : []),
+      ...(order.includes('reader') ? [{ engine: 'reader' as const, proxy: false }] : []),
+    ];
+    const known = this.routeFor.get(host);
+    if (known && Date.now() - known.at < ENGINE_MEMORY_MS) {
+      const at = routes.findIndex(r => r.engine === known.route.engine && r.proxy === known.route.proxy);
+      if (at > 0) routes.unshift(...routes.splice(at, 1));
+    }
+
+    const engines = {
+      http: (u: string, o: FetchOptions, proxy?: string) => this.http(u, o, proxy),
+      browser: (u: string, o: FetchOptions, proxy?: string) => this.viaBrowser(u, o, proxy),
+      reader: (u: string, o: FetchOptions) => this.reader(u, o),
+    };
+    const tried: string[] = [];
+    let best: Fetched | null = null;
+    let lastError: unknown;
+    let refused = routes[0]?.proxy ?? false; // a remembered proxy route: this site refused us before
+    for (const { engine, proxy } of routes) {
+      if (opts.signal?.aborted) break;
+      // Chrome cannot show a PDF or a download; only the reader can still make text of it.
+      if (engine === 'browser' && best?.problem === 'not-html') continue;
+      if (proxy && proxyChoice === 'auto' && !refused) continue;
+      const label = proxy ? `${engine}+proxy` : engine;
+      try {
+        const got = await engines[engine](rawUrl, opts, proxy ? this.nextProxy() : undefined);
+        let problem = pageProblem(got.status, got.markdown ?? got.html, got.markdown !== undefined);
+        // Chrome already ran the scripts: a short page is then simply a short page.
+        // A PDF or Word file was read whole: a one-line document is not an empty page.
+        if (engine === 'http' && got.markdown?.trim()) problem = null;
+        if (engine === 'browser' && problem === 'javascript')
+          problem = visibleTextLength(got.html) < 20 ? 'empty' : null;
+        tried.push(`${label}: ${problem ?? 'ok'}`);
+        const result: Fetched = { ...got, engine, problem, tried };
+        if (!problem) {
+          if (choice === 'auto') this.routeFor.set(host, { route: { engine, proxy }, at: Date.now() });
+          return result;
+        }
+        if (problem === 'blocked') refused = true;
+        if (!best || this.better(result, best)) best = result;
+        if (problem === 'gone') break; // the page does not exist: no other engine will find it
+      } catch (err) {
+        lastError = err;
+        tried.push(`${label}: ${redactSsrfError(err).slice(0, 120)}`);
+        this.logger.debug(`${label} failed for ${rawUrl}: ${err instanceof Error ? err.message : String(err)}`);
+        if (err instanceof SsrfBlockedError) break; // an internal address stays refused whatever the engine
+      }
+    }
+    if (best) return best;
+    throw lastError instanceof Error ? lastError : new Error('Stopped');
+  }
+
+  /** A 200 with more readable text beats an error page. */
+  private better(a: Fetched, b: Fetched): boolean {
+    const score = (f: Fetched) => (f.status < 400 ? 1_000_000 : 0) + (f.markdown?.length ?? visibleTextLength(f.html));
+    return score(a) > score(b);
+  }
+
+  /** One plain HTTP read (also used for robots.txt and sitemaps). */
+  async http(url: string, opts: FetchOptions = {}, proxy?: string): Promise<RawPage> {
+    const bytes = async (res: Response, max: number): Promise<Buffer> => {
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+        chunks.push(chunk);
+        size += chunk.length;
+        if (size > max) break;
+      }
+      return Buffer.concat(chunks);
+    };
+    const read = async (res: Response): Promise<RawPage> => {
+      const type = res.headers.get('content-type') ?? '';
+      const at = res.url || url;
+      const doc = res.ok ? docKind(type, at) : null;
+      if (doc) {
+        try {
+          const file = await bytes(res, MAX_DOC_BYTES);
+          const text = doc === 'pdf' ? await pdfToMarkdown(new Uint8Array(file)) : docxToMarkdown(file);
+          const name = decodeURIComponent(new URL(at).pathname.split('/').pop() ?? '');
+          return { url: at, status: 200, html: '', title: name, markdown: text.slice(0, MAX_HTML_BYTES) };
+        } catch (err) {
+          // Too big, scanned or damaged: say "not a web page" so the reader service still gets its try.
+          this.logger.debug(`Could not read the ${doc} at ${at}: ${(err as Error).message}`);
+          return { url: at, status: 415, html: '' };
+        }
+      }
+      if (res.ok && type && !/html|xml|text\/plain/i.test(type)) {
+        return { url: at, status: 415, html: '' }; // an image or a download
+      }
+      return { url: at, status: res.status, html: decodeHtml(await bytes(res, MAX_HTML_BYTES), type) };
+    };
+    const once = () => {
+      const init: RequestInit = {
+        headers: BROWSER_HEADERS,
+        signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(opts.signal ? [opts.signal] : [])]),
+      };
+      return proxy
+        ? this.throughProxy(url, proxy, init, read)
+        : withSafeFetch(url, init, read, { guard: isSsrfProtectionEnabled(), followRedirects: true });
+    };
+    try {
+      const first = await once();
+      // One patient retry for a busy server; a bot wall answers the same again and goes to the browser.
+      if (![429, 500, 502, 503, 504].includes(first.status)) return first;
+    } catch (err) {
+      if (opts.signal?.aborted || (err as Error).name === 'SsrfBlockedError') throw err;
+    }
+    await sleep(1500, opts.signal);
+    return once();
+  }
+
+  /** The same read through a proxy. The proxy looks the name up, not this server, so every hop is checked first. */
+  private async throughProxy<T>(
+    url: string,
+    proxy: string,
+    init: RequestInit,
+    use: (res: Response) => Promise<T>,
+  ): Promise<T> {
+    const dispatcher = new ProxyAgent(proxy);
+    try {
+      let current = url;
+      for (let hop = 0; hop < 6; hop++) {
+        if (isSsrfProtectionEnabled()) await assertSafeFetchUrl(current, init.signal);
+        const res = await undiciFetch(current, { ...init, redirect: 'manual', dispatcher });
+        const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+        if (!next) return await use(res);
+        await res.body?.cancel().catch(() => undefined);
+        current = new URL(next, current).href;
+      }
+      throw new Error('Too many redirects');
+    } finally {
+      await dispatcher.destroy().catch(() => undefined);
+    }
+  }
+
+  private async reader(url: string, opts: FetchOptions): Promise<RawPage> {
+    if (isSsrfProtectionEnabled()) await assertSafeFetchUrl(url, opts.signal); // never hand an internal address out
+    const res = await fetch(`https://r.jina.ai/${url}`, {
+      headers: { Accept: 'text/plain', 'X-Return-Format': 'markdown' },
+      signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(opts.signal ? [opts.signal] : [])]),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`Reader service answered HTTP ${res.status}`);
+    const at = text.indexOf('Markdown Content:');
+    return {
+      url,
+      status: 200,
+      html: '',
+      title: /^Title:\s*(.+)$/m.exec(text)?.[1]?.trim(),
+      markdown: (at >= 0 ? text.slice(at + 'Markdown Content:'.length) : text).trim().slice(0, MAX_HTML_BYTES),
+    };
+  }
+
+  private async viaBrowser(url: string, opts: FetchOptions, proxy?: string): Promise<RawPage> {
+    return this.withPage(
+      opts.signal,
+      async page => {
+        const status = await this.open(page, url);
+        if (opts.waitMs) await sleep(Math.min(opts.waitMs, 15_000), opts.signal);
+        for (const action of (opts.actions ?? []).slice(0, 20)) await this.act(page, action, opts.signal);
+        if (opts.scroll) await this.scrollToEnd(page, opts.signal);
+        const html = (await page.content()).slice(0, MAX_HTML_BYTES);
+        if (!opts.screenshot) return { url: page.url(), status, html };
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        const shot = await page.screenshot({
+          type: 'jpeg',
+          quality: 70,
+          clip: { x: 0, y: 0, width: 1366, height: Math.min(Math.max(height, 900), MAX_SHOT_HEIGHT) },
+        });
+        return { url: page.url(), status, html, screenshot: Buffer.from(shot) };
+      },
+      { proxy, pictures: opts.screenshot },
+    );
+  }
+
+  /** Navigates and waits for the page to settle; returns the HTTP status. */
+  async open(page: Page, url: string): Promise<number> {
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS }).catch((err: Error) => {
+      // guardRequests refused the address: say so the same way the HTTP engine does.
+      if (/ERR_BLOCKED_BY_CLIENT/.test(err.message))
+        throw new SsrfBlockedError(`Browser navigation to ${url} was blocked`);
+      throw err;
+    });
+    await page.waitForNetworkIdle({ idleTime: 500, timeout: 8000 }).catch(() => undefined);
+    // An automatic "checking your browser" page forwards by itself within seconds; a real captcha never does.
+    if (/just a moment|checking your browser/i.test(await page.title().catch(() => ''))) {
+      await page
+        .waitForFunction(() => !/just a moment|checking your browser/i.test(document.title), { timeout: 12_000 })
+        .catch(() => undefined);
+      await page.waitForNetworkIdle({ idleTime: 500, timeout: 5000 }).catch(() => undefined);
+    }
+    const status = res?.status() ?? 200;
+    // A cached redirect reports its own 3xx although the page it led to is what loaded.
+    return status >= 300 && status < 400 ? 200 : status;
+  }
+
+  private async act(page: Page, action: PageAction, signal?: AbortSignal): Promise<void> {
+    switch (action.type) {
+      case 'click':
+        await page.click(action.selector);
+        await page.waitForNetworkIdle({ idleTime: 500, timeout: 5000 }).catch(() => undefined);
+        break;
+      case 'type':
+        await page.type(action.selector, action.text.slice(0, 500), { delay: 20 });
+        break;
+      case 'press':
+        await page.keyboard.press(action.key as KeyInput);
+        await page.waitForNetworkIdle({ idleTime: 500, timeout: 5000 }).catch(() => undefined);
+        break;
+      case 'wait':
+        await sleep(Math.min(Math.max(action.ms, 0), 15_000), signal);
+        break;
+      case 'scroll':
+        await page.evaluate(() => window.scrollBy(0, window.innerHeight * 2));
+        await sleep(600, signal);
+        break;
+    }
+  }
+
+  private async scrollToEnd(page: Page, signal?: AbortSignal): Promise<void> {
+    let last = 0;
+    for (let i = 0; i < 15 && !signal?.aborted; i++) {
+      const height = await page.evaluate(() => {
+        window.scrollTo(0, document.body.scrollHeight);
+        return document.body.scrollHeight;
+      });
+      if (height === last) break;
+      last = height;
+      await sleep(800, signal);
+    }
+  }
+
+  /**
+   * Runs `fn` with a fresh tab of the one shared Chrome (a few tabs at most, next to the WhatsApp
+   * sessions' browsers). Images, media and fonts are not downloaded (`pictures` keeps images and fonts,
+   * for an AI that looks at the page); requests to internal addresses are refused like everywhere else.
+   * With `proxy` the tab gets its own private window that goes out through that proxy.
+   */
+  async withPage<T>(
+    signal: AbortSignal | undefined,
+    fn: (page: Page) => Promise<T>,
+    o: { proxy?: string; pictures?: boolean } = {},
+  ): Promise<T> {
+    if (this.slots === 0) await new Promise<void>(resolve => this.waiting.push(resolve));
+    else this.slots--;
+    let page: Page | null = null;
+    let context: BrowserContext | null = null;
+    const onAbort = () => void page?.close().catch(() => undefined);
+    try {
+      if (signal?.aborted) throw new Error('Stopped');
+      if (this.idleTimer) clearTimeout(this.idleTimer);
+      this.openPages++;
+      const browser = await this.launch();
+      if (o.proxy) {
+        const p = new URL(o.proxy);
+        context = await browser.createBrowserContext({ proxyServer: `${p.protocol}//${p.host}` });
+        page = await context.newPage();
+        if (p.username) {
+          await page.authenticate({
+            username: decodeURIComponent(p.username),
+            password: decodeURIComponent(p.password),
+          });
+        }
+      } else page = await browser.newPage();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      // Headless Chrome names itself in both the User-Agent and the Sec-CH-UA hints; a normal Chrome does not.
+      const ua = (await browser.userAgent()).replace('HeadlessChrome/', 'Chrome/');
+      const version = /Chrome\/(\d+)/.exec(ua)?.[1] ?? '131';
+      await page.setUserAgent(ua, {
+        brands: [
+          { brand: 'Google Chrome', version },
+          { brand: 'Chromium', version },
+          { brand: 'Not_A Brand', version: '24' },
+        ],
+        platform: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux',
+        platformVersion: '',
+        architecture: 'x86',
+        model: '',
+        mobile: false,
+      });
+      await page.setViewport({ width: 1366, height: 900 });
+      await this.guardRequests(page, o.pictures ? ['media'] : ['image', 'media', 'font']);
+      return await fn(page);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      await page?.close().catch(() => undefined);
+      await context?.close().catch(() => undefined);
+      this.openPages--;
+      if (this.openPages === 0) {
+        this.idleTimer = setTimeout(() => void this.closeBrowser(), BROWSER_IDLE_MS);
+        this.idleTimer.unref();
+      }
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.slots++;
+    }
+  }
+
+  private async guardRequests(page: Page, skip: string[]): Promise<void> {
+    const guard = isSsrfProtectionEnabled();
+    const hosts = new Map<string, Promise<boolean>>();
+    // shortcut: the host is checked, then Chrome resolves it again itself (no DNS pinning as in withSafeFetch);
+    // upgrade to a pinning proxy if DNS-rebinding against this server ever matters.
+    const safe = (url: string) => {
+      const host = new URL(url).host;
+      let verdict = hosts.get(host);
+      if (!verdict) {
+        verdict = assertSafeFetchUrl(url).then(
+          () => true,
+          () => false,
+        );
+        hosts.set(host, verdict);
+      }
+      return verdict;
+    };
+    await page.setRequestInterception(true);
+    page.on('request', req => {
+      void (async () => {
+        try {
+          const url = req.url();
+          if (skip.includes(req.resourceType())) return await req.abort();
+          if (guard && /^https?:/i.test(url) && !(await safe(url))) return await req.abort('blockedbyclient');
+          await req.continue();
+        } catch {
+          /* the tab was closed while the request waited */
+        }
+      })();
+    });
+  }
+
+  private launch(): Promise<Browser> {
+    // SCRAPER_BROWSER_WS: a browser run elsewhere (a browser service), so Chrome's memory is not this server's.
+    const remote = process.env.SCRAPER_BROWSER_WS;
+    this.chrome ??= (
+      remote
+        ? puppeteer.connect({ browserWSEndpoint: remote })
+        : puppeteer.launch({
+            headless: true,
+            // Same binary and flags as the WhatsApp engine (configuration.ts reads the same variables).
+            executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+            args: [
+              ...(
+                process.env.PUPPETEER_ARGS ||
+                '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage,--disable-gpu'
+              )
+                .split(/[\s,]+/)
+                .filter(Boolean),
+              '--disable-blink-features=AutomationControlled',
+              '--lang=en-US',
+            ],
+          })
+    )
+      .then(browser => {
+        browser.once('disconnected', () => (this.chrome = null));
+        return browser;
+      })
+      .catch(err => {
+        this.chrome = null;
+        throw err;
+      });
+    return this.chrome;
+  }
+
+  private async closeBrowser(): Promise<void> {
+    const browser = this.chrome;
+    this.chrome = null;
+    if (browser) await (await browser.catch(() => null))?.close().catch(() => undefined);
+  }
+}

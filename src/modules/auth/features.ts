@@ -35,6 +35,7 @@ export const FEATURE_CONTROLLER_PATHS = {
   growth: ['growth', 'g'],
   socialAutomation: ['social-automation', 'social-automation/youtube'],
   commerce: ['commerce/shopify'],
+  scraping: ['scraper'],
   integrations: ['integrations', 'sync', 'integration/instances', 'integration/plugins/:pluginId/instances', 'ingress'],
 } as const satisfies Record<string, readonly string[]>;
 

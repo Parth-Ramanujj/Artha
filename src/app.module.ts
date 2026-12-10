@@ -59,6 +59,7 @@ import { LibraryModule } from './modules/library/library.module';
 import { CustomerCareModule } from './modules/customer-care/customer-care.module';
 import { GrowthModule } from './modules/growth/growth.module';
 import { SocialAutomationModule } from './modules/social-automation/social-automation.module';
+import { ScraperModule } from './modules/scraper/scraper.module';
 import { CommerceModule } from './modules/commerce/commerce.module';
 import { AiWorkforceModule } from './modules/ai-workforce/ai-workforce.module';
 import { MessageCostsModule } from './modules/message-costs/message-costs.module';
@@ -260,6 +261,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             __dirname + '/modules/customer-care/**/*.entity{.ts,.js}',
             __dirname + '/modules/growth/**/*.entity{.ts,.js}',
             __dirname + '/modules/social-automation/**/*.entity{.ts,.js}',
+            __dirname + '/modules/scraper/**/*.entity{.ts,.js}',
             __dirname + '/modules/commerce/**/*.entity{.ts,.js}',
             __dirname + '/modules/ai-workforce/**/*.entity{.ts,.js}',
             __dirname + '/modules/message-costs/**/*.entity{.ts,.js}',
@@ -429,6 +431,8 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     WalletModule, // customer prepaid wallets: Razorpay recharge, per-message charges
     MessageCostsModule, // WhatsApp message costs from Meta pricing on status webhooks
     SocialAutomationModule,
+    // Scraping section (opt-out via SCRAPER_ENABLED=false). Its tables exist either way.
+    ...(process.env.SCRAPER_ENABLED !== 'false' ? [ScraperModule] : []),
     CommerceModule, // Shopify: store connection, catalog sync, abandoned-cart WhatsApp reminders // Instagram & Facebook: scheduled posts, comment auto-reply/like/DM via Meta webhook
     AiWorkforceModule, // AI Workforce: editable price list for the agents sold to customers
     ProvisioningModule, // Multi-tenant provisioning API for partner integrations

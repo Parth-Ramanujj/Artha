@@ -1,0 +1,260 @@
+import { ApiProperty, ApiPropertyOptional, ApiPropertyOptions } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+
+export const ENGINE_CHOICES = ['auto', 'http', 'browser', 'reader'] as const;
+export const PROXY_CHOICES = ['auto', 'always', 'never'] as const;
+export const ACTION_TYPES = ['click', 'type', 'press', 'wait', 'scroll'] as const;
+
+export class FieldDto {
+  @ApiProperty({ example: 'price' }) @IsString() @IsNotEmpty() @MaxLength(60) name: string;
+  @ApiProperty({ example: '.product .price' }) @IsString() @IsNotEmpty() @MaxLength(300) selector: string;
+  @ApiPropertyOptional({ example: 'href', description: "Attribute to read; the element's text when left out" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  attr?: string;
+  @ApiPropertyOptional({ description: 'Every match instead of the first' }) @IsOptional() @IsBoolean() all?: boolean;
+  @ApiPropertyOptional({ description: 'The selector is one example: return every element built like it' })
+  @IsOptional()
+  @IsBoolean()
+  similar?: boolean;
+}
+
+export class PageActionDto {
+  @ApiProperty({ enum: ACTION_TYPES }) @IsIn(ACTION_TYPES) type: (typeof ACTION_TYPES)[number];
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) selector?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) text?: string;
+  @ApiPropertyOptional({ example: 'Enter' }) @IsOptional() @IsString() @MaxLength(30) key?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(15_000) ms?: number;
+}
+
+/** How each page is fetched and what is read from it. */
+export class PageOptionsDto {
+  @ApiPropertyOptional({ default: true, description: 'Drop menus, footers, sidebars, pop-ups and ads' })
+  @IsOptional()
+  @IsBoolean()
+  onlyMainContent?: boolean;
+  @ApiPropertyOptional({ enum: ENGINE_CHOICES, default: 'auto', description: 'auto: HTTP, then browser, then reader' })
+  @IsOptional()
+  @IsIn(ENGINE_CHOICES)
+  engine?: (typeof ENGINE_CHOICES)[number];
+  @ApiPropertyOptional({
+    enum: PROXY_CHOICES,
+    default: 'auto',
+    description: 'auto: through the server’s proxy only after the site refused a direct visit',
+  })
+  @IsOptional()
+  @IsIn(PROXY_CHOICES)
+  proxy?: (typeof PROXY_CHOICES)[number];
+  @ApiPropertyOptional({ description: 'Extra wait in the browser for late content (ms)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(15_000)
+  waitMs?: number;
+  @ApiPropertyOptional({ description: 'Scroll to the bottom until nothing new loads (uses the browser)' })
+  @IsOptional()
+  @IsBoolean()
+  scroll?: boolean;
+  @ApiPropertyOptional({ type: [PageActionDto], description: 'Clicks and typing before the page is read' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PageActionDto)
+  actions?: PageActionDto[];
+  @ApiPropertyOptional({ type: [String], description: 'Keep only these parts (CSS selectors)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  includeTags?: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Also remove these parts (CSS selectors)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  excludeTags?: string[];
+  @ApiPropertyOptional({ description: 'Also return the cleaned HTML' })
+  @IsOptional()
+  @IsBoolean()
+  includeHtml?: boolean;
+  @ApiPropertyOptional({ type: [FieldDto], description: 'Values to pick with CSS selectors (adaptive)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => FieldDto)
+  fields?: FieldDto[];
+  @ApiPropertyOptional({ example: 'The product name, price and whether it is in stock', description: 'AI extraction' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  extractPrompt?: string;
+  @ApiPropertyOptional({ description: 'A picture of the whole page (uses the browser)' })
+  @IsOptional()
+  @IsBoolean()
+  screenshot?: boolean;
+  @ApiPropertyOptional({ description: 'Compare with the last read of this page: new, same or changed, with the lines' })
+  @IsOptional()
+  @IsBoolean()
+  trackChanges?: boolean;
+  @ApiPropertyOptional({ description: 'Reuse a copy read with the same options at most this many minutes ago' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_080)
+  maxAgeMinutes?: number;
+  @ApiPropertyOptional({ description: 'JSON schema or an example of the JSON wanted from the AI extraction' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  extractSchema?: string;
+}
+
+export class ScrapeDto extends PageOptionsDto {
+  @ApiProperty({ example: 'https://example.com/pricing' }) @IsString() @IsNotEmpty() @MaxLength(2000) url: string;
+}
+
+class JobDto {
+  @ApiPropertyOptional({ description: 'An address that gets a POST {event: "scrape.finished", job} when the job ends' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  webhookUrl?: string;
+}
+
+class WithPageOptions extends JobDto {
+  @ApiPropertyOptional({ type: PageOptionsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PageOptionsDto)
+  options?: PageOptionsDto;
+}
+
+const PATHS: ApiPropertyOptions = {
+  type: [String],
+  example: ['/blog/*'],
+  description: 'Path patterns, "*" = anything',
+};
+
+export class CrawlDto extends WithPageOptions {
+  @ApiProperty({ example: 'https://example.com' }) @IsString() @IsNotEmpty() @MaxLength(2000) url: string;
+  @ApiPropertyOptional({ default: 50 }) @IsOptional() @IsInt() @Min(1) @Max(1000) limit?: number;
+  @ApiPropertyOptional({ default: 3, description: 'Link hops from the start page' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  maxDepth?: number;
+  @ApiPropertyOptional(PATHS)
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  includePaths?: string[];
+  @ApiPropertyOptional(PATHS)
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  excludePaths?: string[];
+  @ApiPropertyOptional({ description: 'Leave the start URL’s folder and crawl the whole site' })
+  @IsOptional()
+  @IsBoolean()
+  entireSite?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowSubdomains?: boolean;
+  @ApiPropertyOptional({ default: true, description: 'Start from the sitemap as well as from links' })
+  @IsOptional()
+  @IsBoolean()
+  useSitemap?: boolean;
+  @ApiPropertyOptional({ description: 'Read pages robots.txt asks crawlers to skip (your own site)' })
+  @IsOptional()
+  @IsBoolean()
+  ignoreRobots?: boolean;
+  @ApiPropertyOptional({ default: 300, description: 'Pause between pages of the site (ms)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  delayMs?: number;
+}
+
+export class BatchDto extends WithPageOptions {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  urls: string[];
+}
+
+export class SearchScrapeDto extends WithPageOptions {
+  @ApiProperty({ example: 'best crm for real estate agents' }) @IsString() @IsNotEmpty() @MaxLength(300) query: string;
+  @ApiPropertyOptional({ default: 5, description: 'How many results to read' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  limit?: number;
+}
+
+export class MapDto {
+  @ApiProperty({ example: 'https://example.com' }) @IsString() @IsNotEmpty() @MaxLength(2000) url: string;
+  @ApiPropertyOptional({ description: 'Only URLs containing these words' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+  @ApiPropertyOptional({ default: 1000 }) @IsOptional() @IsInt() @Min(1) @Max(5000) limit?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowSubdomains?: boolean;
+}
+
+export class ResearchDto extends JobDto {
+  @ApiProperty({ example: 'Which CRMs do Indian real estate brokers use, and what do they cost?' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  question: string;
+  @ApiPropertyOptional({ default: 8, description: 'Pages to read at most' })
+  @IsOptional()
+  @IsInt()
+  @Min(3)
+  @Max(15)
+  maxPages?: number;
+}
+
+export class AgentDto extends JobDto {
+  @ApiProperty({ example: 'https://example.com' }) @IsString() @IsNotEmpty() @MaxLength(2000) url: string;
+  @ApiProperty({ example: 'Open the pricing page and list every plan with its monthly price' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  goal: string;
+  @ApiPropertyOptional({ default: 12 }) @IsOptional() @IsInt() @Min(1) @Max(25) maxSteps?: number;
+  @ApiPropertyOptional({ description: 'Also show the AI a screenshot each step (pictures, charts, maps, canvases)' })
+  @IsOptional()
+  @IsBoolean()
+  vision?: boolean;
+  @ApiPropertyOptional({ description: 'Browse through the server’s proxy' }) @IsOptional() @IsBoolean() proxy?: boolean;
+}
