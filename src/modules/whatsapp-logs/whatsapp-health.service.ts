@@ -14,6 +14,10 @@ import { AiConfig, AiProvider } from '../ai/entities/ai-config.entity';
 const groqKeyCount = () =>
   ['', '_1', '_2', '_3', '_4', '_5', '_6'].filter(s => process.env[`GROQ_API_KEY${s}`]?.trim()).length;
 
+/** Meta's `throughput` field is `{ level: 'STANDARD' | 'HIGH' | ... }`. */
+export const throughputLevel = (t: unknown): string =>
+  t && typeof t === 'object' ? scalarToString((t as { level?: unknown }).level, '') : '';
+
 export interface HealthCheck {
   id: string;
   /** true = fine, false = broken, null = could not tell */
@@ -104,6 +108,9 @@ export class WhatsAppHealthService {
             p.verified_name && `name “${scalarToString(p.verified_name)}” (${scalarToString(p.name_status, '?')})`,
             p.quality_rating && `quality ${scalarToString(p.quality_rating)}`,
             p.messaging_limit_tier && `limit ${scalarToString(p.messaging_limit_tier)}`,
+            // Meta's sending speed for the number (STANDARD = up to 80 a second); error 130429 means it was passed.
+            throughputLevel(p.throughput) && `speed ${throughputLevel(p.throughput)}`,
+            p.platform_type && `platform ${scalarToString(p.platform_type)}`,
           ]
             .filter(Boolean)
             .join(' · '),

@@ -1,6 +1,7 @@
 import { createHmac } from 'crypto';
 import { DataSource } from 'typeorm';
 import { describeWebhook, WhatsAppLogsService } from './whatsapp-logs.service';
+import { throughputLevel } from './whatsapp-health.service';
 import { AddWhatsAppEvents1789100000000 } from '../../database/migrations/1789100000000-AddWhatsAppEvents';
 import { WhatsAppEvent } from './entities/whatsapp-event.entity';
 import { CloudApiWebhookService } from '../cloud-api-webhook/cloud-api-webhook.service';
@@ -88,5 +89,13 @@ describe('whatsapp events storage', () => {
     expect(await logs.list({ sessionIds: [], includeGlobal: false })).toEqual([]);
     expect((await logs.lastSeen(['s1'])).unmatched24h).toBe(1);
     await ds.destroy();
+  });
+});
+
+describe('throughputLevel', () => {
+  it("reads Meta's throughput level and ignores anything else", () => {
+    expect(throughputLevel({ level: 'STANDARD' })).toBe('STANDARD');
+    expect(throughputLevel(undefined)).toBe('');
+    expect(throughputLevel('HIGH')).toBe('');
   });
 });

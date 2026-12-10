@@ -1717,7 +1717,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   /** The phone number as Meta sees it: name, quality, whether it is connected and live. */
   async getPhoneNumberStatus(): Promise<Record<string, unknown>> {
     const full =
-      'display_phone_number,verified_name,quality_rating,code_verification_status,name_status,status,platform_type,account_mode,messaging_limit_tier';
+      'display_phone_number,verified_name,quality_rating,code_verification_status,name_status,status,platform_type,account_mode,messaging_limit_tier,throughput';
     try {
       return await this.graphRequest<Record<string, unknown>>('GET', `/${this.phoneNumberId}?fields=${full}`);
     } catch {
