@@ -5,6 +5,7 @@ import { SocialAccount, SocialMessage, SocialPlatform } from './entities/social-
 import { MetaGraphService } from './services/meta-graph.service';
 import { telegramSendFile, telegramSendMessage } from './services/telegram.api';
 import { SocialAutomationService } from './social-automation.service';
+import { SocialDmAgentService } from './social-dm-agent.service';
 import { needsHuman, REPLY_WINDOW_MS, SocialSafetyService } from './social-safety.service';
 import { ConversationService } from '../conversation/conversation.service';
 import { LeadService } from '../workflow/lead.service';
@@ -73,6 +74,7 @@ export class SocialInboxService implements OnModuleInit {
     @Optional() private readonly workflowTrigger?: WorkflowTriggerService,
     @Optional() private readonly webhooks?: WebhookService,
     @Optional() @InjectRepository(Session, 'data') private readonly sessionRepo?: Repository<Session>,
+    @Optional() private readonly dmAgent?: SocialDmAgentService,
   ) {}
 
   /** Lets workflow "send message" / question steps answer Instagram (ig:) and Facebook (fb:) chats. */
@@ -231,6 +233,17 @@ export class SocialInboxService implements OnModuleInit {
       .reverse()
       .filter(m => m.text)
       .map(m => ({ from: m.direction === 'in' ? ('customer' as const) : ('business' as const), text: m.text ?? '' }));
+    const decision = await this.dmAgent?.handle(account, msg, recent);
+    if (decision?.handled) {
+      if (!decision.replyText) return;
+      // The customer wrote again, or a person answered, while the AI worked: don't talk over it.
+      const newest = await this.messageRepo.findOne({ where: thread, order: { createdAt: 'DESC' } });
+      if (newest && newest.id !== msg.id) return;
+      await this.sendMessage(account.businessId, account.id, msg.threadId, decision.replyText, {
+        quickReplies: decision.quickReplies,
+      });
+      return;
+    }
     // shortcut: a stop/human request turns the bot off only while it is among the last 10 messages.
     const flagged = recent
       .filter(m => m.direction === 'in')
@@ -441,7 +454,7 @@ export class SocialInboxService implements OnModuleInit {
     accountId: string,
     threadId: string,
     text: string,
-    { automated = true }: { automated?: boolean } = {},
+    { automated = true, quickReplies = [] }: { automated?: boolean; quickReplies?: string[] } = {},
   ): Promise<SocialMessage> {
     const account = await this.accountWithToken()
       .where('a.id = :accountId AND a.businessId = :businessId', { accountId, businessId })
@@ -470,7 +483,7 @@ export class SocialInboxService implements OnModuleInit {
     } else {
       const pageId = account.platform === 'facebook' ? account.accountId : account.pageId;
       if (!pageId) throw new BadRequestException('This Instagram account has no linked Facebook Page');
-      res = await this.metaGraph.sendMessage(pageId, threadId, text, account.accessToken);
+      res = await this.metaGraph.sendMessage(pageId, threadId, text, account.accessToken, quickReplies);
     }
     if (!res.success) throw new BadRequestException(res.error || 'The platform refused the message');
 

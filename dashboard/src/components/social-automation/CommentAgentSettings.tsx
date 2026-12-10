@@ -92,6 +92,34 @@ export function CommentAgentSettings({ accounts }: { accounts: SocialAccount[] }
         />
         Hide spam and abusive comments (never deleted; you get an alert)
       </label>
+      <h4 style={{ margin: '0.5rem 0 0' }}>DMs</h4>
+      <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <input
+          type="checkbox"
+          checked={settings.dmAgent === true}
+          onChange={e => setSettings({ ...settings, dmAgent: e.target.checked })}
+        />
+        DM agent: answer DMs from the knowledge base and collect name, phone and requirement
+      </label>
+      <p className="sa-help">
+        Only customers who wrote first, within Meta&apos;s 24-hour window. &quot;Stop&quot;, &quot;human&quot;,
+        complaints, sensitive topics and questions it can&apos;t answer hand the chat to you with an alert.
+      </p>
+      <label>
+        Ice breakers (up to 4, one per line; shown before a customer&apos;s first message)
+        <textarea
+          rows={4}
+          value={(settings.iceBreakers ?? []).join('\n')}
+          onChange={e => setSettings({ ...settings, iceBreakers: e.target.value.split('\n').slice(0, 4) })}
+        />
+      </label>
+      <label>
+        Google Sheet ID for DM leads (optional; needs a Google Sheets connection)
+        <input
+          value={settings.leadsSheetId ?? ''}
+          onChange={e => setSettings({ ...settings, leadsSheetId: e.target.value.trim() || undefined })}
+        />
+      </label>
       <p className="sa-help">
         Complaints are never answered by the agent: you get an alert on the Telegram chat or emails set in the report
         settings. Questions the knowledge base can't answer come to you too.

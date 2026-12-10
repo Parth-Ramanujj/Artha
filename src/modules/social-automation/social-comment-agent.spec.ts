@@ -41,6 +41,9 @@ describe('agent settings', () => {
       leadReply: undefined,
       leadDm: undefined,
       hideSpam: true,
+      dmAgent: false,
+      iceBreakers: [],
+      leadsSheetId: undefined,
     });
   });
   it('reads "1,500" and "1,50,000" in the knowledge base as whole numbers', () => {

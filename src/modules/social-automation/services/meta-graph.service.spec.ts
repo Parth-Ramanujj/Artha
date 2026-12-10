@@ -218,3 +218,41 @@ describe('MetaGraphService.hideComment', () => {
     expect(new URL(calls[0].url).searchParams.get(param)).toBe('true');
   });
 });
+
+describe('MetaGraphService DM extras', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+  const capture = () => {
+    const calls: { url: string; method?: string; body: Record<string, unknown> }[] = [];
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      calls.push({
+        url,
+        method: init?.method,
+        body: JSON.parse((init?.body as string | undefined) ?? '{}') as Record<string, unknown>,
+      });
+      return Promise.resolve(new Response(JSON.stringify({ result: 'success', message_id: 'mid1' }), { status: 200 }));
+    }) as typeof fetch;
+    return calls;
+  };
+
+  it('sets at most 4 Instagram ice breakers on messenger_profile with platform=instagram', async () => {
+    const calls = capture();
+    const res = await new MetaGraphService().setIceBreakers('instagram', ['a', 'b', 'c', 'd', 'e'], 'EAAtoken');
+    expect(res.success).toBe(true);
+    expect(calls[0].method).toBe('POST');
+    expect(new URL(calls[0].url).pathname).toMatch(/\/me\/messenger_profile$/);
+    expect(new URL(calls[0].url).searchParams.get('platform')).toBe('instagram');
+    const [breakers] = calls[0].body.ice_breakers as { call_to_actions: unknown[] }[];
+    expect(breakers.call_to_actions).toHaveLength(4);
+  });
+
+  it('sends quick replies cut to 20 characters', async () => {
+    const calls = capture();
+    await new MetaGraphService().sendMessage('1784', 'cust', 'Hi', 'EAAtoken', ['Talk to a person please now']);
+    expect((calls[0].body.message as { quick_replies: { title: string }[] }).quick_replies[0].title).toBe(
+      'Talk to a person ple',
+    );
+  });
+});

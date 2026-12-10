@@ -82,7 +82,7 @@ export class MetaGraphService {
 
   /** Calls the Graph API and throws with Meta's own error message on failure. */
   private async graph(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     accessToken: string,
     params: Record<string, string> = {},
@@ -426,6 +426,42 @@ export class MetaGraphService {
     }
   }
 
+  /**
+   * Ice breakers: up to 4 questions a customer can tap before their first message. Instagram uses
+   * platform=instagram on /me/messenger_profile; a Facebook Page sets its Messenger ones the same way.
+   */
+  async setIceBreakers(
+    platform: SocialPlatform,
+    questions: string[],
+    accessToken: string,
+  ): Promise<{ success: boolean; error?: string }> {
+    if (this.isTestToken(accessToken)) return { success: true };
+    try {
+      const params: Record<string, string> = platform === 'instagram' ? { platform: 'instagram' } : {};
+      if (questions.length) {
+        await this.graph('POST', 'me/messenger_profile', accessToken, params, {
+          ...params,
+          ice_breakers: [
+            {
+              locale: 'default',
+              call_to_actions: questions
+                .slice(0, 4)
+                .map(q => ({ question: q.slice(0, 80), payload: q.slice(0, 1000) })),
+            },
+          ],
+        });
+      } else {
+        await this.graph('DELETE', 'me/messenger_profile', accessToken, params, {
+          ...params,
+          fields: ['ice_breakers'],
+        });
+      }
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: errMsg(err) };
+    }
+  }
+
   /** Hides a comment on the account's own post (it is never deleted); the commenter still sees it. */
   async hideComment(
     platform: SocialPlatform,
@@ -478,15 +514,24 @@ export class MetaGraphService {
     recipientId: string,
     message: string,
     accessToken: string,
+    /** Tap-to-answer buttons under the message (Meta: up to 13, 20 characters each). */
+    quickReplies: string[] = [],
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
     if (this.isTestToken(accessToken)) return { success: true, messageId: `mock_mid_${Date.now()}` };
     try {
+      const quick = quickReplies
+        .slice(0, 13)
+        .map(t => ({ content_type: 'text', title: t.slice(0, 20), payload: t.slice(0, 1000) }));
       const data = await this.graph(
         'POST',
         `${encodeURIComponent(pageId)}/messages`,
         accessToken,
         {},
-        { recipient: { id: recipientId }, message: { text: message }, messaging_type: 'RESPONSE' },
+        {
+          recipient: { id: recipientId },
+          message: { text: message, ...(quick.length ? { quick_replies: quick } : {}) },
+          messaging_type: 'RESPONSE',
+        },
       );
       return { success: true, messageId: text(data.message_id) || undefined };
     } catch (err) {

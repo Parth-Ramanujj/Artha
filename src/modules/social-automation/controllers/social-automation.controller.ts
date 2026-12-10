@@ -47,6 +47,7 @@ import { SocialReportsService } from '../social-reports.service';
 import { SocialContentService } from '../social-content.service';
 import { SocialApprovalService } from '../social-approval.service';
 import { SocialCommentAgentService } from '../social-comment-agent.service';
+import { SocialDmAgentService } from '../social-dm-agent.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -67,6 +68,7 @@ export class SocialAutomationController {
     private readonly content: SocialContentService,
     private readonly approval: SocialApprovalService,
     private readonly commentAgent: SocialCommentAgentService,
+    private readonly dmAgent: SocialDmAgentService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -388,6 +390,21 @@ export class SocialAutomationController {
   async createPost(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CreateSocialPostDto) {
     const creator = apiKey?.name || 'user';
     return this.socialService.createPost(await this.businessId(apiKey), dto, creator);
+  }
+
+  @Get('dm-agent/waiting')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'DM chats the bot handed to a person, or where the customer said stop' })
+  async dmWaiting(@CurrentApiKey() apiKey: ApiKey) {
+    return this.dmAgent.waiting(await this.businessId(apiKey));
+  }
+
+  @Post('dm-agent/threads/:id/resume')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Give a handed-off DM chat back to the bot' })
+  async dmResume(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.dmAgent.resume(await this.businessId(apiKey), id);
   }
 
   @Get('comment-agent/queue')

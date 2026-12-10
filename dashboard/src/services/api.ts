@@ -60,6 +60,7 @@ import type {
   SocialReportSettings,
   ContentProfile,
   AgentSettings,
+  SocialDmThread,
   ContentPlan,
   CaptionPack,
   ContentLanguage,
@@ -4085,6 +4086,9 @@ export const socialAutomationApi = {
     }),
   dismissComment: (id: string) =>
     request<SocialCommentLog>(social(`/comment-agent/comments/${encodeURIComponent(id)}/dismiss`), { method: 'POST' }),
+  dmWaiting: () => request<SocialDmThread[]>(social('/dm-agent/waiting')),
+  resumeDmBot: (id: string) =>
+    request<SocialDmThread>(social(`/dm-agent/threads/${encodeURIComponent(id)}/resume`), { method: 'POST' }),
   aiVideo: (input: { prompt: string; aspectRatio: '16:9' | '9:16' | '1:1' }) =>
     request<{ requestId: string }>(social('/ai/video'), { method: 'POST', body: JSON.stringify(input) }),
   aiVideoStatus: (requestId: string) =>

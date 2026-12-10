@@ -333,6 +333,25 @@ export class SocialAgentSettingsDto {
   @IsBoolean()
   @IsOptional()
   hideSpam?: boolean;
+
+  @ApiPropertyOptional({ description: 'The DM agent answers DMs from the knowledge base and collects lead details' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  dmAgent?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: 'Up to 4 ice breaker questions (Meta limit)' })
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  @IsOptional()
+  iceBreakers?: string[];
+
+  @ApiPropertyOptional({ description: 'Google Sheet id that gets a row for each DM lead with a phone number' })
+  @Matches(/^[\w-]{10,100}$/, { message: 'Enter a valid spreadsheet ID' })
+  @IsOptional()
+  leadsSheetId?: string;
 }
 
 export class SocialCommentSendDto {

@@ -12,6 +12,21 @@ export interface AgentSettings {
   leadReply?: string;
   leadDm?: string;
   hideSpam?: boolean;
+  dmAgent?: boolean;
+  iceBreakers?: string[];
+  leadsSheetId?: string;
+}
+
+export interface SocialDmThread {
+  id: string;
+  accountId: string;
+  threadId: string;
+  mode: 'bot' | 'human' | 'stopped';
+  reason: string | null;
+  leadName: string | null;
+  leadPhone: string | null;
+  requirement: string | null;
+  updatedAt: string;
 }
 export type RuleAppliesTo = 'comments' | 'dms' | 'both';
 

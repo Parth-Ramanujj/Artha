@@ -523,3 +523,54 @@ export class SocialContentPlan {
   @CreateDateColumn()
   createdAt: Date;
 }
+
+/**
+ * DM agent state of one customer chat: who answers it (bot, a person, or nobody after "stop") and the lead
+ * details collected so far.
+ */
+@Entity('social_dm_threads')
+@Index(['accountId', 'threadId'], { unique: true })
+@Index(['businessId', 'mode'])
+export class SocialDmThread {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 36 })
+  businessId: string;
+
+  /** SocialAccount.id */
+  @Column({ type: 'varchar', length: 36 })
+  accountId: string;
+
+  @Column({ type: 'varchar', length: 100 })
+  threadId: string;
+
+  /** bot: the agent answers. human: handed to a person. stopped: the customer opted out of automated messages. */
+  @Column({ type: 'varchar', length: 10, default: 'bot' })
+  mode: 'bot' | 'human' | 'stopped';
+
+  /** Why it left the bot, e.g. "asked for a person", "complaint", "not in the knowledge base". */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  reason: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  leadName: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  leadPhone: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  requirement: string | null;
+
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  hotAlertedAt: Date | null;
+
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  sheetSavedAt: Date | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

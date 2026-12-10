@@ -42,6 +42,12 @@ export interface AgentSettings {
   leadDm?: string;
   /** Hide spam and abusive comments (never deleted). Default on. */
   hideSpam?: boolean;
+  /** Instagram/Facebook: the DM agent answers DMs from the knowledge base and collects lead details. */
+  dmAgent?: boolean;
+  /** Up to 4 questions shown before a customer's first message (Meta ice breakers). */
+  iceBreakers?: string[];
+  /** Optional Google Sheet (spreadsheet id) a row is added to for each lead with a phone number. */
+  leadsSheetId?: string;
 }
 
 export const DEFAULT_LEAD_REPLY = 'Thanks {username}! We have sent you the details in DM 📩';
@@ -66,6 +72,12 @@ export function cleanAgentSettings(input: AgentSettings): AgentSettings {
     leadReply: text(input.leadReply, 300),
     leadDm: text(input.leadDm, 900),
     hideSpam: input.hideSpam !== false,
+    dmAgent: input.dmAgent === true,
+    iceBreakers: (Array.isArray(input.iceBreakers) ? input.iceBreakers : [])
+      .map(q => (typeof q === 'string' ? q.trim().slice(0, 80) : ''))
+      .filter(Boolean)
+      .slice(0, 4),
+    leadsSheetId: /^[\w-]{10,100}$/.test(input.leadsSheetId?.trim() ?? '') ? input.leadsSheetId!.trim() : undefined,
   };
 }
 

@@ -276,6 +276,16 @@ export class SocialCommentAgentService {
   async saveSettings(businessId: string, accountId: string, input: AgentSettings): Promise<AgentSettings> {
     const account = await this.metaAccount(businessId, accountId);
     const settings = cleanAgentSettings(input);
+    const before = readAgentSettings(account.agentSettings).iceBreakers ?? [];
+    if (JSON.stringify(before) !== JSON.stringify(settings.iceBreakers)) {
+      const token = await this.accountRepo
+        .createQueryBuilder('a')
+        .addSelect('a.accessToken')
+        .where('a.id = :id', { id: account.id })
+        .getOne();
+      const res = await this.metaGraph.setIceBreakers(account.platform, settings.iceBreakers ?? [], token!.accessToken);
+      if (!res.success) throw new BadRequestException(`Meta refused the ice breakers: ${res.error ?? 'unknown error'}`);
+    }
     await this.accountRepo.update(account.id, { agentSettings: JSON.stringify(settings) });
     return settings;
   }

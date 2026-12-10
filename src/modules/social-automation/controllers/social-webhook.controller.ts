@@ -82,7 +82,9 @@ export function extractMessages(payload: Obj): IncomingMessage[] {
     const events = obj(entry).messaging;
     for (const event of Array.isArray(events) ? events : []) {
       const e = obj(event);
-      const message = obj(e.message);
+      // A tapped ice breaker or button arrives as a postback: its title is what the customer "said".
+      const postback = obj(e.postback);
+      const message = e.message ? obj(e.message) : postback.mid ? { mid: postback.mid, text: postback.title } : {};
       const attachments = Array.isArray(message.attachments) ? message.attachments : [];
       out.push({
         platform,
