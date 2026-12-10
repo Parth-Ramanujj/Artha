@@ -6,6 +6,8 @@ import { secretTransformer } from './secret.transformer';
 export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' | 'x' | 'linkedin';
 export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
 export type SocialMediaType = 'IMAGE' | 'VIDEO';
+/** not_needed: publishes as scheduled. pending: waits for a person. approved / rejected: a person decided. */
+export type SocialApproval = 'not_needed' | 'pending' | 'approved' | 'rejected';
 export type RuleMatchType = 'contains' | 'exact' | 'regex' | 'all';
 export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated';
 export type RuleAppliesTo = 'comments' | 'dms' | 'both';
@@ -70,6 +72,10 @@ export class SocialAccount {
   /** JSON ContentProfile: business info, goals, audience, brand voice, language, own festival dates, brand colour. */
   @Column({ type: 'text', default: '{}' })
   contentProfile: string;
+
+  /** Every Instagram/Facebook post of this account waits for a person to approve it before it publishes. */
+  @Column({ type: 'boolean', default: true })
+  requireApproval: boolean;
 
   @Column({ type: 'varchar', length: 20, default: 'connected' })
   status: 'connected' | 'disconnected';
@@ -138,6 +144,34 @@ export class SocialPost {
   /** YouTube upload options as JSON (tags, privacy, playlist, thumbnail, series part). */
   @Column({ type: 'text', nullable: true })
   options: string | null;
+
+  /** Instagram: 'story' publishes as a story (no caption), 'feed' as a post or reel. */
+  @Column({ type: 'varchar', length: 10, default: 'feed' })
+  placement: 'feed' | 'story';
+
+  /** Instagram image alt text for blind users (feed images only). */
+  @Column({ type: 'text', nullable: true })
+  altText: string | null;
+
+  @Column({ type: 'varchar', length: 20, default: 'not_needed' })
+  approval: SocialApproval;
+
+  /** Why it needs a person (e.g. "mentions a price or offer"), or the change asked for when rejected. */
+  @Column({ type: 'text', nullable: true })
+  approvalNote: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  approvedBy: string | null;
+
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  approvedAt: Date | null;
+
+  /** sha256 of the one client approval link token; the token itself is never stored. */
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  approvalTokenHash: string | null;
+
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  approvalTokenExpiresAt: Date | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   createdBy: string | null;

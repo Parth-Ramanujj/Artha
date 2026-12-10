@@ -19,6 +19,8 @@ export interface SocialAccount {
   dryRun?: boolean;
   /** Nothing is sent or published on this account. */
   paused?: boolean;
+  /** Instagram/Facebook posts wait for a person to approve them. */
+  requireApproval?: boolean;
   dailyReplyCap?: number;
   dailyDmCap?: number;
   status: 'connected' | 'disconnected';
@@ -129,7 +131,17 @@ export interface SocialPost {
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Instagram: story or feed (post / reel). */
+  placement?: 'feed' | 'story';
+  altText?: string | null;
+  approval?: SocialApproval;
+  /** Why it needs a person, or the change asked for. */
+  approvalNote?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
 }
+
+export type SocialApproval = 'not_needed' | 'pending' | 'approved' | 'rejected';
 
 export interface SocialCommentRule {
   id: string;
@@ -225,6 +237,7 @@ export interface SocialAccountInput {
   aiAutoReply?: boolean;
   dryRun?: boolean;
   paused?: boolean;
+  requireApproval?: boolean;
   dailyReplyCap?: number;
   dailyDmCap?: number;
   /** X only: the other three keys of the app (the access token goes in accessToken). */
@@ -244,6 +257,8 @@ export interface SocialPostInput {
   scheduledAt?: string | null;
   publishNow?: boolean;
   accountId?: string;
+  placement?: 'feed' | 'story';
+  altText?: string;
 }
 
 export interface SocialRuleInput {

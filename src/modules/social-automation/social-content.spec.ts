@@ -1,3 +1,4 @@
+import { AddSocialPostApproval1791600000000 } from '../../database/migrations/1791600000000-AddSocialPostApproval';
 import { DataSource } from 'typeorm';
 import { AddSocialAutomation1788600000000 } from '../../database/migrations/1788600000000-AddSocialAutomation';
 import { AddSocialAccountAiAutoReply1789600000000 } from '../../database/migrations/1789600000000-AddSocialAccountAiAutoReply';
@@ -133,6 +134,7 @@ describe('SocialContentService', () => {
       new AddSocialReports1791400000000(),
       new AddSocialContentPlans1791500000000(),
       new AddSocialContentPlans1791500000000(), // idempotent
+      new AddSocialPostApproval1791600000000(),
     ])
       await m.up(qr);
     account = await ds.getRepository(SocialAccount).save({

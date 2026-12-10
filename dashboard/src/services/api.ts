@@ -4044,6 +4044,14 @@ export const socialAutomationApi = {
   generateReport: (accountId: string, period: 'week' | 'month') =>
     request<SocialReportSummary>(socialId('reports', accountId), { method: 'POST', body: JSON.stringify({ period }) }),
   reportFile: (id: string, kind: 'html' | 'pdf') => requestBlob(socialId('report', id, `/${kind}`)),
+  approvals: () => request<SocialPost[]>(social('/approvals')),
+  decidePost: (id: string, decision: 'approve' | 'reject', note?: string) =>
+    request<SocialPost>(socialId('posts', id, '/decision'), {
+      method: 'POST',
+      body: JSON.stringify({ decision, note }),
+    }),
+  approvalLink: (id: string) =>
+    request<{ url: string; expiresAt: string }>(socialId('posts', id, '/approval-link'), { method: 'POST' }),
   /** Kill switch for the whole business: pauses or resumes every account. */
   setPaused: (paused: boolean) =>
     request<{ paused: boolean; accounts: number }>(social('/safety/pause'), {

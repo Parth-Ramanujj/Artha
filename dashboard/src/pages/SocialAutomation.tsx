@@ -22,6 +22,7 @@ import {
   BookOpen,
   BarChart3,
   Wand2,
+  ShieldCheck,
 } from 'lucide-react';
 import { SetupGuide } from '../components/social-automation/SetupGuide';
 import { ActivityFeed } from '../components/social-automation/ActivityFeed';
@@ -30,6 +31,7 @@ import { YouTubeStudio } from '../components/social-automation/youtube/YouTubeSt
 import { AiPostStudio } from '../components/social-automation/AiPostStudio';
 import { InstagramAnalytics } from '../components/social-automation/InstagramAnalytics';
 import { ContentStudio } from '../components/social-automation/ContentStudio';
+import { ApprovalQueue } from '../components/social-automation/ApprovalQueue';
 import { API_BASE_URL, integrationApi, socialAutomationApi } from '../services/api';
 import { Link } from 'react-router-dom';
 import type {
@@ -168,6 +170,7 @@ const TABS = [
   { id: 'posts', label: 'Scheduled Posts', icon: Send },
   { id: 'analytics', label: 'Instagram Analytics', icon: BarChart3 },
   { id: 'content', label: 'Content Studio', icon: Wand2 },
+  { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
   { id: 'rules', label: 'Auto-Reply & Like Rules', icon: Sparkles },
   { id: 'youtube', label: 'YouTube Studio', icon: Play },
   { id: 'accounts', label: 'Connected Accounts', icon: Share2 },
@@ -570,7 +573,10 @@ export function SocialAutomation() {
   };
 
   /** Test mode / pause switches; going live asks first because sends become real. */
-  const handleSafety = async (acc: SocialAccount, patch: { dryRun?: boolean; paused?: boolean }) => {
+  const handleSafety = async (
+    acc: SocialAccount,
+    patch: { dryRun?: boolean; paused?: boolean; requireApproval?: boolean },
+  ) => {
     if (
       patch.dryRun === false &&
       !window.confirm(
@@ -903,6 +909,14 @@ export function SocialAutomation() {
                         {post.error}
                       </div>
                     )}
+                    {post.approval === 'pending' && post.status !== 'published' && (
+                      <div className="sa-help">
+                        ⏳ Waiting for approval{post.approvalNote ? `: ${post.approvalNote}` : ''}
+                      </div>
+                    )}
+                    {post.approval === 'rejected' && post.status !== 'published' && (
+                      <div className="sa-help">✋ Changes asked: {post.approvalNote}</div>
+                    )}
 
                     <div className="social-post-meta">
                       <div className="sa-actions">
@@ -1212,6 +1226,17 @@ export function SocialAutomation() {
                                   {acc.dryRun ? 'Go live' : 'Test mode'}
                                 </button>
                               )}
+                              {(acc.platform === 'instagram' || acc.platform === 'facebook') && (
+                                <button
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() =>
+                                    void handleSafety(acc, { requireApproval: acc.requireApproval === false })
+                                  }
+                                  title="When on, every post waits in Approvals until a person approves it"
+                                >
+                                  {acc.requireApproval === false ? 'Approval: off' : 'Approval: on'}
+                                </button>
+                              )}
                               <button
                                 className="btn btn-secondary btn-sm"
                                 onClick={() => void handleSafety(acc, { paused: !acc.paused })}
@@ -1317,6 +1342,7 @@ export function SocialAutomation() {
 
       {activeTab === 'analytics' && <InstagramAnalytics accounts={accounts} />}
       {activeTab === 'content' && <ContentStudio accounts={accounts} />}
+      {activeTab === 'approvals' && <ApprovalQueue accounts={accounts} onChanged={() => void loadData()} />}
 
       {/* TAB 5: SIMULATOR & LOGS */}
       {activeTab === 'simulator' && (

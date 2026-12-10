@@ -47,9 +47,13 @@ export function CaptionTool({
         accountId,
         caption: text,
         mediaUrl,
-        mediaType: type === 'REELS' ? 'REELS' : type === 'STORY' ? 'STORIES' : 'IMAGE',
+        mediaType: type === 'REELS' || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl) ? 'VIDEO' : 'IMAGE',
+        placement: type === 'STORY' ? 'story' : 'feed',
+        altText: type === 'FEED' ? (pack?.altText ?? undefined) : undefined,
       });
-      setMessage('Saved as a draft in Scheduled Posts. Nothing is published until someone schedules it.');
+      setMessage(
+        'Saved as a draft. It waits in Approvals, and nothing is published until it is approved and scheduled.',
+      );
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not save the draft');
     }

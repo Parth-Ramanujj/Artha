@@ -30,6 +30,7 @@ import {
   SocialPost,
 } from './entities/social-automation.entity';
 import { isInstagramLoginToken, MetaGraphService } from './services/meta-graph.service';
+import { initialApproval, PUBLISHABLE, sensitiveReasons } from './social-approval';
 import { needsHuman, SocialSafetyService, type SafetyVerdict } from './social-safety.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { YoutubeStudioService } from './youtube-studio.service';
@@ -359,6 +360,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (dto.aiAutoReply !== undefined) account.aiAutoReply = dto.aiAutoReply;
     if (dto.dryRun !== undefined) account.dryRun = dto.dryRun;
     if (dto.paused !== undefined) account.paused = dto.paused;
+    if (dto.requireApproval !== undefined) account.requireApproval = dto.requireApproval;
     if (dto.dailyReplyCap !== undefined) account.dailyReplyCap = dto.dailyReplyCap;
     if (dto.dailyDmCap !== undefined) account.dailyDmCap = dto.dailyDmCap;
     if (account.platform === 'instagram' && !account.pageId) {
@@ -687,6 +689,19 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('YouTube posts must be a video (mediaType VIDEO)');
     }
     const scheduledAt = dto.publishNow ? null : this.parseSchedule(dto.scheduledAt);
+    if (dto.placement === 'story' && dto.platform !== 'instagram')
+      throw new BadRequestException('Stories can only be published to Instagram');
+    const account = dto.accountId
+      ? await this.accountRepo.findOne({ where: { id: dto.accountId, businessId } })
+      : await this.accountRepo.findOne({
+          where: { businessId, platform: dto.platform, status: 'connected' },
+          order: { createdAt: 'ASC' },
+        });
+    const approval = initialApproval(dto.platform, dto.caption, account);
+    if (dto.publishNow && approval.approval === 'pending')
+      throw new BadRequestException(
+        `This post needs approval before it can go out${approval.approvalNote ? ` (${approval.approvalNote})` : ''}. Save it, then approve it in Approvals.`,
+      );
     const saved = await this.postRepo.save(
       this.postRepo.create({
         businessId,
@@ -698,6 +713,9 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         status: scheduledAt ? 'scheduled' : 'draft',
         scheduledAt,
         createdBy: creator,
+        placement: dto.placement ?? 'feed',
+        altText: dto.altText?.trim() || null,
+        ...approval,
       }),
     );
     return dto.publishNow ? this.publishPostNow(businessId, saved.id) : saved;
@@ -709,9 +727,29 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (post.status === 'published' || post.status === 'publishing') {
       throw new BadRequestException('A published post cannot be edited');
     }
+    const contentChanged =
+      (dto.caption !== undefined && dto.caption !== post.caption) ||
+      (dto.mediaUrl !== undefined && dto.mediaUrl !== post.mediaUrl) ||
+      (dto.mediaType !== undefined && dto.mediaType !== post.mediaType) ||
+      (dto.placement !== undefined && dto.placement !== post.placement) ||
+      (dto.altText !== undefined && (dto.altText.trim() || null) !== post.altText);
     if (dto.caption !== undefined) post.caption = dto.caption;
     if (dto.mediaUrl !== undefined) post.mediaUrl = dto.mediaUrl;
     if (dto.mediaType !== undefined) post.mediaType = dto.mediaType;
+    if (dto.placement !== undefined) post.placement = dto.placement;
+    if (dto.altText !== undefined) post.altText = dto.altText.trim() || null;
+    if (post.placement === 'story' && post.platform !== 'instagram')
+      throw new BadRequestException('Stories can only be published to Instagram');
+    // What a person approved is what goes out: a changed post is checked again.
+    if (contentChanged && post.approval !== 'not_needed') {
+      const account = post.accountId ? await this.accountRepo.findOne({ where: { id: post.accountId } }) : null;
+      Object.assign(post, initialApproval(post.platform, post.caption, account), {
+        approvedBy: null,
+        approvedAt: null,
+      });
+    } else if (contentChanged && sensitiveReasons(post.caption).length) {
+      Object.assign(post, initialApproval(post.platform, post.caption, null));
+    }
     if (dto.scheduledAt !== undefined) post.scheduledAt = this.parseSchedule(dto.scheduledAt);
     if (dto.status !== undefined) post.status = dto.status;
     else if (dto.scheduledAt !== undefined) post.status = post.scheduledAt ? 'scheduled' : 'draft';
@@ -731,9 +769,15 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const post = await this.postRepo.findOne({ where: { id, businessId } });
     if (!post) throw new NotFoundException('Post not found');
     if (post.status === 'published') throw new BadRequestException('This post is already published');
+    if (!PUBLISHABLE.includes(post.approval))
+      throw new BadRequestException(
+        post.approval === 'rejected'
+          ? 'Changes were asked for this post; edit it so it can be approved again'
+          : 'This post is waiting for approval',
+      );
     // Atomic claim: the scheduler and a manual "publish now" can never both publish the same post.
     const claim = await this.postRepo.update(
-      { id, businessId, status: In(['draft', 'scheduled', 'failed']) },
+      { id, businessId, status: In(['draft', 'scheduled', 'failed']), approval: In(PUBLISHABLE) },
       { status: 'publishing', error: null },
     );
     if (!claim.affected) throw new ConflictException('This post is already being published');
@@ -817,6 +861,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
               post.mediaUrl,
               post.caption,
               post.mediaType,
+              { story: post.placement === 'story', altText: post.altText },
             )
           : await this.metaGraph.publishToFacebook(
               account.accountId,
@@ -914,7 +959,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         { status: 'failed', error: 'Publishing was interrupted; check the account and publish again' },
       );
       const due = await this.postRepo.find({
-        where: { status: 'scheduled', scheduledAt: LessThanOrEqual(now) },
+        where: { status: 'scheduled', scheduledAt: LessThanOrEqual(now), approval: In(PUBLISHABLE) },
         order: { scheduledAt: 'ASC' },
         take: DUE_BATCH,
       });

@@ -32,6 +32,7 @@ import { SocialSafetyService } from './social-safety.service';
 import { SocialAnalyticsService } from './social-analytics.service';
 import { SocialReportsService } from './social-reports.service';
 import { SocialContentService } from './social-content.service';
+import { SocialApprovalService } from './social-approval.service';
 import { SocialAiMediaService } from './social-ai-media.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { YoutubeStudioController } from './controllers/youtube-studio.controller';
@@ -75,6 +76,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
     SocialAnalyticsService,
     SocialReportsService,
     SocialContentService,
+    SocialApprovalService,
     SocialInboxService,
     SocialYoutubeService,
     MetaAdsService,

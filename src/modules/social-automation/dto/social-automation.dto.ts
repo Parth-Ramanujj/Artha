@@ -118,6 +118,12 @@ export class UpdateSocialAccountDto extends PartialType(CreateSocialAccountDto) 
   @IsOptional()
   dryRun?: boolean;
 
+  @ApiPropertyOptional({ description: 'Instagram/Facebook posts wait for a person to approve them before publishing' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  requireApproval?: boolean;
+
   @ApiPropertyOptional({ description: 'Stop every send and publish on this account' })
   @ToStrictBoolean()
   @IsBoolean()
@@ -277,6 +283,18 @@ export class SocialCreativeDto {
   shape?: 'square' | 'portrait' | 'story';
 }
 
+export class SocialPostDecisionDto {
+  @ApiProperty({ enum: ['approve', 'reject'] })
+  @IsIn(['approve', 'reject'])
+  decision: 'approve' | 'reject';
+
+  @ApiPropertyOptional({ description: 'What to change (needed when rejecting)' })
+  @IsString()
+  @MaxLength(1000)
+  @IsOptional()
+  note?: string;
+}
+
 export class GenerateSocialReportDto {
   @ApiProperty({ enum: ['week', 'month'] })
   @IsIn(['week', 'month'])
@@ -326,6 +344,17 @@ export class CreateSocialPostDto {
   @IsOptional()
   scheduledAt?: string;
 
+  @ApiPropertyOptional({ enum: ['feed', 'story'], description: 'Instagram only: story publishes as a 24-hour story' })
+  @IsIn(['feed', 'story'])
+  @IsOptional()
+  placement?: 'feed' | 'story';
+
+  @ApiPropertyOptional({ description: 'Instagram image alt text for blind users (images in the feed only)' })
+  @IsString()
+  @MaxLength(1000)
+  @IsOptional()
+  altText?: string;
+
   @ApiPropertyOptional({ description: 'Publish to Meta right away' })
   @ToStrictBoolean()
   @IsBoolean()
@@ -361,6 +390,17 @@ export class UpdateSocialPostDto {
   @IsIn(['draft', 'scheduled'])
   @IsOptional()
   status?: 'draft' | 'scheduled';
+
+  @ApiPropertyOptional({ enum: ['feed', 'story'], description: 'Instagram only: story publishes as a 24-hour story' })
+  @IsIn(['feed', 'story'])
+  @IsOptional()
+  placement?: 'feed' | 'story';
+
+  @ApiPropertyOptional({ description: 'Instagram image alt text for blind users (images in the feed only)' })
+  @IsString()
+  @MaxLength(1000)
+  @IsOptional()
+  altText?: string;
 }
 
 export class CreateCommentRuleDto {

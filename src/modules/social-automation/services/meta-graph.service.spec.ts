@@ -144,3 +144,54 @@ describe('MetaGraphService rate limits and appsecret_proof', () => {
     expect(calls[1]).not.toContain('appsecret_proof');
   });
 });
+
+describe('MetaGraphService.publishToInstagram', () => {
+  const realFetch = global.fetch;
+  let calls: string[];
+  const respond = (...bodies: object[]) => {
+    calls = [];
+    global.fetch = jest.fn((url: string) => {
+      calls.push(url);
+      return Promise.resolve(new Response(JSON.stringify(bodies.shift() ?? {}), { status: 200 }));
+    }) as typeof fetch;
+  };
+  const limit = (used: number) => ({
+    data: [{ quota_usage: used, config: { quota_total: 100, quota_duration: 86400 } }],
+  });
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('sends alt text with a feed image, after checking the daily limit', async () => {
+    respond(limit(3), { id: 'c1' }, { id: 'm1' }, { permalink: 'https://instagram.com/p/m1' });
+    const res = await new MetaGraphService().publishToInstagram('178', 'IGtok', 'https://x/a.jpg', 'Hi', 'IMAGE', {
+      altText: 'A chocolate cake',
+    });
+    expect(res).toMatchObject({ success: true, remotePostId: 'm1' });
+    expect(calls[0]).toContain('/178/content_publishing_limit');
+    const media = new URL(calls[1]).searchParams;
+    expect(media.get('alt_text')).toBe('A chocolate cake');
+    expect(media.get('caption')).toBe('Hi');
+  });
+
+  it('publishes a story with media_type STORIES, no caption and no alt text', async () => {
+    respond(limit(3), { id: 'c1' }, { id: 'm1' }, {});
+    await new MetaGraphService().publishToInstagram('178', 'IGtok', 'https://x/a.jpg', 'Hi', 'IMAGE', {
+      story: true,
+      altText: 'x',
+    });
+    const media = new URL(calls[1]).searchParams;
+    expect(media.get('media_type')).toBe('STORIES');
+    expect(media.get('image_url')).toBe('https://x/a.jpg');
+    expect(media.has('caption')).toBe(false);
+    expect(media.has('alt_text')).toBe(false);
+  });
+
+  it('stops before uploading when the daily publishing limit is used up', async () => {
+    respond(limit(100));
+    const res = await new MetaGraphService().publishToInstagram('178', 'IGtok', 'https://x/a.jpg', 'Hi');
+    expect(res).toMatchObject({ success: false });
+    expect(res.error).toContain('limit of 100 posts a day');
+    expect(calls).toHaveLength(1);
+  });
+});

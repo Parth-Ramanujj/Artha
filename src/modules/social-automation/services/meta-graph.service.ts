@@ -255,17 +255,25 @@ export class MetaGraphService {
     mediaUrl: string,
     caption: string,
     mediaType: SocialMediaType = 'IMAGE',
+    opts: { story?: boolean; altText?: string | null } = {},
   ): Promise<MetaPublishResult> {
     if (this.isTestToken(accessToken)) {
       const id = `mock_ig_${Date.now()}`;
       return { remotePostId: id, permalink: `https://www.instagram.com/p/${id}/`, success: true };
     }
     try {
-      if (mediaType !== 'VIDEO') mediaUrl = await this.fittedImageUrl(mediaUrl);
       const user = encodeURIComponent(igUserId);
-      const media: Record<string, string> =
-        mediaType === 'VIDEO' ? { media_type: 'REELS', video_url: mediaUrl } : { image_url: mediaUrl };
-      const container = await this.graph('POST', `${user}/media`, accessToken, { caption, ...media });
+      const full = await this.publishingLimitReached(user, accessToken);
+      if (full) return { remotePostId: '', success: false, error: full };
+      if (mediaType !== 'VIDEO') mediaUrl = await this.fittedImageUrl(mediaUrl);
+      const video = mediaType === 'VIDEO';
+      // Stories take no caption and no alt text; alt_text is for feed images only (Meta, March 2025).
+      const params: Record<string, string> = opts.story
+        ? { media_type: 'STORIES', [video ? 'video_url' : 'image_url']: mediaUrl }
+        : video
+          ? { caption, media_type: 'REELS', video_url: mediaUrl }
+          : { caption, image_url: mediaUrl, ...(opts.altText ? { alt_text: opts.altText.slice(0, 1000) } : {}) };
+      const container = await this.graph('POST', `${user}/media`, accessToken, params);
       if (!container.id) throw new Error('Meta did not return a media container id');
 
       if (mediaType === 'VIDEO') await this.waitForContainer(container.id, accessToken);
@@ -284,6 +292,28 @@ export class MetaGraphService {
     } catch (err) {
       this.logger.error(`Instagram publish failed: ${errMsg(err)}`);
       return { remotePostId: '', success: false, error: errMsg(err) };
+    }
+  }
+
+  /**
+   * Instagram allows a set number of API-published posts per rolling 24 hours (Meta's pages say 100 or 50, so
+   * the number comes from Meta itself). Returns why not to publish, or null; if the check fails, Meta decides.
+   */
+  private async publishingLimitReached(user: string, accessToken: string): Promise<string | null> {
+    try {
+      const res = await this.graph('GET', `${user}/content_publishing_limit`, accessToken, {
+        fields: 'quota_usage,config',
+      });
+      const row = (Array.isArray(res.data) ? res.data[0] : undefined) as
+        { quota_usage?: number; config?: { quota_total?: number } } | undefined;
+      const used = row?.quota_usage;
+      const total = row?.config?.quota_total;
+      return typeof used === 'number' && typeof total === 'number' && used >= total
+        ? `Instagram's limit of ${total} posts a day through the API is used up; it frees up over the next 24 hours`
+        : null;
+    } catch (err) {
+      this.logger.warn(`Could not read the Instagram publishing limit: ${errMsg(err)}`);
+      return null;
     }
   }
 

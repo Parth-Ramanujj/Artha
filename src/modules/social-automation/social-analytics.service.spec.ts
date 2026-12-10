@@ -1,3 +1,4 @@
+import { AddSocialPostApproval1791600000000 } from '../../database/migrations/1791600000000-AddSocialPostApproval';
 import { AddSocialContentPlans1791500000000 } from '../../database/migrations/1791500000000-AddSocialContentPlans';
 import { AddSocialReports1791400000000 } from '../../database/migrations/1791400000000-AddSocialReports';
 import { DataSource } from 'typeorm';
@@ -89,6 +90,7 @@ describe('SocialAnalyticsService', () => {
     await new AddSocialAccountSafety1791200000000().up(qr);
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
+    await new AddSocialPostApproval1791600000000().up(qr);
     await new AddSocialAnalytics1791300000000().up(qr);
     await new AddSocialAnalytics1791300000000().up(qr); // idempotent
     account = await ds.getRepository(SocialAccount).save({

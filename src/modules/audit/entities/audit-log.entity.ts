@@ -67,6 +67,8 @@ export enum AuditAction {
   SOCIAL_OUTBOUND = 'social_outbound',
   // A long-lived Instagram token could not be refreshed and expires soon.
   SOCIAL_TOKEN_REFRESH_FAILED = 'social_token_refresh_failed',
+  // A social post was approved or sent back for changes (by the agency or by the client's approval link).
+  SOCIAL_POST_APPROVAL = 'social_post_approval',
 
   // Every API change (POST/PUT/PATCH/DELETE) and every failed API call, with its status.
   API_REQUEST = 'api_request',

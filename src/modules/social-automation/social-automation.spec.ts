@@ -259,7 +259,7 @@ describe('SocialAutomationService', () => {
   });
 
   it('refuses to publish a post that is already being published', async () => {
-    postRepo.findOne.mockResolvedValue({ id: 'p1', businessId: 'biz-1', status: 'publishing' });
+    postRepo.findOne.mockResolvedValue({ id: 'p1', businessId: 'biz-1', status: 'publishing', approval: 'not_needed' });
     postRepo.update.mockResolvedValue({ affected: 0 });
     await expect(service.publishPostNow('biz-1', 'p1')).rejects.toBeInstanceOf(ConflictException);
     expect(meta.publishToInstagram).not.toHaveBeenCalled();
@@ -275,6 +275,9 @@ describe('SocialAutomationService', () => {
       mediaUrl: 'https://x/y.jpg',
       mediaType: 'IMAGE',
       accountId: null,
+      approval: 'approved',
+      placement: 'feed',
+      altText: 'A cake',
     });
     postRepo.update.mockResolvedValue({ affected: 1 });
     meta.publishToInstagram.mockResolvedValue({
@@ -283,8 +286,62 @@ describe('SocialAutomationService', () => {
       permalink: 'https://instagram.com/p/ig1',
     });
     const post = await service.publishPostNow('biz-1', 'p1');
-    expect(meta.publishToInstagram).toHaveBeenCalledWith('178', 'tok', 'https://x/y.jpg', 'c', 'IMAGE');
+    expect(meta.publishToInstagram).toHaveBeenCalledWith('178', 'tok', 'https://x/y.jpg', 'c', 'IMAGE', {
+      story: false,
+      altText: 'A cake',
+    });
     expect(post).toMatchObject({ status: 'published', remotePostId: 'ig1', accountId: 'acc-1' });
+  });
+
+  describe('approval before publishing', () => {
+    const igPost = { platform: 'instagram' as const, caption: 'New cakes today', mediaUrl: 'https://x/y.jpg' };
+
+    it('a new Instagram post waits for approval and cannot be published straight away', async () => {
+      accountRepo.findOne.mockResolvedValue(account);
+      const saved = await service.createPost('biz-1', igPost);
+      expect(saved).toMatchObject({ approval: 'pending', status: 'draft', placement: 'feed' });
+      await expect(service.createPost('biz-1', { ...igPost, publishNow: true })).rejects.toThrow('needs approval');
+      expect(meta.publishToInstagram).not.toHaveBeenCalled();
+    });
+
+    it('no approval when the account turned it off, unless the caption is sensitive', async () => {
+      accountRepo.findOne.mockResolvedValue({ ...account, requireApproval: false });
+      expect(await service.createPost('biz-1', igPost)).toMatchObject({ approval: 'not_needed' });
+      const offer = await service.createPost('biz-1', { ...igPost, caption: 'Flat 20% off this week' });
+      expect(offer).toMatchObject({ approval: 'pending' });
+      expect(offer.approvalNote).toContain('price, discount or offer');
+    });
+
+    it('publish now refuses a post that waits for approval or was sent back', async () => {
+      postRepo.findOne.mockResolvedValue({ id: 'p1', businessId: 'biz-1', status: 'draft', approval: 'pending' });
+      await expect(service.publishPostNow('biz-1', 'p1')).rejects.toThrow('waiting for approval');
+      postRepo.findOne.mockResolvedValue({ id: 'p1', businessId: 'biz-1', status: 'draft', approval: 'rejected' });
+      await expect(service.publishPostNow('biz-1', 'p1')).rejects.toThrow('Changes were asked');
+      expect(postRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('editing an approved post sends it back for approval', async () => {
+      postRepo.findOne.mockResolvedValue({
+        id: 'p1',
+        businessId: 'biz-1',
+        platform: 'instagram',
+        accountId: 'acc-1',
+        status: 'scheduled',
+        scheduledAt: new Date('2027-01-01'),
+        caption: 'Old',
+        approval: 'approved',
+        approvedBy: 'admin',
+      });
+      accountRepo.findOne.mockResolvedValue(account);
+      const post = await service.updatePost('biz-1', 'p1', { caption: 'New words' });
+      expect(post).toMatchObject({ approval: 'pending', approvedBy: null, status: 'scheduled' });
+    });
+
+    it('stories are Instagram only', async () => {
+      await expect(
+        service.createPost('biz-1', { ...igPost, platform: 'facebook', placement: 'story' }),
+      ).rejects.toThrow('Stories can only be published to Instagram');
+    });
   });
 
   it('rejects a second connection of the same Meta account', async () => {

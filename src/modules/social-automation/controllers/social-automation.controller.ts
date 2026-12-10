@@ -24,6 +24,7 @@ import {
   SocialContentPlanDto,
   SocialContentProfileDto,
   SocialCreativeDto,
+  SocialPostDecisionDto,
   SocialReportSettingsDto,
   SocialBroadcastDto,
   SendSocialMessageDto,
@@ -42,6 +43,7 @@ import { agentPaused } from '../social-safety.service';
 import { SocialAnalyticsService } from '../social-analytics.service';
 import { SocialReportsService } from '../social-reports.service';
 import { SocialContentService } from '../social-content.service';
+import { SocialApprovalService } from '../social-approval.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -60,6 +62,7 @@ export class SocialAutomationController {
     private readonly analytics: SocialAnalyticsService,
     private readonly reports: SocialReportsService,
     private readonly content: SocialContentService,
+    private readonly approval: SocialApprovalService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -381,6 +384,33 @@ export class SocialAutomationController {
   async createPost(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CreateSocialPostDto) {
     const creator = apiKey?.name || 'user';
     return this.socialService.createPost(await this.businessId(apiKey), dto, creator);
+  }
+
+  @Get('approvals')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Posts waiting for approval, and ones sent back for changes' })
+  async approvalQueue(@CurrentApiKey() apiKey: ApiKey) {
+    return this.approval.queue(await this.businessId(apiKey));
+  }
+
+  @Post('posts/:id/decision')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Approve a post so it can publish, or send it back with what to change' })
+  async decidePost(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SocialPostDecisionDto,
+  ) {
+    return this.approval.decide(await this.businessId(apiKey), id, dto.decision, apiKey?.name || 'admin', dto.note);
+  }
+
+  @Post('posts/:id/approval-link')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'One-use link (7 days) the client opens to approve or reject this post' })
+  async approvalLink(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    return this.approval.createLink(await this.businessId(apiKey), id, serverOriginFor(req));
   }
 
   @Put('posts/:id')

@@ -26,6 +26,7 @@ import { MetaGraphService } from '../services/meta-graph.service';
 import { AI_MEDIA_DIR, AI_MEDIA_FILE } from '../social-ai-media.service';
 import { IncomingComment, SocialAutomationService } from '../social-automation.service';
 import { IncomingMessage, SocialInboxService } from '../social-inbox.service';
+import { SocialApprovalService } from '../social-approval.service';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === 'object' ? (v as Obj) : {});
@@ -148,6 +149,7 @@ export class SocialWebhookController {
     private readonly metaGraph: MetaGraphService,
     private readonly inbox: SocialInboxService,
     config: ConfigService,
+    private readonly approval: SocialApprovalService,
   ) {
     this.appSecret = (config.get<string>('META_APP_SECRET') || config.get<string>('CLOUD_API_APP_SECRET') || '').trim();
     this.instagramSecret = (config.get<string>('INSTAGRAM_APP_SECRET') || '').trim();
@@ -191,6 +193,37 @@ export class SocialWebhookController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=900');
     res.status(HttpStatus.OK).send(data);
+  }
+
+  /** The client's approval page for one post: opened from the link the agency shares (token = the secret). */
+  @Public()
+  @Get('approve/:token')
+  async approvePage(@Param('token') token: string, @Res() res: express.Response): Promise<void> {
+    this.sendApprovalPage(res, await this.approval.clientPage(token));
+  }
+
+  @Public()
+  @Post('approve/:token')
+  async approveDecision(
+    @Param('token') token: string,
+    @Body() body: { decision?: unknown; note?: unknown; name?: unknown },
+    @Res() res: express.Response,
+  ): Promise<void> {
+    const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+    this.sendApprovalPage(
+      res,
+      await this.approval.clientDecide(token, str(body?.decision, 10), str(body?.note, 1000), str(body?.name, 80)),
+    );
+  }
+
+  private sendApprovalPage(res: express.Response, html: string): void {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; style-src 'unsafe-inline'; img-src https:; media-src https:; form-action 'self'; frame-ancestors 'none'",
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.status(HttpStatus.OK).type('html').send(html);
   }
 
   /** Free AI videos made in the post form; Meta and YouTube download them from here. Names are random UUIDs. */
