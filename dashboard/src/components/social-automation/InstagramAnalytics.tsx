@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { socialAutomationApi } from '../../services/api';
+import { InstagramReports } from './InstagramReports';
 import type { InsightMetrics, InstagramAnalytics as Report, SocialAccount } from '../../types/socialAutomation';
 
 const COLUMNS: { key: string; label: string }[] = [
@@ -141,6 +142,8 @@ export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) 
           </div>
         )}
       </div>
+
+      <InstagramReports accountId={accountId} />
 
       <div className="sa-panel">
         <h3 style={{ margin: 0, fontSize: '1rem' }}>Posts, reels and stories</h3>

@@ -63,6 +63,10 @@ export class SocialAccount {
   @Column({ type: 'integer', default: 200 })
   dailyDmCap: number;
 
+  /** JSON ReportSettings: weekly/monthly report on or off, language, email and Telegram recipients. */
+  @Column({ type: 'text', default: '{}' })
+  reportSettings: string;
+
   @Column({ type: 'varchar', length: 20, default: 'connected' })
   status: 'connected' | 'disconnected';
 
@@ -389,4 +393,56 @@ export class SocialMediaInsight {
 
   @UpdateDateColumn()
   updatedAt: Date;
+}
+
+/** One weekly or monthly Instagram report: its numbers, the summary text and the HTML that was sent. */
+@Entity('social_reports')
+@Index(['accountId', 'period', 'start'], { unique: true })
+export class SocialReport {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 36 })
+  businessId: string;
+
+  /** SocialAccount.id */
+  @Column({ type: 'varchar', length: 36 })
+  accountId: string;
+
+  @Column({ type: 'varchar', length: 10 })
+  period: 'week' | 'month';
+
+  /** YYYY-MM-DD, first and last day covered (business time zone). */
+  @Column({ type: 'varchar', length: 10 })
+  start: string;
+
+  @Column({ type: 'varchar', length: 10 })
+  end: string;
+
+  @Column({ type: 'varchar', length: 5 })
+  language: string;
+
+  /** JSON ReportData: every number the summary may use. */
+  @Column({ type: 'text' })
+  data: string;
+
+  @Column({ type: 'text' })
+  narrative: string;
+
+  /** ai = written by the AI and passed the number check; template = built without AI. */
+  @Column({ type: 'varchar', length: 10 })
+  narrativeSource: 'ai' | 'template';
+
+  @Column({ type: 'text' })
+  html: string;
+
+  /** Where it was sent, e.g. "email:a@b.com, telegram:123". */
+  @Column({ type: 'text', nullable: true })
+  sentTo: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  sendError: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
 }

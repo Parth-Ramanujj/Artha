@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsEmail,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -137,6 +138,42 @@ export class UpdateSocialAccountDto extends PartialType(CreateSocialAccountDto) 
   @Max(5000)
   @IsOptional()
   dailyDmCap?: number;
+}
+
+export class SocialReportSettingsDto {
+  @ApiPropertyOptional({ description: 'Make and send weekly and monthly reports by themselves' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  enabled?: boolean;
+
+  @ApiPropertyOptional({ enum: ['gu', 'en'], description: 'gu = Gujarati in Latin letters (default), en = English' })
+  @IsIn(['gu', 'en'])
+  @IsOptional()
+  language?: 'gu' | 'en';
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Email addresses the report goes to (sent through the email integration)',
+  })
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsEmail({}, { each: true })
+  @IsOptional()
+  emails?: string[];
+
+  @ApiPropertyOptional({ description: 'Telegram chat id the connected bot sends the report to' })
+  @IsString()
+  @MaxLength(40)
+  @Matches(/^-?\d+$|^@\w+$/, { message: 'telegramChatId must be a numeric chat id or @channel' })
+  @IsOptional()
+  telegramChatId?: string;
+}
+
+export class GenerateSocialReportDto {
+  @ApiProperty({ enum: ['week', 'month'] })
+  @IsIn(['week', 'month'])
+  period: 'week' | 'month';
 }
 
 export class SetSocialPausedDto {

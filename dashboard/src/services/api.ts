@@ -57,6 +57,8 @@ import type {
   SocialAccount,
   SocialAccountInput,
   InstagramAnalytics,
+  SocialReportSettings,
+  SocialReportSummary,
   SocialCommentLog,
   SocialCommentRule,
   SocialMessage,
@@ -3995,6 +3997,16 @@ export const socialAutomationApi = {
     request<InstagramAnalytics>(socialId('analytics', accountId, `?days=${days}`)),
   refreshAnalytics: (accountId: string) =>
     request<{ posts: number }>(socialId('analytics', accountId, '/refresh'), { method: 'POST' }),
+  reports: (accountId: string) => request<SocialReportSummary[]>(socialId('reports', accountId)),
+  reportSettings: (accountId: string) => request<SocialReportSettings>(socialId('reports', accountId, '/settings')),
+  saveReportSettings: (accountId: string, settings: SocialReportSettings) =>
+    request<SocialReportSettings>(socialId('reports', accountId, '/settings'), {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  generateReport: (accountId: string, period: 'week' | 'month') =>
+    request<SocialReportSummary>(socialId('reports', accountId), { method: 'POST', body: JSON.stringify({ period }) }),
+  reportFile: (id: string, kind: 'html' | 'pdf') => requestBlob(socialId('report', id, `/${kind}`)),
   /** Kill switch for the whole business: pauses or resumes every account. */
   setPaused: (paused: boolean) =>
     request<{ paused: boolean; accounts: number }>(social('/safety/pause'), {

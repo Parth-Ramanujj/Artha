@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { dashboardBaseFor, returnOriginFor, serverOriginFor } from '../../integrations/google/google.controller';
 import { isCustomerKey } from '../../auth/features';
 import { NO_DASHBOARD } from '../../../common/utils/connect-result-page';
@@ -19,6 +19,8 @@ import {
   CreateSocialPostDto,
   SendSocialMediaDto,
   SetSocialPausedDto,
+  GenerateSocialReportDto,
+  SocialReportSettingsDto,
   SocialBroadcastDto,
   SendSocialMessageDto,
   SocialAiCaptionDto,
@@ -34,6 +36,7 @@ import { SocialAutomationService } from '../social-automation.service';
 import { SocialInboxService } from '../social-inbox.service';
 import { agentPaused } from '../social-safety.service';
 import { SocialAnalyticsService } from '../social-analytics.service';
+import { SocialReportsService } from '../social-reports.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -50,6 +53,7 @@ export class SocialAutomationController {
     private readonly aiMedia: SocialAiMediaService,
     private readonly youtube: SocialYoutubeService,
     private readonly analytics: SocialAnalyticsService,
+    private readonly reports: SocialReportsService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -114,6 +118,63 @@ export class SocialAutomationController {
   @ApiOperation({ summary: 'Fetch Instagram analytics now instead of waiting for the daily run' })
   async analyticsRefresh(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
     return this.analytics.refresh(await this.businessId(apiKey), accountId);
+  }
+
+  @Get('reports/:accountId')
+  @ApiOperation({ summary: 'Weekly/monthly Instagram reports of an account, newest first' })
+  async listReports(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.reports.list(await this.businessId(apiKey), accountId);
+  }
+
+  @Get('reports/:accountId/settings')
+  @ApiOperation({ summary: 'Report schedule, language and recipients' })
+  async reportSettings(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.reports.getSettings(await this.businessId(apiKey), accountId);
+  }
+
+  @Put('reports/:accountId/settings')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Save report schedule, language and recipients' })
+  async saveReportSettings(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialReportSettingsDto,
+  ) {
+    return this.reports.saveSettings(await this.businessId(apiKey), accountId, dto);
+  }
+
+  @Post('reports/:accountId')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Make and send the report of the last complete week or month now' })
+  async generateReport(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: GenerateSocialReportDto,
+  ) {
+    const report = await this.reports.generateNow(await this.businessId(apiKey), accountId, dto.period);
+    return { ...report, html: undefined, data: undefined };
+  }
+
+  @Get('report/:id/html')
+  @ApiOperation({ summary: 'The report as an HTML page' })
+  async reportHtml(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const report = await this.reports.get(await this.businessId(apiKey), id);
+    // The page is ours but served from the API origin: no scripts may run in it.
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.type('html').send(report.html);
+  }
+
+  @Get('report/:id/pdf')
+  @ApiOperation({ summary: 'The report as a PDF' })
+  async reportPdf(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const report = await this.reports.get(await this.businessId(apiKey), id);
+    const pdf = await this.reports.pdf(report.html);
+    res
+      .type('application/pdf')
+      .setHeader('Content-Disposition', `attachment; filename="instagram-${report.period}-${report.start}.pdf"`)
+      .send(pdf);
   }
 
   @Get('safety')

@@ -64,6 +64,15 @@ export function readSmtpConfig(config: Record<string, unknown> | null | undefine
   return smtp;
 }
 
+/** One outgoing email; html and attachments are optional (the text part is always sent). */
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
+}
+
 @Injectable()
 export class IntegrationService {
   constructor(
@@ -254,7 +263,7 @@ export class IntegrationService {
   }
 
   /** Sends one email through the integration's SMTP account or Brevo key. */
-  async sendEmail(id: string, businessId: string, msg: { to: string; subject: string; text: string }) {
+  async sendEmail(id: string, businessId: string, msg: EmailMessage) {
     const integration = await this.findOne(id, businessId);
     if (integration.type === (IntegrationType.EMAIL_BREVO as string)) {
       return this.sendBrevo(readBrevoConfig(integration.config), msg);
@@ -270,6 +279,8 @@ export class IntegrationService {
         to: msg.to,
         subject: msg.subject,
         text: msg.text,
+        ...(msg.html ? { html: msg.html } : {}),
+        ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       });
       return { success: true, messageId: info.messageId };
     } finally {
@@ -277,7 +288,7 @@ export class IntegrationService {
     }
   }
 
-  private async sendBrevo(brevo: BrevoConfig, msg: { to: string; subject: string; text: string }) {
+  private async sendBrevo(brevo: BrevoConfig, msg: EmailMessage) {
     const res = await fetch(`${BREVO_API}/smtp/email`, {
       method: 'POST',
       headers: { 'api-key': brevo.apiKey, 'content-type': 'application/json', accept: 'application/json' },
@@ -287,6 +298,10 @@ export class IntegrationService {
         ...(brevo.replyTo ? { replyTo: { email: brevo.replyTo } } : {}),
         subject: msg.subject,
         textContent: msg.text,
+        ...(msg.html ? { htmlContent: msg.html } : {}),
+        ...(msg.attachments?.length
+          ? { attachment: msg.attachments.map(a => ({ name: a.filename, content: a.content.toString('base64') })) }
+          : {}),
       }),
       signal: AbortSignal.timeout(BREVO_TIMEOUT_MS),
     });

@@ -48,6 +48,26 @@ export interface InstagramAnalytics {
   }[];
 }
 
+export interface SocialReportSettings {
+  enabled?: boolean;
+  language?: 'gu' | 'en';
+  emails?: string[];
+  telegramChatId?: string;
+}
+
+export interface SocialReportSummary {
+  id: string;
+  period: 'week' | 'month';
+  start: string;
+  end: string;
+  language: string;
+  /** ai = AI wrote it and every number passed the check; template = built without AI. */
+  narrativeSource: 'ai' | 'template';
+  sentTo: string | null;
+  sendError: string | null;
+  createdAt: string;
+}
+
 export interface SocialPost {
   id: string;
   businessId: string;
