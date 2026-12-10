@@ -31,6 +31,8 @@ import {
 } from './entities/social-automation.entity';
 import { isInstagramLoginToken, MetaGraphService } from './services/meta-graph.service';
 import { initialApproval, PUBLISHABLE, sensitiveReasons } from './social-approval';
+import { readAgentSettings } from './social-comment-agent';
+import { SocialCommentAgentService } from './social-comment-agent.service';
 import { needsHuman, SocialSafetyService, type SafetyVerdict } from './social-safety.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { YoutubeStudioService } from './youtube-studio.service';
@@ -185,6 +187,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     @Optional() @InjectRepository(Session, 'data') private readonly sessionRepo?: Repository<Session>,
     @Optional() private readonly webhooks?: WebhookService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly commentAgent?: SocialCommentAgentService,
   ) {}
 
   onModuleInit(): void {
@@ -1194,6 +1197,16 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if (
+      this.commentAgent &&
+      (event.platform === 'instagram' || event.platform === 'facebook') &&
+      readAgentSettings(account.agentSettings).commentAgent
+    ) {
+      const handled = await this.commentAgent.handle(account, { ...event, platform: event.platform, commentText });
+      void this.notifyCommentWebhooks(account, handled);
+      return handled;
+    }
+
     // Complaints and stop/human requests go to a person whether or not a rule matches.
     const flagged = needsHuman(commentText);
     if (flagged) {
@@ -1232,11 +1245,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (verdict.mode === 'blocked') errors.push(`Not sent: ${verdict.reason}`);
     const live = verdict.mode === 'live';
 
-    if (live && rule.autoLike && event.platform === 'facebook') {
-      const res = await this.metaGraph.likeComment(event.platform, event.commentId, account.accessToken);
-      log.liked = res.success;
-      if (!res.success) errors.push(`Like failed: ${res.error}`);
-    }
+    // No auto-like: the spec forbids automated liking (rule 0.2), so rule.autoLike is no longer acted on.
 
     const templates = parseList(rule.replyTemplates).filter(t => t.trim());
     let reply = await this.aiReply(rule, username, commentText);

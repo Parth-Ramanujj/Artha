@@ -295,6 +295,54 @@ export class SocialPostDecisionDto {
   note?: string;
 }
 
+export class SocialAgentSettingsDto {
+  @ApiPropertyOptional({ description: 'Instagram/Facebook: the comment agent answers comments instead of the rules' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  commentAgent?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['auto', 'approval'],
+    description: 'approval (default): every reply waits for a person',
+  })
+  @IsIn(['auto', 'approval'])
+  @IsOptional()
+  replyMode?: 'auto' | 'approval';
+
+  @ApiPropertyOptional({ description: 'The only facts the AI may use: products, prices, timings, policies, contact' })
+  @IsString()
+  @MaxLength(8000)
+  @IsOptional()
+  knowledgeBase?: string;
+
+  @ApiPropertyOptional({ description: 'Public reply to price/order questions; {username} is filled in' })
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  leadReply?: string;
+
+  @ApiPropertyOptional({ description: 'The one private reply inviting them to DM; {username} is filled in' })
+  @IsString()
+  @MaxLength(900)
+  @IsOptional()
+  leadDm?: string;
+
+  @ApiPropertyOptional({ description: 'Hide spam and abusive comments (never deleted). Default on.' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  hideSpam?: boolean;
+}
+
+export class SocialCommentSendDto {
+  @ApiPropertyOptional({ description: 'The reply to send; empty sends the draft as it is' })
+  @IsString()
+  @MaxLength(1000)
+  @IsOptional()
+  text?: string;
+}
+
 export class GenerateSocialReportDto {
   @ApiProperty({ enum: ['week', 'month'] })
   @IsIn(['week', 'month'])

@@ -59,6 +59,7 @@ import type {
   InstagramAnalytics,
   SocialReportSettings,
   ContentProfile,
+  AgentSettings,
   ContentPlan,
   CaptionPack,
   ContentLanguage,
@@ -4070,6 +4071,20 @@ export const socialAutomationApi = {
   aiImage: (input: { prompt: string; shape: 'square' | 'portrait' | 'story'; provider?: string }) =>
     request<{ url: string; provider: string }>(social('/ai/image'), { method: 'POST', body: JSON.stringify(input) }),
   aiImageProviders: () => request<Array<{ name: string; ready: boolean }>>(social('/ai/image/providers')),
+  agentSettings: (accountId: string) => request<AgentSettings>(socialId('comment-agent', accountId, '/settings')),
+  saveAgentSettings: (accountId: string, settings: AgentSettings) =>
+    request<AgentSettings>(socialId('comment-agent', accountId, '/settings'), {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  commentQueue: () => request<SocialCommentLog[]>(social('/comment-agent/queue')),
+  sendCommentReply: (id: string, text?: string) =>
+    request<SocialCommentLog>(social(`/comment-agent/comments/${encodeURIComponent(id)}/send`), {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+  dismissComment: (id: string) =>
+    request<SocialCommentLog>(social(`/comment-agent/comments/${encodeURIComponent(id)}/dismiss`), { method: 'POST' }),
   aiVideo: (input: { prompt: string; aspectRatio: '16:9' | '9:16' | '1:1' }) =>
     request<{ requestId: string }>(social('/ai/video'), { method: 'POST', body: JSON.stringify(input) }),
   aiVideoStatus: (requestId: string) =>

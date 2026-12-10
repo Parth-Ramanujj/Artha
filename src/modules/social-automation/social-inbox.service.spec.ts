@@ -1,3 +1,4 @@
+import { AddSocialCommentAgent1791800000000 } from '../../database/migrations/1791800000000-AddSocialCommentAgent';
 import { AddSocialPostApproval1791600000000 } from '../../database/migrations/1791600000000-AddSocialPostApproval';
 import { AddSocialContentPlans1791500000000 } from '../../database/migrations/1791500000000-AddSocialContentPlans';
 import { AddSocialReports1791400000000 } from '../../database/migrations/1791400000000-AddSocialReports';
@@ -76,6 +77,7 @@ describe('SocialInboxService', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     await new AddSocialMessages1789400000000().up(qr); // idempotent
     account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
@@ -177,6 +179,7 @@ describe('SocialInboxService auto-reply', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'facebook',
@@ -241,6 +244,7 @@ describe('SocialInboxService AI agent', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     const repo = ds.getRepository(SocialAccount);
     const base = {
       businessId: 'b',
@@ -301,6 +305,7 @@ describe('SocialInboxService contacts and leads', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     const repo = ds.getRepository(SocialAccount);
     const account = await repo.save({
       businessId: 'b',
@@ -369,6 +374,7 @@ describe('SocialInboxService media', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'instagram',
@@ -440,6 +446,7 @@ describe('SocialInboxService workflows', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'facebook',
@@ -508,6 +515,7 @@ describe('SocialInboxService broadcast', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     const account = await ds.getRepository(SocialAccount).save({
       businessId: 'b',
       platform: 'instagram',

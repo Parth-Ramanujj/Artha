@@ -9,7 +9,8 @@ export type SocialMediaType = 'IMAGE' | 'VIDEO';
 /** not_needed: publishes as scheduled. pending: waits for a person. approved / rejected: a person decided. */
 export type SocialApproval = 'not_needed' | 'pending' | 'approved' | 'rejected';
 export type RuleMatchType = 'contains' | 'exact' | 'regex' | 'all';
-export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated';
+/** pending: a drafted reply waits for a person. escalated: a person must answer (no reply drafted). */
+export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated' | 'pending' | 'sending' | 'escalated';
 export type RuleAppliesTo = 'comments' | 'dms' | 'both';
 
 /** Connected Instagram / Facebook Page Account */
@@ -76,6 +77,10 @@ export class SocialAccount {
   /** Every Instagram/Facebook post of this account waits for a person to approve it before it publishes. */
   @Column({ type: 'boolean', default: true })
   requireApproval: boolean;
+
+  /** JSON AgentSettings: comment agent on/off, reply mode, knowledge base, lead replies, hide spam. */
+  @Column({ type: 'text', default: '{}' })
+  agentSettings: string;
 
   @Column({ type: 'varchar', length: 20, default: 'connected' })
   status: 'connected' | 'disconnected';
@@ -297,6 +302,14 @@ export class SocialCommentLog {
 
   @Column({ type: 'varchar', length: 20, default: 'success' })
   status: CommentLogStatus;
+
+  /** SocialAccount.id the comment came to (comment agent; older rows have none). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  accountId: string | null;
+
+  /** Comment agent: question, compliment, complaint, spam, abusive, lead or other. */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  category: string | null;
 
   @Column({ type: 'text', nullable: true })
   error: string | null;

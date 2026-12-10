@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuditAction, AuditSeverity } from '../audit/entities/audit-log.entity';
 import { SocialAccount, SocialCommentLog, SocialMessage } from './entities/social-automation.entity';
 
-export type OutboundAction = 'publish' | 'comment_reply' | 'private_reply' | 'dm';
+export type OutboundAction = 'publish' | 'comment_reply' | 'private_reply' | 'dm' | 'hide_comment';
 export type SafetyVerdict = { mode: 'live' } | { mode: 'dry_run' } | { mode: 'blocked'; reason: string };
 
 /** Meta allows messages within 24 hours of the customer's last message; a little margin for the send itself. */

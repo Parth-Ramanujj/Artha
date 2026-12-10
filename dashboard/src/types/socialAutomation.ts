@@ -2,7 +2,17 @@ export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' |
 export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
 export type SocialMediaType = 'IMAGE' | 'VIDEO';
 export type RuleMatchType = 'contains' | 'exact' | 'regex' | 'all';
-export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated';
+export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated' | 'pending' | 'sending' | 'escalated';
+export type CommentCategory = 'question' | 'compliment' | 'complaint' | 'spam' | 'abusive' | 'lead' | 'other';
+
+export interface AgentSettings {
+  commentAgent?: boolean;
+  replyMode?: 'auto' | 'approval';
+  knowledgeBase?: string;
+  leadReply?: string;
+  leadDm?: string;
+  hideSpam?: boolean;
+}
 export type RuleAppliesTo = 'comments' | 'dms' | 'both';
 
 export interface SocialAccount {
@@ -182,6 +192,8 @@ export interface SocialCommentLog {
   status: CommentLogStatus;
   error: string | null;
   createdAt: string;
+  accountId?: string | null;
+  category?: CommentCategory | null;
 }
 
 export interface SocialOverview {

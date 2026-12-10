@@ -195,3 +195,26 @@ describe('MetaGraphService.publishToInstagram', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('MetaGraphService.hideComment', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it.each([
+    ['instagram', 'hide'],
+    ['facebook', 'is_hidden'],
+  ] as const)('%s uses %s=true, never a delete', async (platform, param) => {
+    const calls: { url: string; method?: string }[] = [];
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method });
+      return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    }) as typeof fetch;
+    const res = await new MetaGraphService().hideComment(platform, '1789', 'EAAtoken');
+    expect(res.success).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('POST');
+    expect(new URL(calls[0].url).searchParams.get(param)).toBe('true');
+  });
+});

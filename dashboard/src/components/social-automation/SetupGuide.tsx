@@ -632,8 +632,8 @@ function buildStages({ webhookUrl, verifyTokens, onConnectAccount }: SetupGuideP
           body: (
             <ul>
               <li>
-                <b>Auto-Reply &amp; Like Rules</b> → <b>New Rule</b> → keywords <code>price, rate, kitna</code> → reply
-                લખો → <b>Save Rule</b>.
+                <b>Auto-Reply Rules</b> → <b>New Rule</b> → keywords <code>price, rate, kitna</code> → reply લખો →{' '}
+                <b>Save Rule</b>.
               </li>
               <li>
                 <b>Comment Simulator &amp; Logs</b> માં comment લખીને જુઓ કે કયો rule લાગે છે. આમાં Meta પર કંઈ મોકલાતું

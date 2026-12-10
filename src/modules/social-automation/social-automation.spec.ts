@@ -12,6 +12,7 @@ import {
 import { MetaGraphService } from './services/meta-graph.service';
 import { findMatchingRule, SocialAutomationService } from './social-automation.service';
 import { SocialSafetyService } from './social-safety.service';
+import { SocialCommentAgentService } from './social-comment-agent.service';
 
 const rule = (over: Partial<SocialCommentRule> = {}): SocialCommentRule =>
   ({
@@ -141,6 +142,7 @@ describe('SocialAutomationService', () => {
     save: jest.fn((x: object) => Promise.resolve(x)),
   };
   const safety = { check: jest.fn(() => Promise.resolve({ mode: 'live' })), record: jest.fn() };
+  const commentAgent = { handle: jest.fn((_a: unknown, e: object) => Promise.resolve({ ...e, status: 'pending' })) };
   const meta = {
     verifyAccountToken: jest.fn(),
     connectAccount: jest.fn(),
@@ -185,9 +187,26 @@ describe('SocialAutomationService', () => {
         { provide: getRepositoryToken(SocialMessage, 'data'), useValue: {} },
         { provide: MetaGraphService, useValue: meta },
         { provide: SocialSafetyService, useValue: safety },
+        { provide: SocialCommentAgentService, useValue: commentAgent },
       ],
     }).compile();
     service = moduleRef.get(SocialAutomationService);
+  });
+
+  it('never likes a comment, even when an old rule has auto-like on (spec rule 0.2)', async () => {
+    account!.platform = 'facebook';
+    await service.handleIncomingComment({ ...comment, platform: 'facebook' });
+    expect(meta.likeComment).not.toHaveBeenCalled();
+    expect(meta.replyToComment).toHaveBeenCalled();
+  });
+
+  it('hands the comment to the comment agent when the account uses it, instead of the rules', async () => {
+    account!.agentSettings = JSON.stringify({ commentAgent: true });
+    const log = await service.handleIncomingComment(comment);
+    expect(commentAgent.handle).toHaveBeenCalledWith(account, expect.objectContaining({ commentId: 'c1' }));
+    expect(log).toMatchObject({ status: 'pending' });
+    expect(ruleRepo.find).not.toHaveBeenCalled();
+    expect(meta.replyToComment).not.toHaveBeenCalled();
   });
 
   it('replies to a matching comment with the business token, and skips the like on Instagram', async () => {

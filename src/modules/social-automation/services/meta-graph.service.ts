@@ -426,6 +426,26 @@ export class MetaGraphService {
     }
   }
 
+  /** Hides a comment on the account's own post (it is never deleted); the commenter still sees it. */
+  async hideComment(
+    platform: SocialPlatform,
+    commentId: string,
+    accessToken: string,
+  ): Promise<{ success: boolean; error?: string }> {
+    if (this.isTestToken(accessToken)) return { success: true };
+    try {
+      // Instagram: hide=true; Facebook Page comments: is_hidden=true (Meta docs).
+      const data = await this.graph('POST', encodeURIComponent(commentId), accessToken, {
+        [platform === 'instagram' ? 'hide' : 'is_hidden']: 'true',
+      });
+      if (data.success === false) throw new Error('Meta did not hide the comment');
+      return { success: true };
+    } catch (err) {
+      this.logger.error(`Hiding comment ${commentId} failed: ${errMsg(err)}`);
+      return { success: false, error: errMsg(err) };
+    }
+  }
+
   /** Private reply: one DM to the commenter, sent from the Page (also used for the linked Instagram account). */
   async sendPrivateReply(
     commentId: string,

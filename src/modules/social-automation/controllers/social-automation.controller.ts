@@ -25,6 +25,8 @@ import {
   SocialContentProfileDto,
   SocialCreativeDto,
   SocialPostDecisionDto,
+  SocialAgentSettingsDto,
+  SocialCommentSendDto,
   SocialReportSettingsDto,
   SocialBroadcastDto,
   SendSocialMessageDto,
@@ -44,6 +46,7 @@ import { SocialAnalyticsService } from '../social-analytics.service';
 import { SocialReportsService } from '../social-reports.service';
 import { SocialContentService } from '../social-content.service';
 import { SocialApprovalService } from '../social-approval.service';
+import { SocialCommentAgentService } from '../social-comment-agent.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -63,6 +66,7 @@ export class SocialAutomationController {
     private readonly reports: SocialReportsService,
     private readonly content: SocialContentService,
     private readonly approval: SocialApprovalService,
+    private readonly commentAgent: SocialCommentAgentService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -384,6 +388,52 @@ export class SocialAutomationController {
   async createPost(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CreateSocialPostDto) {
     const creator = apiKey?.name || 'user';
     return this.socialService.createPost(await this.businessId(apiKey), dto, creator);
+  }
+
+  @Get('comment-agent/queue')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Comment replies waiting for approval, and comments a person must answer' })
+  async commentQueue(@CurrentApiKey() apiKey: ApiKey) {
+    return this.commentAgent.queue(await this.businessId(apiKey));
+  }
+
+  @Post('comment-agent/comments/:id/send')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Approve and send a drafted reply (or your own text); a comment is answered once only' })
+  async sendCommentReply(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SocialCommentSendDto,
+  ) {
+    return this.commentAgent.send(await this.businessId(apiKey), id, dto.text);
+  }
+
+  @Post('comment-agent/comments/:id/dismiss')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Take a comment off the queue without replying' })
+  async dismissComment(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    return this.commentAgent.dismiss(await this.businessId(apiKey), id);
+  }
+
+  @Get('comment-agent/:accountId/settings')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Comment agent settings and knowledge base of an Instagram/Facebook account' })
+  async agentSettings(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.commentAgent.getSettings(await this.businessId(apiKey), accountId);
+  }
+
+  @Put('comment-agent/:accountId/settings')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Save comment agent settings and knowledge base' })
+  async saveAgentSettings(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialAgentSettingsDto,
+  ) {
+    return this.commentAgent.saveSettings(await this.businessId(apiKey), accountId, dto);
   }
 
   @Get('approvals')

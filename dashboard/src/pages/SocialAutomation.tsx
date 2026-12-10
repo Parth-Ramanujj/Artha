@@ -32,6 +32,7 @@ import { AiPostStudio } from '../components/social-automation/AiPostStudio';
 import { InstagramAnalytics } from '../components/social-automation/InstagramAnalytics';
 import { ContentStudio } from '../components/social-automation/ContentStudio';
 import { ApprovalQueue } from '../components/social-automation/ApprovalQueue';
+import { CommentAgent } from '../components/social-automation/CommentAgent';
 import { API_BASE_URL, integrationApi, socialAutomationApi } from '../services/api';
 import { Link } from 'react-router-dom';
 import type {
@@ -171,7 +172,8 @@ const TABS = [
   { id: 'analytics', label: 'Instagram Analytics', icon: BarChart3 },
   { id: 'content', label: 'Content Studio', icon: Wand2 },
   { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
-  { id: 'rules', label: 'Auto-Reply & Like Rules', icon: Sparkles },
+  { id: 'rules', label: 'Auto-Reply Rules', icon: Sparkles },
+  { id: 'comment-agent', label: 'Comment Agent', icon: MessageCircle },
   { id: 'youtube', label: 'YouTube Studio', icon: Play },
   { id: 'accounts', label: 'Connected Accounts', icon: Share2 },
   { id: 'simulator', label: 'Comment Simulator', icon: Bot },
@@ -953,7 +955,7 @@ export function SocialAutomation() {
         <div className="sa-panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1rem' }}>Auto-Reply & Like Rules ({rules.length})</h3>
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>Auto-Reply Rules ({rules.length})</h3>
               <p className="sa-help" style={{ marginTop: '0.2rem' }}>
                 When users comment on your posts, automatically hit like (❤️), reply with smart templates (💬), and send
                 direct messages.
@@ -1014,7 +1016,6 @@ export function SocialAutomation() {
                       <strong>Match:</strong> {rule.matchType}
                       {rule.matchType !== 'all' && ` (${parseList(rule.keywords).join(', ')})`}
                     </span>
-                    {rule.autoLike && <span className="social-tag like">❤️ Auto-Like ON (Facebook)</span>}
                     {rule.useAi && <span className="social-tag ai">🤖 AI Smart Reply ON</span>}
                     {rule.autoDm && <span className="social-tag dm">✉️ Private DM ON</span>}
                     <span className="social-tag">⏱️ {rule.delaySeconds}s Delay</span>
@@ -1342,6 +1343,7 @@ export function SocialAutomation() {
 
       {activeTab === 'analytics' && <InstagramAnalytics accounts={accounts} />}
       {activeTab === 'content' && <ContentStudio accounts={accounts} />}
+      {activeTab === 'comment-agent' && <CommentAgent accounts={accounts} />}
       {activeTab === 'approvals' && <ApprovalQueue accounts={accounts} onChanged={() => void loadData()} />}
 
       {/* TAB 5: SIMULATOR & LOGS */}
@@ -1717,15 +1719,6 @@ export function SocialAutomation() {
           </div>
 
           <div className="social-form-row">
-            <label className="social-checkbox-row">
-              <input
-                type="checkbox"
-                checked={newRule.autoLike}
-                onChange={e => setNewRule({ ...newRule, autoLike: e.target.checked })}
-              />
-              <span>❤️ Auto-Like (Facebook only)</span>
-            </label>
-
             <label className="social-checkbox-row">
               <input
                 type="checkbox"

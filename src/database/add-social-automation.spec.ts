@@ -1,3 +1,4 @@
+import { AddSocialCommentAgent1791800000000 } from './migrations/1791800000000-AddSocialCommentAgent';
 import { AddSocialPostApproval1791600000000 } from './migrations/1791600000000-AddSocialPostApproval';
 import { AddSocialContentPlans1791500000000 } from './migrations/1791500000000-AddSocialContentPlans';
 import { AddSocialReports1791400000000 } from './migrations/1791400000000-AddSocialReports';
@@ -34,6 +35,7 @@ describe('AddSocialAutomation migration', () => {
     await new AddSocialReports1791400000000().up(qr);
     await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialPostApproval1791600000000().up(qr);
+    await new AddSocialCommentAgent1791800000000().up(qr);
     await new AddSocialAccountSafety1791200000000().up(qr); // idempotent
     await new AddSocialPostOptions1790300000000().up(qr);
 
