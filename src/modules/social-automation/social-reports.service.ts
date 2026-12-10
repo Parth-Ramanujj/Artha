@@ -8,7 +8,6 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import puppeteer from 'puppeteer';
 import { MoreThanOrEqual, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { IntegrationService } from '../integrations/integration.service';
@@ -18,6 +17,7 @@ import {
   SocialMediaInsight,
   SocialReport,
 } from './entities/social-automation.entity';
+import { withHtmlPage } from './services/headless';
 import { telegramSendFile, telegramSendMessage } from './services/telegram.api';
 import type { Metrics } from './social-analytics.service';
 import {
@@ -269,28 +269,9 @@ export class SocialReportsService implements OnModuleInit, OnModuleDestroy {
 
   /** A4 PDF of the report HTML, with the same Chrome the WhatsApp engine uses. */
   async pdf(html: string): Promise<Buffer> {
-    // shortcut: starts Chrome for each PDF; fine for a few reports a week, share one browser if it grows.
-    const browser = await puppeteer.launch({
-      headless: true,
-      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-      args: (
-        process.env.PUPPETEER_ARGS || '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage,--disable-gpu'
-      )
-        .split(/[\s,]+/)
-        .filter(Boolean),
-    });
-    try {
-      const page = await browser.newPage();
-      // The report links out to Instagram but loads nothing itself: block any request so a PDF can't fetch.
-      await page.setRequestInterception(true);
-      page.on('request', r => void r.abort());
-      await page.setContent(html, { waitUntil: 'domcontentloaded' });
-      return Buffer.from(
-        await page.pdf({ format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm' } }),
-      );
-    } finally {
-      await browser.close();
-    }
+    return withHtmlPage(html, null, async page =>
+      Buffer.from(await page.pdf({ format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm' } })),
+    );
   }
 
   // ── API ──

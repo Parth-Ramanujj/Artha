@@ -183,8 +183,8 @@ function buildStages({ webhookUrl, verifyTokens, onConnectAccount }: SetupGuideP
                 </li>
               </ul>
               <Warn>
-                <b>ધ્યાન રાખો:</b> Account <b>Public</b> હોવું જોઈએ. <b>Account privacy</b> માં <b>Private account</b> બંધ
-                રાખો, નહીં તો comments ની ખબર Meta મોકલશે જ નહીં.
+                <b>ધ્યાન રાખો:</b> Account <b>Public</b> હોવું જોઈએ. <b>Account privacy</b> માં <b>Private account</b>{' '}
+                બંધ રાખો, નહીં તો comments ની ખબર Meta મોકલશે જ નહીં.
               </Warn>
             </>
           ),
@@ -459,8 +459,8 @@ function buildStages({ webhookUrl, verifyTokens, onConnectAccount }: SetupGuideP
                     <b>System users</b> → <b>Add</b> → role <b>Admin</b>.
                   </li>
                   <li>
-                    <b>Assign assets</b> → Page અને Instagram account, <b>Full control</b> સાથે. <b>Apps</b> માં તમારી App
-                    → <b>Manage app</b>.
+                    <b>Assign assets</b> → Page અને Instagram account, <b>Full control</b> સાથે. <b>Apps</b> માં તમારી
+                    App → <b>Manage app</b>.
                   </li>
                   <li>
                     <b>Generate new token</b> → App પસંદ કરો → ઉપરની બધી permissions ટિક કરો → token copy કરો.
@@ -523,12 +523,12 @@ function buildStages({ webhookUrl, verifyTokens, onConnectAccount }: SetupGuideP
                 </li>
               </ul>
               <Ok>
-                <b>Artha આપમેળે શું કરે છે:</b> User token નાખ્યો હોય તો એને Page token માં બદલી નાખે છે, અને Page ને તમારી
-                Meta App સાથે જોડી દે છે, જેથી comments ની ખબર આવવા લાગે.
+                <b>Artha આપમેળે શું કરે છે:</b> User token નાખ્યો હોય તો એને Page token માં બદલી નાખે છે, અને Page ને
+                તમારી Meta App સાથે જોડી દે છે, જેથી comments ની ખબર આવવા લાગે.
               </Ok>
               <Warn>
-                <b>Test માં &quot;Webhooks off&quot; દેખાય તો:</b> token માં <code>pages_manage_metadata</code> permission રહી
-                ગઈ છે. Token ફરી બનાવો → <b>Edit</b> → નવો token → <b>Save Changes</b> → ફરી <b>Test</b>.
+                <b>Test માં &quot;Webhooks off&quot; દેખાય તો:</b> token માં <code>pages_manage_metadata</code>{' '}
+                permission રહી ગઈ છે. Token ફરી બનાવો → <b>Edit</b> → નવો token → <b>Save Changes</b> → ફરી <b>Test</b>.
               </Warn>
             </>
           ),
@@ -562,8 +562,8 @@ function buildStages({ webhookUrl, verifyTokens, onConnectAccount }: SetupGuideP
                   Meta App dashboard → ડાબી બાજુ <b>Webhooks</b>.
                 </li>
                 <li>
-                  Dropdown માં <b>Instagram</b> → <b>Subscribe to this object</b> → Callback URL અને Verify token paste કરો
-                  → <b>Verify and save</b>.
+                  Dropdown માં <b>Instagram</b> → <b>Subscribe to this object</b> → Callback URL અને Verify token paste
+                  કરો → <b>Verify and save</b>.
                 </li>
                 <li>
                   List માં <b>comments</b> ની સામે <b>Subscribe</b>.
@@ -589,7 +589,9 @@ function buildStages({ webhookUrl, verifyTokens, onConnectAccount }: SetupGuideP
                 <li>
                   Meta App dashboard ની ઉપર <b>App Mode</b> માં <b>Development</b> થી <b>Live</b> કરો.
                 </li>
-                <li>Meta કંઈ ખૂટતું બતાવે (Privacy Policy, icon, category) તો App settings માં ભરો અને ફરી પ્રયત્ન કરો.</li>
+                <li>
+                  Meta કંઈ ખૂટતું બતાવે (Privacy Policy, icon, category) તો App settings માં ભરો અને ફરી પ્રયત્ન કરો.
+                </li>
               </ul>
               <Warn>
                 <b>ધ્યાન રાખો:</b> Development mode માં Meta comments ની ખબર મોકલતું જ નથી. Auto-reply ન ચાલવાનું સૌથી
@@ -820,7 +822,9 @@ export function SetupGuide(props: SetupGuideProps) {
             <li>
               અહીં <b>Connect Account</b> → <b>Telegram Bot</b> → token paste કરો. Webhook આપોઆપ set થઈ જશે.
             </li>
-            <li>Customer એ પહેલા તમારા bot માં <b>Start</b> દબાવવું પડે. પછી એના messages Chats → Telegram માં આવશે.</li>
+            <li>
+              Customer એ પહેલા તમારા bot માં <b>Start</b> દબાવવું પડે. પછી એના messages Chats → Telegram માં આવશે.
+            </li>
           </ol>
         </details>
         <details className="sg-details">
@@ -843,10 +847,12 @@ export function SetupGuide(props: SetupGuideProps) {
           <summary>X (Twitter) text posts</summary>
           <ol>
             <li>
-              <Ext href="https://console.x.com">console.x.com</Ext> પર app બનાવો, credits ખરીદો (X નું API pay-per-use છે).
+              <Ext href="https://console.x.com">console.x.com</Ext> પર app બનાવો, credits ખરીદો (X નું API pay-per-use
+              છે).
             </li>
             <li>
-              App ના <b>Keys and tokens</b> માંથી ચાર keys લો: API Key, API Key Secret, Access Token, Access Token Secret.
+              App ના <b>Keys and tokens</b> માંથી ચાર keys લો: API Key, API Key Secret, Access Token, Access Token
+              Secret.
             </li>
             <li>
               અહીં <b>Connect Account</b> → <b>X</b> → ચારેય paste કરો. Post દીઠ $0.015 લાગે, link હોય તો $0.20.
@@ -872,8 +878,8 @@ export function SetupGuide(props: SetupGuideProps) {
               મૂકો.
             </li>
             <li>
-              અહીં <b>Connect Account</b> → <b>LinkedIn</b> → Connect → LinkedIn માં Allow. 60 દિવસ પછી ફરી sign in કરવું
-              પડે.
+              અહીં <b>Connect Account</b> → <b>LinkedIn</b> → Connect → LinkedIn માં Allow. 60 દિવસ પછી ફરી sign in
+              કરવું પડે.
             </li>
           </ol>
         </details>

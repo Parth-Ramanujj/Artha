@@ -58,6 +58,11 @@ import type {
   SocialAccountInput,
   InstagramAnalytics,
   SocialReportSettings,
+  ContentProfile,
+  ContentPlan,
+  CaptionPack,
+  ContentLanguage,
+  ContentProductType,
   SocialReportSummary,
   SocialCommentLog,
   SocialCommentRule,
@@ -3997,6 +4002,38 @@ export const socialAutomationApi = {
     request<InstagramAnalytics>(socialId('analytics', accountId, `?days=${days}`)),
   refreshAnalytics: (accountId: string) =>
     request<{ posts: number }>(socialId('analytics', accountId, '/refresh'), { method: 'POST' }),
+  contentProfile: (accountId: string) => request<ContentProfile>(socialId('content', accountId, '/profile')),
+  saveContentProfile: (accountId: string, profile: ContentProfile) =>
+    request<ContentProfile>(socialId('content', accountId, '/profile'), {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    }),
+  contentPlan: (accountId: string, month: string) =>
+    request<ContentPlan>(socialId('content', accountId, `/plan/${encodeURIComponent(month)}`)),
+  makeContentPlan: (accountId: string, month: string, postsPerWeek?: number) =>
+    request<ContentPlan>(socialId('content', accountId, '/plan'), {
+      method: 'POST',
+      body: JSON.stringify({ month, postsPerWeek }),
+    }),
+  captionPack: (
+    accountId: string,
+    input: { topic: string; productType?: ContentProductType; language?: ContentLanguage },
+  ) =>
+    request<CaptionPack>(socialId('content', accountId, '/caption'), { method: 'POST', body: JSON.stringify(input) }),
+  creative: (
+    accountId: string,
+    input: {
+      photo: string;
+      logo?: string;
+      headline: string;
+      subline?: string;
+      shape?: 'square' | 'portrait' | 'story';
+    },
+  ) =>
+    request<{ url: string }>(socialId('content', accountId, '/creative'), {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   reports: (accountId: string) => request<SocialReportSummary[]>(socialId('reports', accountId)),
   reportSettings: (accountId: string) => request<SocialReportSettings>(socialId('reports', accountId, '/settings')),
   saveReportSettings: (accountId: string, settings: SocialReportSettings) =>

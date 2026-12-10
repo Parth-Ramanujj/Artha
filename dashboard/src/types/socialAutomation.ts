@@ -48,6 +48,50 @@ export interface InstagramAnalytics {
   }[];
 }
 
+export type ContentLanguage = 'gu' | 'gu-latn' | 'hi' | 'en';
+export type ContentProductType = 'FEED' | 'REELS' | 'STORY';
+
+export interface ContentProfile {
+  businessInfo?: string;
+  goals?: string;
+  audience?: string;
+  brandVoice?: string;
+  language?: ContentLanguage;
+  /** One per line: "YYYY-MM-DD Name". */
+  festivals?: string;
+  brandColor?: string;
+}
+
+export interface ContentPlanItem {
+  date: string;
+  time: string;
+  productType: ContentProductType;
+  topic: string;
+  idea: string;
+  festival: string | null;
+}
+
+export interface ContentPlan {
+  month: string;
+  items: ContentPlanItem[];
+  festivals: { date: string; name: string }[];
+  createdAt: string | null;
+}
+
+export interface CaptionPack {
+  caption: string;
+  cta: string;
+  hashtags: string[];
+  full: string;
+  altText: string | null;
+  reelScript: {
+    hook: string;
+    scenes: { seconds: string; shot: string; onScreenText: string; voiceover: string }[];
+    cta: string;
+  } | null;
+  notes: string[];
+}
+
 export interface SocialReportSettings {
   enabled?: boolean;
   language?: 'gu' | 'en';

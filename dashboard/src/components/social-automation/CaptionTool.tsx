@@ -1,0 +1,137 @@
+import { useState } from 'react';
+import { socialAutomationApi } from '../../services/api';
+import type { CaptionPack, ContentLanguage, ContentProductType } from '../../types/socialAutomation';
+import { CONTENT_LANGUAGES } from './contentLanguages';
+import { CreativeMaker } from './CreativeMaker';
+
+/** Caption, CTA, hashtags, alt text and reel script; then a creative and "save as draft". */
+export function CaptionTool({
+  accountId,
+  topic,
+  onTopic,
+}: {
+  accountId: string;
+  topic: string;
+  onTopic: (t: string) => void;
+}) {
+  const [type, setType] = useState<ContentProductType>('FEED');
+  const [language, setLanguage] = useState<ContentLanguage | ''>('');
+  const [pack, setPack] = useState<CaptionPack | null>(null);
+  const [text, setText] = useState('');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const write = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const p = await socialAutomationApi.captionPack(accountId, {
+        topic,
+        productType: type,
+        language: language || undefined,
+      });
+      setPack(p);
+      setText(p.full);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not write the caption');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveDraft = async () => {
+    try {
+      await socialAutomationApi.createPost({
+        platform: 'instagram',
+        accountId,
+        caption: text,
+        mediaUrl,
+        mediaType: type === 'REELS' ? 'REELS' : type === 'STORY' ? 'STORIES' : 'IMAGE',
+      });
+      setMessage('Saved as a draft in Scheduled Posts. Nothing is published until someone schedules it.');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not save the draft');
+    }
+  };
+
+  return (
+    <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+      <h3 style={{ margin: 0, fontSize: '1rem' }}>Caption, hashtags and reel script</h3>
+      <textarea
+        className="form-input"
+        rows={2}
+        placeholder="What is the post about?"
+        value={topic}
+        onChange={e => onTopic(e.target.value)}
+      />
+      <div className="sa-actions" style={{ alignItems: 'center' }}>
+        <select value={type} onChange={e => setType(e.target.value as ContentProductType)} aria-label="Post type">
+          <option value="FEED">Image post</option>
+          <option value="REELS">Reel</option>
+          <option value="STORY">Story</option>
+        </select>
+        <select
+          value={language}
+          onChange={e => setLanguage(e.target.value as ContentLanguage | '')}
+          aria-label="Language"
+        >
+          <option value="">Profile language</option>
+          {CONTENT_LANGUAGES.map(l => (
+            <option key={l.value} value={l.value}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+        <button className="btn btn-primary" onClick={() => void write()} disabled={busy || !topic.trim()}>
+          {busy ? 'Writing…' : 'Write it'}
+        </button>
+      </div>
+      {pack && (
+        <>
+          <label>
+            Caption ({text.length}/2200, edit freely)
+            <textarea className="form-input" rows={8} value={text} onChange={e => setText(e.target.value)} />
+          </label>
+          {pack.altText && <p className="sa-help">Alt text (for blind users): {pack.altText}</p>}
+          {pack.notes.map(n => (
+            <p key={n} className="sa-help">
+              ⚠ {n}
+            </p>
+          ))}
+          {pack.reelScript && (
+            <div>
+              <strong>Reel script</strong> <span className="sa-help">Hook: {pack.reelScript.hook}</span>
+              <ol>
+                {pack.reelScript.scenes.map((s, i) => (
+                  <li key={i}>
+                    <b>{s.seconds}s</b> {s.shot}. Text: “{s.onScreenText}”. Say: “{s.voiceover}”
+                  </li>
+                ))}
+              </ol>
+              <span className="sa-help">End: {pack.reelScript.cta}</span>
+            </div>
+          )}
+          {type !== 'REELS' && (
+            <CreativeMaker accountId={accountId} shape={type === 'STORY' ? 'story' : 'portrait'} onMade={setMediaUrl} />
+          )}
+          <label>
+            Image or video link (https)
+            <input
+              className="form-input"
+              value={mediaUrl}
+              onChange={e => setMediaUrl(e.target.value)}
+              placeholder="https://…"
+            />
+          </label>
+          <div className="sa-actions">
+            <button className="btn btn-secondary" onClick={() => void saveDraft()} disabled={!mediaUrl || !text.trim()}>
+              Save as draft
+            </button>
+          </div>
+        </>
+      )}
+      {message && <p className="sa-help">{message}</p>}
+    </div>
+  );
+}

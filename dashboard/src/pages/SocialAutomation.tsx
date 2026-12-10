@@ -21,6 +21,7 @@ import {
   Edit2,
   BookOpen,
   BarChart3,
+  Wand2,
 } from 'lucide-react';
 import { SetupGuide } from '../components/social-automation/SetupGuide';
 import { ActivityFeed } from '../components/social-automation/ActivityFeed';
@@ -28,6 +29,7 @@ import { HealthPanel, type HealthAction } from '../components/social-automation/
 import { YouTubeStudio } from '../components/social-automation/youtube/YouTubeStudio';
 import { AiPostStudio } from '../components/social-automation/AiPostStudio';
 import { InstagramAnalytics } from '../components/social-automation/InstagramAnalytics';
+import { ContentStudio } from '../components/social-automation/ContentStudio';
 import { API_BASE_URL, integrationApi, socialAutomationApi } from '../services/api';
 import { Link } from 'react-router-dom';
 import type {
@@ -145,10 +147,16 @@ function parseList(json: string | null | undefined): string[] {
   }
 }
 
-function parseMeta(json: string | null | undefined): { lastError?: string; webhookError?: string; profilePictureUrl?: string } {
+function parseMeta(json: string | null | undefined): {
+  lastError?: string;
+  webhookError?: string;
+  profilePictureUrl?: string;
+} {
   try {
     const v: unknown = JSON.parse(json || '{}');
-    return v && typeof v === 'object' ? (v as { lastError?: string; webhookError?: string; profilePictureUrl?: string }) : {};
+    return v && typeof v === 'object'
+      ? (v as { lastError?: string; webhookError?: string; profilePictureUrl?: string })
+      : {};
   } catch {
     return {};
   }
@@ -159,6 +167,7 @@ const TABS = [
   { id: 'activity', label: 'Activity & Logs', icon: Radio },
   { id: 'posts', label: 'Scheduled Posts', icon: Send },
   { id: 'analytics', label: 'Instagram Analytics', icon: BarChart3 },
+  { id: 'content', label: 'Content Studio', icon: Wand2 },
   { id: 'rules', label: 'Auto-Reply & Like Rules', icon: Sparkles },
   { id: 'youtube', label: 'YouTube Studio', icon: Play },
   { id: 'accounts', label: 'Connected Accounts', icon: Share2 },
@@ -409,7 +418,9 @@ export function SocialAutomation() {
     if (!showAccountModal || newAccount.platform !== 'youtube') return;
     integrationApi
       .list('google_youtube')
-      .then(rows => setYoutubeConnections((rows as Array<{ id: string; name: string }>).map(r => ({ id: r.id, name: r.name }))))
+      .then(rows =>
+        setYoutubeConnections((rows as Array<{ id: string; name: string }>).map(r => ({ id: r.id, name: r.name }))),
+      )
       .catch(() => setYoutubeConnections([]));
   }, [showAccountModal, newAccount.platform]);
 
@@ -425,9 +436,9 @@ export function SocialAutomation() {
       webhookVerifyToken: '',
       aiAutoReply: false,
       integrationId: '',
-    apiKey: '',
-    apiSecret: '',
-    accessTokenSecret: '',
+      apiKey: '',
+      apiSecret: '',
+      accessTokenSecret: '',
     });
     setShowAccountModal(true);
   };
@@ -530,9 +541,9 @@ export function SocialAutomation() {
         webhookVerifyToken: '',
         aiAutoReply: false,
         integrationId: '',
-    apiKey: '',
-    apiSecret: '',
-    accessTokenSecret: '',
+        apiKey: '',
+        apiSecret: '',
+        accessTokenSecret: '',
       });
       await loadData();
     } catch (err) {
@@ -562,7 +573,9 @@ export function SocialAutomation() {
   const handleSafety = async (acc: SocialAccount, patch: { dryRun?: boolean; paused?: boolean }) => {
     if (
       patch.dryRun === false &&
-      !window.confirm(`Switch ${acc.accountName} to Live? Automated replies, DMs and scheduled posts will really be sent.`)
+      !window.confirm(
+        `Switch ${acc.accountName} to Live? Automated replies, DMs and scheduled posts will really be sent.`,
+      )
     )
       return;
     try {
@@ -577,7 +590,9 @@ export function SocialAutomation() {
     try {
       const res = await socialAutomationApi.setPaused(paused);
       setError(null);
-      setNotice(paused ? `Paused ${res.accounts} account(s): nothing will be sent.` : `Resumed ${res.accounts} account(s).`);
+      setNotice(
+        paused ? `Paused ${res.accounts} account(s): nothing will be sent.` : `Resumed ${res.accounts} account(s).`,
+      );
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change the pause');
@@ -975,7 +990,11 @@ export function SocialAutomation() {
                   <div className="social-rule-tags">
                     <span className="social-tag">
                       <strong>Replies to:</strong>{' '}
-                      {rule.appliesTo === 'dms' ? 'DMs only' : rule.appliesTo === 'both' ? 'Comments + DMs' : 'Comments'}
+                      {rule.appliesTo === 'dms'
+                        ? 'DMs only'
+                        : rule.appliesTo === 'both'
+                          ? 'Comments + DMs'
+                          : 'Comments'}
                     </span>
                     <span className="social-tag">
                       <strong>Match:</strong> {rule.matchType}
@@ -1078,120 +1097,141 @@ export function SocialAutomation() {
                       const meta = parseMeta(acc.metadata);
                       const problem = acc.status === 'connected' ? meta.webhookError : meta.lastError;
                       return (
-                      <tr key={acc.id}>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                            {meta.profilePictureUrl ? (
-                              <img
-                                src={meta.profilePictureUrl}
-                                alt={acc.accountName}
-                                style={{
-                                  width: 36,
-                                  height: 36,
-                                  borderRadius: '50%',
-                                  objectFit: 'cover',
-                                  border: '2px solid var(--border)',
-                                  flexShrink: 0,
-                                }}
-                                onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                              />
-                            ) : (
-                              <span
-                                style={{
-                                  width: 36,
-                                  height: 36,
-                                  borderRadius: '50%',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  background: 'var(--bg-secondary, #f3f4f6)',
-                                  border: '2px solid var(--border)',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <PlatformIcon platform={acc.platform} size={18} />
-                              </span>
-                            )}
-                            <div>
-                              <strong>{acc.accountName}</strong>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.1rem' }}>
-                                <span className={`social-platform-badge ${acc.platform}`} style={{ fontSize: '0.7rem', padding: '0.1rem 0.4rem' }}>
-                                  <PlatformIcon platform={acc.platform} size={10} />
-                                  {acc.platform}
+                        <tr key={acc.id}>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                              {meta.profilePictureUrl ? (
+                                <img
+                                  src={meta.profilePictureUrl}
+                                  alt={acc.accountName}
+                                  style={{
+                                    width: 36,
+                                    height: 36,
+                                    borderRadius: '50%',
+                                    objectFit: 'cover',
+                                    border: '2px solid var(--border)',
+                                    flexShrink: 0,
+                                  }}
+                                  onError={e => {
+                                    (e.target as HTMLImageElement).style.display = 'none';
+                                  }}
+                                />
+                              ) : (
+                                <span
+                                  style={{
+                                    width: 36,
+                                    height: 36,
+                                    borderRadius: '50%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: 'var(--bg-secondary, #f3f4f6)',
+                                    border: '2px solid var(--border)',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <PlatformIcon platform={acc.platform} size={18} />
                                 </span>
-                                {acc.aiAutoReply && <span className="sa-help" style={{ fontSize: '0.7rem' }}>🤖 AI DMs</span>}
-                                {acc.dryRun && (
-                                  <span className="sa-chip warn" style={{ fontSize: '0.7rem' }} title="Automated sends are logged, not sent">
-                                    🧪 Test mode
+                              )}
+                              <div>
+                                <strong>{acc.accountName}</strong>
+                                <div
+                                  style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.1rem' }}
+                                >
+                                  <span
+                                    className={`social-platform-badge ${acc.platform}`}
+                                    style={{ fontSize: '0.7rem', padding: '0.1rem 0.4rem' }}
+                                  >
+                                    <PlatformIcon platform={acc.platform} size={10} />
+                                    {acc.platform}
                                   </span>
-                                )}
-                                {acc.paused && (
-                                  <span className="sa-chip warn" style={{ fontSize: '0.7rem' }}>
-                                    ⏸ Paused
-                                  </span>
-                                )}
+                                  {acc.aiAutoReply && (
+                                    <span className="sa-help" style={{ fontSize: '0.7rem' }}>
+                                      🤖 AI DMs
+                                    </span>
+                                  )}
+                                  {acc.dryRun && (
+                                    <span
+                                      className="sa-chip warn"
+                                      style={{ fontSize: '0.7rem' }}
+                                      title="Automated sends are logged, not sent"
+                                    >
+                                      🧪 Test mode
+                                    </span>
+                                  )}
+                                  {acc.paused && (
+                                    <span className="sa-chip warn" style={{ fontSize: '0.7rem' }}>
+                                      ⏸ Paused
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </td>
-                        <td>
-                          <code>{acc.accountId}</code>
-                        </td>
-                        <td>{acc.pageId ? <code>{acc.pageId}</code> : '—'}</td>
-                        <td>
-                          <span className={`sa-chip ${acc.status === 'connected' ? 'whatsapp' : 'warn'}`}>
-                            {acc.status}
-                          </span>
-                          {problem ? (
+                          </td>
+                          <td>
+                            <code>{acc.accountId}</code>
+                          </td>
+                          <td>{acc.pageId ? <code>{acc.pageId}</code> : '—'}</td>
+                          <td>
+                            <span className={`sa-chip ${acc.status === 'connected' ? 'whatsapp' : 'warn'}`}>
+                              {acc.status}
+                            </span>
+                            {problem ? (
                               <div className="sa-help" title={problem} style={{ marginTop: '0.25rem', maxWidth: 260 }}>
                                 {acc.status === 'connected' ? 'Webhooks off: ' : ''}
                                 {problem}
                               </div>
                             ) : null}
-                        </td>
-                        <td>
-                          <div className="sa-actions">
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleEditAccount(acc)}
-                              title="Edit / Update credentials"
-                            >
-                              <Edit2 size={12} /> Edit
-                            </button>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => void handleTestAccount(acc.id)}
-                              title="Test Meta connection"
-                            >
-                              <CheckCircle2 size={12} /> Test
-                            </button>
-                            {(acc.platform === 'instagram' || acc.platform === 'facebook') && (
+                          </td>
+                          <td>
+                            <div className="sa-actions">
                               <button
                                 className="btn btn-secondary btn-sm"
-                                onClick={() => void handleSafety(acc, { dryRun: !acc.dryRun })}
-                                title={acc.dryRun ? 'Start really sending automated replies and posts' : 'Log automated sends instead of sending them'}
+                                onClick={() => handleEditAccount(acc)}
+                                title="Edit / Update credentials"
                               >
-                                {acc.dryRun ? 'Go live' : 'Test mode'}
+                                <Edit2 size={12} /> Edit
                               </button>
-                            )}
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => void handleSafety(acc, { paused: !acc.paused })}
-                              title={acc.paused ? 'Allow sending again' : 'Stop every send and publish on this account'}
-                            >
-                              {acc.paused ? 'Resume' : 'Pause'}
-                            </button>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => void handleDeleteAccount(acc.id)}
-                              title="Disconnect account"
-                            >
-                              <Trash2 size={12} color="#ef4444" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => void handleTestAccount(acc.id)}
+                                title="Test Meta connection"
+                              >
+                                <CheckCircle2 size={12} /> Test
+                              </button>
+                              {(acc.platform === 'instagram' || acc.platform === 'facebook') && (
+                                <button
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => void handleSafety(acc, { dryRun: !acc.dryRun })}
+                                  title={
+                                    acc.dryRun
+                                      ? 'Start really sending automated replies and posts'
+                                      : 'Log automated sends instead of sending them'
+                                  }
+                                >
+                                  {acc.dryRun ? 'Go live' : 'Test mode'}
+                                </button>
+                              )}
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => void handleSafety(acc, { paused: !acc.paused })}
+                                title={
+                                  acc.paused ? 'Allow sending again' : 'Stop every send and publish on this account'
+                                }
+                              >
+                                {acc.paused ? 'Resume' : 'Pause'}
+                              </button>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => void handleDeleteAccount(acc.id)}
+                                title="Disconnect account"
+                              >
+                                <Trash2 size={12} color="#ef4444" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
                     })}
                   </tbody>
                 </table>
@@ -1276,6 +1316,7 @@ export function SocialAutomation() {
       )}
 
       {activeTab === 'analytics' && <InstagramAnalytics accounts={accounts} />}
+      {activeTab === 'content' && <ContentStudio accounts={accounts} />}
 
       {/* TAB 5: SIMULATOR & LOGS */}
       {activeTab === 'simulator' && (
@@ -1463,43 +1504,44 @@ export function SocialAutomation() {
           />
 
           {newPost.platform !== 'x' && newPost.platform !== 'linkedin' && (
-          <div className="social-form-group">
-            <label>{newPost.platform === 'youtube' ? 'Public HTTPS Video URL' : 'Public HTTPS Media URL'}</label>
-            <input
-              className="input"
-              required
-              placeholder="https://images.unsplash.com/..."
-              value={newPost.mediaUrl}
-              onChange={e => setNewPost({ ...newPost, mediaUrl: e.target.value })}
-            />
-            {newPost.platform === 'youtube' && (
-              <span className="sa-help">
-                The server downloads this video (up to 50 MB by default) and uploads it publicly to your channel. The first line of the
-                caption becomes the title, the rest the description. YouTube allows 100 uploads a day per project.
-              </span>
-            )}
-            {newPost.mediaUrl && newPost.mediaType === 'VIDEO' && (
-              <video
-                src={newPost.mediaUrl}
-                controls
-                muted
-                playsInline
-                style={{ marginTop: '0.5rem', width: '100%', maxHeight: 240, borderRadius: 8 }}
+            <div className="social-form-group">
+              <label>{newPost.platform === 'youtube' ? 'Public HTTPS Video URL' : 'Public HTTPS Media URL'}</label>
+              <input
+                className="input"
+                required
+                placeholder="https://images.unsplash.com/..."
+                value={newPost.mediaUrl}
+                onChange={e => setNewPost({ ...newPost, mediaUrl: e.target.value })}
               />
-            )}
-            {newPost.mediaUrl && newPost.mediaType !== 'VIDEO' && newPost.platform !== 'youtube' && (
-              <div style={{ marginTop: '0.5rem', maxHeight: 150, overflow: 'hidden', borderRadius: 8 }}>
-                <img
+              {newPost.platform === 'youtube' && (
+                <span className="sa-help">
+                  The server downloads this video (up to 50 MB by default) and uploads it publicly to your channel. The
+                  first line of the caption becomes the title, the rest the description. YouTube allows 100 uploads a
+                  day per project.
+                </span>
+              )}
+              {newPost.mediaUrl && newPost.mediaType === 'VIDEO' && (
+                <video
                   src={newPost.mediaUrl}
-                  alt="Preview"
-                  style={{ width: '100%', maxHeight: 150, objectFit: 'cover' }}
-                  onError={e => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
+                  controls
+                  muted
+                  playsInline
+                  style={{ marginTop: '0.5rem', width: '100%', maxHeight: 240, borderRadius: 8 }}
                 />
-              </div>
-            )}
-          </div>
+              )}
+              {newPost.mediaUrl && newPost.mediaType !== 'VIDEO' && newPost.platform !== 'youtube' && (
+                <div style={{ marginTop: '0.5rem', maxHeight: 150, overflow: 'hidden', borderRadius: 8 }}>
+                  <img
+                    src={newPost.mediaUrl}
+                    alt="Preview"
+                    style={{ width: '100%', maxHeight: 150, objectFit: 'cover' }}
+                    onError={e => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           )}
 
           <div className="social-form-group">
@@ -1822,13 +1864,13 @@ export function SocialAutomation() {
               <span className="sa-help">
                 {youtubeConnections.length === 0 ? (
                   <>
-                    No YouTube connection yet. Add one under <Link to="/integrations">Integrations → YouTube</Link> and sign
-                    in with Google, then come back.
+                    No YouTube connection yet. Add one under <Link to="/integrations">Integrations → YouTube</Link> and
+                    sign in with Google, then come back.
                   </>
                 ) : (
                   <>
-                    Comments posted after you connect are checked every 5 minutes and answered by your comment rules. Each
-                    reply uses 50 of YouTube's 10,000 free daily quota units.
+                    Comments posted after you connect are checked every 5 minutes and answered by your comment rules.
+                    Each reply uses 50 of YouTube's 10,000 free daily quota units.
                   </>
                 )}
               </span>
@@ -1839,17 +1881,19 @@ export function SocialAutomation() {
             newAccount.platform !== 'youtube' &&
             newAccount.platform !== 'x' &&
             newAccount.platform !== 'linkedin' && (
-            <div className="social-form-group">
-              <label>{newAccount.platform === 'instagram' ? 'Instagram Business Account ID' : 'Facebook Page ID'}</label>
-              <input
-                className="input"
-                required
-                placeholder={newAccount.platform === 'instagram' ? '17841400000000000' : '10002938482910'}
-                value={newAccount.accountId}
-                onChange={e => setNewAccount({ ...newAccount, accountId: e.target.value })}
-              />
-            </div>
-          )}
+              <div className="social-form-group">
+                <label>
+                  {newAccount.platform === 'instagram' ? 'Instagram Business Account ID' : 'Facebook Page ID'}
+                </label>
+                <input
+                  className="input"
+                  required
+                  placeholder={newAccount.platform === 'instagram' ? '17841400000000000' : '10002938482910'}
+                  value={newAccount.accountId}
+                  onChange={e => setNewAccount({ ...newAccount, accountId: e.target.value })}
+                />
+              </div>
+            )}
 
           {newAccount.platform === 'instagram' && (
             <div className="social-form-group">
@@ -1936,57 +1980,57 @@ export function SocialAutomation() {
 
           {newAccount.platform !== 'youtube' && newAccount.platform !== 'linkedin' && (
             <>
-          <div className="social-form-group">
-            <label>
-              {newAccount.platform === 'telegram'
-                ? 'Telegram Bot Token'
-                : newAccount.platform === 'x'
-                  ? 'Access Token'
-                  : 'Meta Long-Lived Access Token'}
-            </label>
-            <textarea
-              className="input"
-              rows={3}
-              required={!editingAccount}
-              placeholder={
-                editingAccount
-                  ? 'Leave empty to keep the saved token'
-                  : newAccount.platform === 'telegram'
-                    ? '123456789:AAH...'
-                    : 'EAAB...'
-              }
-              value={newAccount.accessToken}
-              onChange={e => setNewAccount({ ...newAccount, accessToken: e.target.value })}
-            />
-            <span className="sa-help">
-              {newAccount.platform === 'telegram' ? (
-                <>
-                  Create a bot with @BotFather and paste its token. The webhook is set automatically; the server needs
-                  a public https <code>BASE_URL</code>. Customers must press Start in your bot first.
-                </>
-              ) : (
-                <>
-                  Stored on the server and never shown again. Outside production, <code>mock_token</code> tests the
-                  flow without calling Meta.
-                </>
-              )}
-            </span>
-          </div>
+              <div className="social-form-group">
+                <label>
+                  {newAccount.platform === 'telegram'
+                    ? 'Telegram Bot Token'
+                    : newAccount.platform === 'x'
+                      ? 'Access Token'
+                      : 'Meta Long-Lived Access Token'}
+                </label>
+                <textarea
+                  className="input"
+                  rows={3}
+                  required={!editingAccount}
+                  placeholder={
+                    editingAccount
+                      ? 'Leave empty to keep the saved token'
+                      : newAccount.platform === 'telegram'
+                        ? '123456789:AAH...'
+                        : 'EAAB...'
+                  }
+                  value={newAccount.accessToken}
+                  onChange={e => setNewAccount({ ...newAccount, accessToken: e.target.value })}
+                />
+                <span className="sa-help">
+                  {newAccount.platform === 'telegram' ? (
+                    <>
+                      Create a bot with @BotFather and paste its token. The webhook is set automatically; the server
+                      needs a public https <code>BASE_URL</code>. Customers must press Start in your bot first.
+                    </>
+                  ) : (
+                    <>
+                      Stored on the server and never shown again. Outside production, <code>mock_token</code> tests the
+                      flow without calling Meta.
+                    </>
+                  )}
+                </span>
+              </div>
 
-          <div className="social-form-group">
-            <label className="social-checkbox-row">
-              <input
-                type="checkbox"
-                checked={newAccount.aiAutoReply}
-                onChange={e => setNewAccount({ ...newAccount, aiAutoReply: e.target.checked })}
-              />
-              AI Agent answers direct messages automatically
-            </label>
-            <span className="sa-help">
-              When no auto-reply rule matches a DM, your AI chatbot (Chatbot Training: knowledge, tone, hand-off words)
-              replies in the chat. It needs the chatbot turned on in Chatbot Training.
-            </span>
-          </div>
+              <div className="social-form-group">
+                <label className="social-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={newAccount.aiAutoReply}
+                    onChange={e => setNewAccount({ ...newAccount, aiAutoReply: e.target.checked })}
+                  />
+                  AI Agent answers direct messages automatically
+                </label>
+                <span className="sa-help">
+                  When no auto-reply rule matches a DM, your AI chatbot (Chatbot Training: knowledge, tone, hand-off
+                  words) replies in the chat. It needs the chatbot turned on in Chatbot Training.
+                </span>
+              </div>
             </>
           )}
         </form>

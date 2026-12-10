@@ -67,6 +67,10 @@ export class SocialAccount {
   @Column({ type: 'text', default: '{}' })
   reportSettings: string;
 
+  /** JSON ContentProfile: business info, goals, audience, brand voice, language, own festival dates, brand colour. */
+  @Column({ type: 'text', default: '{}' })
+  contentProfile: string;
+
   @Column({ type: 'varchar', length: 20, default: 'connected' })
   status: 'connected' | 'disconnected';
 
@@ -442,6 +446,32 @@ export class SocialReport {
 
   @Column({ type: 'text', nullable: true })
   sendError: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+/** A month's content calendar for one account: the planned posts, reels and stories. */
+@Entity('social_content_plans')
+@Index(['accountId', 'month'], { unique: true })
+export class SocialContentPlan {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 36 })
+  businessId: string;
+
+  /** SocialAccount.id */
+  @Column({ type: 'varchar', length: 36 })
+  accountId: string;
+
+  /** YYYY-MM */
+  @Column({ type: 'varchar', length: 7 })
+  month: string;
+
+  /** JSON PlanItem[] */
+  @Column({ type: 'text' })
+  items: string;
 
   @CreateDateColumn()
   createdAt: Date;

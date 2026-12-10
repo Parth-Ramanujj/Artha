@@ -20,6 +20,7 @@ import {
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 import { IMAGE_PROVIDER_CHOICES, type ImageProviderChoice } from '../social-ai-providers';
+const CONTENT_LANGUAGES = ['gu', 'gu-latn', 'hi', 'en'] as const;
 import type { RuleMatchType, SocialMediaType, SocialPlatform } from '../entities/social-automation.entity';
 
 const PLATFORMS = ['instagram', 'facebook'] as const;
@@ -168,6 +169,112 @@ export class SocialReportSettingsDto {
   @Matches(/^-?\d+$|^@\w+$/, { message: 'telegramChatId must be a numeric chat id or @channel' })
   @IsOptional()
   telegramChatId?: string;
+}
+
+export class SocialContentProfileDto {
+  @ApiPropertyOptional({ description: 'What the business sells, where, prices it allows the AI to mention' })
+  @IsString()
+  @MaxLength(2000)
+  @IsOptional()
+  businessInfo?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  goals?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  audience?: string;
+
+  @ApiPropertyOptional({ example: 'warm, simple, family-friendly' })
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  brandVoice?: string;
+
+  @ApiPropertyOptional({ enum: CONTENT_LANGUAGES })
+  @IsIn(CONTENT_LANGUAGES)
+  @IsOptional()
+  language?: (typeof CONTENT_LANGUAGES)[number];
+
+  @ApiPropertyOptional({ description: 'One per line: "YYYY-MM-DD Name", e.g. "2026-11-08 Diwali"' })
+  @IsString()
+  @MaxLength(3000)
+  @IsOptional()
+  festivals?: string;
+
+  @ApiPropertyOptional({ example: '#c2410c' })
+  @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'brandColor must look like #c2410c' })
+  @IsOptional()
+  brandColor?: string;
+}
+
+export class SocialContentPlanDto {
+  @ApiProperty({ example: '2027-01' })
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must be YYYY-MM' })
+  month: string;
+
+  @ApiPropertyOptional({ default: 4 })
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(14)
+  @IsOptional()
+  postsPerWeek?: number;
+}
+
+export class SocialCaptionPackDto {
+  @ApiProperty({ example: 'New Diwali sweets box, 12 pieces' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  topic: string;
+
+  @ApiPropertyOptional({ enum: ['FEED', 'REELS', 'STORY'] })
+  @IsIn(['FEED', 'REELS', 'STORY'])
+  @IsOptional()
+  productType?: 'FEED' | 'REELS' | 'STORY';
+
+  @ApiPropertyOptional({ enum: CONTENT_LANGUAGES })
+  @IsIn(CONTENT_LANGUAGES)
+  @IsOptional()
+  language?: (typeof CONTENT_LANGUAGES)[number];
+}
+
+export class SocialCreativeDto {
+  @ApiProperty({ description: "The client's own photo as a data: URL (PNG, JPEG or WebP)" })
+  @IsString()
+  @Matches(/^data:image\/(png|jpeg|webp);base64,/, { message: 'photo must be a PNG, JPEG or WebP data URL' })
+  @MaxLength(15_000_000)
+  photo: string;
+
+  @ApiPropertyOptional({ description: 'Logo as a data: URL' })
+  @IsString()
+  @Matches(/^data:image\/(png|jpeg|webp);base64,/, { message: 'logo must be a PNG, JPEG or WebP data URL' })
+  @MaxLength(3_000_000)
+  @IsOptional()
+  logo?: string;
+
+  @ApiProperty({ example: 'Diwali sweets are here' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  headline: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @MaxLength(120)
+  @IsOptional()
+  subline?: string;
+
+  @ApiPropertyOptional({ enum: ['square', 'portrait', 'story'] })
+  @IsIn(['square', 'portrait', 'story'])
+  @IsOptional()
+  shape?: 'square' | 'portrait' | 'story';
 }
 
 export class GenerateSocialReportDto {

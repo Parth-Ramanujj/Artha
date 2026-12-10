@@ -44,7 +44,7 @@ const RULES: [RegExp, Explained][] = [
     /7 days|outside (of )?(the )?allowed window|already (been )?replied|only one (private )?(reply|message)/i,
     {
       title: "Meta's reply window has closed",
-      fix: 'A chat can be answered within 24 hours of the customer\'s last message, and a comment gets one DM within 7 days. Wait for the customer to write again, then reply.',
+      fix: "A chat can be answered within 24 hours of the customer's last message, and a comment gets one DM within 7 days. Wait for the customer to write again, then reply.",
     },
   ],
   [

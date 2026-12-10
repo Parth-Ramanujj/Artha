@@ -116,6 +116,13 @@ export class SocialAiMediaService {
     return firstWorking<GeneratedImage>('image', providers, m => this.logger.warn(m));
   }
 
+  /** Hosts an image we made (e.g. a brand creative) at a public URL Meta can fetch. */
+  async hostImage(data: Buffer, ext: 'png' | 'jpg', origin = ''): Promise<string> {
+    const file = `${randomUUID()}.${ext}`;
+    await this.saveMedia(file, data);
+    return this.mediaUrl(file, origin);
+  }
+
   private mediaUrl(file: string, origin: string): string {
     const base = ((process.env.BASE_URL || '').trim() || origin).replace(/\/+$/, '');
     if (!base) throw new BadRequestException('Set BASE_URL on the server so AI media gets a public link.');

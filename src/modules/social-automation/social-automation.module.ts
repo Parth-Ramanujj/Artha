@@ -22,6 +22,7 @@ import {
   SocialMessage,
   SocialPost,
   SocialReport,
+  SocialContentPlan,
 } from './entities/social-automation.entity';
 import { MetaGraphService } from './services/meta-graph.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
@@ -30,6 +31,7 @@ import { SocialInboxService } from './social-inbox.service';
 import { SocialSafetyService } from './social-safety.service';
 import { SocialAnalyticsService } from './social-analytics.service';
 import { SocialReportsService } from './social-reports.service';
+import { SocialContentService } from './social-content.service';
 import { SocialAiMediaService } from './social-ai-media.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { YoutubeStudioController } from './controllers/youtube-studio.controller';
@@ -51,6 +53,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
         SocialAccountStat,
         SocialMediaInsight,
         SocialReport,
+        SocialContentPlan,
         Session,
         MetaAdsAccount,
       ],
@@ -71,6 +74,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
     SocialSafetyService,
     SocialAnalyticsService,
     SocialReportsService,
+    SocialContentService,
     SocialInboxService,
     SocialYoutubeService,
     MetaAdsService,

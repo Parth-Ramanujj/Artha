@@ -1,5 +1,11 @@
 import { AlertCircle, CheckCircle2, Clock, XCircle } from 'lucide-react';
-import type { SocialAccount, SocialCommentLog, SocialCommentRule, SocialOverview, SocialPost } from '../../types/socialAutomation';
+import type {
+  SocialAccount,
+  SocialCommentLog,
+  SocialCommentRule,
+  SocialOverview,
+  SocialPost,
+} from '../../types/socialAutomation';
 import { explainError, timeAgo } from './explainError';
 
 type Level = 'ok' | 'warn' | 'error' | 'wait';
@@ -48,7 +54,12 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
     const m = meta(acc);
     if (acc.status !== 'connected') {
       const e = explainError(m.lastError);
-      checks.push({ level: 'error', title: `${acc.accountName}: ${e.title}`, detail: e.fix, action: { label: 'Open accounts', to: 'accounts' } });
+      checks.push({
+        level: 'error',
+        title: `${acc.accountName}: ${e.title}`,
+        detail: e.fix,
+        action: { label: 'Open accounts', to: 'accounts' },
+      });
     } else if (m.webhookError) {
       checks.push({
         level: 'warn',
@@ -87,7 +98,8 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
         : {
             level: 'wait',
             title: `Meta hasn't sent anything to this server since it started ${timeAgo(hook.serverStartedAt)}`,
-            detail: 'If you commented or sent a DM after that: in the Meta app, Webhooks → Instagram and Page must have "comments", "feed" and "messages" Subscribed, and the app must be Live. While the app has only Standard Access, Meta delivers DMs only from people who have a role on the app (add the tester under App roles → Roles → Instagram Testers).',
+            detail:
+              'If you commented or sent a DM after that: in the Meta app, Webhooks → Instagram and Page must have "comments", "feed" and "messages" Subscribed, and the app must be Live. While the app has only Standard Access, Meta delivers DMs only from people who have a role on the app (add the tester under App roles → Roles → Instagram Testers).',
             action: { label: 'Open Setup Guide', to: 'guide' },
           },
     );
@@ -96,14 +108,16 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
     checks.push({
       level: 'error',
       title: 'META_APP_SECRET is not set on the server',
-      detail: 'Every comment Meta sends is refused for safety. Add the App secret in your server settings (Render → Environment) and redeploy.',
+      detail:
+        'Every comment Meta sends is refused for safety. Add the App secret in your server settings (Render → Environment) and redeploy.',
       action: { label: 'How to fix', to: 'guide' },
     });
   } else if (overview?.webhook?.lastRejected?.reason === 'signature') {
     checks.push({
       level: 'error',
       title: `A comment from Meta was refused ${timeAgo(overview.webhook.lastRejected.at)}`,
-      detail: "The App secret on the server doesn't match your Meta app. Copy the current App secret (Meta app → App settings → Basic) into META_APP_SECRET and redeploy.",
+      detail:
+        "The App secret on the server doesn't match your Meta app. Copy the current App secret (Meta app → App settings → Basic) into META_APP_SECRET and redeploy.",
     });
   }
   if (!rules.some(r => r.enabled)) {
@@ -120,7 +134,8 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
         ? {
             level: 'wait',
             title: 'Waiting for the first comment from Meta',
-            detail: 'Comment on your post from a different Instagram account. If it does not appear in Activity within a minute: in the Meta app, Webhooks → Instagram → "comments" must be Subscribed, the app must be Live, and the Instagram account must be public.',
+            detail:
+              'Comment on your post from a different Instagram account. If it does not appear in Activity within a minute: in the Meta app, Webhooks → Instagram → "comments" must be Subscribed, the app must be Live, and the Instagram account must be public.',
             action: { label: 'Open Setup Guide', to: 'guide' },
           }
         : { level: 'ok', title: `Comments are arriving: last one ${timeAgo(logs[0].createdAt)}` },
@@ -142,7 +157,13 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
 export function HealthPanel(props: HealthPanelProps) {
   const checks = healthChecks(props);
   const problems = checks.filter(c => c.level === 'error' || c.level === 'warn').length;
-  const overall: Level = checks.some(c => c.level === 'error') ? 'error' : problems ? 'warn' : checks.some(c => c.level === 'wait') ? 'wait' : 'ok';
+  const overall: Level = checks.some(c => c.level === 'error')
+    ? 'error'
+    : problems
+      ? 'warn'
+      : checks.some(c => c.level === 'wait')
+        ? 'wait'
+        : 'ok';
   const headline = {
     ok: 'Everything is working',
     wait: 'Set up. Waiting for activity',

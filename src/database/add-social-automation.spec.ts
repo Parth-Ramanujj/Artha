@@ -1,3 +1,4 @@
+import { AddSocialContentPlans1791500000000 } from './migrations/1791500000000-AddSocialContentPlans';
 import { AddSocialReports1791400000000 } from './migrations/1791400000000-AddSocialReports';
 import { DataSource, In } from 'typeorm';
 import { AddSocialAutomation1788600000000 } from './migrations/1788600000000-AddSocialAutomation';
@@ -30,6 +31,7 @@ describe('AddSocialAutomation migration', () => {
     await new AddSocialAccountAiAutoReply1789600000000().up(qr); // idempotent
     await new AddSocialAccountSafety1791200000000().up(qr);
     await new AddSocialReports1791400000000().up(qr);
+    await new AddSocialContentPlans1791500000000().up(qr);
     await new AddSocialAccountSafety1791200000000().up(qr); // idempotent
     await new AddSocialPostOptions1790300000000().up(qr);
 

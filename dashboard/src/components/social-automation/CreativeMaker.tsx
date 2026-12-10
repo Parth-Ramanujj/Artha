@@ -1,0 +1,98 @@
+import { useState } from 'react';
+import { socialAutomationApi } from '../../services/api';
+
+const readFile = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not read the file'));
+    reader.readAsDataURL(file);
+  });
+
+/** Brand creative from the client's own photo: headline, logo and brand colour on top. */
+export function CreativeMaker({
+  accountId,
+  shape,
+  onMade,
+}: {
+  accountId: string;
+  shape: 'portrait' | 'story';
+  onMade: (url: string) => void;
+}) {
+  const [photo, setPhoto] = useState('');
+  const [logo, setLogo] = useState('');
+  const [headline, setHeadline] = useState('');
+  const [subline, setSubline] = useState('');
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const make = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const made = await socialAutomationApi.creative(accountId, {
+        photo,
+        logo: logo || undefined,
+        headline,
+        subline: subline || undefined,
+        shape,
+      });
+      setUrl(made.url);
+      onMade(made.url);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not make the image');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details>
+      <summary style={{ cursor: 'pointer' }}>Make an image from your own photo</summary>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
+        <label>
+          Photo (yours or the client's){' '}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={e => e.target.files?.[0] && void readFile(e.target.files[0]).then(setPhoto)}
+          />
+        </label>
+        <label>
+          Logo (optional){' '}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={e => e.target.files?.[0] && void readFile(e.target.files[0]).then(setLogo)}
+          />
+        </label>
+        <input
+          className="form-input"
+          maxLength={80}
+          placeholder="Headline"
+          value={headline}
+          onChange={e => setHeadline(e.target.value)}
+        />
+        <input
+          className="form-input"
+          maxLength={120}
+          placeholder="Second line (optional)"
+          value={subline}
+          onChange={e => setSubline(e.target.value)}
+        />
+        <div className="sa-actions">
+          <button
+            className="btn btn-secondary"
+            onClick={() => void make()}
+            disabled={busy || !photo || !headline.trim()}
+          >
+            {busy ? 'Making…' : 'Make image'}
+          </button>
+        </div>
+        {message && <p className="sa-help">{message}</p>}
+        {url && <img src={url} alt={headline} style={{ maxWidth: 240, borderRadius: 8 }} />}
+      </div>
+    </details>
+  );
+}

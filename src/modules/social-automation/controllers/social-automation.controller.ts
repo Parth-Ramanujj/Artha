@@ -20,6 +20,10 @@ import {
   SendSocialMediaDto,
   SetSocialPausedDto,
   GenerateSocialReportDto,
+  SocialCaptionPackDto,
+  SocialContentPlanDto,
+  SocialContentProfileDto,
+  SocialCreativeDto,
   SocialReportSettingsDto,
   SocialBroadcastDto,
   SendSocialMessageDto,
@@ -37,6 +41,7 @@ import { SocialInboxService } from '../social-inbox.service';
 import { agentPaused } from '../social-safety.service';
 import { SocialAnalyticsService } from '../social-analytics.service';
 import { SocialReportsService } from '../social-reports.service';
+import { SocialContentService } from '../social-content.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -54,6 +59,7 @@ export class SocialAutomationController {
     private readonly youtube: SocialYoutubeService,
     private readonly analytics: SocialAnalyticsService,
     private readonly reports: SocialReportsService,
+    private readonly content: SocialContentService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -118,6 +124,72 @@ export class SocialAutomationController {
   @ApiOperation({ summary: 'Fetch Instagram analytics now instead of waiting for the daily run' })
   async analyticsRefresh(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
     return this.analytics.refresh(await this.businessId(apiKey), accountId);
+  }
+
+  @Get('content/:accountId/profile')
+  @ApiOperation({ summary: 'Brand profile the AI content tools write from' })
+  async contentProfile(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.content.getProfile(await this.businessId(apiKey), accountId);
+  }
+
+  @Put('content/:accountId/profile')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({
+    summary: 'Save the brand profile: business info, goals, audience, voice, language, festivals, colour',
+  })
+  async saveContentProfile(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialContentProfileDto,
+  ) {
+    return this.content.saveProfile(await this.businessId(apiKey), accountId, dto);
+  }
+
+  @Get('content/:accountId/plan/:month')
+  @ApiOperation({ summary: 'The saved content calendar of a month (YYYY-MM) and its festival days' })
+  async contentPlan(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Param('month') month: string,
+  ) {
+    return this.content.getPlan(await this.businessId(apiKey), accountId, month);
+  }
+
+  @Post('content/:accountId/plan')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'AI content calendar for a month, from the brand profile, festivals and what has worked' })
+  async makeContentPlan(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialContentPlanDto,
+  ) {
+    return this.content.plan(await this.businessId(apiKey), accountId, dto.month, dto.postsPerWeek);
+  }
+
+  @Post('content/:accountId/caption')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Caption, CTA, hashtags, alt text and (for reels) a script, in the chosen language' })
+  async captionPack(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialCaptionPackDto,
+  ) {
+    return this.content.captionPack(await this.businessId(apiKey), accountId, dto);
+  }
+
+  @Post('content/:accountId/creative')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({
+    summary: "Brand creative from the client's own photo: headline, logo and brand colour; returns a public URL",
+  })
+  async creative(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() dto: SocialCreativeDto,
+    @Req() req: Request,
+  ) {
+    return this.content.creative(await this.businessId(apiKey), accountId, dto, serverOriginFor(req));
   }
 
   @Get('reports/:accountId')
