@@ -305,3 +305,88 @@ export class SocialMessage {
   @CreateDateColumn()
   createdAt: Date;
 }
+
+/** One row per account per day: follower count for growth charts plus that day's account insights. */
+@Entity('social_account_stats')
+@Index(['accountId', 'date'], { unique: true })
+export class SocialAccountStat {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 36 })
+  businessId: string;
+
+  /** SocialAccount.id */
+  @Column({ type: 'varchar', length: 36 })
+  accountId: string;
+
+  /** YYYY-MM-DD (UTC) the numbers belong to. */
+  @Column({ type: 'varchar', length: 10 })
+  date: string;
+
+  @Column({ type: 'integer', nullable: true })
+  followersCount: number | null;
+
+  @Column({ type: 'integer', nullable: true })
+  mediaCount: number | null;
+
+  /** JSON {metric: number|null} of the day's account insights; null = Meta returned no data (not zero). */
+  @Column({ type: 'text', default: '{}' })
+  metrics: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+/** Latest insights of one Instagram post, reel or story. Carousel children have none (Meta's rule). */
+@Entity('social_media_insights')
+@Index(['accountId', 'postedAt'])
+export class SocialMediaInsight {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 36 })
+  businessId: string;
+
+  /** SocialAccount.id */
+  @Column({ type: 'varchar', length: 36 })
+  accountId: string;
+
+  @Index({ unique: true })
+  @Column({ type: 'varchar', length: 100 })
+  mediaId: string;
+
+  /** FEED, REELS or STORY: decides which metrics Meta supports. */
+  @Column({ type: 'varchar', length: 20 })
+  productType: string;
+
+  /** IMAGE, VIDEO or CAROUSEL_ALBUM */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  mediaType: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  caption: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  permalink: string | null;
+
+  @Column({ type: dateColumnType(), transformer: DateTransformer })
+  postedAt: Date;
+
+  /** JSON {metric: number|null}; null = Meta has no data yet (not zero). */
+  @Column({ type: 'text', default: '{}' })
+  metrics: string;
+
+  /** Why insights are missing, e.g. a story with fewer than 5 viewers. */
+  @Column({ type: 'text', nullable: true })
+  insightsError: string | null;
+
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  fetchedAt: Date | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

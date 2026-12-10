@@ -56,6 +56,7 @@ import type {
   SimulateCommentResult,
   SocialAccount,
   SocialAccountInput,
+  InstagramAnalytics,
   SocialCommentLog,
   SocialCommentRule,
   SocialMessage,
@@ -3990,6 +3991,10 @@ export const socialAutomationApi = {
   updateAccount: (id: string, input: Partial<SocialAccountInput> & { status?: 'connected' | 'disconnected' }) =>
     request<SocialAccount>(socialId('accounts', id), { method: 'PUT', body: JSON.stringify(input) }),
   deleteAccount: (id: string) => request<{ success: boolean }>(socialId('accounts', id), { method: 'DELETE' }),
+  analytics: (accountId: string, days = 90) =>
+    request<InstagramAnalytics>(socialId('analytics', accountId, `?days=${days}`)),
+  refreshAnalytics: (accountId: string) =>
+    request<{ posts: number }>(socialId('analytics', accountId, '/refresh'), { method: 'POST' }),
   /** Kill switch for the whole business: pauses or resumes every account. */
   setPaused: (paused: boolean) =>
     request<{ paused: boolean; accounts: number }>(social('/safety/pause'), {

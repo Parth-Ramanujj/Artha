@@ -17,7 +17,7 @@ export interface MetaReplyResult {
   error?: string;
 }
 
-type GraphResponse = Record<string, unknown> & { id?: string; error?: { message?: string; code?: number } };
+export type GraphResponse = Record<string, unknown> & { id?: string; error?: { message?: string; code?: number } };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const IG_GRAPH = 'https://graph.instagram.com/v21.0';
@@ -146,6 +146,11 @@ export class MetaGraphService {
       throw new Error(message);
     }
     return data;
+  }
+
+  /** Read-only Graph call (analytics, insights); same retries, backoff and appsecret_proof as every call. */
+  read(path: string, accessToken: string, params: Record<string, string> = {}): Promise<GraphResponse> {
+    return this.graph('GET', path, accessToken, params);
   }
 
   /**

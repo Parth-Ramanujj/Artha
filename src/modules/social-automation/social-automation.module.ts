@@ -15,7 +15,9 @@ import { MetaAdsAccount } from './entities/meta-ads.entity';
 import { MetaAdsService } from './meta-ads.service';
 import {
   SocialAccount,
+  SocialAccountStat,
   SocialCommentLog,
+  SocialMediaInsight,
   SocialCommentRule,
   SocialMessage,
   SocialPost,
@@ -25,6 +27,7 @@ import { SocialYoutubeService } from './services/social-youtube.service';
 import { SocialAutomationService } from './social-automation.service';
 import { SocialInboxService } from './social-inbox.service';
 import { SocialSafetyService } from './social-safety.service';
+import { SocialAnalyticsService } from './social-analytics.service';
 import { SocialAiMediaService } from './social-ai-media.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { YoutubeStudioController } from './controllers/youtube-studio.controller';
@@ -37,7 +40,17 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
 @Module({
   imports: [
     TypeOrmModule.forFeature(
-      [SocialAccount, SocialPost, SocialCommentRule, SocialCommentLog, SocialMessage, Session, MetaAdsAccount],
+      [
+        SocialAccount,
+        SocialPost,
+        SocialCommentRule,
+        SocialCommentLog,
+        SocialMessage,
+        SocialAccountStat,
+        SocialMediaInsight,
+        Session,
+        MetaAdsAccount,
+      ],
       'data',
     ),
     BusinessModule,
@@ -53,6 +66,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
     SocialAutomationService,
     MetaGraphService,
     SocialSafetyService,
+    SocialAnalyticsService,
     SocialInboxService,
     SocialYoutubeService,
     MetaAdsService,

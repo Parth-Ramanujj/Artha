@@ -33,6 +33,7 @@ import {
 import { SocialAutomationService } from '../social-automation.service';
 import { SocialInboxService } from '../social-inbox.service';
 import { agentPaused } from '../social-safety.service';
+import { SocialAnalyticsService } from '../social-analytics.service';
 import { SocialAiMediaService } from '../social-ai-media.service';
 import { SocialYoutubeService } from '../services/social-youtube.service';
 import type { SocialPlatform } from '../entities/social-automation.entity';
@@ -48,6 +49,7 @@ export class SocialAutomationController {
     private readonly inbox: SocialInboxService,
     private readonly aiMedia: SocialAiMediaService,
     private readonly youtube: SocialYoutubeService,
+    private readonly analytics: SocialAnalyticsService,
   ) {}
 
   /** An agent key has no Artha dashboard to come back to: its sign-in ends on a "done" page. */
@@ -93,6 +95,25 @@ export class SocialAutomationController {
     @Body() dto: UpdateSocialAccountDto,
   ) {
     return this.socialService.updateAccount(await this.businessId(apiKey), id, dto);
+  }
+
+  @Get('analytics/:accountId')
+  @ApiOperation({ summary: 'Instagram analytics: followers per day, day insights, and insights per post' })
+  async analyticsReport(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Query('days') days?: string,
+  ) {
+    const n = Math.min(365, Math.max(1, Number(days) || 90));
+    return this.analytics.report(await this.businessId(apiKey), accountId, n);
+  }
+
+  @Post('analytics/:accountId/refresh')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @ApiOperation({ summary: 'Fetch Instagram analytics now instead of waiting for the daily run' })
+  async analyticsRefresh(@CurrentApiKey() apiKey: ApiKey, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.analytics.refresh(await this.businessId(apiKey), accountId);
   }
 
   @Get('safety')

@@ -28,6 +28,26 @@ export interface SocialAccount {
   updatedAt: string;
 }
 
+/** Instagram analytics (GET /social-automation/analytics/:accountId). null = Meta has no data (not zero). */
+export type InsightMetrics = Record<string, number | null>;
+
+export interface InstagramAnalytics {
+  account: { id: string; accountName: string };
+  days: { date: string; followersCount: number | null; mediaCount: number | null; metrics: InsightMetrics }[];
+  posts: {
+    mediaId: string;
+    productType: 'FEED' | 'REELS' | 'STORY';
+    mediaType: string | null;
+    caption: string | null;
+    permalink: string | null;
+    postedAt: string;
+    metrics: InsightMetrics;
+    engagementRate: number | null;
+    insightsError: string | null;
+    fetchedAt: string | null;
+  }[];
+}
+
 export interface SocialPost {
   id: string;
   businessId: string;

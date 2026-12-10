@@ -20,12 +20,14 @@ import {
   Radio,
   Edit2,
   BookOpen,
+  BarChart3,
 } from 'lucide-react';
 import { SetupGuide } from '../components/social-automation/SetupGuide';
 import { ActivityFeed } from '../components/social-automation/ActivityFeed';
 import { HealthPanel, type HealthAction } from '../components/social-automation/HealthPanel';
 import { YouTubeStudio } from '../components/social-automation/youtube/YouTubeStudio';
 import { AiPostStudio } from '../components/social-automation/AiPostStudio';
+import { InstagramAnalytics } from '../components/social-automation/InstagramAnalytics';
 import { API_BASE_URL, integrationApi, socialAutomationApi } from '../services/api';
 import { Link } from 'react-router-dom';
 import type {
@@ -156,6 +158,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: Calendar },
   { id: 'activity', label: 'Activity & Logs', icon: Radio },
   { id: 'posts', label: 'Scheduled Posts', icon: Send },
+  { id: 'analytics', label: 'Instagram Analytics', icon: BarChart3 },
   { id: 'rules', label: 'Auto-Reply & Like Rules', icon: Sparkles },
   { id: 'youtube', label: 'YouTube Studio', icon: Play },
   { id: 'accounts', label: 'Connected Accounts', icon: Share2 },
@@ -1271,6 +1274,8 @@ export function SocialAutomation() {
           onConnectAccount={handleOpenNewAccountModal}
         />
       )}
+
+      {activeTab === 'analytics' && <InstagramAnalytics accounts={accounts} />}
 
       {/* TAB 5: SIMULATOR & LOGS */}
       {activeTab === 'simulator' && (
