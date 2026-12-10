@@ -539,7 +539,11 @@ export class AiService implements OnModuleInit {
     return Array.from(new Set(rawKeys.map(k => k.trim())));
   }
 
-  private async callGroq(config: AiConfig, request: AiChatRequest, knowledgeContext: string): Promise<AiChatResponse> {
+  private buildMessages(
+    config: AiConfig,
+    request: AiChatRequest,
+    knowledgeContext: string,
+  ): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
     const systemParts: string[] = [];
     if (config.systemPrompt) systemParts.push(config.systemPrompt);
     if (knowledgeContext) {
@@ -568,7 +572,11 @@ export class AiService implements OnModuleInit {
     }
 
     messages.push({ role: 'user', content: request.message.slice(0, MAX_USER_MESSAGE_CHARS) });
+    return messages;
+  }
 
+  private async callGroq(config: AiConfig, request: AiChatRequest, knowledgeContext: string): Promise<AiChatResponse> {
+    const messages = this.buildMessages(config, request, knowledgeContext);
     const { content, tokensUsed } = await this.complete(messages, {
       model: config.model?.trim() || undefined,
       maxTokens: config.maxTokens || 1000,
@@ -805,40 +813,46 @@ export class AiService implements OnModuleInit {
     request: AiChatRequest,
     knowledgeContext: string,
   ): Promise<AiChatResponse> {
-    // Check if Groq provider or Groq keys available
+    // Checked before Groq: a server with GROQ_API_KEY set used to ignore a chosen custom endpoint.
+    if (config.provider === AiProvider.CUSTOM && config.apiEndpoint) {
+      // shortcut: one key per server from .env, not per business; add a stored secret if tenants need their own.
+      const key = process.env.AI_CUSTOM_API_KEY?.trim();
+      const res = await fetch(config.apiEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+        body: JSON.stringify({
+          model: config.model || 'default',
+          messages: this.buildMessages(config, request, knowledgeContext),
+          max_tokens: config.maxTokens || 1000,
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!res.ok) {
+        throw new Error(`Custom AI endpoint HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: { total_tokens?: number };
+        reply?: string;
+        message?: string;
+      };
+      const reply = (data.choices?.[0]?.message?.content || data.reply || data.message || '').trim();
+      if (!reply) throw new Error('Custom AI endpoint returned an empty reply');
+      return {
+        reply,
+        handoff: false,
+        confidence: 'medium',
+        sourceDocs: knowledgeContext ? ['knowledge-base'] : undefined,
+        tokensUsed: data.usage?.total_tokens,
+      };
+    }
+
     if (
       config.provider === AiProvider.GROQ ||
       config.provider === AiProvider.OPENAI ||
       this.getGroqApiKeys().length > 0
     ) {
       return this.callGroq(config, request, knowledgeContext);
-    }
-
-    if (config.provider === AiProvider.CUSTOM && config.apiEndpoint) {
-      const messages = [
-        { role: 'system', content: [config.systemPrompt, SAFETY_BOUNDARY].filter(Boolean).join('\n\n') },
-        { role: 'user', content: request.message },
-      ];
-      const res = await fetch(config.apiEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: config.model || 'default',
-          messages,
-          max_tokens: config.maxTokens || 1000,
-        }),
-      });
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-        reply?: string;
-        message?: string;
-      };
-      const reply = data.choices?.[0]?.message?.content || data.reply || data.message || 'No response';
-      return {
-        reply,
-        handoff: false,
-        confidence: 'medium',
-      };
     }
 
     throw new Error('No AI provider configured. Set GROQ_API_KEY in .env or a custom endpoint in settings.');

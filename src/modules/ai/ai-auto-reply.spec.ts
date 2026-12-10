@@ -101,6 +101,22 @@ describe('AiService.autoReply', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('uses a chosen custom endpoint with its key even when Groq keys exist', async () => {
+    Object.assign(config, { provider: 'custom', apiEndpoint: 'https://integrate.api.nvidia.com/v1/chat/completions' });
+    process.env.AI_CUSTOM_API_KEY = 'nvapi-test';
+    try {
+      fetchMock.mockResolvedValue(groqReply('Namaste!'));
+      await expect(service.autoReply('sess', 'biz', msg('hello'))).resolves.toBe('replied');
+      const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
+      expect(url).toBe('https://integrate.api.nvidia.com/v1/chat/completions');
+      expect(init.headers.Authorization).toBe('Bearer nvapi-test');
+      expect(sentPrompt()[0].content).toContain('Be helpful');
+      expect(sendTextMessage).toHaveBeenCalledWith('919876543210@c.us', 'Namaste!');
+    } finally {
+      delete process.env.AI_CUSTOM_API_KEY;
+    }
+  });
+
   it('apologises at most once a day per chat when the AI keeps failing', async () => {
     fetchMock.mockResolvedValue(groqError(500));
     await service.autoReply('sess', 'biz', msg('hello'));
