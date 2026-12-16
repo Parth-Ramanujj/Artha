@@ -16,7 +16,7 @@ import {
   type FormDefinition,
   type WhatsAppFormStatus,
 } from '../types/whatsappForm';
-import { createComponent, createScreen, draftIssues, formStatusLabel, isLiveForm, moveItem } from '../utils/whatsappForm';
+import { createComponent, createScreen, draftIssues, formScreens, formStatusLabel, isLiveForm, moveItem } from '../utils/whatsappForm';
 import './WhatsAppForms.css';
 
 const PALETTE: { kind: ComponentKind; label: string }[] = [
@@ -69,10 +69,11 @@ export function WhatsAppFormBuilder() {
         setFormId(form.id);
         setName(form.name);
         setCategory(form.category);
-        setDefinition(form.definition.screens.length ? form.definition : EMPTY_DEFINITION);
+        const screens = formScreens(form);
+        setDefinition(screens.length ? { screens } : EMPTY_DEFINITION);
         setStatus(form.status);
         setLive(isLiveForm(form));
-        setScreenId(form.definition.screens[0]?.id ?? null);
+        setScreenId((screens[0] ?? EMPTY_DEFINITION.screens[0]).id);
       })
       .catch((err: Error) => !cancelled && setLoadError(err.message));
     return () => {

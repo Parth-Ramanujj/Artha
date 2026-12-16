@@ -10,7 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { SendFormModal } from '../components/whatsapp-forms/SendFormModal';
 import { ResponsesModal } from '../components/whatsapp-forms/ResponsesModal';
-import { formStatusLabel, isLiveForm } from '../utils/whatsappForm';
+import { formScreens, formStatusLabel, isLiveForm } from '../utils/whatsappForm';
 import './WhatsAppForms.css';
 
 const categoryLabel = (value: string) => FLOW_CATEGORY_OPTIONS.find(o => o.value === value)?.label ?? value;
@@ -77,10 +77,8 @@ export function WhatsAppForms() {
       {forms && forms.length > 0 && (
         <ul className="wf-form-grid">
           {forms.map(form => {
-            const fields = form.definition.screens.reduce(
-              (n, s) => n + s.components.filter(c => c.name).length,
-              0,
-            );
+            const screens = formScreens(form);
+            const fields = screens.reduce((n, s) => n + s.components.filter(c => c.name).length, 0);
             const live = isLiveForm(form);
             return (
               <li key={form.id} className="wf-panel wf-form-card">
@@ -89,7 +87,7 @@ export function WhatsAppForms() {
                   <span className={`wf-status wf-status-${live ? 'published' : 'draft'}`}>{formStatusLabel(live, form.status)}</span>
                 </div>
                 <p className="wf-help">
-                  {categoryLabel(form.category)} · {form.definition.screens.length} screen{form.definition.screens.length === 1 ? '' : 's'} · {fields} field{fields === 1 ? '' : 's'}
+                  {categoryLabel(form.category)} · {screens.length} screen{screens.length === 1 ? '' : 's'} · {fields} field{fields === 1 ? '' : 's'}
                 </p>
                 <p className="wf-help">Updated {new Date(form.updatedAt).toLocaleString()}</p>
                 <div className="wf-form-card-actions">

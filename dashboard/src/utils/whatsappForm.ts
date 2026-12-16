@@ -136,6 +136,12 @@ export function submissionColumns(rows: WhatsAppFormSubmission[]): string[] {
 }
 
 /** The customer's phone number from a chat id ("919876543210@c.us" → "919876543210"). */
+/** The form's screens; an unreadable definition saved through the API counts as having none. */
+export const formScreens = (form: { definition?: Partial<FormDefinition> | null }): FormScreen[] => {
+  const screens = form.definition?.screens;
+  return Array.isArray(screens) && screens.every(s => Array.isArray(s?.components)) ? screens : [];
+};
+
 /** True when customers can get this form: an edited live form keeps its live version until it is republished. */
 export const isLiveForm = (form: Pick<WhatsAppForm, 'metaFlowId' | 'publishedAt'>): boolean =>
   Boolean(form.metaFlowId && form.publishedAt);

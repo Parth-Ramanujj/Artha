@@ -76,6 +76,17 @@ const screenId = (index: number): string => {
 /** The screen a flow opens on. Send messages start here. */
 export const firstScreenId = (): string => screenId(0);
 
+/** True for screens that each hold a list of components: the least the dashboard needs to open a draft. */
+export function isFormDefinition(definition: unknown): definition is FormDefinition {
+  const screens = (definition as FormDefinition | undefined)?.screens;
+  return (
+    Array.isArray(screens) &&
+    screens.every(
+      (s: FormScreen | null) => Array.isArray(s?.components) && s.components.every(c => c && typeof c === 'object'),
+    )
+  );
+}
+
 /** Human-readable problems with a definition. An empty list means it can be published to Meta. */
 export function validateFormDefinition(definition: unknown): string[] {
   const screens = (definition as FormDefinition | undefined)?.screens;

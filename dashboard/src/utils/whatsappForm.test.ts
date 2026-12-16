@@ -4,6 +4,7 @@ import {
   createComponent,
   draftIssues,
   fieldNameFrom,
+  formScreens,
   formStatusLabel,
   isLiveForm,
   moveItem,
@@ -100,6 +101,16 @@ describe('submissionsToCsv', () => {
   it('defuses answers that a spreadsheet would run as a formula', () => {
     const evil = [{ ...rows[0], answers: { name: '=HYPERLINK("x")' } }];
     assert.ok(submissionsToCsv(evil).endsWith(`,"'=HYPERLINK(""x"")"`));
+  });
+});
+
+describe('formScreens', () => {
+  it('reads a form saved with a broken definition as empty', () => {
+    assert.deepEqual(formScreens({ definition: {} }), []);
+    assert.deepEqual(formScreens({ definition: null }), []);
+    assert.deepEqual(formScreens({ definition: { screens: [{ id: 'a', title: 'A' } as never] } }), []);
+    const screens = [{ id: 'a', title: 'A', components: [] }];
+    assert.equal(formScreens({ definition: { screens } }), screens);
   });
 });
 

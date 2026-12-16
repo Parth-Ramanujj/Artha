@@ -17,6 +17,7 @@ import {
   buildFlowJson,
   buildFlowMessage,
   formIdFromToken,
+  isFormDefinition,
   makeFlowToken,
   validateFormDefinition,
 } from './flow-definition';
@@ -100,18 +101,27 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     return form;
   }
 
-  create(businessId: string, input: { name: string; category?: FlowCategory; definition: Record<string, unknown> }) {
+  async create(
+    businessId: string,
+    input: { name: string; category?: FlowCategory; definition: Record<string, unknown> },
+  ): Promise<WhatsAppForm> {
+    const definition = this.checkedDefinition(input.definition);
     return this.forms.save(
       this.forms.create({
         businessId,
         name: input.name,
         category: input.category ?? 'OTHER',
         status: 'draft',
-        definition: input.definition as unknown as FormDefinition,
+        definition,
         metaFlowId: null,
         publishedAt: null,
       }),
     );
+  }
+
+  private checkedDefinition(definition: Record<string, unknown>): FormDefinition {
+    if (isFormDefinition(definition)) return definition;
+    throw new BadRequestException('definition needs a "screens" list, and each screen needs a "components" list');
   }
 
   /** Editing a published form turns it back into a draft: customers keep the live version until it is republished. */
@@ -124,7 +134,7 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     if (input.name !== undefined) form.name = input.name;
     if (input.category !== undefined) form.category = input.category;
     if (input.definition !== undefined) {
-      form.definition = input.definition as unknown as FormDefinition;
+      form.definition = this.checkedDefinition(input.definition);
       form.status = 'draft';
     }
     return this.forms.save(form);

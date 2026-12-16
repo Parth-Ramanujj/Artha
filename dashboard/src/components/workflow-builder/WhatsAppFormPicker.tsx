@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Loader2, Plus } from 'lucide-react';
 import { whatsappFormApi } from '../../services/api';
-import { isLiveForm } from '../../utils/whatsappForm';
+import { formScreens, isLiveForm } from '../../utils/whatsappForm';
 
 export interface WhatsAppFormStepConfig {
   formId?: string;
@@ -26,7 +26,7 @@ export function WhatsAppFormPicker({ config, onChange }: WhatsAppFormPickerProps
   const selected = forms.find(f => f.id === config.formId);
   const missing = Boolean(config.formId) && formsQuery.isSuccess && !selected;
   // Field names of the chosen form, so the hint can show the exact variables it provides.
-  const fieldNames = (selected?.definition.screens ?? []).flatMap(s => s.components.map(c => c.name).filter(Boolean));
+  const fieldNames = (selected ? formScreens(selected) : []).flatMap(s => s.components.map(c => c.name).filter(Boolean));
 
   return (
     <div className="wf-inspector-section">
