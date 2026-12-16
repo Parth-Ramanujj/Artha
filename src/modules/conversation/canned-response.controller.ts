@@ -60,7 +60,7 @@ export class CannedResponseController {
   }
 
   @Delete(':id')
-  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireRole(ApiKeyRole.OPERATOR)
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete canned response' })
   async remove(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string) {
