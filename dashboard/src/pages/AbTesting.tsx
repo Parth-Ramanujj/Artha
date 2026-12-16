@@ -46,6 +46,7 @@ export function AbTesting() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [editTest, setEditTest] = useState<AbTest | null>(null);
 
   const [form, setForm] = useState({
@@ -88,6 +89,7 @@ export function AbTesting() {
       return;
     }
 
+    setSaving(true);
     try {
       const data = {
         name: form.name.trim(),
@@ -110,6 +112,8 @@ export function AbTesting() {
       load();
     } catch {
       toast.error(t('common.error'), 'Failed to save test');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -434,7 +438,7 @@ export function AbTesting() {
               <button className="btn btn-secondary" onClick={() => setShowModal(false)}>
                 {t('common.cancel')}
               </button>
-              <button className="btn btn-primary" onClick={handleSave} disabled={!form.name.trim()}>
+              <button className="btn btn-primary" onClick={handleSave} disabled={saving || !form.name.trim()}>
                 Create Experiment
               </button>
             </div>

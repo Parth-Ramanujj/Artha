@@ -194,6 +194,8 @@ export function SocialAutomation() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Shown inside their own windows: the page-level message sits behind them and went unseen.
+  // One window is open at a time, so one flag blocks a second click on any of their save buttons.
+  const [saving, setSaving] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
@@ -322,8 +324,10 @@ export function SocialAutomation() {
 
   const handleCreatePost = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
+    if (saving) return;
     setPostError(null);
     setError(null);
+    setSaving(true);
     try {
       // datetime-local is the viewer's local time; send an absolute ISO instant.
       const scheduled =
@@ -360,6 +364,8 @@ export function SocialAutomation() {
       await loadData();
     } catch (err) {
       setPostError(err instanceof Error ? err.message : 'Failed to create post');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -393,7 +399,9 @@ export function SocialAutomation() {
 
   const handleCreateRule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setRuleError(null);
+    setSaving(true);
     try {
       const keywordsArray = newRule.keywords
         .split(',')
@@ -415,6 +423,8 @@ export function SocialAutomation() {
       await loadData();
     } catch (err) {
       setRuleError(err instanceof Error ? err.message : 'Failed to create rule');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -492,7 +502,9 @@ export function SocialAutomation() {
 
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setAccountError(null);
+    setSaving(true);
     try {
       if (!editingAccount && newAccount.platform === 'linkedin') {
         window.location.href = (await socialAutomationApi.linkedinConnect()).url;
@@ -574,6 +586,8 @@ export function SocialAutomation() {
       await loadData();
     } catch (err) {
       setAccountError(err instanceof Error ? err.message : 'Failed to save account');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1506,11 +1520,16 @@ export function SocialAutomation() {
             <button type="button" className="btn btn-secondary" onClick={() => setShowPostModal(false)}>
               Cancel
             </button>
-            <button type="button" className="btn btn-secondary" onClick={e => void handleCreatePost(e, true)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={e => void handleCreatePost(e, true)}
+            >
               Save draft
             </button>
-            <button type="button" className="btn btn-primary" onClick={e => void handleCreatePost(e)}>
-              {newPost.publishNow ? 'Publish Immediately' : 'Schedule Post'}
+            <button type="button" className="btn btn-primary" disabled={saving} onClick={e => void handleCreatePost(e)}>
+              {saving ? 'Saving…' : newPost.publishNow ? 'Publish Immediately' : 'Schedule Post'}
             </button>
           </div>
         }
@@ -1657,7 +1676,7 @@ export function SocialAutomation() {
             <button type="button" className="btn btn-secondary" onClick={() => setShowRuleModal(false)}>
               Cancel
             </button>
-            <button type="button" className="btn btn-primary" onClick={e => void handleCreateRule(e)}>
+            <button type="button" className="btn btn-primary" disabled={saving} onClick={e => void handleCreateRule(e)}>
               Save Rule
             </button>
           </div>
@@ -1822,8 +1841,13 @@ export function SocialAutomation() {
             >
               Cancel
             </button>
-            <button type="button" className="btn btn-primary" onClick={e => void handleSaveAccount(e)}>
-              {editingAccount ? 'Save Changes' : 'Connect Account'}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={e => void handleSaveAccount(e)}
+            >
+              {saving ? 'Saving…' : editingAccount ? 'Save Changes' : 'Connect Account'}
             </button>
           </div>
         }
