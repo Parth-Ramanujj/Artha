@@ -40,6 +40,8 @@ export const PUBLIC_PATHS = [
   '/api/wallet/razorpay/webhook',
   // AI Workforce brochure: agent prices and plans only (no costs, no customer data).
   '/api/ai-workforce/public/catalog',
+  // Unsubscribe link in sales emails: the prospect's random id in the link is the only key.
+  '/api/sales-agent/unsubscribe/{id}',
 ];
 
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head', 'trace', 'search'] as const;

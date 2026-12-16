@@ -13888,7 +13888,8 @@
         "summary": "Page behind the unsubscribe link of a sales email",
         "tags": [
           "sales-agent"
-        ]
+        ],
+        "security": []
       },
       "post": {
         "operationId": "SalesUnsubscribeController_unsubscribe",
@@ -13910,7 +13911,8 @@
         "summary": "Unsubscribe the person this sales email went to",
         "tags": [
           "sales-agent"
-        ]
+        ],
+        "security": []
       }
     },
     "/api/sales-agent/overview": {

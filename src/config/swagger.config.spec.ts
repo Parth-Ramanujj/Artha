@@ -92,6 +92,7 @@ describe('PUBLIC_PATHS drift guard', () => {
     'src/modules/integration/ingress.controller.ts',
     'src/modules/integrations/google/google.controller.ts',
     'src/modules/metrics/metrics.controller.ts',
+    'src/modules/sales-agent/unsubscribe.controller.ts',
     'src/modules/social-automation/controllers/social-webhook.controller.ts',
     'src/modules/wallet/wallet.controller.ts',
     'src/modules/webhook/webhook-test.controller.ts',
