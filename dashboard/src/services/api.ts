@@ -38,6 +38,7 @@ import type {
   SalesChannelName,
   SalesCompany,
   SalesConversation,
+  SalesTemplateOption,
   SalesOutboxItem,
   SalesOverview,
   SalesProspect,
@@ -3670,6 +3671,17 @@ export const salesAgentApi = {
     }),
   webSearch: (query: string, platform: WebPlatform, place: string) =>
     request<WebHit[]>('/sales-agent/web-search', { method: 'POST', body: JSON.stringify({ query, platform, place }) }),
+  startOutreach: (ids: string[]) =>
+    request<{ started: number }>('/sales-agent/prospects/start', { method: 'POST', body: JSON.stringify({ ids }) }),
+  optOutProspect: (id: string) =>
+    request<void>(`/sales-agent/prospects/${encodeURIComponent(id)}/opt-out`, { method: 'POST' }),
+  whatsappTemplates: () =>
+    request<{ needed: boolean; templates: SalesTemplateOption[] }>('/sales-agent/whatsapp/templates'),
+  replyInConversation: (id: string, text: string) =>
+    request<SalesConversation>(`/sales-agent/conversations/${encodeURIComponent(id)}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
   removeProspect: (id: string) =>
     request<void>(`/sales-agent/prospects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   outbox: (status?: string) => request<SalesOutboxItem[]>(`/sales-agent/outbox${statusQuery(status)}`),

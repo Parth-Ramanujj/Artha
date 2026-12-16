@@ -87,19 +87,24 @@ export class WhatsAppSalesChannel implements SalesChannel {
         throw new Error(
           t
             ? 'This lead has not written in 24 hours: WhatsApp allows only an approved template now'
-            : "Pick an approved template for first messages on Saarthi's desk: WhatsApp allows only those",
+            : "Pick an approved template for first messages in the sales agent's WhatsApp settings: WhatsApp allows only those",
         );
       }
       // Filled from Meta's own copy of the template, so named variables and the header match what it expects.
       const tpl = approved.find(a => a.name === t.name && a.language === t.language);
-      if (!tpl) throw new Error("The chosen template is no longer approved: pick another on Saarthi's desk");
+      if (!tpl)
+        throw new Error(
+          "The chosen template is no longer approved: pick another in the sales agent's WhatsApp settings",
+        );
       if (tpl.headerFormat !== 'NONE' && tpl.headerFormat !== 'TEXT') {
         throw new Error(
-          `This template has a ${tpl.headerFormat.toLowerCase()} header, which first messages cannot fill: pick one without it on Saarthi's desk`,
+          `This template has a ${tpl.headerFormat.toLowerCase()} header, which first messages cannot fill: pick one without it in the sales agent's WhatsApp settings`,
         );
       }
       if (t.params.length < tpl.vars.length) {
-        throw new Error("This template has more blanks than saved values: fill them on Saarthi's desk and save");
+        throw new Error(
+          "This template has more blanks than saved values: fill them in the sales agent's WhatsApp settings and save",
+        );
       }
       const components = metaTemplateComponents(
         {

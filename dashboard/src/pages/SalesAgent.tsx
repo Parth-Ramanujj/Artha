@@ -139,7 +139,11 @@ export function SalesAgent() {
               <button type="button" onClick={() => setTab('discover')}>
                 Find businesses
               </button>{' '}
-              to sell to, by type and area.
+              to sell to, by type and area, then{' '}
+              <button type="button" onClick={() => setTab('prospects')}>
+                start outreach
+              </button>{' '}
+              to the ones you pick.
             </li>
             <li className={o.enabled ? 'done' : ''}>
               {isAdmin ? (
@@ -184,6 +188,12 @@ export function SalesAgent() {
             onClick={() => setTab('conversations')}
           />
           <Stat label="Businesses found" value={o.companies} onClick={() => setTab('discover')} />
+          <Stat
+            label="Found, waiting for you to start"
+            value={o.prospects.found}
+            tone={o.prospects.found ? 'warn' : 'muted'}
+            onClick={() => setTab('prospects')}
+          />
           <Stat label="New prospects" value={o.prospects.new} onClick={() => setTab('prospects')} />
           <Stat label="Contacted" value={o.prospects.contacted} onClick={() => setTab('prospects')} />
           <Stat

@@ -1,5 +1,5 @@
 export type SalesChannelName = 'whatsapp' | 'email';
-export type ProspectStatus = 'new' | 'queued' | 'contacted' | 'replied' | 'lost' | 'opted_out' | 'write_failed';
+export type ProspectStatus = 'found' | 'new' | 'queued' | 'contacted' | 'replied' | 'lost' | 'opted_out' | 'write_failed';
 export type OutboxStatus = 'pending_review' | 'approved' | 'sending' | 'sent' | 'rejected' | 'cancelled' | 'failed';
 
 export interface SalesAgentConfig {
@@ -24,6 +24,7 @@ export interface SalesAgentConfig {
     maxDailySends: number;
     optOutLine: string;
     defaultCountryCode: string;
+    template?: { name: string; language: string; params: string[] } | null;
   };
   email: {
     enabled: boolean;
@@ -36,6 +37,15 @@ export interface SalesAgentConfig {
   };
   schedule: { heartbeatMinutes: number; quietStart: string; quietEnd: string; timezone: string };
   lastCycleAt: string | null;
+}
+
+/** An approved Meta template a first message can go out as; `vars` are its blanks. */
+export interface SalesTemplateOption {
+  name: string;
+  language: string;
+  body: string;
+  vars: string[];
+  headerFormat: string;
 }
 
 export interface SalesOverview {

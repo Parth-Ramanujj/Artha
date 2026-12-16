@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Send } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
 import type { SalesConversation } from '../../types/salesAgent';
 import { who } from './format';
@@ -12,6 +13,8 @@ const STATUS_LABEL: Record<SalesConversation['status'], string> = {
 export function ConversationsTab({ onChange }: { onChange: () => void }) {
   const [rows, setRows] = useState<SalesConversation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState<string | null>(null);
 
   const load = useCallback(() => {
     salesAgentApi
@@ -28,6 +31,21 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
       onChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update');
+    }
+  };
+
+  const reply = async (id: string) => {
+    setSending(id);
+    setError(null);
+    try {
+      await salesAgentApi.replyInConversation(id, drafts[id].trim());
+      setDrafts(d => ({ ...d, [id]: '' }));
+      load();
+      onChange();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send');
+    } finally {
+      setSending(null);
     }
   };
 
@@ -76,6 +94,30 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
                 </li>
               ))}
             </ol>
+            {c.prospect && c.prospect.status !== 'opted_out' && (
+              <form
+                className="sa-form"
+                onSubmit={e => {
+                  e.preventDefault();
+                  void reply(c.id);
+                }}
+              >
+                <textarea
+                  className="input"
+                  rows={2}
+                  maxLength={4000}
+                  aria-label={`Reply to ${who(c.prospect)}`}
+                  placeholder="Write a reply yourself"
+                  value={drafts[c.id] ?? ''}
+                  onChange={e => setDrafts(d => ({ ...d, [c.id]: e.target.value }))}
+                />
+                <div>
+                  <button className="btn btn-secondary" disabled={!drafts[c.id]?.trim() || sending !== null}>
+                    <Send size={14} /> {sending === c.id ? 'Sending…' : 'Send reply'}
+                  </button>
+                </div>
+              </form>
+            )}
           </li>
         ))}
       </ul>

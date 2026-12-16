@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { integrationApi, salesAgentApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
-import type { SalesAgentConfig, SalesChannelName } from '../../types/salesAgent';
+import type { SalesAgentConfig, SalesChannelName, SalesTemplateOption } from '../../types/salesAgent';
 
 const csv = (v: string[]) => v.join(', ');
 const fromCsv = (v: string) =>
@@ -19,12 +19,33 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Templates belong to the number the server has saved, not to one just picked in the form.
+  const [savedNumber, setSavedNumber] = useState('');
+  const [templates, setTemplates] = useState<SalesTemplateOption[] | null>(null);
+  const [templatesError, setTemplatesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!savedNumber) return;
+    salesAgentApi
+      .whatsappTemplates()
+      .then(res => {
+        // First messages can fill a text header, never an image, video or document one.
+        const usable = res.templates.filter(t => ['NONE', 'TEXT'].includes(t.headerFormat));
+        setTemplates(res.needed ? usable : null);
+        setTemplatesError(null);
+      })
+      .catch((err: Error) => {
+        setTemplates(null);
+        setTemplatesError(err.message);
+      });
+  }, [savedNumber]);
 
   useEffect(() => {
     salesAgentApi
       .getConfig()
       .then(res => {
         setCfg(res.config);
+        setSavedNumber(res.config.whatsapp.sessionId);
         setChannels(res.channels);
         if (res.channels.includes('email')) {
           integrationApi
@@ -53,7 +74,9 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
     setNotice(null);
     try {
       const { enabled, persona, product, icp, whatsapp, email, schedule } = cfg;
-      setCfg(await salesAgentApi.updateConfig({ enabled, persona, product, icp, whatsapp, email, schedule }));
+      const saved = await salesAgentApi.updateConfig({ enabled, persona, product, icp, whatsapp, email, schedule });
+      setCfg(saved);
+      setSavedNumber(saved.whatsapp.sessionId);
       setNotice('Saved.');
       onChange();
     } catch (err) {
@@ -172,6 +195,22 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
           />
           <Text label="Opt-out line" value={cfg.whatsapp.optOutLine} onChange={optOutLine => set('whatsapp', { optOutLine })} />
         </div>
+        {cfg.whatsapp.sessionId && cfg.whatsapp.sessionId === savedNumber ? (
+          <>
+            {templates && (
+              <TemplatePicker
+                templates={templates}
+                value={cfg.whatsapp.template ?? null}
+                onChange={template => set('whatsapp', { template })}
+              />
+            )}
+            {templatesError && <p className="sa-help">Templates of this number could not be read: {templatesError}</p>}
+          </>
+        ) : (
+          cfg.whatsapp.sessionId && (
+            <p className="sa-help">Save the settings to see whether this number needs a message template.</p>
+          )
+        )}
         <p className="sa-help">
           Keep the daily number low (10 to 30) on a new number: many cold messages a day can get a WhatsApp number banned.
         </p>
@@ -208,8 +247,9 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
           </div>
           <p className="sa-help">
             Connect a Google account (Gmail) or add an SMTP account under Integrations first. With SMTP, replies are read
-            over IMAP with the same login. With Google, emails are sent but replies are not read automatically yet:
-            check the inbox yourself.
+            over IMAP with the same login. With Google, replies are not read automatically: check the inbox yourself, and
+            mark people who say no under Prospects. Every email also carries an unsubscribe link when this server has a
+            public address (BASE_URL).
           </p>
         </fieldset>
       ) : (
@@ -242,6 +282,55 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
         </button>
       </div>
     </section>
+  );
+}
+
+type Template = { name: string; language: string; params: string[] };
+
+/** Official Cloud API numbers may open a chat only with an approved template. */
+function TemplatePicker({
+  templates,
+  value,
+  onChange,
+}: {
+  templates: SalesTemplateOption[];
+  value: Template | null;
+  onChange: (v: Template | null) => void;
+}) {
+  const key = (t: { name: string; language: string }) => `${t.name}/${t.language}`;
+  const chosen = value ? templates.find(t => key(t) === key(value)) : undefined;
+  return (
+    <div className="sa-grid">
+      <label>
+        Template for first messages (this number needs one)
+        <select
+          className="input"
+          value={value ? key(value) : ''}
+          onChange={e => {
+            const t = templates.find(x => key(x) === e.target.value);
+            onChange(t ? { name: t.name, language: t.language, params: t.vars.map((_, i) => (i ? '' : '{{name}}')) } : null);
+          }}
+        >
+          <option value="">{templates.length ? 'Choose a template' : 'No approved template without an image or file'}</option>
+          {value && !chosen && <option value={key(value)}>{value.name} (no longer approved)</option>}
+          {templates.map(t => (
+            <option key={key(t)} value={key(t)}>
+              {t.name} ({t.language})
+            </option>
+          ))}
+        </select>
+      </label>
+      {value &&
+        chosen?.vars.map((v, i) => (
+          <Text
+            key={v}
+            label={`Value for {{${v}}} ({{name}} is the lead's name)`}
+            value={value.params[i] ?? ''}
+            onChange={text => onChange({ ...value, params: chosen.vars.map((_, j) => (j === i ? text : (value.params[j] ?? ''))) })}
+          />
+        ))}
+      {chosen && <p className="sa-help">{chosen.body}</p>}
+    </div>
   );
 }
 

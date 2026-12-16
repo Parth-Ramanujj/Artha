@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Ban, Plus, Send, Trash2 } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
 import type { NewProspect, SalesProspect } from '../../types/salesAgent';
 import { FilterPills } from './FilterPills';
 
 const STATUSES = [
   { value: '', label: 'All' },
+  { value: 'found', label: 'Found' },
   { value: 'new', label: 'New' },
   { value: 'queued', label: 'Queued' },
   { value: 'contacted', label: 'Contacted' },
@@ -37,6 +38,8 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [find, setFind] = useState('');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [starting, setStarting] = useState(false);
 
   const load = useCallback(() => {
     salesAgentApi
@@ -59,6 +62,38 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
     }
   };
 
+  const start = async (ids: string[]) => {
+    setStarting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      let started = 0;
+      // The server takes up to 200 at a time.
+      for (let i = 0; i < ids.length; i += 200) {
+        started += (await salesAgentApi.startOutreach(ids.slice(i, i + 200))).started;
+      }
+      setNotice(`Started ${started}. The agent writes to them in its next cycles; "Run now" does it at once.`);
+      setPicked(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start outreach');
+    } finally {
+      setStarting(false);
+      load();
+      onChange();
+    }
+  };
+
+  const optOut = async (p: SalesProspect) => {
+    if (!window.confirm(`Never message ${p.name || p.companyName || 'this prospect'} again?`)) return;
+    try {
+      await salesAgentApi.optOutProspect(p.id);
+      load();
+      onChange();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not opt out');
+    }
+  };
+
   const remove = async (p: SalesProspect) => {
     if (!window.confirm(`Delete ${p.name || p.companyName || 'this prospect'}? This cannot be undone.`)) return;
     try {
@@ -74,6 +109,10 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
   const shown = q
     ? rows?.filter(p => [p.name, p.companyName, p.phone, p.email].some(v => v?.toLowerCase().includes(q)))
     : rows;
+  const startable = (shown ?? []).filter(p => p.status === 'found');
+  const chosen = startable.filter(p => picked.has(p.id)).map(p => p.id);
+  const pick = (ids: string[], on: boolean) =>
+    setPicked(prev => new Set(on ? [...prev, ...ids] : [...prev].filter(id => !ids.includes(id))));
   return (
     <section className="sa-panel">
       <div className="sa-toolbar">
@@ -115,10 +154,27 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
           {error}
         </p>
       )}
+      {startable.length > 0 && (
+        <div className="sa-toolbar">
+          <label className="sa-check">
+            <input
+              type="checkbox"
+              checked={chosen.length === startable.length}
+              onChange={e => pick(startable.map(p => p.id), e.target.checked)}
+            />
+            Select all {startable.length} found
+          </label>
+          <button className="btn btn-primary" disabled={!chosen.length || starting} onClick={() => void start(chosen)}>
+            <Send size={14} /> {starting ? 'Starting…' : `Start outreach${chosen.length ? ` (${chosen.length})` : ''}`}
+          </button>
+          <span className="sa-muted">Found businesses get no message until you start them.</span>
+        </div>
+      )}
       <div className="sa-table-wrap">
         <table className="sa-table">
           <thead>
             <tr>
+              <th aria-label="Select" />
               <th>Name / business</th>
               <th>Phone</th>
               <th>Email</th>
@@ -131,6 +187,16 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
             {shown?.map(p => (
               <tr key={p.id}>
                 <td>
+                  {p.status === 'found' && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${p.name || p.companyName || p.phone || p.email}`}
+                      checked={picked.has(p.id)}
+                      onChange={e => pick([p.id], e.target.checked)}
+                    />
+                  )}
+                </td>
+                <td>
                   {p.name || p.companyName || '—'}
                   {p.name && <div className="sa-muted">{p.companyName}</div>}
                 </td>
@@ -142,6 +208,16 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
                 </td>
                 <td className="sa-muted">{sourceLabel(p.source)}</td>
                 <td>
+                  {p.status !== 'opted_out' && (
+                    <button
+                      className="btn btn-icon btn-ghost"
+                      aria-label="Never message again"
+                      title="Never message again"
+                      onClick={() => void optOut(p)}
+                    >
+                      <Ban size={14} />
+                    </button>
+                  )}
                   <button className="btn btn-icon btn-ghost btn-danger" aria-label="Delete prospect" onClick={() => remove(p)}>
                     <Trash2 size={14} />
                   </button>

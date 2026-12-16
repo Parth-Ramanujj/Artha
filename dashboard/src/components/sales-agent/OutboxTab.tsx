@@ -19,7 +19,7 @@ const EMPTY: Record<string, string> = {
   approved: 'Nothing scheduled to send.',
   sent: 'Nothing sent yet.',
   failed: 'No failed messages.',
-  '': 'No messages yet. Find businesses first, then the agent writes to them.',
+  '': 'No messages yet. Find businesses, then start outreach to the ones you pick under Prospects.',
 };
 
 export function OutboxTab({ onChange }: { onChange: () => void }) {
