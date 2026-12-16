@@ -3726,8 +3726,11 @@ export const googleBusinessApi = {
       method: 'POST',
       body: JSON.stringify(text === undefined ? {} : { text }),
     }),
-  publishAll: () =>
-    request<{ published: number; failed: number }>('/google-business/reviews/publish-all', { method: 'POST' }),
+  publishAll: (ids: string[]) =>
+    request<{ published: number; failed: number }>('/google-business/reviews/publish-all', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   deleteReply: (id: string) =>
     request<GbpReview>(`/google-business/reviews/${encodeURIComponent(id)}/reply`, { method: 'DELETE' }),
   skip: (id: string, skipped: boolean) =>

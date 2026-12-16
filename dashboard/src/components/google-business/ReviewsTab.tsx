@@ -20,6 +20,8 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<GbpReview[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
 
   const load = useCallback(() => {
     googleBusinessApi
@@ -38,6 +40,21 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
     }
+  };
+
+  // Only the replies on this screen: the filters may hide others that nobody has read yet.
+  const publishShown = async () => {
+    const ids = (rows ?? []).slice(0, 100).map(r => r.id);
+    if (!window.confirm(`Publish the ${ids.length} replies shown here on Google?`)) return;
+    setPublishing(true);
+    setNotice(null);
+    await run(async () => {
+      const { published, failed } = await googleBusinessApi.publishAll(ids);
+      setNotice(
+        `${published} published${failed ? `, ${failed} not published. See "Failed to publish", or edit the reply` : ''}.`,
+      );
+    });
+    setPublishing(false);
   };
 
   return (
@@ -92,18 +109,12 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
           onChange={e => setSearch(e.target.value)}
         />
         {status === 'pending_review' && !!rows?.length && (
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              if (window.confirm(`Publish all ${rows.length} waiting replies on Google?`)) {
-                void run(() => googleBusinessApi.publishAll());
-              }
-            }}
-          >
-            <CheckCheck size={14} /> Publish all
+          <button className="btn btn-primary" disabled={publishing} onClick={() => void publishShown()}>
+            <CheckCheck size={14} /> {publishing ? 'Publishing…' : `Publish these ${Math.min(rows.length, 100)}`}
           </button>
         )}
       </div>
+      {notice && <p role="status">{notice}</p>}
       {error && (
         <p className="sa-error" role="alert">
           {error}

@@ -7,7 +7,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { MessageService } from '../message/message.service';
@@ -437,11 +437,14 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
     return review;
   }
 
-  /** Approves every waiting draft that passes the checks. */
-  async publishAll(businessId: string, by: string): Promise<{ published: number; failed: number }> {
+  /** Publishes the waiting drafts that pass the checks: the given ones, or every waiting one without a list. */
+  async publishAll(businessId: string, by: string, ids?: string[]): Promise<{ published: number; failed: number }> {
     const config = await this.getConfig(businessId);
     const integration = await this.integration(config);
-    const waiting = await this.reviews.find({ where: { businessId, status: 'pending_review' }, take: 100 });
+    const waiting = await this.reviews.find({
+      where: { businessId, status: 'pending_review', ...(ids && { id: In(ids) }) },
+      take: 100,
+    });
     let published = 0;
     for (const review of waiting) {
       if (review.draft.trim() && !replyProblems(review.draft).length) {

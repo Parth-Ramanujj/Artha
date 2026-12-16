@@ -1,5 +1,17 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
@@ -100,9 +112,15 @@ export class GoogleBusinessController {
 
   @Post('reviews/publish-all')
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Publish every waiting draft' })
-  async publishAll(@CurrentApiKey() apiKey: ApiKey) {
-    return this.gbp.publishAll(await this.businessId(apiKey), this.by(apiKey));
+  @ApiOperation({
+    summary: 'Publish the waiting drafts in {"ids": [...]} (max 100), or every waiting draft without ids',
+  })
+  async publishAll(@CurrentApiKey() apiKey: ApiKey, @Body() body?: { ids?: string[] }) {
+    const ids = body?.ids;
+    if (ids !== undefined && !(Array.isArray(ids) && ids.length <= 100 && ids.every(id => isUUID(id)))) {
+      throw new BadRequestException('ids must be a list of at most 100 review ids');
+    }
+    return this.gbp.publishAll(await this.businessId(apiKey), this.by(apiKey), ids);
   }
 
   @Post('reviews/:id/draft')
