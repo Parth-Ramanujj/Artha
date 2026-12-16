@@ -220,7 +220,7 @@ export class TemplateAutoTestService implements OnModuleInit, OnModuleDestroy {
 
   private async processRow(row: StudioSetting): Promise<void> {
     const templatesBySession = new Map<string, MetaTemplate[] | null>();
-    let changed = false;
+    const done: TemplateAutoTest[] = [];
     for (const test of row.autoTests ?? []) {
       if (test.state !== 'waiting') continue;
       const engine = this.engines.get(test.sessionId) as AutoTestEngine | undefined;
@@ -243,7 +243,7 @@ export class TemplateAutoTestService implements OnModuleInit, OnModuleDestroy {
         ageMs: Date.now() - new Date(test.createdAt).getTime(),
       });
       if (decision.action === 'wait') continue;
-      changed = true;
+      done.push(test);
       test.doneAt = new Date().toISOString();
       if (decision.action === 'done') {
         Object.assign(test, { state: decision.state, note: decision.note });
@@ -264,6 +264,19 @@ export class TemplateAutoTestService implements OnModuleInit, OnModuleDestroy {
         });
       }
     }
-    if (changed) await this.settings.save(row);
+    if (!done.length) return;
+    // Meta can take a while: read the row again and change only these tests, so nothing saved meanwhile is lost.
+    const latest = await this.settings.findOne({ where: { id: row.id } });
+    const autoTests = (latest?.autoTests ?? []).map(
+      t =>
+        done.find(
+          d =>
+            d.sessionId === t.sessionId &&
+            d.name === t.name &&
+            d.language === t.language &&
+            d.createdAt === t.createdAt, // asked for again meanwhile: it stays waiting
+        ) ?? t,
+    );
+    await this.settings.update({ id: row.id }, { autoTests });
   }
 }
