@@ -123,14 +123,18 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
       const rules = await this.ruleRepo.find({ where: { enabled: true } });
       for (const rule of rules) {
         if (sent >= MAX_SENDS_PER_TICK) break;
-        if (rule.trigger === (FollowupTrigger.LEAD_MORNING as string)) {
+        const morning = rule.trigger === (FollowupTrigger.LEAD_MORNING as string);
+        if (!morning && !SCHEDULABLE_TRIGGERS.includes(rule.trigger)) continue;
+        try {
           await this.markRecoveries(rule);
-          sent += await this.sendMorningLeadFollowups(rule, now, MAX_SENDS_PER_TICK - sent);
-          continue;
+          const budget = MAX_SENDS_PER_TICK - sent;
+          sent += await (morning
+            ? this.sendMorningLeadFollowups(rule, now, budget)
+            : this.sendDueFollowups(rule, now, budget));
+        } catch (error) {
+          // One business's broken rule must not stop everyone else's.
+          this.logger.error(`Follow-up rule ${rule.id} failed: ${error}`);
         }
-        if (!SCHEDULABLE_TRIGGERS.includes(rule.trigger)) continue;
-        await this.markRecoveries(rule);
-        sent += await this.sendDueFollowups(rule, now, MAX_SENDS_PER_TICK - sent);
       }
     } catch (error) {
       this.logger.error(`Follow-up scheduler failed: ${error}`);

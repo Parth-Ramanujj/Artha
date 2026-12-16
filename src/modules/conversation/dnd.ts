@@ -20,7 +20,7 @@ export function isOptInMessage(body: string | undefined): boolean {
   );
 }
 
-/** SQL filter excluding DND chats; tags is a simple-json (text) column on every driver. */
+/** SQL filter excluding DND chats. Cast: tags is text on SQLite but jsonb on Postgres, which has no LIKE. */
 export function notDndSql(alias: string): string {
-  return `(${alias}.tags IS NULL OR ${alias}.tags NOT LIKE '%"${DND_TAG}"%')`;
+  return `(${alias}.tags IS NULL OR CAST(${alias}.tags AS TEXT) NOT LIKE '%"${DND_TAG}"%')`;
 }
