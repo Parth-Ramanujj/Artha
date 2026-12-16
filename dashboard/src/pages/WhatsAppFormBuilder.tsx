@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowDown, ArrowUp, Plus, Send, Trash2 } from 'lucide-react'
 import { whatsappFormApi } from '../services/api';
 import { useSessionsQuery } from '../hooks/queries';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useUnsavedWarning } from '../hooks/useUnsavedWarning';
 import { PageHeader } from '../components/PageHeader';
 import { FormPreview } from '../components/whatsapp-forms/FormPreview';
 import { ComponentInspector } from '../components/whatsapp-forms/ComponentInspector';
@@ -56,7 +57,10 @@ export function WhatsAppFormBuilder() {
   const [sendOpen, setSendOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [dirty, setDirty] = useState(false);
+
   useDocumentTitle(formId ? 'Edit WhatsApp form' : 'New WhatsApp form');
+  useUnsavedWarning(dirty);
 
   useEffect(() => {
     if (isNew || routeId === formIdRef.current) return;
@@ -93,6 +97,7 @@ export function WhatsAppFormBuilder() {
   const changeDefinition = (next: FormDefinition) => {
     setDefinition(next);
     setStatus('draft');
+    setDirty(true);
     setIssues([]);
   };
   const updateScreens = (fn: (list: FormDefinition['screens']) => FormDefinition['screens']) =>
@@ -147,6 +152,7 @@ export function WhatsAppFormBuilder() {
       navigate(`/whatsapp-forms/${saved.id}`, { replace: true });
     }
     setStatus(saved.status);
+    setDirty(false);
     return saved;
   };
 
@@ -233,11 +239,11 @@ export function WhatsAppFormBuilder() {
       <section className="wf-panel wf-flowbar" aria-label="Form settings">
         <label className="wf-field wf-grow">
           <span>Flow name</span>
-          <input value={name} maxLength={200} placeholder="Name your form…" onChange={e => { setName(e.target.value); setStatus('draft'); }} />
+          <input value={name} maxLength={200} placeholder="Name your form…" onChange={e => { setName(e.target.value); setStatus('draft'); setDirty(true); }} />
         </label>
         <label className="wf-field">
           <span>Category</span>
-          <select value={category} onChange={e => { setCategory(e.target.value as FlowCategory); setStatus('draft'); }}>
+          <select value={category} onChange={e => { setCategory(e.target.value as FlowCategory); setStatus('draft'); setDirty(true); }}>
             {FLOW_CATEGORY_OPTIONS.map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}

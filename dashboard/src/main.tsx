@@ -4,6 +4,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './i18n';
 import './index.css';
+// Before the router mounts: its Back-button check has to run first.
+import './hooks/useUnsavedWarning';
 import App from './App.tsx';
 
 // Apply the stored theme BEFORE first paint: useTheme() only runs inside Layout, so standalone

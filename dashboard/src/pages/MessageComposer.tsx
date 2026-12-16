@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast';
 import { messageStudioApi } from '../services/api';
 import type { StudioContent, StudioKind, StudioMessage, ValidationResult } from '../types/messageStudio';
 import { KIND_LABEL, defaultContent, hasSampleText, type KindCard, type Preset } from '../utils/messageStudio';
+import { useUnsavedWarning } from '../hooks/useUnsavedWarning';
 import { useStudioSession } from '../components/message-studio/useStudioSession';
 import { SessionSelect } from '../components/message-studio/SessionSelect';
 import { KindPicker } from '../components/message-studio/KindPicker';
@@ -87,13 +88,7 @@ export function MessageComposer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [message.data]);
 
-  // Leaving with unsaved changes asks first.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedWarning(dirty);
 
   // From WhatsApp Templates → "Use in an automation": start a template message with it chosen.
   const [searchParams] = useSearchParams();
