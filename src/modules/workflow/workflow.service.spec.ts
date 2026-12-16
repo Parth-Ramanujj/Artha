@@ -99,6 +99,19 @@ describe('WorkflowService', () => {
     service = module.get<WorkflowService>(WorkflowService);
   });
 
+  it.each([
+    [undefined, 50],
+    [20, 20],
+    [99_999_999, 200],
+  ])('a list asked for %s rows returns at most %s', async (limit, rows) => {
+    const qb = { where: jest.fn(), orderBy: jest.fn(), take: jest.fn(), getMany: jest.fn().mockResolvedValue([]) };
+    (workflowRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    (runRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    await service.findAll('biz-1', { limit });
+    await service.findRuns('biz-1', { limit });
+    expect(qb.take.mock.calls).toEqual([[rows], [rows]]);
+  });
+
   describe('create', () => {
     it('creates a new draft workflow with valid definition', async () => {
       (workflowRepo.findOne as jest.Mock).mockResolvedValue(null);

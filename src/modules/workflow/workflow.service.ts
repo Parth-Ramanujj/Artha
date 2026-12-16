@@ -27,6 +27,7 @@ import { BusinessService } from '../business/business.service';
 const STALE_RUN_MS = 30 * 60 * 1000;
 const STUCK_RUN_SWEEP_MS = 5 * 60 * 1000;
 const MAX_STORED_STEPS = 200;
+const MAX_LISTED = 200;
 
 @Injectable()
 export class WorkflowService implements OnModuleInit, OnModuleDestroy {
@@ -93,7 +94,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     if (opts.status) qb.andWhere('w.status = :status', { status: opts.status });
 
     qb.orderBy('w.updatedAt', 'DESC');
-    qb.take(opts.limit ?? 50);
+    qb.take(Math.min(opts.limit ?? 50, MAX_LISTED));
     if (opts.offset) qb.skip(opts.offset);
 
     return qb.getMany();
@@ -191,7 +192,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     if (opts.status) qb.andWhere('r.status = :status', { status: opts.status });
 
     qb.orderBy('r.createdAt', 'DESC');
-    qb.take(opts.limit ?? 50);
+    qb.take(Math.min(opts.limit ?? 50, MAX_LISTED));
     if (opts.offset) qb.skip(opts.offset);
 
     return qb.getMany();

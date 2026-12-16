@@ -19,6 +19,7 @@ import { Repository } from 'typeorm';
 import { Session } from '../session/entities/session.entity';
 import { BusinessService } from '../business/business.service';
 import { sessionScopeVisible } from '../../common/security/session-scope';
+import { queryWindow } from '../../common/utils/paginate';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { WorkflowService } from './workflow.service';
 import { WorkflowExecutor, TriggerContext } from './workflow-executor.service';
@@ -219,8 +220,7 @@ export class WorkflowController {
   ) {
     return this.workflowService.findAll(this.getBusinessId(apiKey), {
       status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      ...queryWindow(limit, offset),
     });
   }
 
@@ -380,8 +380,7 @@ export class WorkflowController {
     return this.workflowService.findRuns(this.getBusinessId(apiKey), {
       workflowId,
       status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      ...queryWindow(limit, offset),
     });
   }
 

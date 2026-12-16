@@ -118,8 +118,8 @@ describe('WorkflowController', () => {
       expect(result).toEqual([mockWf]);
       expect(workflowService.findAll).toHaveBeenCalledWith('biz-1', {
         status: WorkflowStatus.DRAFT,
-        limit: undefined,
-        offset: undefined,
+        limit: 50,
+        offset: 0,
       });
     });
 
@@ -185,9 +185,18 @@ describe('WorkflowController', () => {
       expect(workflowService.findRuns).toHaveBeenCalledWith('biz-1', {
         workflowId: 'wf-1',
         status: undefined,
-        limit: undefined,
-        offset: undefined,
+        limit: 50,
+        offset: 0,
       });
+    });
+
+    it.each(['abc', '-5'])('turns limit=%s into a valid page', async limit => {
+      await controller.findRuns(mockApiKey, undefined, undefined, limit, limit);
+      const opts = (
+        (workflowService.findRuns as jest.Mock).mock.calls as [string, { limit: number; offset: number }][]
+      )[0][1];
+      expect(opts.limit).toBeGreaterThan(0);
+      expect(opts.offset).toBe(0);
     });
 
     it('cancels a running execution', async () => {
