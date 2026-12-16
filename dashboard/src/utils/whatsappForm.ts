@@ -136,6 +136,20 @@ export function submissionColumns(rows: WhatsAppFormSubmission[]): string[] {
 }
 
 /** The customer's phone number from a chat id ("919876543210@c.us" → "919876543210"). */
+/** The API returns at most this many answers (SUBMISSION_LIST_LIMIT in whatsapp-form.service.ts). */
+export const RESPONSE_LIMIT = 5000;
+
+export function downloadSubmissions(formName: string, rows: WhatsAppFormSubmission[]): void {
+  // BOM so Excel reads Gujarati / Hindi answers as UTF-8.
+  const blob = new Blob(['\uFEFF', submissionsToCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${formName.replace(/[^\w-]+/g, '_') || 'form'}-responses.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /** The form's screens; an unreadable definition saved through the API counts as having none. */
 export const formScreens = (form: { definition?: Partial<FormDefinition> | null }): FormScreen[] => {
   const screens = form.definition?.screens;

@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import { Modal } from '../Modal';
 import { whatsappFormApi } from '../../services/api';
 import type { WhatsAppFormSubmission } from '../../types/whatsappForm';
-import { answerText, phoneOf, submissionColumns, submissionsToCsv } from '../../utils/whatsappForm';
+import { answerText, downloadSubmissions, phoneOf, submissionColumns } from '../../utils/whatsappForm';
 
 interface ResponsesModalProps {
   formId: string;
@@ -29,18 +29,6 @@ export function ResponsesModal({ formId, formName, onClose }: ResponsesModalProp
 
   const columns = rows ? submissionColumns(rows) : [];
 
-  const download = () => {
-    if (!rows) return;
-    // BOM so Excel reads Gujarati / Hindi answers as UTF-8.
-    const blob = new Blob(['﻿', submissionsToCsv(rows)], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${formName.replace(/[^\w-]+/g, '_') || 'form'}-responses.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <Modal
       open
@@ -52,7 +40,7 @@ export function ResponsesModal({ formId, formName, onClose }: ResponsesModalProp
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Close
           </button>
-          <button type="button" className="btn btn-primary" onClick={download} disabled={!rows?.length}>
+          <button type="button" className="btn btn-primary" onClick={() => rows && downloadSubmissions(formName, rows)} disabled={!rows?.length}>
             <Download size={14} /> Download CSV
           </button>
         </>

@@ -38,8 +38,19 @@ function fakeRepo(unique?: string) {
 }
 
 function setup(opts: { reject?: string[]; sessionBusiness?: string } = {}) {
-  const forms = fakeRepo();
   const submissions = fakeRepo('messageId');
+  const forms = Object.assign(fakeRepo(), {
+    manager: {
+      transaction: (run: (em: unknown) => Promise<void>) =>
+        run({
+          delete: (_: unknown, where: { formId: string }) => {
+            for (const [id, r] of submissions.rows) if (r.formId === where.formId) submissions.rows.delete(id);
+            return Promise.resolve();
+          },
+          remove: (form: { id: string }) => forms.remove(form),
+        }),
+    },
+  });
   const sessions = { findOne: () => Promise.resolve({ id: 'sess', businessId: opts.sessionBusiness ?? 'biz' }) };
   const engine = {
     createFlow: jest.fn(() => Promise.resolve('meta-1')),
@@ -153,6 +164,37 @@ describe('WhatsAppFormService', () => {
       [string, { action: { parameters: { flow_id: string } } }]
     >;
     expect(calls[0][1].action.parameters.flow_id).toBe('meta-1');
+  });
+
+  it('refuses a definition that is not a list of screens with components', async () => {
+    const { service, forms } = setup();
+    for (const bad of [
+      {},
+      { screens: 'x' },
+      { screens: [null] },
+      { screens: [{ title: 'A' }] },
+      { screens: [{ components: [null] }] },
+    ]) {
+      await expect(service.create('biz', { name: 'Bad', definition: bad })).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(forms.rows.size).toBe(0);
+    // An unfinished draft is fine: only its shape matters here.
+    const form = await service.create('biz', { name: 'Draft', definition: { screens: [{ components: [] }] } });
+    await expect(service.update('biz', form.id, { definition: {} })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('deletes the answers together with the form', async () => {
+    const { service, forms, submissions } = setup();
+    const input = { name: 'Lead', definition: definition as unknown as Record<string, unknown> };
+    const [form, other] = [await service.create('biz', input), await service.create('biz', input)];
+    await service.recordSubmission('sess', submission(`${form.id}.1`, 'wamid.1'));
+    await service.recordSubmission('sess', submission(`${other.id}.1`, 'wamid.2'));
+    expect(submissions.rows.size).toBe(2);
+
+    await service.delete('biz', form.id);
+
+    expect([...forms.rows.keys()]).toEqual([other.id]);
+    expect([...submissions.rows.values()].map(r => r.formId)).toEqual([other.id]);
   });
 
   it('stores answers sent without our token when they carry the form id', async () => {

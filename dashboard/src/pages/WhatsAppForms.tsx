@@ -7,7 +7,7 @@ import { FLOW_CATEGORY_OPTIONS } from '../types/whatsappForm';
 import { useSessionsQuery } from '../hooks/queries';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
-import { Modal } from '../components/Modal';
+import { DeleteFormModal } from '../components/whatsapp-forms/DeleteFormModal';
 import { SendFormModal } from '../components/whatsapp-forms/SendFormModal';
 import { ResponsesModal } from '../components/whatsapp-forms/ResponsesModal';
 import { formScreens, formStatusLabel, isLiveForm } from '../utils/whatsappForm';
@@ -26,7 +26,6 @@ export function WhatsAppForms() {
   const [sendTarget, setSendTarget] = useState<WhatsAppForm | null>(null);
   const [responsesTarget, setResponsesTarget] = useState<WhatsAppForm | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WhatsAppForm | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const load = () => {
     whatsappFormApi
@@ -36,20 +35,6 @@ export function WhatsAppForms() {
   };
 
   useEffect(load, []);
-
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await whatsappFormApi.remove(deleteTarget.id);
-      setDeleteTarget(null);
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the form');
-    } finally {
-      setDeleting(false);
-    }
-  };
 
   return (
     <div className="wf-page">
@@ -125,24 +110,14 @@ export function WhatsAppForms() {
       )}
 
       {deleteTarget && (
-        <Modal
-          open
+        <DeleteFormModal
+          form={deleteTarget}
           onClose={() => setDeleteTarget(null)}
-          title="Delete form?"
-          footer={
-            <>
-              <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
-              <button type="button" className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
-            </>
-          }
-        >
-          <p>
-            "{deleteTarget.name}" will be removed from Artha. A form already published to WhatsApp stays live there until it is
-            deleted in Meta Business Manager.
-          </p>
-        </Modal>
+          onDeleted={() => {
+            setDeleteTarget(null);
+            load();
+          }}
+        />
       )}
     </div>
   );

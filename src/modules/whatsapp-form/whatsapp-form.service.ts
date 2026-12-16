@@ -50,8 +50,8 @@ export interface SentForm {
   formName: string;
 }
 
-// shortcut: newest 500 submissions only, add paging when a form collects more.
-const SUBMISSION_LIST_LIMIT = 500;
+// shortcut: newest 5000 submissions only (also RESPONSE_LIMIT in the dashboard), add paging when a form collects more.
+const SUBMISSION_LIST_LIMIT = 5000;
 
 @Injectable()
 export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
@@ -142,7 +142,11 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
 
   async delete(businessId: string, id: string): Promise<void> {
     const form = await this.get(businessId, id);
-    await this.forms.remove(form);
+    // Nothing can list the answers once the form is gone, so customers' personal data must not stay behind.
+    await this.forms.manager.transaction(async em => {
+      await em.delete(WhatsAppFormSubmission, { businessId, formId: id });
+      await em.remove(form);
+    });
   }
 
   /**

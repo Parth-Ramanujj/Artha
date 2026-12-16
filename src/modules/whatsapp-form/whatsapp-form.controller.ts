@@ -79,7 +79,7 @@ export class WhatsAppFormController {
   @Delete(':id')
   @RequireRole(ApiKeyRole.OPERATOR)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a WhatsApp form' })
+  @ApiOperation({ summary: 'Delete a WhatsApp form and every answer customers gave to it' })
   async remove(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
     await this.forms.delete(await this.businessId(apiKey), id);
   }
