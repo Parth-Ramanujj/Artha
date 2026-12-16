@@ -92,7 +92,7 @@
     "imapflow": "^1.0.191",
     "ioredis": "^5.11.1",
     "mailparser": "^3.15.5",
-    "nodemailer": "^6.10.1",
+    "nodemailer": "^10.6.7",
     "pg": "^8.22.0",
     "puppeteer": "24.38.0",
     "qrcode": "^1.5.4",
@@ -234,6 +234,16 @@
   "overrides": {
     "shell-quote": "^1.10.0",
     "brace-expansion": "^5.0.8",
-    "js-yaml": "^5.2.2"
+    "js-yaml": "^5.2.2",
+    "bullmq": {
+      "semver": "^7.8.6"
+    },
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    },
+    "whatsapp-web.js": {
+      "unzipper": "^0.12.5"
+    }
   }
 }
