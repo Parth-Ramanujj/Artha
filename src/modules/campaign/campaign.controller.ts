@@ -8,6 +8,7 @@ import {
   AddCampaignRecipientsDto,
   UpdateConsentDto,
   ScheduleCampaignDto,
+  ListQueryDto,
 } from './dto/campaign.dto';
 import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
@@ -44,16 +45,10 @@ export class ScheduledMessageController {
   @ApiQuery({ name: 'status', required: false, enum: ScheduledMessageStatus })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
-  async findAll(
-    @CurrentApiKey() apiKey: ApiKey,
-    @Query('status') status?: ScheduledMessageStatus,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-  ) {
+  async findAll(@CurrentApiKey() apiKey: ApiKey, @Query() q: ListQueryDto) {
     return this.campaignService.findScheduledMessages(this.getBusinessId(apiKey), {
-      status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      ...q,
+      status: q.status as ScheduledMessageStatus,
     });
   }
 
@@ -92,17 +87,8 @@ export class CampaignController {
   @ApiQuery({ name: 'status', required: false, enum: CampaignStatus })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
-  async findAll(
-    @CurrentApiKey() apiKey: ApiKey,
-    @Query('status') status?: CampaignStatus,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-  ) {
-    return this.campaignService.findCampaigns(this.getBusinessId(apiKey), {
-      status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
+  async findAll(@CurrentApiKey() apiKey: ApiKey, @Query() q: ListQueryDto) {
+    return this.campaignService.findCampaigns(this.getBusinessId(apiKey), { ...q, status: q.status as CampaignStatus });
   }
 
   @Get(':id')
@@ -179,17 +165,10 @@ export class CampaignController {
   @ApiQuery({ name: 'status', required: false, enum: RecipientStatus })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
-  async findRecipients(
-    @Param('id') id: string,
-    @CurrentApiKey() apiKey: ApiKey,
-    @Query('status') status?: RecipientStatus,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-  ) {
+  async findRecipients(@Param('id') id: string, @CurrentApiKey() apiKey: ApiKey, @Query() q: ListQueryDto) {
     return this.campaignService.findRecipients(id, this.getBusinessId(apiKey), {
-      status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      ...q,
+      status: q.status as RecipientStatus,
     });
   }
 }
@@ -209,17 +188,8 @@ export class ConsentController {
   @ApiQuery({ name: 'status', required: false, enum: ConsentStatus })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
-  async findAll(
-    @CurrentApiKey() apiKey: ApiKey,
-    @Query('status') status?: ConsentStatus,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-  ) {
-    return this.campaignService.findConsents(this.getBusinessId(apiKey), {
-      status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
+  async findAll(@CurrentApiKey() apiKey: ApiKey, @Query() q: ListQueryDto) {
+    return this.campaignService.findConsents(this.getBusinessId(apiKey), { ...q, status: q.status as ConsentStatus });
   }
 
   @Get(':waContactId')

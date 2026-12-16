@@ -10,6 +10,7 @@ import {
   Min,
   Max,
 } from 'class-validator';
+import { ToStrictNumber } from '../../../common/utils/strict-boolean';
 import { ConsentStatus } from '../entities/contact-consent.entity';
 
 export class CreateScheduledMessageDto {
@@ -134,4 +135,25 @@ export class UpdateConsentDto {
 export class ScheduleCampaignDto {
   @IsDateString()
   scheduledAt: string;
+}
+
+/** Paging of the list routes. Strings like "abc" are refused instead of reaching the database as NaN. */
+export class ListQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  status?: string;
+
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  limit?: number;
+
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  offset?: number;
 }

@@ -1,5 +1,6 @@
-import { IsString, IsOptional, IsArray, IsInt, Min, ValidateNested, IsNumber, IsObject } from 'class-validator';
+import { IsIn, IsString, IsOptional, IsArray, IsInt, Min, ValidateNested, IsNumber, IsObject } from 'class-validator';
 import { Type } from 'class-transformer';
+import { AbTestStatus } from '../entities/ab-test.entity';
 import { ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 class VariantDto {
@@ -58,6 +59,6 @@ export class UpdateAbTestDto {
   sampleSize?: number;
 
   @IsOptional()
-  @IsString()
-  status?: string;
+  @IsIn([AbTestStatus.DRAFT, AbTestStatus.PAUSED]) // start and complete have their own routes
+  status?: AbTestStatus;
 }

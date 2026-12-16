@@ -123,6 +123,7 @@ export class BulkReplaceDto {
   replace: string;
 
   @ApiPropertyOptional({ default: true })
+  @ToStrictBoolean()
   @IsBoolean()
   @IsOptional()
   dryRun?: boolean;
