@@ -53,7 +53,9 @@ test('forgets the shared copy of the pipeline, but not deals that were never sav
   dropPipelineCopy(s);
   assert.deepEqual([...s.map.keys()], ['artha_theme']);
 
-  const unsaved = memoryStorage({ artha_sales_pipeline_deals: JSON.stringify([{ id: 'deal-1765900000000' }]) });
+  const unsaved = memoryStorage({
+    artha_sales_pipeline_deals: JSON.stringify([{ id: 'deal-1765900000000' }, { id: 'saved' }]),
+  });
   dropPipelineCopy(unsaved);
-  assert.equal(unsaved.map.size, 1);
+  assert.equal(unsaved.map.get('artha_sales_pipeline_deals'), '[{"id":"deal-1765900000000"}]');
 });

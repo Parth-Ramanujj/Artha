@@ -15,11 +15,19 @@ export function migrateLegacyStorage(storage: Pick<Storage, 'length' | 'key' | '
 }
 
 // The sales pipeline used to keep a copy of the deals here, under one key for every account and left behind by
-// logout. Deals now come only from the server, so the copy goes. One exception stays on disk, unread: deals typed
-// here that the server never accepted (their id is the browser's own timestamp) exist nowhere else.
-export function dropPipelineCopy(storage: Pick<Storage, 'getItem' | 'removeItem'>): void {
+// logout. Deals now come only from the server, so the copy goes. Only deals typed here that the server never
+// accepted (their id is the browser's own timestamp) stay on disk, unread: they exist nowhere else.
+export function dropPipelineCopy(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): void {
   for (const key of ['openwa_sales_pipeline_deals', 'artha_sales_pipeline_deals']) {
-    if (!/"id":"deal-\d{10,}"/.test(storage.getItem(key) ?? '')) storage.removeItem(key);
+    let unsaved: unknown[] = [];
+    try {
+      const deals = JSON.parse(storage.getItem(key) ?? '[]') as { id?: unknown }[];
+      unsaved = deals.filter(d => /^deal-\d{10,}$/.test(String(d?.id)));
+    } catch {
+      // not a list of deals: nothing worth keeping
+    }
+    if (unsaved.length) storage.setItem(key, JSON.stringify(unsaved));
+    else storage.removeItem(key);
   }
 }
 
