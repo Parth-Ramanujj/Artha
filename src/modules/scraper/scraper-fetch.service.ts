@@ -64,6 +64,7 @@ const MAX_DOC_BYTES = 20_000_000;
 const MAX_SHOT_HEIGHT = 6000;
 const NAV_TIMEOUT_MS = 30_000;
 const BROWSER_IDLE_MS = 60_000;
+const SANDBOX_OFF = ['--no-sandbox', '--disable-setuid-sandbox'];
 const ENGINE_MEMORY_MS = 15 * 60_000;
 const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -125,6 +126,8 @@ export class ScraperFetchService implements OnModuleDestroy {
   private readonly egress = new EgressProxy();
   private proxyTurn = 0;
   private chrome: Promise<Browser> | null = null;
+  /** Set once this host proved unable to run Chrome's sandbox. */
+  private noSandbox = false;
   private openPages = 0;
   private idleTimer: NodeJS.Timeout | null = null;
   private slots = Math.max(1, Number(process.env.SCRAPER_BROWSER_PAGES) || 2);
@@ -496,28 +499,7 @@ export class ScraperFetchService implements OnModuleDestroy {
   private launch(): Promise<Browser> {
     // SCRAPER_BROWSER_WS: a browser run elsewhere (a browser service), so Chrome's memory is not this server's.
     const remote = process.env.SCRAPER_BROWSER_WS;
-    this.chrome ??= (
-      remote
-        ? puppeteer.connect({ browserWSEndpoint: remote })
-        : puppeteer.launch({
-            headless: true,
-            // Same binary and flags as the WhatsApp engine (configuration.ts reads the same variables).
-            executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-            args: [
-              ...(
-                process.env.PUPPETEER_ARGS ||
-                '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage,--disable-gpu'
-              )
-                .split(/[\s,]+/)
-                .filter(Boolean),
-              '--disable-blink-features=AutomationControlled',
-              // WebRTC would otherwise send UDP straight out, past the proxy that checks addresses.
-              '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-              '--webrtc-ip-handling-policy=disable_non_proxied_udp',
-              '--lang=en-US',
-            ],
-          })
-    )
+    this.chrome ??= (remote ? puppeteer.connect({ browserWSEndpoint: remote }) : this.launchHere())
       .then(browser => {
         browser.once('disconnected', () => (this.chrome = null));
         return browser;
@@ -527,6 +509,47 @@ export class ScraperFetchService implements OnModuleDestroy {
         throw err;
       });
     return this.chrome;
+  }
+
+  /**
+   * Chrome on this server, with its sandbox wherever the host allows one: it opens websites strangers wrote, unlike
+   * the WhatsApp engine's Chrome, whose flags (PUPPETEER_ARGS) switch the sandbox off.
+   */
+  private async launchHere(): Promise<Browser> {
+    const args = [
+      ...(process.env.PUPPETEER_ARGS || '--disable-dev-shm-usage,--disable-gpu')
+        .split(/[\s,]+/)
+        .filter(a => a && !SANDBOX_OFF.includes(a)),
+      '--disable-blink-features=AutomationControlled',
+      // WebRTC would otherwise send UDP straight out, past the proxy that checks addresses.
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+      '--lang=en-US',
+    ];
+    const open = (extra: string[]) =>
+      puppeteer.launch({
+        headless: true,
+        // The image ships a current Chrome for this, apart from the one pinned for the WhatsApp engine.
+        executablePath: process.env.SCRAPER_EXECUTABLE_PATH || process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+        args: [...args, ...extra],
+      });
+    if (!this.noSandbox) {
+      let browser: Browser | undefined;
+      try {
+        browser = await open([]);
+        await (await browser.newPage()).close(); // some hosts start Chrome and then kill its sandboxed tabs
+        return browser;
+      } catch (err) {
+        await browser?.close().catch(() => undefined);
+        this.logger.warn(
+          'Chrome cannot use its sandbox on this host, so scraped websites open without it; a separate browser ' +
+            `(SCRAPER_BROWSER_WS) is safer: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`,
+        );
+      }
+    }
+    const browser = await open(SANDBOX_OFF);
+    this.noSandbox = true;
+    return browser;
   }
 
   private async closeBrowser(): Promise<void> {

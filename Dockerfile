@@ -170,6 +170,18 @@ RUN if [ "$TARGETARCH" = arm64 ]; then \
     fi
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome
 
+# Web Scraping opens websites strangers wrote, so it gets today's stable Chrome, not the version pinned above for
+# WhatsApp Web. The layer is cached: rebuild without cache about once a month to pick up Chrome's security fixes.
+RUN if [ "$TARGETARCH" = arm64 ]; then \
+        ln -s /usr/bin/chromium /usr/local/bin/scraper-chrome; \
+    else \
+        PUPPETEER_CACHE_DIR=/opt/scraper ./node_modules/.bin/puppeteer browsers install 'chrome@stable' && \
+        chrome_path=$(find /opt/scraper/chrome/linux*/chrome-linux64/chrome | head -n 1) && \
+        test -n "$chrome_path" && \
+        ln -s "$chrome_path" /usr/local/bin/scraper-chrome; \
+    fi
+ENV SCRAPER_EXECUTABLE_PATH=/usr/local/bin/scraper-chrome
+
 # Data directories with correct ownership. Only data/ (and /app itself) is the app's to write: every
 # runtime write lands under data/. Not `chown -R /app`: that rewrote all of node_modules into a new
 # image layer on every deploy (hundreds of MB to build, push and pull for a few MB of changed code).
