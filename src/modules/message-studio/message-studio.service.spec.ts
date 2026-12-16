@@ -93,7 +93,7 @@ describe('MessageStudioService (real SQLite)', () => {
   it('lists messages without reading their uploaded files', async () => {
     const base64 = Buffer.from('x'.repeat(5000)).toString('base64');
     const saved = await draft(
-      { text: 'ગુજરાતી "quote"', media: { base64, mimetype: 'image/png', filename: 'a.png' } },
+      { text: 'ગુજરાતી "quote"', media: { source: 'upload', base64, mimetype: 'image/png', filename: 'a.png' } },
       'image',
     );
     await ds
