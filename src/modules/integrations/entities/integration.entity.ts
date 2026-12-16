@@ -1,5 +1,6 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { jsonColumnType } from '../../../common/utils/column-types';
+import { configTransformer } from '../config-secrets';
 
 export enum IntegrationType {
   CRM_ZOHO = 'crm_zoho',
@@ -43,7 +44,7 @@ export class Integration {
   @Column({ type: 'varchar', length: 20, default: IntegrationStatus.DISCONNECTED })
   status: string;
 
-  @Column({ type: jsonColumnType(), nullable: true })
+  @Column({ type: jsonColumnType(), nullable: true, transformer: configTransformer })
   config: Record<string, unknown> | null;
 
   @Column({ type: jsonColumnType(), nullable: true })

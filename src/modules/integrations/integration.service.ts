@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, In, Repository } from 'typeorm';
+import { restoreSecrets } from './config-secrets';
 import { readableBusinessIds } from './owner-scope';
 import { Integration, IntegrationType, IntegrationStatus } from './entities/integration.entity';
 import { CreateIntegrationDto, UpdateIntegrationDto } from './dto/integration.dto';
@@ -108,7 +109,9 @@ export class IntegrationService {
 
   async update(id: string, businessId: string, dto: UpdateIntegrationDto) {
     const integration = await this.findOne(id, businessId);
+    const saved = integration.config;
     Object.assign(integration, dto);
+    if (dto.config) integration.config = restoreSecrets(dto.config, saved);
     return this.repo.save(integration);
   }
 
