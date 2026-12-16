@@ -13,6 +13,14 @@ import {
   type MetaTemplateDraft,
 } from './metaTemplate.ts';
 
+test('recipients: full numbers separated by spaces are separate, a grouped number stays one', () => {
+  assert.deepEqual(parseCampaignRecipients('919227102108 919876543210\n98765 43210').chatIds, [
+    '919227102108',
+    '919876543210',
+    '98765 43210',
+  ]);
+});
+
 test('recipients: plain comma list stays a list of numbers without names', () => {
   assert.deepEqual(parseCampaignRecipients('919227102108, 919876543210'), {
     chatIds: ['919227102108', '919876543210'],
@@ -90,7 +98,12 @@ test('template: catches what Meta would reject', () => {
   assert.equal(buildMetaTemplate('s1', draft({ body: 'Hi {{2}} there', bodyExamples: ['a'] })).ok, false);
   assert.equal(buildMetaTemplate('s1', draft({ variableType: 'NAME' })).ok, false); // {{1}} in a named template
   assert.equal(
-    buildMetaTemplate('s1', draft({ buttons: [btn('URL', 'a', 'https://a.co'), btn('URL', 'b', 'https://b.co'), btn('URL', 'c', 'https://c.co')] })).ok,
+    buildMetaTemplate(
+      's1',
+      draft({
+        buttons: [btn('URL', 'a', 'https://a.co'), btn('URL', 'b', 'https://b.co'), btn('URL', 'c', 'https://c.co')],
+      }),
+    ).ok,
     false,
   );
 });
@@ -156,7 +169,10 @@ test('workflow keywords: a template button can be added to and removed from a ke
   const added = withKeyword(def, 'Know More', true);
   assert.deepEqual(workflowKeywords(added), ['hi', 'hello', 'know more']);
   assert.equal(added.nodes?.[0].data?.config?.keyword, 'hi, hello, Know More');
-  assert.deepEqual(workflowKeywords(withKeyword(withKeyword(added, 'know more', true), 'Know More', false)), ['hi', 'hello']);
+  assert.deepEqual(workflowKeywords(withKeyword(withKeyword(added, 'know more', true), 'Know More', false)), [
+    'hi',
+    'hello',
+  ]);
   assert.deepEqual(workflowKeywords({ trigger: { type: 'message_received', config: {} } }), []);
 });
 

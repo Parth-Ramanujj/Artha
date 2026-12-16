@@ -37,6 +37,9 @@ import { useRole } from '../hooks/useRole';
 import { useToast } from '../components/Toast';
 import './Campaigns.css';
 
+/** Rows drawn in the recipients table; the counts always cover everyone. */
+const MAX_ROWS_SHOWN = 300;
+
 export function Campaigns() {
   const { t } = useTranslation();
   const { isAdmin, canWrite } = useRole();
@@ -156,20 +159,21 @@ export function Campaigns() {
     setMetaTemplateSelected(selected);
   };
 
-  const loadData = () => {
-    setLoading(true);
+  const loadData = (quiet = false) => {
+    if (!quiet) setLoading(true);
     if (tab === 'campaigns') {
       campaignApi
         .list({ limit: 50 })
         .then(setCampaigns)
         .catch(err => {
+          if (quiet) return; // keep what is on screen; the next refresh tries again
           toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to load campaigns');
           setCampaigns([]);
         })
         .finally(() => setLoading(false));
     } else {
       scheduledMessageApi
-        .list({ limit: 50 })
+        .list({ limit: 200 })
         .then(setScheduled)
         .catch(err => {
           toast.error(
@@ -185,6 +189,17 @@ export function Campaigns() {
   useEffect(() => {
     loadData();
   }, [tab]);
+
+  // Progress moves on the server while messages go out.
+  const anyRunning = tab === 'campaigns' && campaigns.some(c => c.status === 'running');
+  useEffect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadData(true);
+    }, 5_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyRunning]);
 
   const handleSelectTemplate = (templateId: string) => {
     setSelectedTemplateId(templateId);
@@ -218,6 +233,9 @@ export function Campaigns() {
       toast.info('Add Recipients', 'Please add recipient phone numbers before sending.');
       return;
     }
+
+    const left = Math.max(0, c.totalRecipients - c.sentCount - c.failedCount);
+    if (!window.confirm(`Send "${c.name}" now to up to ${left} people? Messages cannot be taken back.`)) return;
 
     try {
       setStartingCampaignId(c.id);
@@ -256,7 +274,7 @@ export function Campaigns() {
   const loadRecipients = (campId: string) => {
     setLoadingRecipients(true);
     campaignApi
-      .getRecipients(campId)
+      .allRecipients(campId)
       .then(setRecipientsList)
       .catch(() => setRecipientsList([]))
       .finally(() => setLoadingRecipients(false));
@@ -314,11 +332,35 @@ export function Campaigns() {
     }
   };
 
+  const resetCreateForm = () => {
+    setTemplateFromLink('');
+    setCampaignName('');
+    setCampaignDescription('');
+    setSelectedTemplateId('');
+    setMetaTemplate(null);
+    setMetaTemplateSelected(false);
+    setCampaignMessageContent('');
+    setCampaignRecipientsText('');
+    setCampaignRate(10);
+    setShowCreateModal(false);
+  };
+
   const handleCreateCampaign = async () => {
     if (!canCreateCampaign) return;
+    // Parse and add recipients if provided ("number, name" per line fills {{name}})
+    const { chatIds, names } = parseCampaignRecipients(campaignRecipientsText);
+    if (
+      startNow &&
+      chatIds.length > 0 &&
+      !window.confirm(`Send this campaign now to ${chatIds.length} people? Messages cannot be taken back.`)
+    ) {
+      return;
+    }
+    let camp: Campaign | null = null;
+    let recipientsAdded = false;
     try {
       setCreating(true);
-      const camp = await campaignApi.create({
+      camp = await campaignApi.create({
         name: campaignName.trim(),
         description: campaignDescription.trim() || null,
         sessionId: campaignSessionId,
@@ -328,15 +370,17 @@ export function Campaigns() {
         ratePerMinute: campaignRate,
       });
 
-      // Parse and add recipients if provided ("number, name" per line fills {{name}})
-      const { chatIds, names } = parseCampaignRecipients(campaignRecipientsText);
       if (chatIds.length > 0) {
         await campaignApi.addRecipients(camp.id, chatIds, names);
       }
+      recipientsAdded = true;
 
       if (startNow && chatIds.length > 0) {
         await campaignApi.start(camp.id);
-        toast.success('Sending started', `${chatIds.length} message(s) are going out. Follow the progress in the list.`);
+        toast.success(
+          'Sending started',
+          `${chatIds.length} message(s) are going out. Follow the progress in the list.`,
+        );
       } else {
         toast.success(
           t('campaigns.created', 'Campaign Created'),
@@ -345,19 +389,24 @@ export function Campaigns() {
             : 'Saved. Add recipients (👥), then press ▶ Start.',
         );
       }
-      setTemplateFromLink('');
-      setCampaignName('');
-      setCampaignDescription('');
-      setSelectedTemplateId('');
-      setMetaTemplate(null);
-      setMetaTemplateSelected(false);
-      setCampaignMessageContent('');
-      setCampaignRecipientsText('');
-      setCampaignRate(10);
-      setShowCreateModal(false);
+      resetCreateForm();
       loadData();
     } catch (err) {
-      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to create campaign');
+      const reason = (err instanceof Error && err.message) || 'Failed to create campaign';
+      if (!camp) {
+        toast.error(t('common.error', 'Error'), reason);
+        return;
+      }
+      // It is already saved: leaving the form open would make a second copy on the next press.
+      resetCreateForm();
+      loadData();
+      if (recipientsAdded) {
+        toast.error('Saved as a draft, but not started', `${reason}. Press ▶ Start on it to try again.`);
+      } else {
+        toast.error('Saved as a draft, but the recipients were not added', `${reason}. Add them here.`);
+        openRecipientsModal(camp);
+        setNewRecipientsInput(campaignRecipientsText);
+      }
     } finally {
       setCreating(false);
     }
@@ -504,7 +553,7 @@ export function Campaigns() {
                               <Pause size={16} />
                             </button>
                           )}
-                          {['draft', 'scheduled', 'paused'].includes(c.status) && (
+                          {['draft', 'scheduled', 'running', 'paused'].includes(c.status) && (
                             <button
                               className="btn-icon btn-ghost btn-danger"
                               title="Cancel"
@@ -692,13 +741,14 @@ export function Campaigns() {
                 <div style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                   {precheck.inWindow > 0 && (
                     <span style={{ color: 'var(--color-success, #16a34a)' }}>
-                      💡 {precheck.inWindow} of these people messaged you in the last 24 hours — a normal reply from Chats
-                      is free for them; a paid template is not needed.
+                      💡 {precheck.inWindow} of these people messaged you in the last 24 hours — a normal reply from
+                      Chats is free for them; a paid template is not needed.
                     </span>
                   )}
                   {precheck.failedBefore > 0 && (
                     <span style={{ color: 'var(--color-warning, #d97706)' }}>
-                      ⚠️ {precheck.failedBefore} numbers failed before (not on WhatsApp or blocked). Consider removing them.
+                      ⚠️ {precheck.failedBefore} numbers failed before (not on WhatsApp or blocked). Consider removing
+                      them.
                     </span>
                   )}
                 </div>
@@ -798,21 +848,16 @@ export function Campaigns() {
       {/* Manage Recipients Modal */}
       {recipientModalCampaign &&
         (() => {
-          const detectedNumbers = newRecipientsInput
-            .split(/[\n,;]+/)
-            .map(s => s.trim())
-            .filter(Boolean);
-          const detectedCount = detectedNumbers.length;
+          const detectedCount = parseCampaignRecipients(newRecipientsInput).chatIds.length;
 
-          const totalCount = recipientModalCampaign.totalRecipients || recipientsList.length;
-          const sentCount = recipientModalCampaign.sentCount || recipientsList.filter(r => r.status === 'sent').length;
-          const failedCount =
-            recipientModalCampaign.failedCount || recipientsList.filter(r => r.status === 'failed').length;
-          const pendingCount =
-            recipientsList.length > 0
-              ? recipientsList.filter(r => r.status === 'pending').length
-              : Math.max(0, totalCount - sentCount - failedCount);
-          const progressPercent = totalCount > 0 ? Math.min(100, Math.round((sentCount / totalCount) * 100)) : 0;
+          const countOf = (...statuses: string[]) => recipientsList.filter(r => statuses.includes(r.status)).length;
+          const totalCount = recipientsList.length || recipientModalCampaign.totalRecipients;
+          const sentCount = countOf('sent', 'delivered', 'read');
+          const failedCount = countOf('failed');
+          const skippedCount = countOf('skipped');
+          const pendingCount = countOf('pending');
+          const progressPercent =
+            totalCount > 0 ? Math.min(100, Math.round(((totalCount - pendingCount) / totalCount) * 100)) : 0;
 
           const filteredRecipients = recipientsList.filter(r => {
             const cleanPhone = r.chatId.replace(/@c\.us$/, '');
@@ -933,11 +978,23 @@ export function Campaigns() {
                         <span className="stat-kpi-label">Failed</span>
                       </div>
                     </div>
+
+                    {skippedCount > 0 && (
+                      <div className="stat-kpi-card pending" title="They asked not to be messaged (STOP)">
+                        <div className="stat-kpi-icon">
+                          <XCircle size={18} />
+                        </div>
+                        <div className="stat-kpi-info">
+                          <span className="stat-kpi-value">{skippedCount}</span>
+                          <span className="stat-kpi-label">Opted out</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="recipients-progress-section">
                     <div className="recipients-progress-header">
-                      <span>Delivery Progress</span>
+                      <span>Sending progress</span>
                       <span>{progressPercent}%</span>
                     </div>
                     <div className="recipients-progress-track">
@@ -1065,12 +1122,12 @@ export function Campaigns() {
                             <th style={{ width: 36 }}>#</th>
                             <th>WhatsApp Contact</th>
                             <th>Status</th>
-                            <th>Delivered At</th>
+                            <th>Sent at</th>
                             <th style={{ width: 40, textAlign: 'center' }}></th>
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredRecipients.map((r, idx) => {
+                          {filteredRecipients.slice(0, MAX_ROWS_SHOWN).map((r, idx) => {
                             const cleanNumber = r.chatId.replace(/@c\.us$/, '');
                             const isCopied = copiedChatId === cleanNumber;
                             return (
@@ -1128,6 +1185,11 @@ export function Campaigns() {
                           })}
                         </tbody>
                       </table>
+                      {filteredRecipients.length > MAX_ROWS_SHOWN && (
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', padding: '0.5rem' }}>
+                          Showing the first {MAX_ROWS_SHOWN} of {filteredRecipients.length}. Search to find a number.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

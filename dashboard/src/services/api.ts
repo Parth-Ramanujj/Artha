@@ -2488,6 +2488,15 @@ export const campaignApi = {
       `/campaigns/${id}/recipients${qs ? `?${qs}` : ''}`,
     );
   },
+  /** Everyone in the campaign (up to 10,000), so the counts shown are the real ones. */
+  allRecipients: async (id: string) => {
+    const all: Awaited<ReturnType<typeof campaignApi.getRecipients>> = [];
+    for (;;) {
+      const page = await campaignApi.getRecipients(id, { limit: 1000, offset: all.length });
+      all.push(...page);
+      if (page.length < 1000) return all;
+    }
+  },
   cancel: (id: string) => request<Campaign>(`/campaigns/${id}/cancel`, { method: 'POST' }),
   delete: (id: string) => request<void>(`/campaigns/${id}`, { method: 'DELETE' }),
 };
