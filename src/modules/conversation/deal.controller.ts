@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
@@ -63,6 +63,7 @@ export class DealController {
   }
 
   @Delete(':id')
+  @HttpCode(204)
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Delete a deal' })
   @ApiParam({ name: 'id' })

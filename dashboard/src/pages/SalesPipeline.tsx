@@ -1,10 +1,21 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { TrendingUp, DollarSign, Plus, Search, Users, Download, Phone, Trash2, BarChart2, BellRing } from 'lucide-react';
+import {
+  TrendingUp,
+  DollarSign,
+  Plus,
+  Search,
+  Users,
+  Download,
+  Phone,
+  Trash2,
+  BarChart2,
+  BellRing,
+} from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
-import { dealsApi, crmContactApi, type CrmContact } from '../services/api';
+import { dealsApi, crmContactApi, type CrmContact, type DealRecord } from '../services/api';
 import { useReminders } from '../components/sales-pipeline/useReminders';
 import { RemindersPanel } from '../components/sales-pipeline/RemindersPanel';
 import { ReminderForm } from '../components/sales-pipeline/ReminderForm';
@@ -37,109 +48,32 @@ const STAGES = [
   { id: 'lost', label: 'Closed Lost', icon: '❌', color: '#ef4444' },
 ] as const;
 
-const INITIAL_DEALS: Deal[] = [
-  {
-    id: 'deal-1',
-    title: 'Enterprise WhatsApp Solution - 50k msgs',
-    contactName: 'Rajesh Patel',
-    phone: '919876543210',
-    company: 'Patel Logistics Ltd.',
-    amount: 145000,
-    stage: 'negotiation',
-    priority: 'high',
-    assignee: 'Amit Shah',
-    expectedClose: '2026-10-25',
-    notes: 'Interested in volume discounts and Salesforce CRM integration.',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'deal-2',
-    title: 'Shopify Store Cart Recovery Setup',
-    contactName: 'Ananya Sharma',
-    phone: '919822334455',
-    company: 'Fabrics of India',
-    amount: 68000,
-    stage: 'proposal',
-    priority: 'high',
-    assignee: 'Pooja Verma',
-    expectedClose: '2026-10-20',
-    notes: 'Requested automated cart recovery sequence with 10% coupon.',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'deal-3',
-    title: 'B2B Wholesale Catalog Inquiry',
-    contactName: 'Vikram Joshi',
-    phone: '919711223344',
-    company: 'Joshi Agro Seeds',
-    amount: 220000,
-    stage: 'qualified',
-    priority: 'medium',
-    assignee: 'Amit Shah',
-    expectedClose: '2026-11-02',
-    notes: 'Needs multi-agent routing for 3 branch offices.',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'deal-4',
-    title: 'Autonomous AI Support Bot Trial',
-    contactName: 'Devang Mehta',
-    phone: '919988776655',
-    company: 'Mehta Healthcare',
-    amount: 95000,
-    stage: 'won',
-    priority: 'high',
-    assignee: 'Sneha Roy',
-    expectedClose: '2026-10-14',
-    notes: 'Signed 1-year contract with Voice AI Engine add-on.',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'deal-5',
-    title: 'Inbound Website Chat Lead',
-    contactName: 'Deepak Vora',
-    phone: '919898001122',
-    company: 'Vora Diamonds',
-    amount: 45000,
-    stage: 'lead',
-    priority: 'low',
-    assignee: 'Pooja Verma',
-    expectedClose: '2026-10-30',
-    notes: 'Captured via web WhatsApp widget.',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'deal-6',
-    title: 'Broadcast Marketing Pack 20k msgs',
-    contactName: 'Kunal Singhal',
-    phone: '919811224466',
-    company: 'Singhal Sweets',
-    amount: 32000,
-    stage: 'contacted',
-    priority: 'medium',
-    assignee: 'Amit Shah',
-    expectedClose: '2026-10-28',
-    notes: 'Festival Diwali promo broadcast.',
-    createdAt: new Date().toISOString(),
-  },
-];
+const fromServer = (d: DealRecord): Deal => ({
+  id: d.id,
+  title: d.title,
+  contactName: d.contactName,
+  phone: d.contactPhone,
+  contactId: d.contactId ?? null,
+  company: '',
+  amount: d.amount,
+  stage: d.stage,
+  priority: d.priority,
+  assignee: d.assignedTo,
+  expectedClose: new Date().toISOString().split('T')[0],
+  notes: d.notes || '',
+  createdAt: d.createdAt,
+});
 
-const STORAGE_KEY = 'artha_sales_pipeline_deals';
+const errorText = (e: unknown) => (e instanceof Error && e.message) || 'Network error';
 
 export function SalesPipeline() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [deals, setDeals] = useState<Deal[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return INITIAL_DEALS;
-  });
+  const [deals, setDeals] = useState<Deal[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // Filter states
   const [searchQuery, setSearchQuery] = useState('');
@@ -174,39 +108,19 @@ export function SalesPipeline() {
     return counts;
   }, [reminderState.reminders]);
 
-  // Load from backend dealsApi on mount, falling back to localStorage
-  useEffect(() => {
-    let isMounted = true;
-    dealsApi
-      .list()
-      .then(serverDeals => {
-        if (isMounted && serverDeals && serverDeals.length > 0) {
-          setDeals(
-            serverDeals.map(d => ({
-              id: d.id,
-              title: d.title,
-              contactName: d.contactName,
-              phone: d.contactPhone,
-              contactId: d.contactId ?? null,
-              company: '',
-              amount: d.amount,
-              stage: d.stage as Deal['stage'],
-              priority: d.priority as Deal['priority'],
-              assignee: d.assignedTo,
-              expectedClose: new Date().toISOString().split('T')[0],
-              notes: d.notes || '',
-              createdAt: d.createdAt,
-            })),
-          );
-        }
-      })
-      .catch(() => {
-        // offline / fallback
-      });
-    return () => {
-      isMounted = false;
-    };
+  // The server's list is the only one: an empty answer means no deals, and a failure is shown as one.
+  const loadDeals = useCallback(async () => {
+    try {
+      setDeals(((await dealsApi.list()) ?? []).map(fromServer));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorText(e));
+    }
   }, []);
+
+  useEffect(() => {
+    void loadDeals();
+  }, [loadDeals]);
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -215,11 +129,6 @@ export function SalesPipeline() {
       .then(setCrmContacts)
       .catch(() => setCrmContacts([]));
   }, [isModalOpen]);
-
-  // Save to localStorage as backup
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(deals));
-  }, [deals]);
 
   // Handle URL params when coming from Chats (AI Copilot)
   useEffect(() => {
@@ -258,7 +167,7 @@ export function SalesPipeline() {
 
   const winRate = useMemo(() => {
     const closed = deals.filter(d => d.stage === 'won' || d.stage === 'lost').length;
-    if (closed === 0) return 65;
+    if (closed === 0) return 0;
     const wonCount = deals.filter(d => d.stage === 'won').length;
     return Math.round((wonCount / closed) * 100);
   }, [deals]);
@@ -279,73 +188,65 @@ export function SalesPipeline() {
     });
   }, [deals, searchQuery, assigneeFilter, priorityFilter]);
 
-  // Move deal to new stage
-  const handleMoveStage = (dealId: string, newStage: Deal['stage']) => {
-    setDeals(prev => prev.map(deal => (deal.id === dealId ? { ...deal, stage: newStage } : deal)));
-    dealsApi.update(dealId, { stage: newStage }).catch(() => {
-      // synced locally
-    });
-    toast.addToast({
-      type: 'success',
-      title: `Deal moved to ${STAGES.find(s => s.id === newStage)?.label}`,
-    });
+  // Move deal to new stage: shown at once, and put back if the server refuses
+  const handleMoveStage = async (dealId: string, newStage: Deal['stage']) => {
+    const oldStage = deals.find(d => d.id === dealId)?.stage;
+    if (!oldStage || oldStage === newStage) return;
+    const show = (stage: Deal['stage']) =>
+      setDeals(prev => prev.map(deal => (deal.id === dealId ? { ...deal, stage } : deal)));
+    show(newStage);
+    try {
+      await dealsApi.update(dealId, { stage: newStage });
+      toast.success(`Deal moved to ${STAGES.find(s => s.id === newStage)?.label}`);
+    } catch (e) {
+      show(oldStage);
+      toast.error('Deal not moved', errorText(e));
+    }
   };
 
   // Delete Deal
-  const handleDeleteDeal = (dealId: string) => {
-    setDeals(prev => prev.filter(d => d.id !== dealId));
-    dealsApi.delete(dealId).catch(() => {
-      // deleted locally
-    });
-    toast.addToast({ type: 'info', title: 'Deal removed from pipeline' });
+  const handleDeleteDeal = async (dealId: string) => {
+    try {
+      await dealsApi.delete(dealId);
+      setDeals(prev => prev.filter(d => d.id !== dealId));
+      toast.info('Deal removed from pipeline');
+    } catch (e) {
+      toast.error('Deal not deleted', errorText(e));
+    }
   };
 
   // Add Deal Submit
   const handleSaveDeal = async () => {
     if (!newDeal.title || !newDeal.contactName) {
-      toast.addToast({ type: 'warning', title: 'Please provide Deal Title and Contact Name' });
+      toast.warning('Please provide Deal Title and Contact Name');
+      return;
+    }
+    if (!newDeal.phone?.trim() && !newDeal.contactId) {
+      toast.warning('Please provide a WhatsApp phone, or link a CRM contact');
       return;
     }
 
-    const payload = {
-      title: newDeal.title!,
-      contactId: newDeal.contactId || undefined,
-      contactName: newDeal.contactName!,
-      contactPhone: newDeal.phone || '',
-      amount: Number(newDeal.amount) || 0,
-      stage: newDeal.stage || 'lead',
-      priority: newDeal.priority || 'medium',
-      assignedTo: newDeal.assignee || 'Amit Shah',
-      notes: newDeal.notes || '',
-    };
-
-    let serverId = `deal-${Date.now()}`;
+    setSaving(true);
     try {
-      const created = await dealsApi.create(payload);
-      if (created?.id) serverId = created.id;
-    } catch {
-      // Saved in local storage fallback
+      const created = await dealsApi.create({
+        title: newDeal.title,
+        contactId: newDeal.contactId || undefined,
+        contactName: newDeal.contactName,
+        contactPhone: newDeal.phone?.trim() || undefined, // left out, the linked contact's number is used
+        amount: Number(newDeal.amount) || 0,
+        stage: newDeal.stage || 'lead',
+        priority: newDeal.priority || 'medium',
+        assignedTo: newDeal.assignee || 'Amit Shah',
+        notes: newDeal.notes || '',
+      });
+      setDeals(prev => [fromServer(created), ...prev]);
+      setIsModalOpen(false);
+      toast.success('New deal created');
+    } catch (e) {
+      toast.error('Deal not saved', errorText(e)); // the form stays open with everything typed
+    } finally {
+      setSaving(false);
     }
-
-    const createdDeal: Deal = {
-      id: serverId,
-      title: newDeal.title!,
-      contactName: newDeal.contactName!,
-      phone: newDeal.phone || '',
-      contactId: newDeal.contactId || null,
-      company: newDeal.company || '',
-      amount: Number(newDeal.amount) || 0,
-      stage: newDeal.stage || 'lead',
-      priority: newDeal.priority || 'medium',
-      assignee: newDeal.assignee || 'Amit Shah',
-      expectedClose: newDeal.expectedClose || new Date().toISOString().split('T')[0],
-      notes: newDeal.notes || '',
-      createdAt: new Date().toISOString(),
-    };
-
-    setDeals(prev => [createdDeal, ...prev]);
-    setIsModalOpen(false);
-    toast.addToast({ type: 'success', title: 'New deal created and synchronized' });
   };
 
   // Export to CSV
@@ -469,6 +370,15 @@ export function SalesPipeline() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="pipeline-load-error" role="alert">
+          <span>Could not load the deals: {loadError}</span>
+          <button type="button" className="btn-secondary" onClick={() => void loadDeals()}>
+            Try again
+          </button>
+        </div>
+      )}
 
       <RemindersPanel
         state={reminderState}
@@ -614,8 +524,8 @@ export function SalesPipeline() {
               <button className="btn-secondary" onClick={() => setIsModalOpen(false)}>
                 Cancel
               </button>
-              <button className="btn-primary" onClick={handleSaveDeal}>
-                Create Deal
+              <button className="btn-primary" onClick={handleSaveDeal} disabled={saving}>
+                {saving ? 'Saving…' : 'Create Deal'}
               </button>
             </div>
           }
@@ -679,7 +589,7 @@ export function SalesPipeline() {
 
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                  WhatsApp Phone
+                  WhatsApp Phone{newDeal.contactId ? '' : ' *'}
                 </label>
                 <input
                   type="text"

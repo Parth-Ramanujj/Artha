@@ -14,9 +14,20 @@ export function migrateLegacyStorage(storage: Pick<Storage, 'length' | 'key' | '
   }
 }
 
+// The sales pipeline used to keep a copy of the deals here, under one key for every account and left behind by
+// logout. Deals now come only from the server, so the copy goes. One exception stays on disk, unread: deals typed
+// here that the server never accepted (their id is the browser's own timestamp) exist nowhere else.
+export function dropPipelineCopy(storage: Pick<Storage, 'getItem' | 'removeItem'>): void {
+  for (const key of ['openwa_sales_pipeline_deals', 'artha_sales_pipeline_deals']) {
+    if (!/"id":"deal-\d{10,}"/.test(storage.getItem(key) ?? '')) storage.removeItem(key);
+  }
+}
+
 for (const storage of [globalThis.localStorage, globalThis.sessionStorage]) {
   try {
-    if (storage) migrateLegacyStorage(storage);
+    if (!storage) continue;
+    migrateLegacyStorage(storage);
+    dropPipelineCopy(storage);
   } catch {
     // storage blocked (private mode / sandboxed frame): nothing to migrate
   }

@@ -12,6 +12,18 @@
 }
 
 /* KPI Cards Grid */
+.sales-pipeline-page .pipeline-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid #ef4444;
+  border-radius: 8px;
+}
+
 .sales-pipeline-page .pipeline-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
