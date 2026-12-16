@@ -1,3 +1,4 @@
+import { AiDailyLimit } from '../../../common/utils/ai-daily-limit';
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { dashboardBaseFor, returnOriginFor, serverOriginFor } from '../../integrations/google/google.controller';
@@ -170,6 +171,7 @@ export class SocialAutomationController {
     return this.content.getPlan(await this.businessId(apiKey), accountId, month);
   }
 
+  @AiDailyLimit('text')
   @Post('content/:accountId/plan')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI content calendar for a month, from the brand profile, festivals and what has worked' })
@@ -181,6 +183,7 @@ export class SocialAutomationController {
     return this.content.plan(await this.businessId(apiKey), accountId, dto.month, dto.postsPerWeek);
   }
 
+  @AiDailyLimit('text')
   @Post('content/:accountId/trends')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: "Post ideas from the account's own best posts and the agency's trend notes (no scraping)" })
@@ -217,6 +220,7 @@ export class SocialAutomationController {
     return this.growth.hashtag(await this.businessId(apiKey), accountId, dto.hashtag);
   }
 
+  @AiDailyLimit('text')
   @Post('content/:accountId/caption')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Caption, CTA, hashtags, alt text and (for reels) a script, in the chosen language' })
@@ -228,6 +232,7 @@ export class SocialAutomationController {
     return this.content.captionPack(await this.businessId(apiKey), accountId, dto);
   }
 
+  @AiDailyLimit('image')
   @Post('content/:accountId/creative')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({
@@ -266,6 +271,7 @@ export class SocialAutomationController {
     return this.reports.saveSettings(await this.businessId(apiKey), accountId, dto);
   }
 
+  @AiDailyLimit('text')
   @Post('reports/:accountId')
   @RequireRole(ApiKeyRole.ADMIN)
   @OwnBusinessAdmin()
@@ -380,6 +386,7 @@ export class SocialAutomationController {
   }
 
   // --- AI POST STUDIO (caption, image, video) ---
+  @AiDailyLimit('text')
   @Post('ai/caption')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI caption for a social post, shaped for the platform' })
@@ -387,6 +394,7 @@ export class SocialAutomationController {
     return this.aiMedia.caption(dto.platform, dto.topic, dto.language);
   }
 
+  @AiDailyLimit('image')
   @Post('ai/image')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI image from a prompt; returns a public HTTPS URL usable as the post media' })
@@ -401,6 +409,7 @@ export class SocialAutomationController {
     return this.aiMedia.imageProviderStatus();
   }
 
+  @AiDailyLimit('video')
   @Post('ai/video')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({
@@ -608,6 +617,7 @@ export class SocialAutomationController {
   }
 
   // --- SIMULATION & LOGS ---
+  @AiDailyLimit('text')
   @Post('simulate-comment')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Simulate comment text against rules for instant testing' })

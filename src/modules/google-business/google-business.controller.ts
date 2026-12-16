@@ -1,3 +1,4 @@
+import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
 import {
   BadRequestException,
   Body,
@@ -123,6 +124,7 @@ export class GoogleBusinessController {
     return this.gbp.publishAll(await this.businessId(apiKey), this.by(apiKey), ids);
   }
 
+  @AiDailyLimit('text')
   @Post('reviews/:id/draft')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Write a new AI draft for a review' })
@@ -189,6 +191,7 @@ export class GoogleBusinessController {
     return this.gbp.requestReviews(await this.businessId(apiKey), body ?? {});
   }
 
+  @AiDailyLimit('text')
   @Post('posts/write')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Let the AI write a profile post' })

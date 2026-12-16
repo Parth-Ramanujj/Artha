@@ -1,3 +1,4 @@
+import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
 import {
   Body,
   Controller,
@@ -106,6 +107,7 @@ export class GrowthController {
     return this.growth.recentGreetings(await this.businessId(apiKey));
   }
 
+  @AiDailyLimit('text')
   @Get('summary/preview')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: "Today's owner summary, without sending it" })
@@ -113,6 +115,7 @@ export class GrowthController {
     return this.scheduler.composeSummary(await this.growth.getSettings(await this.businessId(apiKey)));
   }
 
+  @AiDailyLimit('text')
   @Post('summary/send')
   @RequireRole(ApiKeyRole.OPERATOR)
   async sendSummary(@CurrentApiKey() apiKey: ApiKey) {

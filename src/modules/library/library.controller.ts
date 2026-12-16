@@ -1,3 +1,4 @@
+import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
 import {
   Body,
   Controller,
@@ -104,6 +105,7 @@ export class LibraryController {
     return this.library.postNow(await this.businessId(apiKey), id, dto);
   }
 
+  @AiDailyLimit('text')
   @Post('write')
   @HttpCode(HttpStatus.OK)
   @RequireRole(ApiKeyRole.OPERATOR)

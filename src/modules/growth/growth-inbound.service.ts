@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { HookManager, HookResult } from '../../core/hooks';
 import { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
+import { takeAiUse } from '../../common/utils/ai-daily-limit';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { ConsentStatus, ContactConsent } from '../campaign/entities/contact-consent.entity';
@@ -104,7 +105,7 @@ export class GrowthInboundService implements OnModuleInit, OnModuleDestroy {
       return pass();
     try {
       const { businessId, settings } = await this.context(sessionId);
-      if (!settings?.voiceActionsEnabled) return pass();
+      if (!settings?.voiceActionsEnabled || !takeAiUse(businessId, 'voice')) return pass();
       const transcript = await this.ai.transcribe(Buffer.from(msg.media.data, 'base64'), msg.media.mimetype);
       if (!transcript) return pass();
       void this.actOnVoice(businessId, sessionId, msg, transcript).catch(err =>
