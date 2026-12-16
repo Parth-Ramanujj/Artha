@@ -9,6 +9,7 @@ import {
   withSafeFetch,
 } from '../../common/security/ssrf-guard';
 import { docKind } from './scraper-docs';
+import { EgressProxy } from './scraper-egress';
 import { pageProblem, PageProblem, visibleTextLength } from './scraper-html';
 import { pageParser } from './scraper-parse';
 
@@ -121,6 +122,7 @@ export class ScraperFetchService implements OnModuleDestroy {
   private readonly logger = new Logger(ScraperFetchService.name);
   private readonly routeFor = new Map<string, { route: Route; at: number }>();
   private readonly proxies = parseProxies();
+  private readonly egress = new EgressProxy();
   private proxyTurn = 0;
   private chrome: Promise<Browser> | null = null;
   private openPages = 0;
@@ -131,6 +133,7 @@ export class ScraperFetchService implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     await this.closeBrowser();
+    await this.egress.close();
     await pageParser.close();
   }
 
@@ -389,10 +392,10 @@ export class ScraperFetchService implements OnModuleDestroy {
   }
 
   /**
-   * Runs `fn` with a fresh tab of the one shared Chrome (a few tabs at most, next to the WhatsApp
-   * sessions' browsers). Images, media and fonts are not downloaded (`pictures` keeps images and fonts,
+   * Runs `fn` in a private window of the one shared Chrome (a few at most, next to the WhatsApp sessions'
+   * browsers): cookies and logins start empty and are gone with it, as are the pop-ups it opened. Images, media and fonts are not downloaded (`pictures` keeps images and fonts,
    * for an AI that looks at the page); requests to internal addresses are refused like everywhere else.
-   * With `proxy` the tab gets its own private window that goes out through that proxy.
+   * With `proxy` the window goes out through that proxy.
    */
   async withPage<T>(
     signal: AbortSignal | undefined,
@@ -409,17 +412,22 @@ export class ScraperFetchService implements OnModuleDestroy {
       if (this.idleTimer) clearTimeout(this.idleTimer);
       this.openPages++;
       const browser = await this.launch();
-      if (o.proxy) {
-        const p = new URL(o.proxy);
-        context = await browser.createBrowserContext({ proxyServer: `${p.protocol}//${p.host}` });
-        page = await context.newPage();
-        if (p.username) {
-          await page.authenticate({
-            username: decodeURIComponent(p.username),
-            password: decodeURIComponent(p.password),
-          });
-        }
-      } else page = await browser.newPage();
+      const p = o.proxy ? new URL(o.proxy) : null;
+      // A browser elsewhere (SCRAPER_BROWSER_WS) cannot reach this machine's own way out; its tabs are still
+      // watched by guardRequests, and what else it can reach is its own network, not this server's.
+      const ownWayOut = isSsrfProtectionEnabled() && !process.env.SCRAPER_BROWSER_WS;
+      const proxyServer = p ? `${p.protocol}//${p.host}` : ownWayOut ? await this.egress.url() : undefined;
+      // Without "<-loopback>" Chrome reaches localhost directly, past any proxy.
+      context = await browser.createBrowserContext(
+        proxyServer ? { proxyServer, proxyBypassList: ['<-loopback>'] } : {},
+      );
+      page = await context.newPage();
+      if (p?.username) {
+        await page.authenticate({
+          username: decodeURIComponent(p.username),
+          password: decodeURIComponent(p.password),
+        });
+      }
       signal?.addEventListener('abort', onAbort, { once: true });
       // Headless Chrome names itself in both the User-Agent and the Sec-CH-UA hints; a normal Chrome does not.
       const ua = (await browser.userAgent()).replace('HeadlessChrome/', 'Chrome/');
@@ -457,8 +465,7 @@ export class ScraperFetchService implements OnModuleDestroy {
   private async guardRequests(page: Page, skip: string[]): Promise<void> {
     const guard = isSsrfProtectionEnabled();
     const hosts = new Map<string, Promise<boolean>>();
-    // shortcut: the host is checked, then Chrome resolves it again itself (no DNS pinning as in withSafeFetch);
-    // upgrade to a pinning proxy if DNS-rebinding against this server ever matters.
+    // A refusal here gives the caller a clear error; the proxy Chrome goes out through is what holds (EgressProxy).
     const safe = (url: string) => {
       const host = new URL(url).host;
       let verdict = hosts.get(host);
@@ -504,6 +511,9 @@ export class ScraperFetchService implements OnModuleDestroy {
                 .split(/[\s,]+/)
                 .filter(Boolean),
               '--disable-blink-features=AutomationControlled',
+              // WebRTC would otherwise send UDP straight out, past the proxy that checks addresses.
+              '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+              '--webrtc-ip-handling-policy=disable_non_proxied_udp',
               '--lang=en-US',
             ],
           })
