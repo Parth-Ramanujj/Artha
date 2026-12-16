@@ -56,6 +56,7 @@ describe('FollowupService deal-stage lifecycle (SQLite)', () => {
         message: 'Default nudge',
         maxAttempts: 1,
         cooldownMinutes: 60,
+        createdAt: new Date('2026-01-01'),
         conditions,
         ...overrides,
       }),

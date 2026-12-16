@@ -2,7 +2,8 @@ import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
-import { ApiKeyRole } from '../auth/entities/api-key.entity';
+import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
+import { BusinessService } from '../business/business.service';
 import { FollowupService } from './followup.service';
 import { CreateFollowupRuleDto, UpdateFollowupRuleDto } from './dto/followup-rule.dto';
 import { IsString } from 'class-validator';
@@ -25,9 +26,12 @@ class SendFollowupDto {
 @Controller('followup')
 @RequireActiveBusiness()
 export class FollowupController {
-  constructor(private readonly followupService: FollowupService) {}
+  constructor(
+    private readonly followupService: FollowupService,
+    private readonly businessService: BusinessService,
+  ) {}
 
-  private getBusinessId(apiKey: { businessId?: string }): string {
+  private getBusinessId(apiKey: { businessId?: string | null }): string {
     return apiKey.businessId ?? '';
   }
 
@@ -82,7 +86,8 @@ export class FollowupController {
   @Post('send')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Send a follow-up message to a dropped user' })
-  sendFollowup(@CurrentApiKey() apiKey: { businessId?: string }, @Body() dto: SendFollowupDto) {
+  async sendFollowup(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SendFollowupDto) {
+    await this.businessService.assertSessionUsable(apiKey, dto.sessionId);
     return this.followupService.sendFollowup(
       this.getBusinessId(apiKey),
       dto.conversationId,

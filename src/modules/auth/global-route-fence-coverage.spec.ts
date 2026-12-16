@@ -168,7 +168,7 @@ const ALLOWLIST = new Map<string, string>([
   ['followup.controller.ts :: updateRule', 'business-scoped via getBusinessId(apiKey)'],
   ['followup.controller.ts :: removeRule', 'business-scoped via getBusinessId(apiKey)'],
   ['followup.controller.ts :: getDroppedUsers', 'business-scoped via getBusinessId(apiKey)'],
-  ['followup.controller.ts :: sendFollowup', 'business-scoped via getBusinessId(apiKey)'],
+  ['followup.controller.ts :: sendFollowup', 'session fenced via assertSessionUsable; chat scoped to the business'],
   ['followup.controller.ts :: getStats', 'business-scoped via getBusinessId(apiKey)'],
   ['notification.controller.ts :: findAll', 'business-scoped via getBusinessId(apiKey)'],
   ['notification.controller.ts :: getUnreadCount', 'business-scoped via getBusinessId(apiKey)'],

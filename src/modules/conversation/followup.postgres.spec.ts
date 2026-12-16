@@ -29,6 +29,7 @@ import { Conversation, ConversationStatus } from './entities/conversation.entity
         delayMinutes: 60,
         maxAttempts: 1,
         cooldownMinutes: 1440,
+        createdAt: new Date('2026-01-01'),
       });
       for (const [chatId, tags] of [
         ['911111111111@c.us', null],

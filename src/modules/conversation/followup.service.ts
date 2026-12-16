@@ -19,6 +19,7 @@ import { EngineRegistry } from '../../engine/engine-registry.service';
 import { DateTransformer } from '../../common/transformers/date.transformer';
 import { notDndSql } from './dnd';
 import { ReminderService } from './reminder.service';
+import { BusinessService } from '../business/business.service';
 
 const SCHEDULER_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_SENDS_PER_TICK = 50;
@@ -104,6 +105,7 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Conversation, 'data') private readonly convoRepo: Repository<Conversation>,
     @Optional() private readonly engineRegistry?: EngineRegistry,
     @Optional() private readonly reminders?: ReminderService,
+    @Optional() private readonly businessService?: BusinessService,
   ) {}
 
   onModuleInit() {
@@ -144,6 +146,13 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
     return sent;
   }
 
+  /** The businesses whose chats a rule may message: its own. A rule or chat without a real business is the owner's. */
+  private async businessIdsOf(rule: FollowupRule): Promise<string[]> {
+    const owner = (await this.businessService?.getOrCreateDefaultBusiness())?.id;
+    if (rule.businessId && rule.businessId !== owner) return [rule.businessId];
+    return owner ? [owner, 'default', ''] : [];
+  }
+
   private async markRecoveries(rule: FollowupRule): Promise<void> {
     const unrecovered = await this.attemptRepo.find({
       where: { ruleId: rule.id, recoveredAt: IsNull() },
@@ -174,10 +183,20 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async sendDueFollowups(rule: FollowupRule, now: Date, budget: number): Promise<number> {
-    const idleCutoff = new Date(now.getTime() - rule.delayMinutes * 60 * 1000);
+    const delayMs = rule.delayMinutes * 60 * 1000;
+    const idleCutoff = new Date(now.getTime() - delayMs);
+    // Leave chats alone that were quiet before the rule existed, or so long ago that a whole sequence (plus a
+    // day of downtime) is over: enabling or resuming a rule must not message everyone at once.
+    const sequenceMs = rule.maxAttempts * rule.cooldownMinutes * 60 * 1000 + 24 * 60 * 60 * 1000;
+    const oldest = toDbDate(
+      new Date(Math.max(new Date(rule.createdAt).getTime(), now.getTime() - sequenceMs) - delayMs),
+    );
+    const businessIds = await this.businessIdsOf(rule);
+    if (businessIds.length === 0) return 0;
     const qb = this.convoRepo
       .createQueryBuilder('c')
       .where('c.status = :status', { status: ConversationStatus.OPEN })
+      .andWhere('c.businessId IN (:...businessIds)', { businessIds })
       .andWhere('c.lastMessageAt < :idleCutoff', { idleCutoff: toDbDate(idleCutoff) })
       .andWhere("(c.chatId LIKE '%@c.us' OR c.chatId LIKE '%@lid')")
       .andWhere(notDndSql('c'));
@@ -186,7 +205,6 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
       // who is still waiting for the business, or one who never wrote at all.
       qb.andWhere('c.lastInboundAt IS NOT NULL').andWhere('c.lastMessageAt > c.lastInboundAt');
     }
-    if (rule.businessId) qb.andWhere('c.businessId = :businessId', { businessId: rule.businessId });
     const targetChatIds = rule.conditions?.chatIds;
     if (Array.isArray(targetChatIds)) {
       if (targetChatIds.length === 0) return 0;
@@ -205,9 +223,13 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
         // Legacy deals have no stageChangedAt; they count as having been in the stage since before.
         .andWhere('(d.stageChangedAt IS NULL OR d.stageChangedAt < :stageCutoff)', {
           stageCutoff: toDbDate(idleCutoff),
-        });
-      if (rule.businessId) inStage.andWhere('d.businessId = :dealBusinessId', { dealBusinessId: rule.businessId });
+        })
+        .andWhere('d.businessId IN (:...businessIds)', { businessIds })
+        // An old chat counts again once its deal reaches the stage.
+        .andWhere('(c.lastMessageAt >= :oldest OR d.stageChangedAt >= :oldest)', { oldest });
       qb.andWhere(`c.id IN (${inStage.getQuery()})`).setParameters(inStage.getParameters());
+    } else {
+      qb.andWhere('c.lastMessageAt >= :oldest', { oldest });
     }
     const candidates = await qb.orderBy('c.lastMessageAt', 'ASC').take(CANDIDATE_BATCH).getMany();
 
@@ -269,6 +291,8 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
     const minutesToday = Math.floor(secondsToday / 60);
     if (minutesToday < sendAtMinutes || minutesToday >= sendAtMinutes + MORNING_SEND_WINDOW_MINUTES) return 0;
 
+    const businessIds = await this.businessIdsOf(rule);
+    if (businessIds.length === 0) return 0;
     const startOfToday = new Date(now.getTime() - secondsToday * 1000 - now.getMilliseconds());
     const qb = this.convoRepo
       .createQueryBuilder('c')
@@ -278,7 +302,7 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
       // Leads from before the rule existed are left alone, so enabling it does not message old chats.
       .andWhere('c.lastInboundAt >= :since', { since: toDbDate(new Date(rule.createdAt)) })
       .andWhere('c.lastInboundAt < :startOfToday', { startOfToday: toDbDate(startOfToday) });
-    if (rule.businessId) qb.andWhere('c.businessId = :businessId', { businessId: rule.businessId });
+    qb.andWhere('c.businessId IN (:...businessIds)', { businessIds });
     if (rule.sessionId) qb.andWhere('c.sessionId = :sessionId', { sessionId: rule.sessionId });
     const candidates = await qb.orderBy('c.lastInboundAt', 'ASC').take(CANDIDATE_BATCH).getMany();
     if (candidates.length === 0) return 0;
@@ -378,6 +402,11 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
   }
 
   async sendFollowup(businessId: string, conversationId: string, sessionId: string, chatId: string, message: string) {
+    const conversation = await this.convoRepo.findOne({
+      where: { id: conversationId, sessionId, chatId, ...(businessId ? { businessId } : {}) },
+    });
+    if (!conversation) throw new NotFoundException('Conversation not found');
+
     const engine = this.engineRegistry?.get(sessionId);
     if (!engine) {
       return { success: false, reason: 'Session not connected' };

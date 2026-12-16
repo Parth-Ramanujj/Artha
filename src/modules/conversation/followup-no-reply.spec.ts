@@ -23,6 +23,7 @@ describe('FollowupService no_reply / conversation_idle rules (SQLite)', () => {
         delayMinutes: 60,
         maxAttempts: 1,
         cooldownMinutes: 1440,
+        createdAt: new Date('2026-01-01'),
       }),
     );
   const addConversation = (chatId: string, lastMessageAt: Date, lastInboundAt: Date | null) =>
