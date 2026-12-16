@@ -9,7 +9,7 @@ export const parsers = {
   parseMarkdownPage,
   parseSitemap,
   pdfToMarkdown,
-  // Bytes cross the thread boundary as a plain Uint8Array.
+  // Bytes cross the process boundary as a plain Uint8Array.
   docxToMarkdown: (bytes: Uint8Array) => docxToMarkdown(Buffer.from(bytes)),
 };
 export type ParserName = keyof typeof parsers;

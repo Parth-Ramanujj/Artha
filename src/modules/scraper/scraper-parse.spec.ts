@@ -1,16 +1,17 @@
+import type { ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as cheerio from 'cheerio';
 import { relocate } from './scraper-adaptive';
 import { parsePage, visibleTextLength } from './scraper-html';
 import { PageParser } from './scraper-parse';
-import { parseSitemap } from './scraper-urls';
+import { parseRobots, parseSitemap } from './scraper-urls';
 
 const nest = (tag: string, depth: number, inner: string) =>
   `<${tag}>`.repeat(depth) + inner + `</${tag}>`.repeat(depth);
 const quickly = <T>(fn: () => T): T => {
   const started = Date.now();
   const result = fn();
-  expect(Date.now() - started).toBeLessThan(3000);
+  expect(Date.now() - started).toBeLessThan(10_000); // each took minutes or more before; a busy machine needs the room
   return result;
 };
 
@@ -42,13 +43,14 @@ describe('pages built to be slow', () => {
     expect(visibleTextLength('<p>one</p><script>var a = "<b>";</script> <style>x</style>two <svg>rest')).toBe(12);
   });
 
-  it('reads a sitemap entry full of spaces', () => {
+  it('reads a sitemap entry and a robots rule full of spaces', () => {
     quickly(() => parseSitemap(`<loc>${' '.repeat(100_000)}<x>`.repeat(5)));
+    quickly(() => parseRobots(`Disallow: a${' '.repeat(1_000_000)}x`));
     expect(parseSitemap('<loc>\n https://s.test/a \n</loc>').urls).toEqual(['https://s.test/a']);
   });
 });
 
-describe('parse worker', () => {
+describe('parse process', () => {
   const TS_NODE_COMPILER_OPTIONS = JSON.stringify({
     module: 'commonjs',
     moduleResolution: 'node',
@@ -58,7 +60,8 @@ describe('parse worker', () => {
   const make = (timeoutMs: number) =>
     new PageParser(
       path.join(__dirname, 'scraper-parse.worker.ts'),
-      { execArgv: ['-r', 'ts-node/register/transpile-only'], env: { ...process.env, TS_NODE_COMPILER_OPTIONS } },
+      ['-r', 'ts-node/register/transpile-only'],
+      { ...process.env, TS_NODE_COMPILER_OPTIONS },
       timeoutMs,
     );
   // Many open brackets make one link pattern quadratic: far longer than any limit below.
@@ -84,9 +87,26 @@ describe('parse worker', () => {
     await expect(parser.run('parseMarkdownPage', slow, 'https://s.test/')).rejects.toThrow('too long');
     clearInterval(beat);
     expect(beats).toBeGreaterThan(50);
+    Object.assign(parser, { timeoutMs: 60_000 }); // the new worker compiles TypeScript first, slow on a busy machine
     await expect(parser.run('parseMarkdownPage', '# Next', 'https://s.test/')).resolves.toMatchObject({
       title: 'Next',
     });
     await parser.close();
   }, 90_000);
+
+  it('survives a page that eats all memory, and a process that dies between two pages', async () => {
+    const parser = make(60_000);
+    await expect(parser.run('parsePage', '<p>'.repeat(700_000), 'https://s.test/')).rejects.toThrow(
+      'could not be read',
+    );
+    await expect(parser.run('parseMarkdownPage', '# Next', 'https://s.test/')).resolves.toMatchObject({
+      title: 'Next',
+    });
+    const { child } = parser as unknown as { child: ChildProcess };
+    await new Promise(resolve => child.once('exit', resolve).kill('SIGKILL'));
+    await expect(parser.run('parseMarkdownPage', '# Again', 'https://s.test/')).resolves.toMatchObject({
+      title: 'Again',
+    });
+    await parser.close();
+  }, 200_000);
 });

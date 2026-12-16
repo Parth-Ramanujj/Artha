@@ -109,10 +109,11 @@ export function parseRobots(text: string, agent = 'openwa'): Robots {
   let current: Group | null = null;
   let lastWasAgent = false;
   for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*(?:#.*)?$/.exec(line);
-    if (!m) continue;
-    const key = m[1].toLowerCase();
-    const value = m[2];
+    const [rule] = line.split('#', 1);
+    const colon = rule.indexOf(':');
+    const key = rule.slice(0, Math.max(colon, 0)).trim().toLowerCase();
+    if (!key) continue;
+    const value = rule.slice(colon + 1).trim();
     if (key === 'sitemap') {
       if (value) sitemaps.push(value);
     } else if (key === 'user-agent') {
