@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { UnclearError } from './publish-errors';
 
 const API = 'https://api.x.com';
 const TIMEOUT_MS = 20_000;
@@ -72,7 +73,8 @@ async function call<T>(creds: XCredentials, method: 'GET' | 'POST', path: string
   });
   const body = (await res.json().catch(() => ({}))) as XReply<T>;
   if (!res.ok || !body.data) {
-    throw new Error(body.detail || body.errors?.[0]?.message || body.title || `X returned ${res.status}`);
+    const message = body.detail || body.errors?.[0]?.message || body.title || `X returned ${res.status}`;
+    throw res.ok || res.status >= 500 ? new UnclearError(message) : new Error(message);
   }
   return body.data;
 }

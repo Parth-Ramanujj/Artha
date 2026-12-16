@@ -4,7 +4,8 @@ import { DateTransformer } from '../../../common/transformers/date.transformer';
 import { secretTransformer } from './secret.transformer';
 
 export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' | 'x' | 'linkedin';
-export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
+/** 'unknown': the platform never answered, so it may be live. A person checks before it can go out again. */
+export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed' | 'unknown';
 export type SocialMediaType = 'IMAGE' | 'VIDEO';
 /** not_needed: publishes as scheduled. pending: waits for a person. approved / rejected: a person decided. */
 export type SocialApproval = 'not_needed' | 'pending' | 'approved' | 'rejected';
@@ -145,6 +146,14 @@ export class SocialPost {
 
   @Column({ type: 'text', nullable: true })
   error: string | null;
+
+  /** Instagram's id for the prepared media, saved before publishing so a crash can be checked afterwards. */
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  containerId: string | null;
+
+  /** Times the scheduler tried again after a refusal that will pass (rate limit, video still processing). */
+  @Column({ type: 'integer', default: 0 })
+  attempts: number;
 
   /** YouTube upload options as JSON (tags, privacy, playlist, thumbnail, series part). */
   @Column({ type: 'text', nullable: true })

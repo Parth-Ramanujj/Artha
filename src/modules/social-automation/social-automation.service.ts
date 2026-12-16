@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'node:crypto';
-import { In, LessThanOrEqual, Repository } from 'typeorm';
+import { In, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import {
   CreateCommentRuleDto,
@@ -29,12 +29,15 @@ import {
   SocialMessage,
   SocialPlatform,
   SocialPost,
+  SocialPostStatus,
 } from './entities/social-automation.entity';
 import { isInstagramLoginToken, MetaGraphService } from './services/meta-graph.service';
 import { initialApproval, PUBLISHABLE, sensitiveReasons } from './social-approval';
 import { readAgentSettings } from './social-comment-agent';
 import { SocialCommentAgentService } from './social-comment-agent.service';
-import { needsHuman, SocialSafetyService, type SafetyVerdict } from './social-safety.service';
+import { SocialAlertService } from './social-alert.service';
+import { isUnclear } from './services/publish-errors';
+import { agentPaused, needsHuman, SocialSafetyService, type SafetyVerdict } from './social-safety.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { YoutubeStudioService } from './youtube-studio.service';
 import { readYoutubeSettings, whatsappLink } from './youtube-studio.helpers';
@@ -65,6 +68,12 @@ const DUE_BATCH = 10;
 // A post left in 'publishing' this long (process crashed mid-publish) is failed so it never sticks.
 const STUCK_PUBLISHING_MS = 15 * 60_000;
 const MAX_REPLY_DELAY_S = 10;
+// After a pause or an outage, posts go out one by one per account instead of all together.
+const LATE_MS = 30 * 60_000;
+const LATE_GAP_MS = 10 * 60_000;
+const TOO_LATE_MS = 24 * 60 * 60_000;
+const MAX_RETRIES = 3;
+const RETRY_STEP_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const TOKEN_CHECK_MS = 12 * 60 * 60_000;
 // Instagram tokens live 60 days; refresh once fewer than 30 are left, warn when 7 are left.
@@ -110,6 +119,8 @@ export interface IncomingComment {
 }
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const CHECK_FIRST = 'Look at the account first: this post may already be live. Then say whether it is.';
+const META_PLATFORMS = new Set<SocialPlatform>(['instagram', 'facebook']);
 
 function parseList(json: string | null | undefined): string[] {
   try {
@@ -209,6 +220,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly webhooks?: WebhookService,
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly commentAgent?: SocialCommentAgentService,
+    @Optional() private readonly alerts?: SocialAlertService,
   ) {}
 
   onModuleInit(): void {
@@ -239,12 +251,28 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     return account;
   }
 
-  /** One Meta account can only be connected once, or webhook events could not be routed to a business. */
-  private async assertAccountFree(platform: SocialPlatform, accountId: string, exceptId?: string): Promise<void> {
+  /**
+   * One account can only be connected once, or webhook events could not be routed to a business. Call this after
+   * the platform accepted the new keys: they prove ownership, so another business's disconnected entry gives way.
+   */
+  private async assertAccountFree(
+    platform: SocialPlatform,
+    accountId: string,
+    businessId: string,
+    exceptId?: string,
+  ): Promise<void> {
     const existing = await this.accountRepo.findOne({ where: { platform, accountId } });
-    if (existing && existing.id !== exceptId) {
-      throw new ConflictException(`This ${platform} account is already connected`);
+    if (!existing || existing.id === exceptId) return;
+    if (existing.status !== 'disconnected' || existing.businessId === businessId) {
+      throw new ConflictException(
+        existing.status === 'disconnected'
+          ? `This ${platform} account is already in your list but disconnected; give it a new token there`
+          : `This ${platform} account is already connected`,
+      );
     }
+    // Kept, with its history, under an id that nothing matches any more.
+    await this.accountRepo.update(existing.id, { accountId: `replaced-${existing.id}` });
+    this.logger.warn(`A verified connection replaced the disconnected ${platform} account ${existing.id}`);
   }
 
   /** Telegram: the bot token identifies the bot; Telegram then pushes every DM to our webhook with a per-account secret. */
@@ -260,7 +288,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       );
     });
     const accountId = String(bot.id);
-    await this.assertAccountFree('telegram', accountId);
+    await this.assertAccountFree('telegram', accountId, businessId);
     const secret = randomBytes(24).toString('hex');
     const saved = await this.accountRepo.save(
       this.accountRepo.create({
@@ -290,7 +318,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (!this.youtube) throw new BadRequestException('YouTube is not available on this server');
     const integrationId = dto.integrationId ?? (await this.youtube.latestConnectionId(businessId));
     const channel = await this.youtube.channel(businessId, integrationId);
-    await this.assertAccountFree('youtube', channel.id);
+    await this.assertAccountFree('youtube', channel.id, businessId);
     const saved = await this.accountRepo.save(
       this.accountRepo.create({
         businessId,
@@ -319,7 +347,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const me = await xGetMe(creds).catch((err: unknown) => {
       throw new BadRequestException(`X rejected the keys: ${errMsg(err)}`);
     });
-    await this.assertAccountFree('x', me.id);
+    await this.assertAccountFree('x', me.id, businessId);
     const saved = await this.accountRepo.save(
       this.accountRepo.create({
         businessId,
@@ -341,12 +369,13 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (dto.platform === 'x') return this.createXAccount(businessId, dto);
     if (dto.platform === 'youtube') return this.createYoutubeAccount(businessId, dto);
     if (dto.platform === 'telegram') return this.createTelegramAccount(businessId, dto);
-    await this.assertAccountFree(dto.platform, dto.accountId);
     if (dto.platform === 'instagram' && !dto.pageId) {
       throw new BadRequestException('Instagram accounts need the linked Facebook Page ID');
     }
     const pageId = dto.platform === 'facebook' ? dto.accountId : dto.pageId || null;
     const check = await this.metaGraph.connectAccount(dto.platform, dto.accountId, dto.accessToken, pageId);
+    if (!check.valid) throw new BadRequestException(check.error || `${dto.platform} rejected the token`);
+    await this.assertAccountFree(dto.platform, dto.accountId, businessId);
     const saved = await this.accountRepo.save(
       this.accountRepo.create({
         businessId,
@@ -359,7 +388,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         webhookVerifyToken: dto.webhookVerifyToken?.trim() || randomBytes(18).toString('hex'),
         aiAutoReply: dto.aiAutoReply ?? false,
         dryRun: true, // new Meta accounts start in test mode until someone switches them to Live
-        status: check.valid ? 'connected' : 'disconnected',
+        status: 'connected',
         metadata: connectionMetadata(check),
       }),
     );
@@ -368,11 +397,14 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
   async updateAccount(businessId: string, id: string, dto: UpdateSocialAccountDto): Promise<SocialAccount> {
     const account = await this.getAccount(businessId, id, true);
+    const moved =
+      (dto.platform !== undefined && dto.platform !== account.platform) ||
+      (dto.accountId !== undefined && dto.accountId !== account.accountId);
+    if (moved && !(META_PLATFORMS.has(account.platform) && META_PLATFORMS.has(dto.platform ?? account.platform))) {
+      throw new BadRequestException('Connect the other account as a new one');
+    }
     if (dto.platform !== undefined) account.platform = dto.platform;
     if (dto.accountId !== undefined) account.accountId = dto.accountId;
-    if (dto.platform !== undefined || dto.accountId !== undefined) {
-      await this.assertAccountFree(account.platform, account.accountId, account.id);
-    }
     if (dto.accountName !== undefined) account.accountName = dto.accountName;
     if (account.platform === 'telegram' && dto.accessToken)
       await this.replaceTelegramToken(account, dto.accessToken.trim());
@@ -391,7 +423,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Instagram accounts need the linked Facebook Page ID');
     }
 
-    if (dto.status === 'disconnected') {
+    if (dto.status === 'disconnected' && !moved) {
       account.status = 'disconnected';
     } else if (
       account.platform !== 'telegram' &&
@@ -406,6 +438,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         account.accessToken,
         account.pageId,
       );
+      if (moved) {
+        if (!check.valid) throw new BadRequestException(check.error || 'The token does not open that account');
+        await this.assertAccountFree(account.platform, account.accountId, businessId, account.id);
+      }
       account.status = check.valid ? 'connected' : 'disconnected';
       account.metadata = connectionMetadata(check);
       if (check.pageAccessToken) account.accessToken = check.pageAccessToken;
@@ -517,10 +553,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const pending = this.takeOAuth('linkedin', state);
     const { accessToken, expiresAt } = await linkedinExchangeCode(this.linkedinApp(pending.redirectUri), code);
     const me = await linkedinMe(accessToken);
-    const existing = await this.accountRepo.findOne({ where: { platform: 'linkedin', accountId: me.sub } });
-    if (existing && existing.businessId !== pending.businessId) {
-      throw new ConflictException('This LinkedIn account is already connected to another business');
-    }
+    const existing = await this.accountRepo.findOne({
+      where: { platform: 'linkedin', accountId: me.sub, businessId: pending.businessId },
+    });
+    if (!existing) await this.assertAccountFree('linkedin', me.sub, pending.businessId);
     await this.accountRepo.save(
       this.accountRepo.create({
         ...(existing ?? {}),
@@ -566,13 +602,13 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       this.instagramApp(pending.redirectUri),
       code,
     );
-    const existing = await this.accountRepo.findOne({ where: { platform: 'instagram', accountId: userId } });
-    if (existing && existing.businessId !== pending.businessId) {
-      throw new ConflictException('This Instagram account is already connected to another business');
-    }
+    const existing = await this.accountRepo.findOne({
+      where: { platform: 'instagram', accountId: userId, businessId: pending.businessId },
+    });
     // pageId = the Instagram id: DMs go to /<IG_ID>/messages on graph.instagram.com.
     const check = await this.metaGraph.connectAccount('instagram', userId, accessToken, userId);
     if (!check.valid) throw new BadRequestException(check.error || 'Instagram rejected the sign-in');
+    if (!existing) await this.assertAccountFree('instagram', userId, pending.businessId);
     await this.accountRepo.save(
       this.accountRepo.create({
         ...(existing ?? {}),
@@ -751,6 +787,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (post.status === 'published' || post.status === 'publishing') {
       throw new BadRequestException('A published post cannot be edited');
     }
+    if (post.status === 'unknown') throw new BadRequestException(CHECK_FIRST);
+    const was = post.status;
     const contentChanged =
       (dto.caption !== undefined && dto.caption !== post.caption) ||
       (dto.mediaUrl !== undefined && dto.mediaUrl !== post.mediaUrl) ||
@@ -764,6 +802,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (dto.altText !== undefined) post.altText = dto.altText.trim() || null;
     if (post.placement === 'story' && post.platform !== 'instagram')
       throw new BadRequestException('Stories can only be published to Instagram');
+    // A link the client got shows the old content: it stops working, so nobody approves what they did not see.
+    if (contentChanged) Object.assign(post, { approvalTokenHash: null, approvalTokenExpiresAt: null });
     // What a person approved is what goes out: a changed post is checked again.
     if (contentChanged && post.approval !== 'not_needed') {
       const account = post.accountId ? await this.accountRepo.findOne({ where: { id: post.accountId } }) : null;
@@ -780,8 +820,40 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (post.status === 'scheduled' && !post.scheduledAt) {
       throw new BadRequestException('A scheduled post needs scheduledAt');
     }
-    post.error = null;
-    return this.postRepo.save(post);
+    // Only if it is still as it was read: the scheduler may have started publishing the old text meanwhile.
+    const saved = await this.postRepo.update(
+      { id, businessId, status: was },
+      {
+        caption: post.caption,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+        placement: post.placement,
+        altText: post.altText,
+        approval: post.approval,
+        approvalNote: post.approvalNote,
+        approvedBy: post.approvedBy,
+        approvedAt: post.approvedAt,
+        ...(contentChanged ? { approvalTokenHash: null, approvalTokenExpiresAt: null } : {}),
+        scheduledAt: post.scheduledAt,
+        status: post.status,
+        error: null,
+        attempts: 0,
+      },
+    );
+    if (!saved.affected) throw new ConflictException('This post is being published right now; it was not changed');
+    return { ...post, error: null, attempts: 0 };
+  }
+
+  /** The answer to "did it go out?" for a post whose publishing was cut off. */
+  async resolveUnknownPost(businessId: string, id: string, live: boolean): Promise<SocialPost> {
+    const done = await this.postRepo.update(
+      { id, businessId, status: 'unknown' },
+      live
+        ? { status: 'published', publishedAt: new Date(), error: null }
+        : { status: 'draft', error: null, attempts: 0 },
+    );
+    if (!done.affected) throw new NotFoundException('No post is waiting for that check');
+    return this.postRepo.findOneByOrFail({ id, businessId });
   }
 
   async deletePost(businessId: string, id: string): Promise<void> {
@@ -793,6 +865,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const post = await this.postRepo.findOne({ where: { id, businessId } });
     if (!post) throw new NotFoundException('Post not found');
     if (post.status === 'published') throw new BadRequestException('This post is already published');
+    if (post.status === 'unknown') throw new BadRequestException(CHECK_FIRST);
     if (!PUBLISHABLE.includes(post.approval))
       throw new BadRequestException(
         post.approval === 'rejected'
@@ -802,18 +875,32 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     // Atomic claim: the scheduler and a manual "publish now" can never both publish the same post.
     const claim = await this.postRepo.update(
       { id, businessId, status: In(['draft', 'scheduled', 'failed']), approval: In(PUBLISHABLE) },
-      { status: 'publishing', error: null },
+      { status: 'publishing', error: null, containerId: null },
     );
     if (!claim.affected) throw new ConflictException('This post is already being published');
-    return this.publishClaimed(post, false);
+    // Read again: it may have been edited between the first read and the claim.
+    const claimed = (await this.postRepo.findOne({ where: { id, businessId } })) ?? post;
+    return this.publishClaimed(claimed, false, post.status);
   }
 
   /** `automated`: the scheduler published it (dry-run applies), not a person pressing "publish now". */
-  private async publishClaimed(post: SocialPost, automated: boolean): Promise<SocialPost> {
+  private async publishClaimed(post: SocialPost, automated: boolean, was: SocialPostStatus): Promise<SocialPost> {
+    let used: SocialAccount | null = null;
+    let live: Partial<SocialPost> | null = null;
     const finish = async (patch: Partial<SocialPost>): Promise<SocialPost> => {
+      if (patch.status === 'published') live = patch;
       await this.postRepo.update(post.id, patch);
+      if (automated && used && (patch.status === 'failed' || patch.status === 'unknown')) {
+        void this.alerts?.alert(
+          used,
+          patch.status === 'unknown' ? 'Check a post: it may or may not be live' : 'A scheduled post did not go out',
+          `${post.caption.slice(0, 200)}\n\n${patch.error ?? ''}`,
+        );
+      }
       return { ...post, ...patch };
     };
+    const unclear = (reason: string) =>
+      finish({ status: 'unknown', error: `${CHECK_FIRST} (${reason})`.slice(0, 2000), accountId: used?.id });
     try {
       const qb = this.withToken().where('a.businessId = :businessId', { businessId: post.businessId });
       const account = post.accountId
@@ -822,13 +909,13 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
             .andWhere('a.platform = :platform AND a.status = :status', { platform: post.platform, status: 'connected' })
             .orderBy('a.createdAt', 'ASC')
             .getOne();
+      used = account;
       if (!account) return await finish({ status: 'failed', error: `No connected ${post.platform} account` });
       if (account.status !== 'connected') {
         return await finish({ status: 'failed', error: `${account.accountName} is disconnected; reconnect it first` });
       }
       const verdict = await this.safety.check(account, 'publish', { automated });
-      if (verdict.mode === 'blocked')
-        return await finish({ status: 'failed', error: `Not published: ${verdict.reason}` });
+      if (verdict.mode === 'blocked') return await finish({ status: was, error: `Not published: ${verdict.reason}` }); // keeps its place
       if (verdict.mode === 'dry_run') {
         return await finish({
           status: 'draft',
@@ -885,7 +972,11 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
               post.mediaUrl,
               post.caption,
               post.mediaType,
-              { story: post.placement === 'story', altText: post.altText },
+              {
+                story: post.placement === 'story',
+                altText: post.altText,
+                onContainer: containerId => this.postRepo.update(post.id, { containerId }),
+              },
             )
           : await this.metaGraph.publishToFacebook(
               account.accountId,
@@ -895,6 +986,14 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
               post.mediaType,
             );
 
+      if (result.unclear) return await unclear(result.error || 'no answer');
+      if (result.retryable && automated && (post.attempts ?? 0) < MAX_RETRIES) {
+        return await finish({
+          status: 'scheduled',
+          attempts: (post.attempts ?? 0) + 1,
+          error: `${result.error}. Trying again by itself.`.slice(0, 2000),
+        });
+      }
       return result.success
         ? await finish({
             status: 'published',
@@ -907,11 +1006,12 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         : await finish({ status: 'failed', error: (result.error || 'Publishing failed').slice(0, 2000) });
     } catch (err) {
       this.logger.error(`Publishing post ${post.id} failed: ${errMsg(err)}`);
+      if (live) return finish(live); // it is out; only saving that failed
+      if (isUnclear(err)) return unclear(errMsg(err));
       return finish({ status: 'failed', error: errMsg(err).slice(0, 2000) });
     }
   }
 
-  /** Publishes due scheduled posts. Each post is claimed atomically before publishing. */
   /**
    * Comments on YouTube arrive by polling (no webhook): every 5 minutes, 1 quota unit per connected channel.
    * Each reply costs 50 units of the project's default 10,000/day, so about 190 replies/day fit (see the docs).
@@ -959,13 +1059,98 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       for (const account of await this.accountRepo.find({ where: { platform: 'youtube', status: 'connected' } })) {
         try {
           for (const comment of await this.youtube.newComments(account)) await this.handleIncomingComment(comment);
-          await this.youtubeStudio?.pollExtras(account, now);
+          if (!agentPaused() && !account.paused) await this.youtubeStudio?.pollExtras(account, now);
         } catch (err) {
           this.logger.warn(`YouTube poll for ${account.accountName} failed: ${errMsg(err)}`);
         }
       }
     } finally {
       this.polling = false;
+    }
+  }
+
+  /** Posts cut off while publishing (a crash or restart): ask Instagram what happened, else ask a person. */
+  private async recoverInterrupted(now: Date): Promise<void> {
+    const stuck = await this.postRepo.find({
+      where: { status: 'publishing', updatedAt: LessThanOrEqual(new Date(now.getTime() - STUCK_PUBLISHING_MS)) },
+      take: 50,
+    });
+    for (const post of stuck) {
+      const account = post.accountId
+        ? await this.withToken().where('a.id = :id', { id: post.accountId }).getOne()
+        : null;
+      const state =
+        post.containerId && account
+          ? await this.metaGraph.containerState(post.containerId, account.accessToken)
+          : 'unknown';
+      const patch: Partial<SocialPost> =
+        state === 'published'
+          ? { status: 'published', publishedAt: post.updatedAt, error: null }
+          : state === 'waiting'
+            ? { status: 'failed', error: 'Publishing was interrupted and it is not on Instagram. Publish it again.' }
+            : { status: 'unknown', error: CHECK_FIRST };
+      await this.postRepo.update({ id: post.id, status: 'publishing' }, patch);
+      if (account && patch.error) {
+        void this.alerts?.alert(account, 'Check a post: publishing was interrupted', post.caption.slice(0, 200));
+      }
+    }
+  }
+
+  /** Publishes due scheduled posts. Each post is claimed atomically before publishing. */
+  private async publishDue(now: Date): Promise<void> {
+    if (agentPaused()) return; // they stay scheduled
+    const due = await this.postRepo.find({
+      where: { status: 'scheduled', scheduledAt: LessThanOrEqual(now), approval: In(PUBLISHABLE) },
+      order: { scheduledAt: 'ASC' },
+      take: 200,
+    });
+    let published = 0;
+    for (const post of due) {
+      if (published >= DUE_BATCH) return;
+      // A refused post waits 5, 10, then 15 minutes.
+      if (post.attempts && now.getTime() - post.updatedAt.getTime() < post.attempts * RETRY_STEP_MS) continue;
+      const account = await this.accountRepo.findOne({
+        where: post.accountId
+          ? { id: post.accountId }
+          : { businessId: post.businessId, platform: post.platform, status: 'connected' },
+        order: { createdAt: 'ASC' },
+      });
+      // Approving late is a decision to publish, so that also counts as the time it was due.
+      const since = Math.max(post.scheduledAt!.getTime(), post.approvedAt?.getTime() ?? 0);
+      const late = now.getTime() - since;
+      if (late > TOO_LATE_MS) {
+        const error = 'Its time passed more than a day ago (paused or offline). Pick a new time.';
+        const res = await this.postRepo.update({ id: post.id, status: 'scheduled' }, { status: 'failed', error });
+        if (res.affected && account)
+          void this.alerts?.alert(
+            account,
+            'A scheduled post did not go out',
+            `${post.caption.slice(0, 200)}\n\n${error}`,
+          );
+        continue;
+      }
+      if (account?.paused) {
+        const error = `Waiting: ${account.accountName} is paused`;
+        if (post.error !== error) await this.postRepo.update({ id: post.id, status: 'scheduled' }, { error });
+        continue;
+      }
+      if (
+        late > LATE_MS &&
+        account &&
+        (await this.postRepo.exists({
+          where: { accountId: account.id, publishedAt: MoreThan(new Date(now.getTime() - LATE_GAP_MS)) },
+        }))
+      )
+        continue;
+      const claim = await this.postRepo.update(
+        { id: post.id, status: 'scheduled', scheduledAt: LessThanOrEqual(now), approval: In(PUBLISHABLE) },
+        { status: 'publishing', containerId: null },
+      );
+      if (!claim.affected) continue;
+      published++;
+      // Read again: the text may have been edited while earlier posts were going out.
+      const claimed = (await this.postRepo.findOne({ where: { id: post.id } })) ?? post;
+      await this.publishClaimed(claimed, true, 'scheduled');
     }
   }
 
@@ -978,19 +1163,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (this.ticking) return;
     this.ticking = true;
     try {
-      await this.postRepo.update(
-        { status: 'publishing', updatedAt: LessThanOrEqual(new Date(now.getTime() - STUCK_PUBLISHING_MS)) },
-        { status: 'failed', error: 'Publishing was interrupted; check the account and publish again' },
-      );
-      const due = await this.postRepo.find({
-        where: { status: 'scheduled', scheduledAt: LessThanOrEqual(now), approval: In(PUBLISHABLE) },
-        order: { scheduledAt: 'ASC' },
-        take: DUE_BATCH,
-      });
-      for (const post of due) {
-        const claim = await this.postRepo.update({ id: post.id, status: 'scheduled' }, { status: 'publishing' });
-        if (claim.affected) await this.publishClaimed(post, true);
-      }
+      await this.recoverInterrupted(now);
+      await this.publishDue(now);
     } catch (err) {
       this.logger.error(`Social post scheduler tick failed: ${errMsg(err)}`);
     } finally {
@@ -1195,6 +1369,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const commentText = event.commentText.slice(0, MAX_COMMENT_CHARS);
     const base = {
       businessId,
+      accountId: account.id,
       platform: event.platform,
       postId: event.postId,
       commentId: event.commentId,

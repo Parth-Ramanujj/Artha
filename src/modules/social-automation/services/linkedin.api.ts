@@ -1,3 +1,4 @@
+import { UnclearError } from './publish-errors';
 const TIMEOUT_MS = 20_000;
 /** openid + profile give the member id (sub) and name; w_member_social lets us post as the member. */
 export const LINKEDIN_SCOPES = 'openid profile w_member_social';
@@ -22,7 +23,8 @@ async function json(res: Response): Promise<Record<string, unknown>> {
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const msg = body.error_description ?? body.message ?? body.error;
-    throw new Error(typeof msg === 'string' && msg ? msg : `LinkedIn returned ${res.status}`);
+    const message = typeof msg === 'string' && msg ? msg : `LinkedIn returned ${res.status}`;
+    throw res.status >= 500 ? new UnclearError(message) : new Error(message);
   }
   return body;
 }
@@ -88,6 +90,6 @@ export async function linkedinPost(token: string, personId: string, text: string
   });
   if (!res.ok) await json(res);
   const id = res.headers.get('x-restli-id');
-  if (!id) throw new Error('LinkedIn did not return the post id');
+  if (!id) throw new UnclearError('LinkedIn did not return the post id');
   return id;
 }

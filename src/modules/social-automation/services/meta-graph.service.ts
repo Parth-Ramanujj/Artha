@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { loadRemoteMediaBuffer } from '../../../common/media/load-remote-media';
 import type { SocialMediaType, SocialPlatform } from '../entities/social-automation.entity';
 import { fitForInstagram } from './instagram-image';
+import { BusyError, isUnclear, UnclearError } from './publish-errors';
 import { META_VERSION } from './meta-version';
 
 export interface MetaPublishResult {
@@ -10,6 +11,10 @@ export interface MetaPublishResult {
   permalink?: string;
   success: boolean;
   error?: string;
+  /** Nothing went out and a later try may work. */
+  retryable?: boolean;
+  /** Meta never answered the publish call: the post may be live. */
+  unclear?: boolean;
 }
 
 export interface MetaReplyResult {
@@ -121,7 +126,7 @@ export class MetaGraphService {
     for (let attempt = 0; ; attempt++) {
       const wait = (this.slowUntil.get(tokenKey) ?? 0) - Date.now();
       if (wait > BACKOFF_MAX_MS) {
-        throw new Error(`Meta rate limit: paused for ${Math.ceil(wait / 60_000)} more minute(s), try again later`);
+        throw new BusyError(`Meta rate limit: paused for ${Math.ceil(wait / 60_000)} more minute(s), try again later`);
       }
       if (wait > 0) await sleep(wait);
       res = await fetch(`${igHost ? IG_GRAPH : GRAPH}/${path}?${qs.toString()}`, {
@@ -129,6 +134,8 @@ export class MetaGraphService {
         headers: jsonBody ? { 'Content-Type': 'application/json' } : undefined,
         body: jsonBody ? JSON.stringify(jsonBody) : undefined,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }).catch((err: unknown) => {
+        throw new UnclearError(`Meta did not answer: ${errMsg(err)}`);
       });
       data = (await res.json().catch(() => ({}))) as GraphResponse;
 
@@ -164,7 +171,8 @@ export class MetaGraphService {
         message +=
           ' — the access token is missing a permission (pages_manage_posts, instagram_content_publish, instagram_manage_comments or pages_manage_engagement).';
       }
-      throw new Error(message);
+      if (res.status === 429 || THROTTLE_CODES.has(code ?? -1)) throw new BusyError(message);
+      throw res.status >= 500 ? new UnclearError(message) : new Error(message);
     }
     return data;
   }
@@ -276,12 +284,17 @@ export class MetaGraphService {
     mediaUrl: string,
     caption: string,
     mediaType: SocialMediaType = 'IMAGE',
-    opts: { story?: boolean; altText?: string | null } = {},
+    opts: {
+      story?: boolean;
+      altText?: string | null;
+      onContainer?: (containerId: string) => Promise<unknown>;
+    } = {},
   ): Promise<MetaPublishResult> {
     if (this.isTestToken(accessToken)) {
       const id = `mock_ig_${Date.now()}`;
       return { remotePostId: id, permalink: `https://www.instagram.com/p/${id}/`, success: true };
     }
+    let publishing: string | undefined;
     try {
       const user = encodeURIComponent(igUserId);
       const full = await this.publishingLimitReached(user, accessToken);
@@ -297,10 +310,12 @@ export class MetaGraphService {
       const container = await this.graph('POST', `${user}/media`, accessToken, params);
       if (!container.id) throw new Error('Meta did not return a media container id');
 
+      await opts.onContainer?.(container.id);
       if (mediaType === 'VIDEO') await this.waitForContainer(container.id, accessToken);
 
+      publishing = container.id;
       const published = await this.graph('POST', `${user}/media_publish`, accessToken, { creation_id: container.id });
-      if (!published.id) throw new Error('Meta did not return the published media id');
+      if (!published.id) throw new UnclearError('Meta did not return the published media id');
 
       let permalink: string | undefined;
       try {
@@ -312,7 +327,24 @@ export class MetaGraphService {
       return { remotePostId: published.id, permalink, success: true };
     } catch (err) {
       this.logger.error(`Instagram publish failed: ${errMsg(err)}`);
-      return { remotePostId: '', success: false, error: errMsg(err) };
+      const failed = { remotePostId: '', success: false, error: errMsg(err) };
+      if (err instanceof BusyError) return { ...failed, retryable: true };
+      if (!isUnclear(err)) return failed;
+      if (!publishing) return { ...failed, retryable: true };
+      const state = await this.containerState(publishing, accessToken);
+      return state === 'published' ? { remotePostId: '', success: true } : { ...failed, unclear: true };
+    }
+  }
+
+  /** Asks Instagram whether prepared media went live. 'waiting' = it did not (yet). */
+  async containerState(containerId: string, accessToken: string): Promise<'published' | 'waiting' | 'unknown'> {
+    try {
+      const info = await this.graph('GET', encodeURIComponent(containerId), accessToken, { fields: 'status_code' });
+      if (info.status_code === 'PUBLISHED') return 'published';
+      return text(info.status_code) ? 'waiting' : 'unknown';
+    } catch (err) {
+      this.logger.warn(`Could not check Instagram media ${containerId}: ${errMsg(err)}`);
+      return 'unknown';
     }
   }
 
@@ -380,7 +412,7 @@ export class MetaGraphService {
       }
       await new Promise(r => setTimeout(r, VIDEO_POLL_MS));
     }
-    throw new Error('Instagram is still processing the video; try publishing again in a few minutes');
+    throw new BusyError('Instagram is still processing the video; try publishing again in a few minutes');
   }
 
   async publishToFacebook(
@@ -401,11 +433,17 @@ export class MetaGraphService {
           ? await this.graph('POST', `${page}/videos`, accessToken, { file_url: mediaUrl, description: caption })
           : await this.graph('POST', `${page}/photos`, accessToken, { url: mediaUrl, message: caption });
       const remotePostId = text(data.post_id) || text(data.id);
-      if (!remotePostId) throw new Error('Meta did not return a post id');
+      if (!remotePostId) throw new UnclearError('Meta did not return a post id');
       return { remotePostId, permalink: `https://www.facebook.com/${remotePostId}`, success: true };
     } catch (err) {
       this.logger.error(`Facebook publish failed: ${errMsg(err)}`);
-      return { remotePostId: '', success: false, error: errMsg(err) };
+      return {
+        remotePostId: '',
+        success: false,
+        error: errMsg(err),
+        retryable: err instanceof BusyError,
+        unclear: isUnclear(err),
+      };
     }
   }
 

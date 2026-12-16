@@ -40,6 +40,7 @@ import {
   UpdateCommentRuleDto,
   UpdateSocialAccountDto,
   UpdateSocialPostDto,
+  ResolvePostDto,
 } from '../dto/social-automation.dto';
 import { SocialAutomationService } from '../social-automation.service';
 import { SocialInboxService } from '../social-inbox.service';
@@ -536,6 +537,17 @@ export class SocialAutomationController {
   @ApiOperation({ summary: 'Publish post immediately to Instagram or Facebook' })
   async publishPostNow(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
     return this.socialService.publishPostNow(await this.businessId(apiKey), id);
+  }
+
+  @Post('posts/:id/resolve')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Say whether a post with status "unknown" is live, after looking at the account' })
+  async resolvePost(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResolvePostDto,
+  ) {
+    return this.socialService.resolveUnknownPost(await this.businessId(apiKey), id, dto.live);
   }
 
   @Delete('posts/:id')

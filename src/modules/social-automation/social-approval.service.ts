@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'crypto';
 import { In, Repository } from 'typeorm';
@@ -36,6 +36,7 @@ export class SocialApprovalService {
     by: string,
     note?: string,
     via: 'dashboard' | 'client_link' = 'dashboard',
+    tokenHash?: string,
   ): Promise<SocialPost> {
     const post = await this.postRepo.findOne({ where: { id, businessId } });
     if (!post) throw new NotFoundException('Post not found');
@@ -57,7 +58,16 @@ export class SocialApprovalService {
             approvalNote: note!.trim().slice(0, 1000),
           };
     // A decision ends the client link: it works once.
-    await this.postRepo.update(post.id, { ...patch, approvalTokenHash: null, approvalTokenExpiresAt: null });
+    // The client link is cancelled when the content changes, so requiring it here ties the yes to what they saw.
+    const done = await this.postRepo.update(
+      {
+        id: post.id,
+        status: In(['draft', 'scheduled', 'failed', 'unknown']),
+        ...(tokenHash ? { approvalTokenHash: tokenHash } : {}),
+      },
+      { ...patch, approvalTokenHash: null, approvalTokenExpiresAt: null },
+    );
+    if (!done.affected) throw new ConflictException('This post changed in the meantime; open it again');
     void this.audit?.log(AuditAction.SOCIAL_POST_APPROVAL, {
       businessId,
       metadata: { postId: post.id, platform: post.platform, decision, by, via },
@@ -132,6 +142,7 @@ export class SocialApprovalService {
       `client: ${name.trim().slice(0, 80) || 'via link'}`,
       note,
       'client_link',
+      hash(token),
     );
     return page(
       decision === 'approve' ? 'Thank you! The post is approved.' : 'Thank you! Your agency will make the changes.',

@@ -493,6 +493,13 @@ export class UpdateSocialPostDto {
   altText?: string;
 }
 
+export class ResolvePostDto {
+  @ApiProperty({ description: 'true: the post is on the account; false: it is not' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  live: boolean;
+}
+
 export class CreateCommentRuleDto {
   @ApiProperty({ example: 'Price question' })
   @IsString()

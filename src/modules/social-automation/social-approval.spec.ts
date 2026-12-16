@@ -7,6 +7,7 @@ import { AddSocialAccountSafety1791200000000 } from '../../database/migrations/1
 import { AddSocialReports1791400000000 } from '../../database/migrations/1791400000000-AddSocialReports';
 import { AddSocialContentPlans1791500000000 } from '../../database/migrations/1791500000000-AddSocialContentPlans';
 import { AddSocialPostApproval1791600000000 } from '../../database/migrations/1791600000000-AddSocialPostApproval';
+import { AddSocialPostRecovery1792400000000 } from '../../database/migrations/1792400000000-AddSocialPostRecovery';
 import type { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { SocialAccount, SocialCommentLog, SocialCommentRule, SocialPost } from './entities/social-automation.entity';
@@ -56,6 +57,7 @@ describe('SocialApprovalService', () => {
       new AddSocialReports1791400000000(),
       new AddSocialContentPlans1791500000000(),
       new AddSocialPostApproval1791600000000(),
+      new AddSocialPostRecovery1792400000000(),
       new AddSocialPostApproval1791600000000(), // idempotent
       new AddSocialCommentAgent1791800000000(),
     ])
@@ -146,5 +148,15 @@ describe('SocialApprovalService', () => {
     const queue = await service.queue('b');
     expect(queue.map(p => [p.approval, p.approvalNote])).toEqual([['rejected', 'Use the new photo']]);
     expect(await service.queue('other')).toEqual([]);
+  });
+
+  it('a decision is refused when the link was cancelled while the client had the page open (SEC-04)', async () => {
+    const { url } = await service.createLink('b', post.id, '', NOW);
+    const token = url.split('/').pop()!;
+    const read = jest.spyOn(service as unknown as { byToken: () => Promise<SocialPost> }, 'byToken');
+    read.mockResolvedValue(post); // read before the edit
+    await ds.getRepository(SocialPost).update(post.id, { caption: 'Other', approvalTokenHash: null });
+    await expect(service.clientDecide(token, 'approve', '', 'Priya', NOW)).rejects.toThrow('changed in the meantime');
+    expect((await ds.getRepository(SocialPost).findOneByOrFail({ id: post.id })).approval).toBe('pending');
   });
 });

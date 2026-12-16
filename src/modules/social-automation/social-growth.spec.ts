@@ -6,6 +6,7 @@ import { AddSocialAccountSafety1791200000000 } from '../../database/migrations/1
 import { AddSocialReports1791400000000 } from '../../database/migrations/1791400000000-AddSocialReports';
 import { AddSocialContentPlans1791500000000 } from '../../database/migrations/1791500000000-AddSocialContentPlans';
 import { AddSocialPostApproval1791600000000 } from '../../database/migrations/1791600000000-AddSocialPostApproval';
+import { AddSocialPostRecovery1792400000000 } from '../../database/migrations/1792400000000-AddSocialPostRecovery';
 import { AddSocialCommentAgent1791800000000 } from '../../database/migrations/1791800000000-AddSocialCommentAgent';
 import { AddSocialHashtagSearches1792000000000 } from '../../database/migrations/1792000000000-AddSocialHashtagSearches';
 import { Agent } from '../workflow/entities/agent.entity';
@@ -92,6 +93,7 @@ describe('SocialGrowthService', () => {
       new AddSocialReports1791400000000(),
       new AddSocialContentPlans1791500000000(),
       new AddSocialPostApproval1791600000000(),
+      new AddSocialPostRecovery1792400000000(),
       new AddSocialCommentAgent1791800000000(),
       new AddSocialHashtagSearches1792000000000(),
       new AddSocialHashtagSearches1792000000000(), // idempotent

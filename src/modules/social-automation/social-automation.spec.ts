@@ -140,6 +140,7 @@ describe('SocialAutomationService', () => {
   const postRepo = {
     findOne: jest.fn(),
     find: jest.fn(),
+    exists: jest.fn(),
     update: jest.fn(),
     create: jest.fn((x: object) => ({ id: 'p1', ...x })),
     save: jest.fn((x: object) => Promise.resolve(x)),
@@ -157,6 +158,7 @@ describe('SocialAutomationService', () => {
     connectAccount: jest.fn(),
     publishToInstagram: jest.fn(),
     publishToFacebook: jest.fn(),
+    containerState: jest.fn(),
     likeComment: jest.fn().mockResolvedValue({ success: true }),
     replyToComment: jest.fn().mockResolvedValue({ success: true, replyId: 'r' }),
     sendPrivateReply: jest.fn().mockResolvedValue({ success: true }),
@@ -252,12 +254,14 @@ describe('SocialAutomationService', () => {
       businessId: 'biz-1',
       platform: 'instagram',
       status: 'scheduled',
+      scheduledAt: new Date(),
       caption: 'c',
       mediaUrl: 'https://x/y.jpg',
       mediaType: 'IMAGE',
       accountId: null,
     };
-    postRepo.find.mockResolvedValue([due]);
+    postRepo.find.mockResolvedValueOnce([]).mockResolvedValueOnce([due]);
+    postRepo.findOne.mockResolvedValue(due);
     postRepo.update.mockResolvedValue({ affected: 1 });
     safety.check.mockResolvedValueOnce({ mode: 'dry_run' });
     await service.tick();
@@ -317,6 +321,7 @@ describe('SocialAutomationService', () => {
     expect(meta.publishToInstagram).toHaveBeenCalledWith('178', 'tok', 'https://x/y.jpg', 'c', 'IMAGE', {
       story: false,
       altText: 'A cake',
+      onContainer: expect.any(Function) as unknown,
     });
     expect(post).toMatchObject({ status: 'published', remotePostId: 'ig1', accountId: 'acc-1' });
   });
@@ -349,6 +354,7 @@ describe('SocialAutomationService', () => {
     });
 
     it('editing an approved post sends it back for approval', async () => {
+      postRepo.update.mockResolvedValue({ affected: 1 });
       postRepo.findOne.mockResolvedValue({
         id: 'p1',
         businessId: 'biz-1',
@@ -363,6 +369,12 @@ describe('SocialAutomationService', () => {
       accountRepo.findOne.mockResolvedValue(account);
       const post = await service.updatePost('biz-1', 'p1', { caption: 'New words' });
       expect(post).toMatchObject({ approval: 'pending', approvedBy: null, status: 'scheduled' });
+      expect(postRepo.update).toHaveBeenCalledWith(
+        { id: 'p1', businessId: 'biz-1', status: 'scheduled' },
+        expect.objectContaining({ caption: 'New words', approvalTokenHash: null, approvalTokenExpiresAt: null }),
+      );
+      postRepo.update.mockResolvedValue({ affected: 0 }); // the scheduler took it meanwhile
+      await expect(service.updatePost('biz-1', 'p1', { caption: 'Newer' })).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('stories are Instagram only', async () => {
@@ -373,9 +385,107 @@ describe('SocialAutomationService', () => {
   });
 
   it('rejects a second connection of the same Meta account', async () => {
-    accountRepo.findOne.mockResolvedValue({ id: 'other' });
+    accountRepo.findOne.mockResolvedValue({ id: 'other', businessId: 'biz-1', status: 'connected' });
+    meta.connectAccount.mockResolvedValue({ valid: true });
     await expect(
       service.createAccount('biz-2', { platform: 'instagram', accountId: '178', accessToken: 'x', pageId: '99' }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  describe('connecting an account (SEC-08)', () => {
+    const dto = { platform: 'instagram' as const, accountId: '178', accessToken: 'x', pageId: '99' };
+
+    it('saves nothing when the token is wrong', async () => {
+      meta.connectAccount.mockResolvedValue({ valid: false, error: 'Invalid OAuth token' });
+      await expect(service.createAccount('biz-2', dto)).rejects.toThrow('Invalid OAuth token');
+      expect(accountRepo.save).not.toHaveBeenCalled();
+    });
+
+    it("a verified owner replaces another business's disconnected entry", async () => {
+      accountRepo.findOne.mockResolvedValue({ id: 'squat', businessId: 'biz-1', status: 'disconnected' });
+      meta.connectAccount.mockResolvedValue({ valid: true, name: 'Shop' });
+      await service.createAccount('biz-2', dto);
+      expect(accountRepo.update).toHaveBeenCalledWith('squat', { accountId: 'replaced-squat' });
+      expect(accountRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ businessId: 'biz-2', status: 'connected' }),
+      );
+    });
+  });
+
+  describe('scheduled posts when things go wrong', () => {
+    const NOW = new Date('2027-01-10T10:00:00Z');
+    const due = (over: object = {}) => ({
+      id: 'p1',
+      businessId: 'biz-1',
+      platform: 'instagram',
+      status: 'scheduled',
+      scheduledAt: new Date(NOW.getTime() - 60_000),
+      updatedAt: NOW,
+      attempts: 0,
+      caption: 'c',
+      mediaUrl: 'https://x/y.jpg',
+      mediaType: 'IMAGE',
+      accountId: 'acc-1',
+      ...over,
+    });
+    const run = async (post: object, stuck: object[] = []) => {
+      accountRepo.findOne.mockResolvedValue(account);
+      accountRepo.find.mockResolvedValue([]);
+      postRepo.find
+        .mockReset()
+        .mockResolvedValueOnce(stuck)
+        .mockResolvedValueOnce(post ? [post] : []);
+      postRepo.findOne.mockResolvedValue(post);
+      postRepo.exists.mockResolvedValue(false);
+      postRepo.update.mockResolvedValue({ affected: 1 });
+      await service.tick(NOW);
+      return postRepo.update.mock.calls.map(c => (c as [unknown, { status?: string }])[1]);
+    };
+
+    it('a timeout after Meta got the post ends as unknown and cannot be published again blindly', async () => {
+      meta.publishToInstagram.mockResolvedValue({ success: false, unclear: true, error: 'timeout', remotePostId: '' });
+      expect((await run(due())).at(-1)).toMatchObject({ status: 'unknown' });
+      postRepo.findOne.mockResolvedValue(due({ status: 'unknown', approval: 'approved' }));
+      await expect(service.publishPostNow('biz-1', 'p1')).rejects.toThrow('may already be live');
+    });
+
+    it('a rate limit puts it back in the queue, three times at most', async () => {
+      meta.publishToInstagram.mockResolvedValue({ success: false, retryable: true, error: 'limit', remotePostId: '' });
+      expect((await run(due())).at(-1)).toMatchObject({ status: 'scheduled', attempts: 1 });
+      const old = new Date(NOW.getTime() - 3_600_000);
+      expect((await run(due({ attempts: 3, updatedAt: old }))).at(-1)).toMatchObject({ status: 'failed' });
+    });
+
+    it('a post of a paused account stays scheduled', async () => {
+      account!.paused = true;
+      const updates = await run(due());
+      expect(updates).toEqual([{ error: 'Waiting: Shop is paused' }]);
+      expect(meta.publishToInstagram).not.toHaveBeenCalled();
+    });
+
+    it('after a long pause it goes out one at a time, and not at all after a day', async () => {
+      accountRepo.findOne.mockResolvedValue(account);
+      const late = due({ scheduledAt: new Date(NOW.getTime() - 2 * 3_600_000) });
+      postRepo.find.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([late]);
+      postRepo.exists.mockResolvedValue(true); // another one went out minutes ago
+      await service.tick(NOW);
+      expect(meta.publishToInstagram).not.toHaveBeenCalled();
+      const updates = await run(due({ scheduledAt: new Date(NOW.getTime() - 25 * 3_600_000) }));
+      expect(updates).toEqual([expect.objectContaining({ status: 'failed' })]);
+    });
+
+    it('asks Instagram about a post cut off by a restart', async () => {
+      const stuck = due({ status: 'publishing', containerId: 'c9' });
+      const none = undefined as unknown as object;
+      meta.containerState
+        .mockResolvedValueOnce('published')
+        .mockResolvedValueOnce('waiting')
+        .mockResolvedValueOnce('unknown');
+      expect(await run(none, [stuck])).toEqual([expect.objectContaining({ status: 'published' })]);
+      postRepo.update.mockClear();
+      expect(await run(none, [stuck])).toEqual([expect.objectContaining({ status: 'failed' })]);
+      postRepo.update.mockClear();
+      expect(await run(none, [stuck])).toEqual([expect.objectContaining({ status: 'unknown' })]);
+    });
   });
 });

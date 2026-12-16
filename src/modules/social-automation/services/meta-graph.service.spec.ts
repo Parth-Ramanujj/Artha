@@ -194,6 +194,34 @@ describe('MetaGraphService.publishToInstagram', () => {
     expect(res.error).toContain('limit of 100 posts a day');
     expect(calls).toHaveLength(1);
   });
+
+  it('no answer to the publish call: asks Instagram, and says unclear unless it is live', async () => {
+    const publish = (state: string) => {
+      global.fetch = jest.fn((url: string) => {
+        if (url.includes('/media_publish')) return Promise.reject(new TypeError('fetch failed'));
+        const body = url.includes('/178/media?')
+          ? { id: 'c1' }
+          : url.includes('/c1?')
+            ? { status_code: state }
+            : limit(3);
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      }) as typeof fetch;
+      return new MetaGraphService().publishToInstagram('178', 'IGtok', 'https://x/a.jpg', 'Hi');
+    };
+    expect(await publish('FINISHED')).toMatchObject({ success: false, unclear: true });
+    expect(await publish('PUBLISHED')).toMatchObject({ success: true });
+  });
+
+  it('no answer before anything was published is safe to try again', async () => {
+    global.fetch = jest.fn((url: string) =>
+      url.includes('/media?')
+        ? Promise.reject(new TypeError('fetch failed'))
+        : Promise.resolve(new Response(JSON.stringify(limit(3)), { status: 200 })),
+    ) as typeof fetch;
+    const res = await new MetaGraphService().publishToInstagram('178', 'IGtok', 'https://x/a.jpg', 'Hi');
+    expect(res).toMatchObject({ success: false, retryable: true });
+    expect(res.unclear).toBeUndefined();
+  });
 });
 
 describe('MetaGraphService.hideComment', () => {

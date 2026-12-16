@@ -13,6 +13,7 @@ import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { MessageService } from '../message/message.service';
 import { SocialAccount, SocialCommentLog, SocialPost } from './entities/social-automation.entity';
+import { agentPaused } from './social-safety.service';
 import { SocialYoutubeService, YT_COST } from './services/social-youtube.service';
 import { splitVideo } from './services/video-splitter';
 import type { IncomingComment } from './social-automation.service';
@@ -102,6 +103,12 @@ export class YoutubeStudioService {
     const account = await this.accountRepo.findOne({ where: { id: accountId, businessId, platform: 'youtube' } });
     if (!account) throw new NotFoundException('YouTube channel not found');
     return account;
+  }
+
+  /** The pause switch also holds for a person's bulk edits and replies, as it does for posts. */
+  private assertNotPaused(account: SocialAccount): void {
+    if (agentPaused() || account.paused)
+      throw new BadRequestException(`${account.accountName} is paused. Switch it back on first.`);
   }
 
   // ── Settings ──
@@ -243,7 +250,7 @@ export class YoutubeStudioService {
   /** Hides a spam comment when moderation is on; returns why, or null when the comment stays. */
   async moderate(account: SocialAccount, event: IncomingComment): Promise<string | null> {
     const { moderation } = readYoutubeSettings(account.metadata);
-    if (!moderation.enabled) return null;
+    if (!moderation.enabled || agentPaused() || account.paused) return null;
     const reason = spamReason(event.commentText, moderation);
     if (!reason) return null;
     try {
@@ -464,6 +471,7 @@ export class YoutubeStudioService {
   async bulkReplace(businessId: string, accountId: string, find: string, replace: string, dryRun: boolean) {
     if (!find.trim()) throw new BadRequestException('Enter the text to find');
     const account = await this.account(businessId, accountId);
+    if (!dryRun) this.assertNotPaused(account);
     const ids: string[] = [];
     let pageToken = '';
     do {
@@ -575,20 +583,34 @@ export class YoutubeStudioService {
   async replyToComment(businessId: string, logId: string, text: string) {
     const log = await this.logRepo.findOne({ where: { id: logId, businessId, platform: 'youtube' } });
     if (!log) throw new NotFoundException('Comment not found');
-    // shortcut: the log does not record which channel got the comment; the first connected one answers.
-    // Store the account id on the log if a business runs several channels.
-    const account = await this.accountRepo.findOne({
-      where: { businessId, platform: 'youtube', status: 'connected' },
-      order: { createdAt: 'ASC' },
+    const channels = await this.accountRepo.find({
+      where: { businessId, platform: 'youtube', status: 'connected', ...(log.accountId ? { id: log.accountId } : {}) },
+      take: 2,
     });
-    if (!account) throw new BadRequestException('No connected YouTube channel');
-    await this.youtube.reply(account, log.commentId, text.trim().slice(0, 1000));
-    await this.logRepo.update(log.id, {
-      replied: true,
-      replyText: text.trim().slice(0, 1000),
-      status: 'success',
-      error: null,
-    });
+    if (!channels.length) throw new BadRequestException('The YouTube channel of this comment is not connected');
+    // Comments logged before channels were recorded: with several channels there is no telling which one it was.
+    if (channels.length > 1)
+      throw new BadRequestException('This older comment does not say which channel it was on. Answer it on YouTube.');
+    const account = channels[0];
+    this.assertNotPaused(account);
+    const replyText = text.trim().slice(0, 1000);
+    // Claimed before sending, so a double click answers once.
+    const claim = await this.logRepo.update(
+      { id: log.id, replied: false },
+      { replied: true, replyText, status: 'success', error: null },
+    );
+    if (!claim.affected) throw new BadRequestException('This comment was already answered');
+    try {
+      await this.youtube.reply(account, log.commentId, replyText);
+    } catch (err) {
+      await this.logRepo.update(log.id, {
+        replied: false,
+        replyText: log.replyText,
+        status: 'failed',
+        error: errMsg(err).slice(0, 2000),
+      });
+      throw err;
+    }
     return { ok: true };
   }
 }

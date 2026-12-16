@@ -24,28 +24,62 @@ function setup(settings: Record<string, unknown>) {
   } as unknown as SocialAccount;
   const accountRepo = {
     findOne: jest.fn(() => Promise.resolve(account)),
+    find: jest.fn(({ where }: { where: { id?: string } }) =>
+      Promise.resolve([account, { ...account, id: 'acc2' }].filter(a => !where.id || a.id === where.id)),
+    ),
     update: jest.fn((_id: string, patch: { metadata: string }) => {
       account.metadata = patch.metadata;
       return Promise.resolve();
     }),
   };
   const call = jest.fn();
+  const reply = jest.fn(() => Promise.resolve());
+  const log = { id: 'l', commentId: 'c1', accountId: 'acc2' as string | null, replied: false };
+  const logRepo = {
+    findOne: jest.fn(() => Promise.resolve({ ...log })),
+    update: jest.fn((where: string | { replied?: boolean }, patch: object) => {
+      if (typeof where !== 'string' && where.replied !== log.replied) return Promise.resolve({ affected: 0 });
+      Object.assign(log, patch);
+      return Promise.resolve({ affected: 1 });
+    }),
+  };
   const sendText = jest.fn(() => Promise.resolve({}));
   const svc = new YoutubeStudioService(
     accountRepo as unknown as Repository<SocialAccount>,
     {} as Repository<SocialPost>,
-    {} as Repository<SocialCommentLog>,
-    { call, quota: () => ({ left: 10_000 }) } as unknown as SocialYoutubeService,
+    logRepo as unknown as Repository<SocialCommentLog>,
+    { call, reply, quota: () => ({ left: 10_000 }) } as unknown as SocialYoutubeService,
     {} as StorageService,
     { mayUseSession: (_b: string, id: string) => Promise.resolve(id !== 'foreign') } as unknown as BusinessService,
     { sendText } as unknown as MessageService,
   );
-  return { svc, account, call, sendText };
+  return { svc, account, accountRepo, call, sendText, reply, log };
 }
 
 const alerts = { sessionId: 's1', announceNewVideos: true, announceChats: ['120363@g.us'] };
 
 describe('YoutubeStudioService', () => {
+  it('answers a comment once, from the channel it was written on', async () => {
+    const { svc, reply, log } = setup({});
+    await svc.replyToComment('biz', 'l', 'Thanks!');
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc2' }), 'c1', 'Thanks!');
+    await expect(svc.replyToComment('biz', 'l', 'Thanks!')).rejects.toThrow('already answered');
+    expect(reply).toHaveBeenCalledTimes(1);
+    Object.assign(log, { replied: false, accountId: null }); // logged before channels were recorded
+    await expect(svc.replyToComment('biz', 'l', 'Thanks!')).rejects.toThrow('which channel');
+  });
+
+  it('a paused channel neither answers nor hides', async () => {
+    const { svc, account, accountRepo, reply, call } = setup({ moderation: { enabled: true, blockedWords: ['spam'] } });
+    account.paused = true;
+    accountRepo.find.mockResolvedValue([account]);
+    await expect(svc.replyToComment('biz', 'l', 'Thanks!')).rejects.toThrow('paused');
+    await expect(svc.bulkReplace('biz', 'acc', 'a', 'b', false)).rejects.toThrow('paused');
+    expect(await svc.moderate(account, { commentText: 'spam', commentId: 'c' } as never)).toBeNull();
+    expect(reply).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("does not announce through another business's WhatsApp number", async () => {
     const { svc, account, call, sendText } = setup({ alerts: { ...alerts, sessionId: 'foreign' } });
     call.mockResolvedValueOnce(playlistPage([['old', 'public']]));
