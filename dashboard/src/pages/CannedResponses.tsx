@@ -224,6 +224,7 @@ export function CannedResponses() {
           <input
             type="text"
             className="cr-search-input"
+            aria-label="Search quick replies"
             placeholder="Search shortcut, title, content..."
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -389,10 +390,11 @@ export function CannedResponses() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
+              <label htmlFor="cr-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
                 Template Title *
               </label>
               <input
+                id="cr-title"
                 className="input"
                 placeholder="e.g. Claim Guidance & Checklist"
                 value={form.title}
@@ -402,7 +404,7 @@ export function CannedResponses() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
+                <label htmlFor="cr-shortcut" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
                   Shortcut Trigger *
                 </label>
                 <div style={{ position: 'relative' }}>
@@ -410,6 +412,7 @@ export function CannedResponses() {
                     /
                   </span>
                   <input
+                id="cr-shortcut"
                     className="input"
                     style={{ paddingLeft: 24 }}
                     placeholder="claim"
@@ -420,10 +423,11 @@ export function CannedResponses() {
               </div>
 
               <div>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
+                <label htmlFor="cr-category" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
                   Category
                 </label>
                 <input
+                id="cr-category"
                   className="input"
                   placeholder="e.g. Insurance, Claims, General"
                   value={form.category}
@@ -434,7 +438,7 @@ export function CannedResponses() {
 
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                <label htmlFor="cr-content" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                   Message Content (WhatsApp Formatted) *
                 </label>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -442,6 +446,7 @@ export function CannedResponses() {
                 </span>
               </div>
               <textarea
+                id="cr-content"
                 className="input"
                 rows={5}
                 style={{ lineHeight: 1.5, resize: 'vertical' }}

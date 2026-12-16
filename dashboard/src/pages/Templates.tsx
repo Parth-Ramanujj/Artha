@@ -207,6 +207,7 @@ export function Templates() {
         actions={
           <select
             className="templates-session-select"
+            aria-label="WhatsApp number"
             value={selectedSessionId}
             onChange={event => {
               setSelectedSessionId(event.target.value);
@@ -246,6 +247,7 @@ export function Templates() {
             <div className="templates-search">
               <Search size={16} />
               <input
+                aria-label={t('common.search')}
                 value={searchTerm}
                 onChange={event => setSearchTerm(event.target.value)}
                 placeholder={t('common.search')}
@@ -347,8 +349,9 @@ export function Templates() {
 
             <div className="template-form">
               <div className="form-group">
-                <label>{t('common.name')}</label>
+                <label htmlFor="template-name">{t('common.name')}</label>
                 <input
+                  id="template-name"
                   value={form.name}
                   onChange={event => setForm({ ...form, name: event.target.value })}
                   placeholder={t('templates.namePlaceholder')}
@@ -358,8 +361,9 @@ export function Templates() {
 
               <div className="template-message-fields">
                 <div className="form-group">
-                  <label>{t('templates.header')}</label>
+                  <label htmlFor="template-header">{t('templates.header')}</label>
                   <input
+                    id="template-header"
                     value={form.header}
                     onChange={event => setForm({ ...form, header: event.target.value })}
                     placeholder={t('templates.headerPlaceholder')}
@@ -368,8 +372,9 @@ export function Templates() {
                 </div>
 
                 <div className="form-group body-field">
-                  <label>{t('templates.body')}</label>
+                  <label htmlFor="template-body">{t('templates.body')}</label>
                   <textarea
+                    id="template-body"
                     value={form.body}
                     onChange={event => setForm({ ...form, body: event.target.value })}
                     placeholder={t('templates.bodyPlaceholder')}
@@ -379,8 +384,9 @@ export function Templates() {
                 </div>
 
                 <div className="form-group">
-                  <label>{t('templates.footer')}</label>
+                  <label htmlFor="template-footer">{t('templates.footer')}</label>
                   <input
+                    id="template-footer"
                     value={form.footer}
                     onChange={event => setForm({ ...form, footer: event.target.value })}
                     placeholder={t('templates.footerPlaceholder')}
@@ -522,10 +528,11 @@ export function Templates() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
+              <label htmlFor="template-recipient" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
                 Recipient Phone Number
               </label>
               <input
+                id="template-recipient"
                 type="text"
                 value={sendRecipient}
                 onChange={e => setSendRecipient(e.target.value)}
@@ -540,9 +547,9 @@ export function Templates() {
 
             {extractPlaceholders(sendTarget).length > 0 && (
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
+                <div style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
                   Variables ({extractPlaceholders(sendTarget).length})
-                </label>
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '0.5rem' }}>
                   {extractPlaceholders(sendTarget).map(key => (
                     <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
@@ -551,6 +558,7 @@ export function Templates() {
                       </span>
                       <input
                         type="text"
+                        aria-label={`Value for ${key}`}
                         value={sendVars[key] || ''}
                         onChange={e => setSendVars(prev => ({ ...prev, [key]: e.target.value }))}
                         placeholder={`Value for ${key}`}
@@ -563,9 +571,9 @@ export function Templates() {
             )}
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
+              <div style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
                 Rendered Preview
-              </label>
+              </div>
               <div
                 style={{
                   background: 'var(--bg-secondary, #f8f9fa)',
