@@ -25,6 +25,7 @@ export function CannedResponses() {
   const toast = useToast();
   const [items, setItems] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
@@ -43,8 +44,11 @@ export function CannedResponses() {
     setLoading(true);
     cannedResponseApi
       .list({ search: search || undefined })
-      .then(setItems)
-      .catch(() => setItems([]))
+      .then(rows => {
+        setItems(rows);
+        setLoadFailed(false);
+      })
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   };
 
@@ -229,6 +233,13 @@ export function CannedResponses() {
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}>
           <Loader2 className="animate-spin" size={32} style={{ color: 'var(--primary)' }} />
+        </div>
+      ) : loadFailed ? (
+        <div role="alert" style={{ textAlign: 'center', padding: 56, color: 'var(--error)' }}>
+          Could not load your quick replies.{' '}
+          <button type="button" className="btn btn-secondary" onClick={load}>
+            Try again
+          </button>
         </div>
       ) : filteredItems.length === 0 ? (
         <div

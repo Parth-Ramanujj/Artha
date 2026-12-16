@@ -55,7 +55,8 @@ export function Templates() {
   const { t } = useTranslation();
   useDocumentTitle(t('templates.title'));
   const { canWrite } = useRole();
-  const { data: sessions = [], isLoading: loadingSessions } = useSessionsQuery();
+  const sessionsQuery = useSessionsQuery();
+  const { data: sessions = [], isLoading: loadingSessions } = sessionsQuery;
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [form, setForm] = useState<TemplateForm>(emptyForm);
   const [editingTemplate, setEditingTemplate] = useState<MessageTemplate | null>(null);
@@ -68,7 +69,9 @@ export function Templates() {
   const [sendVars, setSendVars] = useState<Record<string, string>>({});
   const [isSending, setIsSending] = useState(false);
 
-  const { data: templates = [], isLoading: loadingTemplates } = useTemplatesQuery(selectedSessionId, !!selectedSessionId);
+  const templatesQuery = useTemplatesQuery(selectedSessionId, !!selectedSessionId);
+  const { data: templates = [], isLoading: loadingTemplates } = templatesQuery;
+  const failedQuery = [sessionsQuery, templatesQuery].find(q => q.isError && !q.data);
   const createMutation = useCreateTemplateMutation();
   const updateMutation = useUpdateTemplateMutation();
   const deleteMutation = useDeleteTemplateMutation();
@@ -252,6 +255,13 @@ export function Templates() {
             {loadingTemplates ? (
               <div className="templates-loading-inline">
                 <Loader2 className="animate-spin" size={24} />
+              </div>
+            ) : failedQuery ? (
+              <div className="templates-empty-list" role="alert">
+                <p>Could not load your saved messages.</p>
+                <button type="button" className="btn-secondary" onClick={() => void failedQuery.refetch()}>
+                  Try again
+                </button>
               </div>
             ) : templates.length === 0 ? (
               <div className="templates-empty-list">

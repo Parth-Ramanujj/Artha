@@ -117,6 +117,13 @@ export function WhatsAppTemplates() {
 
       {sessions.isLoading ? (
         <div className="ms-state">Loading your WhatsApp numbers…</div>
+      ) : sessions.isError && !sessions.data ? (
+        <div className="ms-state ms-state-error" role="alert">
+          Could not load your WhatsApp numbers.{' '}
+          <button className="btn-link" onClick={() => void sessions.refetch()}>
+            Try again
+          </button>
+        </div>
       ) : cloudSessions.length === 0 ? (
         <div className="ms-empty">
           <FileText size={40} aria-hidden="true" />
@@ -170,6 +177,13 @@ export function WhatsAppTemplates() {
 
           {templates.isLoading ? (
             <div className="ms-state">Loading templates from Meta…</div>
+          ) : templates.isError && !templates.data ? (
+            <div className="ms-state ms-state-error" role="alert">
+              Could not load your templates.{' '}
+              <button className="btn-link" onClick={() => void templates.refetch()}>
+                Try again
+              </button>
+            </div>
           ) : templates.data?.templates === null ? (
             <div className="ms-state ms-state-error" role="alert">
               {templates.data.reason}
