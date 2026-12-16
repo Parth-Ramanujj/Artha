@@ -94,9 +94,9 @@ const RULE_GROUPS: { title: string; rules: string[] }[] = [
 ];
 
 const SAVING_TIPS = [
-  'Reply inside the 24h window whenever possible.',
-  'Send Utility messages while the window is open — they are free.',
-  'Use Click-to-WhatsApp ads for leads to get 72 free hours.',
+  'Reply with a normal message inside the 24h window — the first 1,000 a month per number are free.',
+  'While the window is open, write a normal reply instead of a Utility template — templates are charged even then.',
+  'Use Click-to-WhatsApp ads for leads and reply within 24 hours — that opens a free window of up to 7 days.',
 ];
 
 export function WaPricingRules() {
@@ -104,7 +104,7 @@ export function WaPricingRules() {
     <div className="page">
       <PageHeader
         title="WhatsApp Pricing Rules"
-        subtitle="How WhatsApp Cloud API charges you (per-message model, effective July 2025)"
+        subtitle="How WhatsApp Cloud API charges you (per-message rules since 1 October 2026)"
         icon={<IndianRupee size={22} />}
       />
 
