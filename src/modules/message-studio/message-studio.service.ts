@@ -334,8 +334,7 @@ export class MessageStudioService {
     if (await this.isOptedOut(businessId, sessionId, `${phone}@c.us`)) {
       throw new ForbiddenException('This contact opted out of messages, so the template was not sent');
     }
-    const afford = await this.wallet?.canAfford(sessionId, template.category ?? 'marketing');
-    if (afford && !afford.ok) throw new BadRequestException(afford.reason);
+    await this.assertCanAfford(sessionId, template.name, template.language);
     try {
       const result = await engine.sendTemplateMessage(
         `${phone}@c.us`,
@@ -353,6 +352,15 @@ export class MessageStudioService {
     } catch (err) {
       throw new BadRequestException(`WhatsApp did not send it: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  /** The price category comes from Meta's own list; an unknown template is priced as marketing. */
+  private async assertCanAfford(sessionId: string, name: string, language: string): Promise<void> {
+    if (!this.wallet) return;
+    const { templates } = await this.templates(sessionId);
+    const category = templates?.find(t => t.name === name && t.language === language)?.category;
+    const afford = await this.wallet.canAfford(sessionId, category || 'marketing');
+    if (!afford.ok) throw new BadRequestException(afford.reason);
   }
 
   /** Uploads an image to a Cloud API number so a campaign can use it as a template header. */
@@ -656,6 +664,7 @@ export class MessageStudioService {
       case 'template': {
         const engine: CloudLikeEngine | undefined = this.engines.get(sessionId);
         if (!engine?.sendTemplateMessage) throw new Error('This number cannot send approved templates');
+        await this.assertCanAfford(sessionId, part.name, part.language);
         let components = part.components;
         const up = part.headerUpload;
         if (up) {

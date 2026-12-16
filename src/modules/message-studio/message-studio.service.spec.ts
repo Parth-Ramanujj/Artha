@@ -329,6 +329,49 @@ describe('MessageStudioService (real SQLite)', () => {
         messageId: 'wamid.t',
       });
     });
+
+    describe('with an empty wallet', () => {
+      beforeEach(() => {
+        const listMessageTemplates = jest.fn().mockResolvedValue([
+          {
+            name: 'promo',
+            language: 'en',
+            status: 'APPROVED',
+            category: 'MARKETING',
+            components: [{ type: 'BODY', text: 'Hi' }],
+          },
+        ]);
+        engines.set(session.id, { sendInteractiveMessage: jest.fn(), sendTemplateMessage, listMessageTemplates });
+        const canAfford = (_: string, category: string) =>
+          Promise.resolve(
+            category.toLowerCase() === 'marketing' ? { ok: false, reason: 'Wallet empty' } : { ok: true },
+          );
+        Object.assign(service, { wallet: { canAfford } });
+      });
+
+      it('uses the category Meta reports, not the one in the request', async () => {
+        await expect(
+          service.sendApprovedTemplate(BIZ, session.id, '919800000002', { ...promo, category: 'service' }),
+        ).rejects.toThrow('Wallet empty');
+        expect(sendTemplateMessage).not.toHaveBeenCalled();
+      });
+
+      it('stops a Studio test and an automation send', async () => {
+        const saved = await draft({ template: { name: 'promo', language: 'en', variables: [] } }, 'template');
+        await service.publish(BIZ, saved.id, session);
+        const test = await service.testSend(BIZ, saved.id, session, '919800000002');
+        expect(test.parts).toEqual([{ type: 'template', status: 'failed', error: 'Wallet empty' }]);
+        await expect(
+          service.sendForWorkflow({
+            businessId: BIZ,
+            messageId: saved.id,
+            sessionId: session.id,
+            chatId: '919800000002@c.us',
+          }),
+        ).rejects.toThrow('Wallet empty');
+        expect(sendTemplateMessage).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it('reads Meta templates into what the composer needs', () => {
