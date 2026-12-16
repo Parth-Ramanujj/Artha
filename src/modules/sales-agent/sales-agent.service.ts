@@ -309,6 +309,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     return this.configs.save(this.configs.create(defaultConfig(businessId)));
   }
 
+  async setPaused(businessId: string, paused: boolean) {
+    const { id } = await this.getConfig(businessId);
+    await this.configs.update(id, { sendingPaused: paused });
+    return { sendingPaused: paused };
+  }
+
   async updateConfig(businessId: string, dto: UpdateSalesAgentConfigDto): Promise<SalesAgentConfig> {
     const config = await this.getConfig(businessId);
     if (dto.requireApproval === false && config.requireApproval && dto.confirm !== 'autopilot') {

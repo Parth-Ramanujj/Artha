@@ -37,6 +37,10 @@ export class UpdateSalesAgentConfigDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() schedule?: Record<string, unknown>;
 }
 
+export class PauseSendingDto {
+  @ApiProperty() @ToStrictBoolean() @IsBoolean() paused: boolean;
+}
+
 export class DiscoverPlaceDto {
   @ApiProperty() @IsString() @MaxLength(200) name: string;
   @ApiProperty() @IsNumber() @Min(-90) @Max(90) lat: number;

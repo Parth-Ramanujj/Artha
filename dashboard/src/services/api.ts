@@ -3606,6 +3606,8 @@ export const salesAgentApi = {
   getConfig: () => request<{ config: SalesAgentConfig; channels: SalesChannelName[] }>('/sales-agent/config'),
   updateConfig: (input: Partial<SalesAgentConfig> & { confirm?: string }) =>
     request<SalesAgentConfig>('/sales-agent/config', { method: 'PUT', body: JSON.stringify(input) }),
+  pause: (paused: boolean) =>
+    request<{ sendingPaused: boolean }>('/sales-agent/pause', { method: 'POST', body: JSON.stringify({ paused }) }),
   run: () => request<Record<string, unknown>>('/sales-agent/run', { method: 'POST' }),
   companies: () => request<SalesCompany[]>('/sales-agent/companies'),
   searches: () => request<SalesSearch[]>('/sales-agent/searches'),

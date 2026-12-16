@@ -2,6 +2,9 @@ import { GraphApiError } from '../../engine/adapters/cloud-api.adapter';
 import { randomUUID } from 'crypto';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { SalesSenderService } from './sender.service';
+import { SalesAgentController } from './sales-agent.controller';
+import { REQUIRED_ROLE_KEY } from '../auth/decorators/auth.decorators';
+import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
 import type { SalesAgentConfig } from './entities/sales-agent.entity';
 import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
@@ -369,6 +372,30 @@ describe('picking found businesses', () => {
     expect(prospects.rows.get(picked.id)?.status).toBe('new');
     expect(prospects.rows.get(waiting.id)?.status).toBe('found');
     expect(prospects.rows.get(replied.id)?.status).toBe('replied');
+  });
+});
+
+describe('the stop switch', () => {
+  it('pauses and resumes without touching the other settings', async () => {
+    const t = setup();
+    const configs = fakeRepo();
+    await configs.save({ ...config(), sendingPaused: false });
+    const args: unknown[] = [[t.channel], null, null, null, t.sender, t.handler, configs];
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    await expect(service.setPaused('biz', true)).resolves.toEqual({ sendingPaused: true });
+    expect(configs.rows.get('cfg')).toMatchObject({ sendingPaused: true, requireApproval: true });
+    await service.setPaused('biz', false);
+    expect(configs.rows.get('cfg')).toMatchObject({ sendingPaused: false });
+  });
+
+  it('is open to a customer key, unlike the settings', () => {
+    const roleOf = (name: 'pause' | 'updateConfig') =>
+      Reflect.getMetadata(
+        REQUIRED_ROLE_KEY,
+        Object.getOwnPropertyDescriptor(SalesAgentController.prototype, name)!.value as object,
+      ) as ApiKeyRole;
+    expect(roleOf('pause')).toBe(ApiKeyRole.OPERATOR);
+    expect(roleOf('updateConfig')).toBe(ApiKeyRole.ADMIN);
   });
 });
 

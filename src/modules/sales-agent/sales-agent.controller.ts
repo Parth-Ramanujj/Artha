@@ -26,6 +26,7 @@ import {
   ConversationStatusDto,
   DiscoverDto,
   LookupDto,
+  PauseSendingDto,
   RegionsQueryDto,
   EditOutboxDto,
   UpdateSalesAgentConfigDto,
@@ -73,6 +74,15 @@ export class SalesAgentController {
   @ApiOperation({ summary: 'Update settings. Turning approval off needs confirm: "autopilot"' })
   async updateConfig(@CurrentApiKey() apiKey: ApiKey, @Body() dto: UpdateSalesAgentConfigDto) {
     return this.agent.updateConfig(await this.businessId(apiKey), dto);
+  }
+
+  // Apart from the settings above, so the people whose name the messages go out in can always stop them.
+  @Post('pause')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Stop or resume sending, also in the middle of a cycle' })
+  async pause(@CurrentApiKey() apiKey: ApiKey, @Body() dto: PauseSendingDto) {
+    return this.agent.setPaused(await this.businessId(apiKey), dto.paused);
   }
 
   @Post('run')

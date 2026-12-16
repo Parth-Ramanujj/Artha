@@ -3,6 +3,7 @@ import { Globe, MapPin, MessagesSquare, Pause, Play, RefreshCw, Search, Send, Se
 import { salesAgentApi } from '../services/api';
 import type { SalesOverview } from '../types/salesAgent';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useRole } from '../hooks/useRole';
 import { PageHeader } from '../components/PageHeader';
 import { OutboxTab } from '../components/sales-agent/OutboxTab';
 import { ProspectsTab } from '../components/sales-agent/ProspectsTab';
@@ -40,9 +41,12 @@ function cycleSummary(res: unknown): string {
 
 export function SalesAgent() {
   useDocumentTitle('Sales Agent');
+  // Only an admin key can save the settings, so only an admin sees them.
+  const { isAdmin } = useRole();
+  const tabs = TABS.filter(t => isAdmin || t.id !== 'settings');
   const [tab, setTabState] = useState<TabId>(() => {
     const saved = localStorage.getItem(TAB_KEY);
-    return TABS.some(t => t.id === saved) ? (saved as TabId) : 'discover';
+    return tabs.some(t => t.id === saved) ? (saved as TabId) : 'discover';
   });
   const setTab = (t: TabId) => {
     setTabState(t);
@@ -95,7 +99,7 @@ export function SalesAgent() {
                 // Never disabled: it must work while "Run now" is still sending.
                 onClick={() =>
                   salesAgentApi
-                    .updateConfig({ sendingPaused: !o.sendingPaused })
+                    .pause(!o.sendingPaused)
                     .then(refresh)
                     .catch((err: Error) => setError(err.message))
                 }
@@ -138,10 +142,16 @@ export function SalesAgent() {
               to sell to, by type and area.
             </li>
             <li className={o.enabled ? 'done' : ''}>
-              <button type="button" onClick={() => setTab('settings')}>
-                Set up the agent
-              </button>{' '}
-              : what you sell, WhatsApp or email, then switch it on.
+              {isAdmin ? (
+                <>
+                  <button type="button" onClick={() => setTab('settings')}>
+                    Set up the agent
+                  </button>{' '}
+                  : what you sell, WhatsApp or email, then switch it on.
+                </>
+              ) : (
+                'Your provider sets up the agent: what you sell and the number or mailbox it writes from.'
+              )}
             </li>
             <li>
               <button type="button" onClick={() => setTab('outbox')}>
@@ -159,7 +169,7 @@ export function SalesAgent() {
             label="Agent"
             value={o.enabled ? 'On' : 'Off'}
             tone={o.enabled ? 'ok' : 'muted'}
-            onClick={() => setTab('settings')}
+            onClick={isAdmin ? () => setTab('settings') : undefined}
           />
           <Stat
             label="Waiting for your approval"
@@ -188,7 +198,7 @@ export function SalesAgent() {
               label={c.name === 'whatsapp' ? 'WhatsApp sent today' : 'Emails sent today'}
               value={c.ready ? `${o.sentToday[c.name] ?? 0} / ${c.dailyCap}` : 'Not set up'}
               tone={c.ready ? undefined : 'muted'}
-              onClick={() => setTab('settings')}
+              onClick={isAdmin ? () => setTab('settings') : undefined}
             />
           ))}
         </section>
@@ -197,7 +207,7 @@ export function SalesAgent() {
       {o?.quietNow && <p className="sa-banner">Quiet hours right now: the agent reads replies but does not send.</p>}
 
       <div className="sa-tabs" role="tablist">
-        {TABS.map(t => {
+        {tabs.map(t => {
           const Icon = t.icon;
           const count = badge[t.id];
           return (
@@ -258,7 +268,7 @@ function Stat({
   onClick?: () => void;
 }) {
   return (
-    <button type="button" className={`sa-stat ${tone ?? ''}`} onClick={onClick}>
+    <button type="button" className={`sa-stat ${tone ?? ''}`} onClick={onClick} disabled={!onClick}>
       <span className="sa-stat-value">{value}</span>
       <span className="sa-stat-label">{label}</span>
     </button>

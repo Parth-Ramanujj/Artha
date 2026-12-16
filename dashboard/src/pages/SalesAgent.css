@@ -46,7 +46,11 @@
     transform 0.15s;
 }
 
-.sa-page .sa-stat:hover {
+.sa-page .sa-stat:disabled {
+  cursor: default;
+}
+
+.sa-page .sa-stat:not(:disabled):hover {
   border-color: var(--primary, #25d366);
   transform: translateY(-1px);
 }
