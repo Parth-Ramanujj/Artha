@@ -1,7 +1,16 @@
-import { BadRequestException, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
 import { createLogger } from '../../common/services/logger.service';
 import type { TemplateAdviceDto } from './dto/message-studio.dto';
+
+export const ADVICE_PER_DAY = 50;
 
 export interface TemplateAdvice {
   /** The category Meta will most likely give this message. */
@@ -73,9 +82,27 @@ export class TemplateAdviceService {
 
   constructor(@Optional() private readonly ai?: AiService) {}
 
-  async advise(dto: TemplateAdviceDto): Promise<TemplateAdvice> {
+  // shortcut: counted in memory, so a restart resets it and each server counts alone; move to the DB if that is abused.
+  private used = { day: '', perBusiness: new Map<string, number>() };
+
+  /** All businesses share the server's AI keys, so one of them must not use up the quota. */
+  private countUse(businessId: string): void {
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.used.day !== day) this.used = { day, perBusiness: new Map() };
+    const count = this.used.perBusiness.get(businessId) ?? 0;
+    if (count >= ADVICE_PER_DAY) {
+      throw new HttpException(
+        `You have used all ${ADVICE_PER_DAY} AI suggestions for today. Try again tomorrow.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    this.used.perBusiness.set(businessId, count + 1);
+  }
+
+  async advise(businessId: string, dto: TemplateAdviceDto): Promise<TemplateAdvice> {
     if (!dto.body.trim()) throw new BadRequestException('Write the message first.');
     if (!this.ai) throw new ServiceUnavailableException('AI is not available on this server.');
+    this.countUse(businessId);
     const draft = [
       `Selected category: ${dto.category}`,
       `Template language: ${dto.language}`,

@@ -132,8 +132,8 @@ export class MessageStudioController {
   @HttpCode(HttpStatus.OK)
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI review of a template draft: likely category, approval risks and a rewrite' })
-  async templateAdvice(@Body() dto: TemplateAdviceDto) {
-    return this.advice.advise(dto);
+  async templateAdvice(@CurrentApiKey() apiKey: ApiKey, @Body() dto: TemplateAdviceDto) {
+    return this.advice.advise(await this.businessId(apiKey), dto);
   }
 
   @Get('templates/auto-tests')

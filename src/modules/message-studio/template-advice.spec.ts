@@ -1,5 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
-import { TemplateAdviceService, parseTemplateAdvice } from './template-advice.service';
+import { ADVICE_PER_DAY, TemplateAdviceService, parseTemplateAdvice } from './template-advice.service';
 import type { AiService } from '../ai/ai.service';
 
 const reply = {
@@ -31,12 +31,29 @@ describe('template advice', () => {
     const service = new TemplateAdviceService({ complete } as unknown as AiService);
     const dto = { category: 'UTILITY' as const, language: 'en', body: 'Hello {{1}}', explainIn: 'gu' as const };
 
-    await expect(service.advise(dto)).resolves.toMatchObject({ category: 'MARKETING' });
+    await expect(service.advise('a', dto)).resolves.toMatchObject({ category: 'MARKETING' });
     const [messages] = complete.mock.calls[0] as [Array<{ content: string }>];
     expect(messages[1].content).toContain('Gujlish');
 
     complete.mockResolvedValueOnce({ content: 'not json' });
-    await expect(service.advise(dto)).rejects.toBeInstanceOf(ServiceUnavailableException);
-    await expect(new TemplateAdviceService().advise(dto)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.advise('a', dto)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(new TemplateAdviceService().advise('a', dto)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('stops one business at the daily limit without touching the others', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-17T10:00:00Z') });
+    try {
+      const complete = jest.fn().mockResolvedValue({ content: JSON.stringify(reply) });
+      const service = new TemplateAdviceService({ complete } as unknown as AiService);
+      const dto = { category: 'UTILITY' as const, language: 'en', body: 'Hello' };
+      for (let i = 0; i < ADVICE_PER_DAY; i++) await service.advise('a', dto);
+      await expect(service.advise('a', dto)).rejects.toMatchObject({ status: 429 });
+      expect(complete).toHaveBeenCalledTimes(ADVICE_PER_DAY);
+      await expect(service.advise('b', dto)).resolves.toBeDefined();
+      jest.setSystemTime(new Date('2026-12-18T10:00:00Z'));
+      await expect(service.advise('a', dto)).resolves.toBeDefined();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
