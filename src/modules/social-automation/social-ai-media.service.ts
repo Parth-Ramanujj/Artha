@@ -190,14 +190,18 @@ export class SocialAiMediaService {
     // fal's queue status lives under the app id (owner/app), not the full model path.
     const base = `https://queue.fal.run/${this.videoModel().split('/').slice(0, 2).join('/')}/requests/${requestId}`;
     const headers = { Authorization: `Key ${this.falKey()}` };
-    const st = (await fetch(`${base}/status`, { headers, signal: AbortSignal.timeout(20_000) })
-      .then(r => r.json())
-      .catch(() => ({}))) as { status?: string };
+    // No answer says nothing about the job: ask again on the next poll instead of dropping a paid video.
+    const ask = async (url: string): Promise<Record<string, unknown> | null> => {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+      if (!res || res.status === 429 || res.status >= 500) return null;
+      return (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    };
+    const st = (await ask(`${base}/status`)) as { status?: string } | null;
+    if (!st) return { status: 'pending' };
     if (st.status === 'IN_QUEUE' || st.status === 'IN_PROGRESS') return { status: 'pending' };
     if (st.status !== 'COMPLETED') return { status: 'failed', error: `Unexpected job status: ${st.status ?? 'none'}` };
-    const out = (await fetch(base, { headers, signal: AbortSignal.timeout(20_000) })
-      .then(r => r.json())
-      .catch(() => ({}))) as { video?: { url?: string }; detail?: unknown };
+    const out = (await ask(base)) as { video?: { url?: string }; detail?: unknown } | null;
+    if (!out) return { status: 'pending' };
     return out.video?.url
       ? { status: 'done', url: out.video.url }
       : { status: 'failed', error: `No video in the result: ${JSON.stringify(out.detail ?? out).slice(0, 300)}` };

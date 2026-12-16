@@ -40,3 +40,27 @@ describe('AI image provider choice', () => {
     );
   });
 });
+
+describe('paid AI video', () => {
+  const saved = { ...process.env };
+  const realFetch = global.fetch;
+  afterEach(() => {
+    process.env = { ...saved };
+    global.fetch = realFetch;
+  });
+
+  it('a failed status check is not a failed video (REL-12)', async () => {
+    process.env.FAL_KEY = 'test';
+    const answers: Array<() => Promise<Response>> = [
+      () => Promise.reject(new TypeError('fetch failed')),
+      () => Promise.resolve(new Response('bad gateway', { status: 502 })),
+      () => Promise.resolve(new Response(JSON.stringify({ status: 'COMPLETED' }))),
+      () => Promise.resolve(new Response(JSON.stringify({ video: { url: 'https://fal.test/v.mp4' } }))),
+    ];
+    global.fetch = jest.fn(() => answers.shift()!()) as typeof fetch;
+    const svc = new SocialAiMediaService({} as never);
+    expect(await svc.videoStatus('job-12345')).toEqual({ status: 'pending' });
+    expect(await svc.videoStatus('job-12345')).toEqual({ status: 'pending' });
+    expect(await svc.videoStatus('job-12345')).toEqual({ status: 'done', url: 'https://fal.test/v.mp4' });
+  });
+});
