@@ -87,6 +87,54 @@ describe('WhatsAppFormService', () => {
     expect(saved.publishedAt).toBeInstanceOf(Date);
   });
 
+  describe('when Meta allows each flow name only once', () => {
+    const uniqueNames = (engine: ReturnType<typeof setup>['engine']) => {
+      const names = new Set<string>();
+      (engine.createFlow as jest.Mock).mockImplementation((name: string) => {
+        if (names.has(name)) return Promise.reject(new Error('Flow name is not unique'));
+        names.add(name);
+        return Promise.resolve(`meta-${names.size}`);
+      });
+    };
+    const input = { name: 'Lead', definition: definition as unknown as Record<string, unknown> };
+
+    it('publishes an edited form again as a new flow', async () => {
+      const { service, engine } = setup();
+      uniqueNames(engine);
+      const form = await service.create('biz', input);
+      await service.publish('biz', form.id, 'sess');
+      await service.update('biz', form.id, { definition: input.definition });
+
+      const again = await service.publish('biz', form.id, 'sess');
+
+      expect(again).toEqual({ published: true, metaFlowId: 'meta-2', errors: [] });
+    });
+
+    it('explains a dropped upload and reuses the same Meta draft on retry', async () => {
+      const { service, engine } = setup();
+      uniqueNames(engine);
+      const form = await service.create('biz', input);
+      engine.uploadFlowJson.mockRejectedValueOnce(new Error('socket hang up'));
+      await expect(service.publish('biz', form.id, 'sess')).rejects.toBeInstanceOf(BadRequestException);
+
+      const retry = await service.publish('biz', form.id, 'sess');
+
+      expect(retry).toEqual({ published: true, metaFlowId: 'meta-1', errors: [] });
+      expect(engine.createFlow).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the live flow when republishing an unedited form fails', async () => {
+      const { service, engine } = setup();
+      uniqueNames(engine);
+      const form = await service.create('biz', input);
+      await service.publish('biz', form.id, 'sess');
+      engine.uploadFlowJson.mockRejectedValueOnce(new Error('socket hang up'));
+      await expect(service.publish('biz', form.id, 'sess')).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(await service.get('biz', form.id)).toMatchObject({ status: 'published', metaFlowId: 'meta-1' });
+    });
+  });
+
   it('keeps the form as a draft when Meta rejects the flow JSON', async () => {
     const { service, engine } = setup({ reject: ['Missing footer'] });
     const form = await service.create('biz', {

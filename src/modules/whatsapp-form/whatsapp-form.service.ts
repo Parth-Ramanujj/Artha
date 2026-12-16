@@ -150,12 +150,18 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     }
 
     const reuse = form.metaFlowId && !form.publishedAt;
+    // Meta allows each flow name once per account; customers never see this name.
+    const flowName = `${form.name.slice(0, 180)} ${randomUUID().slice(0, 8)}`;
     const metaFlowId = reuse
       ? form.metaFlowId!
-      : await this.fromMeta('create the form', () => engine.createFlow!(form.name, [form.category]));
+      : await this.fromMeta('create the form', () => engine.createFlow!(flowName, [form.category]));
     form.metaFlowId = metaFlowId;
+    // Saved now so a retry reuses this draft. A form that is already live keeps its live id until the new one is.
+    if (!form.publishedAt) await this.forms.save(form);
 
-    const errors = await engine.uploadFlowJson(metaFlowId, buildFlowJson(form.definition));
+    const errors = await this.fromMeta('check the form', () =>
+      engine.uploadFlowJson!(metaFlowId, buildFlowJson(form.definition)),
+    );
     if (errors.length) {
       form.status = 'draft';
       await this.forms.save(form);
