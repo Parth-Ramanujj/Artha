@@ -16,7 +16,7 @@ import {
   type FormDefinition,
   type WhatsAppFormStatus,
 } from '../types/whatsappForm';
-import { createComponent, createScreen, draftIssues, moveItem } from '../utils/whatsappForm';
+import { createComponent, createScreen, draftIssues, formStatusLabel, isLiveForm, moveItem } from '../utils/whatsappForm';
 import './WhatsAppForms.css';
 
 const PALETTE: { kind: ComponentKind; label: string }[] = [
@@ -46,6 +46,7 @@ export function WhatsAppFormBuilder() {
   const [category, setCategory] = useState<FlowCategory>('OTHER');
   const [definition, setDefinition] = useState<FormDefinition>(EMPTY_DEFINITION);
   const [status, setStatus] = useState<WhatsAppFormStatus>('draft');
+  const [live, setLive] = useState(false);
   const [screenId, setScreenId] = useState<string | null>(EMPTY_DEFINITION.screens[0].id);
   const [componentId, setComponentId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState('');
@@ -70,6 +71,7 @@ export function WhatsAppFormBuilder() {
         setCategory(form.category);
         setDefinition(form.definition.screens.length ? form.definition : EMPTY_DEFINITION);
         setStatus(form.status);
+        setLive(isLiveForm(form));
         setScreenId(form.definition.screens[0]?.id ?? null);
       })
       .catch((err: Error) => !cancelled && setLoadError(err.message));
@@ -182,6 +184,7 @@ export function WhatsAppFormBuilder() {
       const result = await whatsappFormApi.publish(saved.id, sessionId);
       if (result.published) {
         setStatus('published');
+        setLive(true);
         setNotice('Published. Customers can now receive this form.');
       } else {
         setStatus('draft');
@@ -249,8 +252,8 @@ export function WhatsAppFormBuilder() {
           </select>
         </label>
         <div className="wf-flowbar-hint">
-          <span className={`wf-status wf-status-${status}`}>{status === 'published' ? 'Live' : 'Draft'}</span>
-          <span><strong>Save</strong> keeps it a draft. <strong>Publish</strong> makes it live.</span>
+          <span className={`wf-status wf-status-${live ? 'published' : 'draft'}`}>{formStatusLabel(live, status)}</span>
+          <span><strong>Save</strong> keeps your changes private. <strong>Publish</strong> makes them live.</span>
         </div>
       </section>
 
@@ -343,9 +346,9 @@ export function WhatsAppFormBuilder() {
         </aside>
       </div>
 
-      {formId && status === 'published' && (
+      {formId && live && (
         <div className="wf-send-bar">
-          <span>This form is live.</span>
+          <span>{status === 'published' ? 'This form is live.' : 'Customers get the live version until you publish your changes.'}</span>
           <button type="button" className="btn btn-primary" onClick={() => setSendOpen(true)}>
             <Send size={14} /> Send to a customer
           </button>

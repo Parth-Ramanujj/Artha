@@ -10,6 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { SendFormModal } from '../components/whatsapp-forms/SendFormModal';
 import { ResponsesModal } from '../components/whatsapp-forms/ResponsesModal';
+import { formStatusLabel, isLiveForm } from '../utils/whatsappForm';
 import './WhatsAppForms.css';
 
 const categoryLabel = (value: string) => FLOW_CATEGORY_OPTIONS.find(o => o.value === value)?.label ?? value;
@@ -80,11 +81,12 @@ export function WhatsAppForms() {
               (n, s) => n + s.components.filter(c => c.name).length,
               0,
             );
+            const live = isLiveForm(form);
             return (
               <li key={form.id} className="wf-panel wf-form-card">
                 <div className="wf-form-card-head">
                   <h3>{form.name}</h3>
-                  <span className={`wf-status wf-status-${form.status}`}>{form.status === 'published' ? 'Live' : 'Draft'}</span>
+                  <span className={`wf-status wf-status-${live ? 'published' : 'draft'}`}>{formStatusLabel(live, form.status)}</span>
                 </div>
                 <p className="wf-help">
                   {categoryLabel(form.category)} · {form.definition.screens.length} screen{form.definition.screens.length === 1 ? '' : 's'} · {fields} field{fields === 1 ? '' : 's'}
@@ -98,8 +100,8 @@ export function WhatsAppForms() {
                     type="button"
                     className="btn btn-primary"
                     onClick={() => setSendTarget(form)}
-                    disabled={form.status !== 'published' || cloudSessions.length === 0}
-                    title={form.status !== 'published' ? 'Publish the form first' : undefined}
+                    disabled={!live || cloudSessions.length === 0}
+                    title={live ? undefined : 'Publish the form first'}
                   >
                     <Send size={14} /> Send
                   </button>

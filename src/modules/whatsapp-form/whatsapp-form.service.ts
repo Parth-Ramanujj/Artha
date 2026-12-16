@@ -163,8 +163,6 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
       engine.uploadFlowJson!(metaFlowId, buildFlowJson(form.definition, form.id)),
     );
     if (errors.length) {
-      form.status = 'draft';
-      await this.forms.save(form);
       const messages = errors.map(e => e.message ?? e.error ?? 'Unknown error');
       this.logger.warn('Meta rejected WhatsApp form', { formId: id, metaFlowId, errors: messages });
       return { published: false, metaFlowId, errors: messages };
@@ -258,7 +256,8 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     bodyText?: string,
   ): Promise<SentForm> {
     const form = await this.get(businessId, formId);
-    if (form.status !== 'published' || !form.metaFlowId) {
+    // A draft with a publish date is an edited live form: customers get the live version until it is republished.
+    if (!form.publishedAt || !form.metaFlowId) {
       throw new BadRequestException('Publish the form before sending it');
     }
     const engine = await this.flowEngine(businessId, sessionId);

@@ -135,6 +135,26 @@ describe('WhatsAppFormService', () => {
     });
   });
 
+  it('keeps sending the live version while an edit is unpublished or rejected', async () => {
+    const { service, engine } = setup();
+    const input = { name: 'Lead', definition: definition as unknown as Record<string, unknown> };
+    const form = await service.create('biz', input);
+    const target = { sessionId: 'sess', phone: '919876543210' };
+    await expect(service.send('biz', form.id, target)).rejects.toBeInstanceOf(BadRequestException);
+    await service.publish('biz', form.id, 'sess');
+    await service.update('biz', form.id, { definition: input.definition });
+    (engine.createFlow as jest.Mock).mockResolvedValueOnce('meta-2');
+    (engine.uploadFlowJson as jest.Mock).mockResolvedValueOnce([{ message: 'Bad label' }]);
+    expect((await service.publish('biz', form.id, 'sess')).published).toBe(false);
+
+    await service.send('biz', form.id, target);
+
+    const calls = engine.sendInteractiveMessage.mock.calls as unknown as Array<
+      [string, { action: { parameters: { flow_id: string } } }]
+    >;
+    expect(calls[0][1].action.parameters.flow_id).toBe('meta-1');
+  });
+
   it('stores answers sent without our token when they carry the form id', async () => {
     const { service, submissions } = setup();
     const form = await service.create('biz', {

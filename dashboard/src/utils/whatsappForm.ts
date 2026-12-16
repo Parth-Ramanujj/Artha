@@ -4,6 +4,8 @@ import type {
   FormComponent,
   FormDefinition,
   FormScreen,
+  WhatsAppForm,
+  WhatsAppFormStatus,
   WhatsAppFormSubmission,
 } from '../types/whatsappForm';
 
@@ -134,6 +136,13 @@ export function submissionColumns(rows: WhatsAppFormSubmission[]): string[] {
 }
 
 /** The customer's phone number from a chat id ("919876543210@c.us" → "919876543210"). */
+/** True when customers can get this form: an edited live form keeps its live version until it is republished. */
+export const isLiveForm = (form: Pick<WhatsAppForm, 'metaFlowId' | 'publishedAt'>): boolean =>
+  Boolean(form.metaFlowId && form.publishedAt);
+
+export const formStatusLabel = (live: boolean, status: WhatsAppFormStatus): string =>
+  !live ? 'Draft' : status === 'published' ? 'Live' : 'Live, with unpublished changes';
+
 export const phoneOf = (chatId: string): string => chatId.replace(/@.*$/, '');
 
 /** Submissions as CSV (RFC 4180 quoting) for Excel or Google Sheets. */

@@ -4,6 +4,7 @@ import { ChevronDown, Copy, ExternalLink, FileCheck, Phone, PhoneCall, Plus, Rep
 import { whatsappFormApi } from '../../services/api';
 import type { MetaButtonType } from '../../types/messageStudio';
 import { BUTTON_LABEL, BUTTON_LIMITS, type MetaTemplateButtonDraft } from '../../utils/metaTemplate';
+import { isLiveForm } from '../../utils/whatsappForm';
 
 const MENU: Array<{ type: MetaButtonType; icon: typeof Reply; help: string; marketingOnly?: boolean }> = [
   { type: 'QUICK_REPLY', icon: Reply, help: 'Customer taps it; the text comes back to you as their reply.' },
@@ -35,7 +36,7 @@ export function MetaTemplateButtons({
   const [menuOpen, setMenuOpen] = useState(false);
   const usesFlow = buttons.some(b => b.type === 'FLOW');
   const forms = useQuery({ queryKey: ['whatsapp-forms'], queryFn: whatsappFormApi.list, enabled: usesFlow });
-  const publishedForms = (forms.data ?? []).filter(f => f.status === 'published' && f.metaFlowId);
+  const publishedForms = (forms.data ?? []).filter(isLiveForm);
 
   const update = (i: number, patch: Partial<MetaTemplateButtonDraft>) =>
     onChange(buttons.map((b, j) => (j === i ? { ...b, ...patch } : b)));

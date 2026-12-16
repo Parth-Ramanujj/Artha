@@ -4,6 +4,8 @@ import {
   createComponent,
   draftIssues,
   fieldNameFrom,
+  formStatusLabel,
+  isLiveForm,
   moveItem,
   submissionColumns,
   submissionsToCsv,
@@ -98,5 +100,16 @@ describe('submissionsToCsv', () => {
   it('defuses answers that a spreadsheet would run as a formula', () => {
     const evil = [{ ...rows[0], answers: { name: '=HYPERLINK("x")' } }];
     assert.ok(submissionsToCsv(evil).endsWith(`,"'=HYPERLINK(""x"")"`));
+  });
+});
+
+describe('form status', () => {
+  it('an edited live form is still live; a form that never went out is not', () => {
+    const at = '2026-12-16T10:00:00Z';
+    assert.equal(isLiveForm({ metaFlowId: '1', publishedAt: at }), true);
+    assert.equal(isLiveForm({ metaFlowId: '1', publishedAt: null }), false);
+    assert.equal(formStatusLabel(true, 'published'), 'Live');
+    assert.equal(formStatusLabel(true, 'draft'), 'Live, with unpublished changes');
+    assert.equal(formStatusLabel(false, 'draft'), 'Draft');
   });
 });

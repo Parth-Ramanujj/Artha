@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Loader2, Plus } from 'lucide-react';
 import { whatsappFormApi } from '../../services/api';
+import { isLiveForm } from '../../utils/whatsappForm';
 
 export interface WhatsAppFormStepConfig {
   formId?: string;
@@ -21,7 +22,7 @@ const linkRow = { display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: 
 /** Inspector fields for a "WhatsApp Form" step: which published form, its message, and whether to wait. */
 export function WhatsAppFormPicker({ config, onChange }: WhatsAppFormPickerProps) {
   const formsQuery = useQuery({ queryKey: ['whatsapp-forms'], queryFn: whatsappFormApi.list });
-  const forms = (formsQuery.data ?? []).filter(f => f.status === 'published');
+  const forms = (formsQuery.data ?? []).filter(isLiveForm);
   const selected = forms.find(f => f.id === config.formId);
   const missing = Boolean(config.formId) && formsQuery.isSuccess && !selected;
   // Field names of the chosen form, so the hint can show the exact variables it provides.
