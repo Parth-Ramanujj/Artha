@@ -288,6 +288,8 @@ interface WakePoint {
   nodeId: string;
   attempt?: number;
   at: string;
+  /** Actions run since the customer last wrote, so a loop that sleeps still reaches the limit. */
+  nodesRun?: number;
   ctx: TriggerContext;
 }
 
@@ -414,9 +416,27 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         return 'woken';
       }
       if (wake.kind === 'wait') {
-        await this.executeGraphFromNode(workflow, run, wake.ctx, wake.nodeId);
+        await this.executeGraphFromNode(
+          workflow,
+          run,
+          wake.ctx,
+          wake.nodeId,
+          undefined,
+          undefined,
+          undefined,
+          wake.nodesRun,
+        );
       } else {
-        await this.executeGraphFromNode(workflow, run, wake.ctx, '', undefined, wake.nodeId, wake.attempt);
+        await this.executeGraphFromNode(
+          workflow,
+          run,
+          wake.ctx,
+          '',
+          undefined,
+          wake.nodeId,
+          wake.attempt,
+          wake.nodesRun,
+        );
       }
     } catch (err) {
       this.logger.error(`Workflow wake error: run=${run.id}`, err instanceof Error ? err.message : String(err));
@@ -2923,6 +2943,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     outgoingHandle?: string,
     startNodeId?: string,
     startAttempt?: number,
+    nodesRun = 0,
   ): Promise<void> {
     const nodes = workflow.definition.nodes || [];
     const edges = workflow.definition.edges || [];
@@ -2937,7 +2958,6 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
     // Guards a node cycle (A → B → A) from messaging the customer without end.
     const startedAt = Date.now();
-    let nodesRun = 0;
 
     while (currentNode) {
       if (nodesRun >= workflow.maxActionsPerRun) {
@@ -2977,14 +2997,15 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           output,
         });
         this.recordStepOutput(run, action.id, output);
-        await this.sleepRun(run, ctx, steps, { kind: 'wait', nodeId: action.id, at });
+        await this.sleepRun(run, ctx, steps, { kind: 'wait', nodeId: action.id, at, nodesRun });
         return;
       }
 
       const step = await this.executeAction(action, ctx, workflow.maxRetries, run, {
-        startAttempt: nodesRun === 1 ? startAttempt : undefined,
+        startAttempt,
         deferRetries: durable,
       });
+      startAttempt = undefined;
       steps.push(step);
       if (run) run.steps = steps;
 
@@ -2994,6 +3015,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           nodeId: action.id,
           attempt: (step.retryCount ?? 0) + 1,
           at: step.retryAt,
+          // The retry runs this same action again; it counts once.
+          nodesRun: nodesRun - 1,
         });
         return;
       }

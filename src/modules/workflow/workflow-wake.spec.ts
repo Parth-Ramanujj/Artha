@@ -163,6 +163,26 @@ describe('WAIT and retry survive a restart (SQLite)', () => {
     ]);
   });
 
+  it('a loop that sleeps in a WAIT still stops at the action limit', async () => {
+    const wf = await saveWorkflow([
+      { id: 'offer', type: ActionType.SEND_MESSAGE, config: { message: 'Offer' } },
+      { id: 'pause', type: ActionType.WAIT, config: { seconds: 60 } },
+    ]);
+    wf.maxActionsPerRun = 5;
+    wf.definition.edges!.push({ id: 'back', source: 'pause', target: 'offer' });
+    await workflowRepo.save(wf);
+    const id = await startRun(wf);
+    for (let i = 0; i < 10 && (await load(id)).status === RunStatus.WAITING; i++) {
+      await moveWakeToPast(id);
+      await newProcess().wakeRun(id);
+    }
+
+    const done = await load(id);
+    expect(done.status).toBe(RunStatus.FAILED);
+    expect(done.failureReason).toMatch(/limit/);
+    expect(sentTexts()).toHaveLength(3);
+  });
+
   it('gives up after the last retry', async () => {
     jest
       .spyOn(WorkflowExecutor.prototype as unknown as Internals, 'runAction')
