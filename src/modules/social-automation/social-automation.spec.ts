@@ -36,6 +36,15 @@ const rule = (over: Partial<SocialCommentRule> = {}): SocialCommentRule =>
   }) as SocialCommentRule;
 
 describe('findMatchingRule', () => {
+  it('gives up on a regex that would freeze the server, and keeps other rules working', () => {
+    const evil = rule({ id: 'evil', matchType: 'regex', keywords: '["(a+)+$"]' });
+    const ok = rule({ id: 'ok', matchType: 'contains', keywords: '["price"]' });
+    const started = Date.now();
+    // 28 letters took over 4 s before the limit; every extra letter doubled it.
+    expect(findMatchingRule([evil, ok], `price ${'a'.repeat(28)}!`, 'instagram')?.id).toBe('ok');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('matches contains / exact / regex / all, honouring platform and post filters', () => {
     expect(findMatchingRule([rule()], 'What is the PRICE?', 'instagram')?.id).toBe('r1');
     expect(findMatchingRule([rule({ matchType: 'exact' })], 'price please', 'instagram')).toBeNull();

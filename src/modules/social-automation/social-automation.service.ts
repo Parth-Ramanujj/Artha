@@ -1,3 +1,4 @@
+import { runInNewContext } from 'vm';
 import {
   BadRequestException,
   ConflictException,
@@ -71,6 +72,30 @@ const TOKEN_REFRESH_BEFORE_MS = 30 * DAY_MS;
 const TOKEN_WARN_BEFORE_MS = 7 * DAY_MS;
 const MAX_COMMENT_CHARS = 2200; // Instagram's own comment limit
 const MAX_REGEX_CHARS = 200;
+const REGEX_TIMEOUT_MS = 50;
+const SLOW_REGEX_SKIP_MS = 10 * 60_000;
+const slowRegexUntil = new Map<string, number>();
+
+/**
+ * Customers write these patterns, and one like (a+)+$ would block the whole process. V8 stops it at the time
+ * limit, and the pattern is then skipped for a while so that repeated comments cannot add up to the same freeze.
+ */
+function safeRegexTest(pattern: string, text: string): boolean {
+  if ((slowRegexUntil.get(pattern) ?? 0) > Date.now()) return false;
+  try {
+    return runInNewContext(
+      'new RegExp(pattern, "i").test(text)',
+      { pattern, text },
+      { timeout: REGEX_TIMEOUT_MS },
+    ) as boolean;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+      if (slowRegexUntil.size >= 1000) slowRegexUntil.clear();
+      slowRegexUntil.set(pattern, Date.now() + SLOW_REGEX_SKIP_MS);
+    }
+    return false;
+  }
+}
 const DEFAULT_AI_PROMPT = 'You are a friendly brand social media assistant. Write a short, polite, engaging reply.';
 
 export interface IncomingComment {
@@ -146,11 +171,7 @@ export function findMatchingRule(
       if (rule.matchType === 'contains') return text.includes(k);
       if (rule.matchType === 'exact') return text === k;
       if (rule.matchType === 'regex') {
-        try {
-          return k.length <= MAX_REGEX_CHARS && new RegExp(k, 'i').test(text);
-        } catch {
-          return false;
-        }
+        return k.length <= MAX_REGEX_CHARS && safeRegexTest(k, text);
       }
       return false;
     });
