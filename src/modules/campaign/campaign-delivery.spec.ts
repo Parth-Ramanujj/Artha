@@ -12,6 +12,7 @@ describe('campaign delivery', () => {
   let ds: DataSource;
   let service: CampaignService;
   let sends: string[];
+  let engine: object;
   const live = new Map([['sess', {}]]);
 
   beforeEach(async () => {
@@ -23,7 +24,7 @@ describe('campaign delivery', () => {
     });
     await ds.initialize();
     sends = [];
-    const engine = {
+    engine = {
       sendTextMessage: (_to: string, text: string) => {
         sends.push(text);
         return Promise.resolve({ id: 'm' });
@@ -93,6 +94,63 @@ describe('campaign delivery', () => {
     await finished(untouched);
     expect(sends).toEqual([...Array<string>(3).fill('Get 20% off'), ...Array<string>(3).fill('Get 10% off')]);
   }, 20_000);
+
+  it('continues a running campaign after a restart, and lets a running one be cancelled', async () => {
+    const id = await campaign();
+    await ds.getRepository(Campaign).update(id, { status: CampaignStatus.RUNNING }); // the worker died with the server
+    await tick();
+    await tick();
+    await finished(id);
+    expect(sends).toHaveLength(3);
+
+    const second = await campaign();
+    await service.startCampaign(second, 'biz');
+    await new Promise(r => setTimeout(r, 200));
+    expect((await service.cancelCampaign(second, 'biz')).status).toBe(CampaignStatus.CANCELLED);
+    await new Promise(r => setTimeout(r, 1500));
+    expect(sends).toHaveLength(4);
+    expect(await statusOf(second)).toBe(CampaignStatus.CANCELLED);
+  }, 20_000);
+
+  it('keeps a delivered message as sent when saving its cost fails', async () => {
+    const recordSend = jest.fn().mockRejectedValue(new Error('db busy'));
+    Object.assign(service, { messageCosts: { recordSend } });
+    Object.assign(engine, { sendTemplateMessage: jest.fn() }); // a Cloud API number: each message has a cost
+    const id = await campaign();
+    await service.startCampaign(id, 'biz');
+    await finished(id);
+    expect(recordSend).toHaveBeenCalledTimes(3);
+    expect((await service.getCampaignStats(id, 'biz')).statusBreakdown).toEqual({ sent: 3 });
+  }, 20_000);
+
+  it('never leaves {{name}} in a message', async () => {
+    const c = await service.createCampaign('biz', { name: 'c', sessionId: 'sess', messageContent: 'Hi {{name}}!' });
+    await service.addRecipients(c.id, 'biz', { chatIds: PEOPLE.slice(0, 2), names: ['Priya', ''] });
+    await ds.getRepository(Campaign).update(c.id, { ratePerMinute: 60 });
+    await service.startCampaign(c.id, 'biz');
+    await finished(c.id);
+    expect(sends.sort()).toEqual(['Hi Priya!', 'Hi there!']);
+  }, 20_000);
+
+  it('lists messages still waiting before finished ones', async () => {
+    const repo = ds.getRepository(ScheduledMessage);
+    const row = (content: string, status: ScheduledMessageStatus, day: number) =>
+      repo.save({
+        businessId: 'biz',
+        sessionId: 'sess',
+        chatId: 'x@c.us',
+        content,
+        status,
+        scheduledAt: new Date(Date.UTC(2030, 0, day)),
+      });
+    await row('old', ScheduledMessageStatus.SENT, 1);
+    await row('waiting', ScheduledMessageStatus.PENDING, 2);
+    await row('newer', ScheduledMessageStatus.SENT, 3);
+    expect((await service.findScheduledMessages('biz', { limit: 2 })).map(m => m.content)).toEqual([
+      'waiting',
+      'newer',
+    ]);
+  });
 
   describe('scheduled queue', () => {
     const HOUR = 3_600_000;

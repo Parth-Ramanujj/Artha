@@ -126,6 +126,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       { status: CampaignStatus.PAUSED },
     );
 
+    await this.resumeInterrupted();
+
     // Only connected numbers: rows of an offline one would fill every batch and block all other customers.
     const sessionId = In([...this.engines.keys()]);
 
@@ -203,6 +205,19 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Delivery lives in memory, so after a restart a running campaign has no worker until its number is back. */
+  private async resumeInterrupted(): Promise<void> {
+    const running = await this.campaignRepo.find({
+      where: { status: CampaignStatus.RUNNING, sessionId: In([...this.engines.keys()]) },
+      select: { id: true },
+    });
+    for (const { id } of running) {
+      if (this.workers.has(id)) continue;
+      this.logger.log(`Resuming campaign ${id} after a restart`);
+      this.launchWorker(id);
+    }
+  }
+
   // ── Scheduled Messages ──
 
   async createScheduledMessage(
@@ -245,7 +260,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   ): Promise<ScheduledMessage[]> {
     const qb = this.scheduledRepo.createQueryBuilder('m');
     if (businessId) qb.where('m.businessId = :businessId', { businessId });
-    qb.orderBy('m.scheduledAt', 'ASC').take(opts.limit ?? 50);
+    // Waiting messages first: they are the ones that can still be cancelled.
+    qb.orderBy(`CASE WHEN m.status = '${ScheduledMessageStatus.PENDING}' THEN 0 ELSE 1 END`, 'ASC')
+      .addOrderBy('m.scheduledAt', 'DESC')
+      .take(opts.limit ?? 50);
     if (opts.status) qb.andWhere('m.status = :status', { status: opts.status });
     if (opts.offset) qb.skip(opts.offset);
     return qb.getMany();
@@ -384,22 +402,24 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
 
   async pauseCampaign(id: string, businessId: string | null): Promise<Campaign> {
     const campaign = await this.findOneCampaign(id, businessId);
-    if (campaign.status !== CampaignStatus.RUNNING) {
-      throw new BadRequestException('Only running campaigns can be paused');
-    }
-    campaign.status = CampaignStatus.PAUSED;
-    return this.campaignRepo.save(campaign);
+    const done = await this.campaignRepo.update(
+      { id: campaign.id, status: CampaignStatus.RUNNING },
+      { status: CampaignStatus.PAUSED },
+    );
+    if (!done.affected) throw new BadRequestException('Only running campaigns can be paused');
+    return this.findOneCampaign(id, businessId);
   }
 
   async cancelCampaign(id: string, businessId: string | null): Promise<Campaign> {
     const campaign = await this.findOneCampaign(id, businessId);
-    if (
-      !([CampaignStatus.DRAFT, CampaignStatus.SCHEDULED, CampaignStatus.PAUSED] as string[]).includes(campaign.status)
-    ) {
-      throw new BadRequestException('Campaign cannot be cancelled in its current state');
-    }
-    campaign.status = CampaignStatus.CANCELLED;
-    return this.campaignRepo.save(campaign);
+    // A running one stops before its next message: the worker re-reads the status each time.
+    const open = [CampaignStatus.DRAFT, CampaignStatus.SCHEDULED, CampaignStatus.RUNNING, CampaignStatus.PAUSED];
+    const done = await this.campaignRepo.update(
+      { id: campaign.id, status: In(open) },
+      { status: CampaignStatus.CANCELLED },
+    );
+    if (!done.affected) throw new BadRequestException('Campaign cannot be cancelled in its current state');
+    return this.findOneCampaign(id, businessId);
   }
 
   async deleteCampaign(id: string, businessId: string | null): Promise<void> {
@@ -462,13 +482,16 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     );
     if (!claimed.affected) throw new BadRequestException('Campaign is already running');
 
+    this.launchWorker(id);
+    return this.findOneCampaign(id, businessId);
+  }
+
+  private launchWorker(id: string): void {
     const worker = (this.workers.get(id) ?? Promise.resolve()).then(() => this.processCampaignDelivery(id));
     this.workers.set(id, worker);
     void worker.finally(() => {
       if (this.workers.get(id) === worker) this.workers.delete(id);
     });
-
-    return this.findOneCampaign(id, businessId);
   }
 
   private async processCampaignDelivery(campaignId: string): Promise<void> {
@@ -530,6 +553,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
             continue;
           }
 
+          let sent: { id: string };
           if (metaTemplate) {
             if (typeof engine.sendTemplateMessage !== 'function') {
               throw new Error('This WhatsApp number cannot send approved Meta templates (Cloud API only)');
@@ -547,36 +571,32 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
               this.logger.warn(`Campaign ${campaignId} paused: ${afford.reason}`);
               return;
             }
-            const sent = await engine.sendTemplateMessage(
+            if (!(await this.claimRecipient(recipient.id))) continue;
+            sent = await engine.sendTemplateMessage(
               recipient.chatId,
               metaTemplate.name,
               metaTemplate.language,
               metaTemplateComponents(metaTemplate, recipient.contactName),
             );
-            // Ties Meta's price and delivery status (from the status webhook) back to this campaign.
-            await this.messageCosts?.recordSend({
-              sessionId: campaign.sessionId,
-              waMessageId: sent.id,
-              chatId: recipient.chatId,
-              campaignId,
-              source: 'campaign',
-            });
           } else {
-            let text = baseText;
-            if (recipient.contactName) {
-              text = text.replace(/\{\{\s*name\s*\}\}/gi, recipient.contactName);
-            }
-            const sent = await engine.sendTextMessage(recipient.chatId, text);
-            // Only Cloud API numbers are charged per message; other engines never report a price.
-            if (typeof engine.sendTemplateMessage === 'function') {
-              await this.messageCosts?.recordSend({
+            if (!(await this.claimRecipient(recipient.id))) continue;
+            // A function, so that "$&" inside a name is not read as a replacement pattern.
+            const text = baseText.replace(/\{\{\s*name\s*\}\}/gi, () => recipient.contactName?.trim() || 'there');
+            sent = await engine.sendTextMessage(recipient.chatId, text);
+          }
+
+          // Only Cloud API numbers are charged per message. Ties Meta's price and delivery status (from the
+          // status webhook) back to this campaign. The message is already out: a failure here must not mark it failed.
+          if (typeof engine.sendTemplateMessage === 'function') {
+            await this.messageCosts
+              ?.recordSend({
                 sessionId: campaign.sessionId,
                 waMessageId: sent.id,
                 chatId: recipient.chatId,
                 campaignId,
                 source: 'campaign',
-              });
-            }
+              })
+              .catch((err: unknown) => this.logger.warn(`Cost of message ${sent.id} not recorded: ${String(err)}`));
           }
 
           recipient.status = RecipientStatus.SENT;
@@ -607,17 +627,27 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       });
 
       if (remaining === 0) {
-        const finalCampaign = await this.campaignRepo.findOne({ where: { id: campaignId } });
-        if (finalCampaign && finalCampaign.status === CampaignStatus.RUNNING) {
-          finalCampaign.status = CampaignStatus.COMPLETED;
-          finalCampaign.completedAt = new Date();
-          await this.campaignRepo.save(finalCampaign);
-          this.logger.log(`Campaign ${campaignId} completed!`);
-        }
+        await this.campaignRepo.update(
+          { id: campaignId, status: CampaignStatus.RUNNING },
+          { status: CampaignStatus.COMPLETED, completedAt: new Date() },
+        );
+        this.logger.log(`Campaign ${campaignId} completed!`);
       }
     } catch (err) {
       this.logger.error(`Error in processCampaignDelivery: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  /**
+   * Takes a recipient before the send, so no one is messaged twice even if two workers meet or the server stops
+   * half-way. Until the send is confirmed the row reads as failed, which is the honest state after a crash.
+   */
+  private async claimRecipient(id: string): Promise<boolean> {
+    const claimed = await this.recipientRepo.update(
+      { id, status: RecipientStatus.PENDING },
+      { status: RecipientStatus.FAILED, errorMessage: 'Sending was interrupted; the message may have arrived' },
+    );
+    return !!claimed.affected;
   }
 
   // ── Campaign Recipients ──
@@ -677,6 +707,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       .createQueryBuilder('r')
       .where('r.campaignId = :campaignId', { campaignId })
       .orderBy('r.createdAt', 'ASC')
+      .addOrderBy('r.id', 'ASC') // rows of one paste share a time; without this, pages could repeat or skip people
       .take(opts.limit ?? 100);
     if (opts.status) qb.andWhere('r.status = :status', { status: opts.status });
     if (opts.offset) qb.skip(opts.offset);
