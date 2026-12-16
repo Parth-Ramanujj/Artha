@@ -3,10 +3,10 @@ import { MessageService } from '../../message/message.service';
 import { ConversationService } from '../../conversation/conversation.service';
 import { DND_TAG } from '../../conversation/dnd';
 import type { SalesAgentConfig, SalesProspect } from '../entities/sales-agent.entity';
-import { phoneToChatId, SALES_AGENT_TAG } from '../sales-rules';
+import { digitsOnly, phoneToChatId, SALES_AGENT_TAG } from '../sales-rules';
 import { OptedOutError, type OutgoingMessage, type SalesChannel } from './sales-channel';
 import { EngineRegistry } from '../../../engine/engine-registry.service';
-import { EngineStatus } from '../../../engine/interfaces/whatsapp-engine.interface';
+import { EngineStatus, type IncomingMessage } from '../../../engine/interfaces/whatsapp-engine.interface';
 import { CampaignService } from '../../campaign/campaign.service';
 import { metaTemplateComponents } from '../../campaign/campaign-meta-template';
 
@@ -30,6 +30,19 @@ export class WhatsAppSalesChannel implements SalesChannel {
 
   isConnected(config: SalesAgentConfig): boolean {
     return this.engines.get(config.whatsapp.sessionId)?.getStatus() === EngineStatus.READY;
+  }
+
+  /** The sender's phone number. A chat can arrive under a privacy id (@lid), which WhatsApp maps to the number. */
+  async phoneOf(sessionId: string, msg: IncomingMessage): Promise<string> {
+    if (msg.chatId.endsWith('@c.us')) return digitsOnly(msg.chatId);
+    return digitsOnly(
+      msg.senderPhone ||
+        (await this.engines
+          .get(sessionId)
+          ?.resolveContactPhone(msg.chatId)
+          .catch(() => '')) ||
+        '',
+    );
   }
 
   recipientFor(prospect: SalesProspect): string | null {

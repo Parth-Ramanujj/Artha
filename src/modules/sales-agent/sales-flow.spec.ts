@@ -10,6 +10,7 @@ import type { SalesAgentConfig } from './entities/sales-agent.entity';
 import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
 import { HookManager } from '../../core/hooks';
 import { GrowthInboundService } from '../growth/growth-inbound.service';
+import { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { OptedOutError, type OutgoingMessage, type SalesChannel } from './channels/sales-channel';
 
 type Row = Record<string, unknown>;
@@ -90,6 +91,7 @@ function setup(aiAnswers: string[] = []) {
   const outbox = fakeRepo();
   const activity = fakeRepo();
   const ai = { complete: jest.fn(() => Promise.resolve({ content: aiAnswers.shift() ?? '' })) };
+  const optedOutChats = new Set<string>();
   const writer = { systemPrompt: () => 'system' };
   const handler = new SalesReplyHandlerService(
     ai as never,
@@ -99,7 +101,13 @@ function setup(aiAnswers: string[] = []) {
     outbox as never,
     activity as never,
   );
-  const sender = new SalesSenderService(outbox as never, prospects as never, conversations as never, activity as never);
+  const sender = new SalesSenderService(
+    outbox as never,
+    prospects as never,
+    conversations as never,
+    activity as never,
+    { isOptedOut: (_b: string, _s: string, chatId: string) => Promise.resolve(optedOutChats.has(chatId)) } as never,
+  );
   sender.pause = () => Promise.resolve();
   const sent: Array<{ to: string; body: string }> = [];
   const channel: SalesChannel = {
@@ -113,7 +121,7 @@ function setup(aiAnswers: string[] = []) {
       return Promise.resolve({ messageId: `m${sent.length}` });
     },
   };
-  return { prospects, conversations, outbox, activity, ai, handler, sender, channel, sent };
+  return { prospects, conversations, outbox, activity, ai, handler, sender, channel, sent, optedOutChats };
 }
 
 async function seedProspect(repo: ReturnType<typeof fakeRepo>, status = 'contacted') {
@@ -413,8 +421,13 @@ describe('people who asked not to be messaged', () => {
     sendAt: new Date('2026-10-24T05:00:00Z'),
     ...extra,
   });
-  const serviceOf = (t: ReturnType<typeof setup>, hooks?: HookManager, configs?: unknown) => {
-    const args: unknown[] = [[t.channel], hooks, null, null, t.sender, t.handler, configs, null];
+  const serviceOf = (
+    t: ReturnType<typeof setup>,
+    hooks?: HookManager,
+    configs?: unknown,
+    whatsapp?: WhatsAppSalesChannel,
+  ) => {
+    const args: unknown[] = [[whatsapp ?? t.channel], hooks, null, null, t.sender, t.handler, configs, null];
     args.push(t.prospects, t.outbox, t.conversations, t.activity);
     const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
     jest.spyOn(service, 'getConfig').mockResolvedValue(config());
@@ -455,7 +468,24 @@ describe('people who asked not to be messaged', () => {
     expect(t.sent).toHaveLength(0);
   });
 
-  it('are opted out when auto-STOP answers them, whichever STOP word they use', async () => {
+  it('get no email either once the app knows of a STOP by phone', async () => {
+    const t = setup();
+    const p = await t.prospects.save({
+      businessId: 'biz',
+      phone: '919800000002',
+      email: 'a@b.co',
+      status: 'queued',
+    });
+    await t.outbox.save(approved((p as Row).id as string, { channel: 'email', subject: 'Hello' }));
+    t.optedOutChats.add('919800000002@c.us');
+    const email = { ...t.channel, name: 'email' as const, recipientFor: () => 'a@b.co' };
+    expect(await t.sender.drain(config(), [email], due)).toBe(0);
+    expect(t.sent).toHaveLength(0);
+    expect(t.prospects.rows.get((p as Row).id as string)?.status).toBe('opted_out');
+  });
+
+  // A chat can arrive under the number or under a privacy id, which the engine maps to the number.
+  it.each(['919876543210@c.us', '55501234@lid'])('are opted out by STOP and back in by START from %s', async chatId => {
     const t = setup();
     const p = await seedProspect(t.prospects);
     const hooks = new HookManager();
@@ -474,12 +504,17 @@ describe('people who asked not to be messaged', () => {
       { sendText: () => Promise.resolve() } as never,
       null as never,
     );
-    const service = serviceOf(t, hooks, { find: () => Promise.resolve([config()]) });
+    const chats = { getOrCreateConversation: () => Promise.resolve({ id: 'c', tags: ['dnd'] }) };
+    const engines = { get: () => ({ resolveContactPhone: () => Promise.resolve('919876543210') }) };
+    const whatsapp = new WhatsAppSalesChannel(null as never, chats as never, null as never, engines as never);
+    const service = serviceOf(t, hooks, { find: () => Promise.resolve([config()]) }, whatsapp);
+    const deleted = { phone: '919876543210', email: 'a@b.co' };
+    await t.activity.save({ businessId: 'biz', type: 'do_not_contact', details: deleted });
     growth.onModuleInit();
     service.onModuleInit();
     const msg = {
       id: 'w9',
-      chatId: '919876543210@c.us',
+      chatId,
       body: 'Bandh',
       type: 'text',
       kind: 'individual',
@@ -488,10 +523,15 @@ describe('people who asked not to be messaged', () => {
     };
     const result = await hooks.execute('message:received', msg, { sessionId: 's1', source: 'test' });
     await new Promise(resolve => setTimeout(resolve, 50));
-    growth.onModuleDestroy();
-    service.onModuleDestroy();
     expect(result.continue).toBe(false); // auto-STOP did claim the message
     expect(t.prospects.rows.get(p.id)?.status).toBe('opted_out');
+
+    await hooks.execute('message:received', { ...msg, id: 'w10', body: 'START' }, { sessionId: 's1', source: 'test' });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    growth.onModuleDestroy();
+    service.onModuleDestroy();
+    expect(t.prospects.rows.get(p.id)?.status).toBe('replied');
+    expect([...t.activity.rows.values()].some(a => a.type === 'do_not_contact')).toBe(false);
   });
 });
 

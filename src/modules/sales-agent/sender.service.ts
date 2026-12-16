@@ -9,8 +9,9 @@ import {
   SalesProspect,
 } from './entities/sales-agent.entity';
 import { OptedOutError, type SalesChannel } from './channels/sales-channel';
+import { CampaignService } from '../campaign/campaign.service';
 import { loadDoNotContact } from './do-not-contact';
-import { autopilotHoldReason, preSendProblems, STOP_STATUSES } from './sales-rules';
+import { autopilotHoldReason, phoneToChatId, preSendProblems, STOP_STATUSES } from './sales-rules';
 import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
 import { retryLater } from '../../engine/adapters/cloud-api.adapter';
 
@@ -34,6 +35,7 @@ export class SalesSenderService {
     @InjectRepository(SalesProspect, 'data') private readonly prospects: Repository<SalesProspect>,
     @InjectRepository(SalesConversation, 'data') private readonly conversations: Repository<SalesConversation>,
     @InjectRepository(SalesActivity, 'data') private readonly activity: Repository<SalesActivity>,
+    private readonly campaigns: CampaignService,
   ) {}
 
   /** Sends due, approved outbox rows within each channel's daily cap. Returns how many went out. */
@@ -137,6 +139,11 @@ export class SalesSenderService {
     }
 
     if ((await loadDoNotContact(this.prospects, this.activity, config.businessId))(prospect)) {
+      return this.optOut(row, prospect);
+    }
+    // A STOP by phone ends the emails too; the WhatsApp channel checks its own sends.
+    const chatId = channel.name === 'whatsapp' ? null : phoneToChatId(prospect.phone);
+    if (chatId && (await this.campaigns.isOptedOut(config.businessId, config.whatsapp.sessionId, chatId))) {
       return this.optOut(row, prospect);
     }
 

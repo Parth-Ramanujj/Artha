@@ -32,7 +32,8 @@ import { OptedOutError, SALES_CHANNELS, SalesChannel } from './channels/sales-ch
 import type { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { DEFAULT_DISCOVER_LIMIT, SalesDiscoveryService } from './discovery.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
-import { KEPT_OPT_OUT, loadDoNotContact } from './do-not-contact';
+import { isOptInMessage } from '../conversation/dnd';
+import { clearDoNotContact, KEPT_OPT_OUT, loadDoNotContact } from './do-not-contact';
 import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
@@ -285,10 +286,13 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   private async onWhatsAppMessage(sessionId: string, msg: IncomingMessage): Promise<void> {
     const configs = (await this.configs.find()).filter(c => c.whatsapp?.sessionId === sessionId);
     if (!configs.length) return;
-    const phone = msg.chatId.endsWith('@c.us') ? digitsOnly(msg.chatId) : digitsOnly(msg.senderPhone ?? '');
+    const whatsapp = this.whatsappChannel();
+    const phone = await whatsapp.phoneOf(sessionId, msg);
     if (!phone) return;
-    const whatsapp = this.channel('whatsapp');
     for (const config of configs) {
+      if (isOptInMessage(msg.body)) {
+        await clearDoNotContact(this.prospects, this.activity, config.businessId, phone);
+      }
       const prospect = await this.prospects.findOne({ where: { businessId: config.businessId, phone } });
       if (!prospect) continue;
       // A lead that moved on to email was messaged here first, so its WhatsApp answer still counts.
@@ -296,7 +300,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         this.outbox.count({ where: { prospectId: prospect.id, channel: 'whatsapp', status: 'sent' } });
       if (prospect.channel && prospect.channel !== 'whatsapp' && !(await messagedHere())) continue;
       await this.handler.handle(config, prospect, 'whatsapp', { from: phone, text: msg.body, ref: msg.id }, () =>
-        whatsapp?.onOptOut ? whatsapp.onOptOut(config, msg.chatId) : Promise.resolve(),
+        whatsapp.onOptOut(config, msg.chatId),
       );
     }
   }

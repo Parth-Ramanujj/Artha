@@ -5,6 +5,18 @@ import { digitsOnly } from './sales-rules';
 /** Activity entry that keeps an opted-out person's phone and email after their prospect is deleted. */
 export const KEPT_OPT_OUT = 'do_not_contact';
 
+/** They wrote START: the opt-outs the sales agent holds for this phone end, as the STOP confirmation promises. */
+export async function clearDoNotContact(
+  prospects: Repository<SalesProspect>,
+  activity: Repository<SalesActivity>,
+  businessId: string,
+  phone: string,
+): Promise<void> {
+  await prospects.update({ businessId, phone, status: 'opted_out' }, { status: 'replied' });
+  const kept = await activity.find({ where: { businessId, type: KEPT_OPT_OUT } });
+  for (const a of kept.filter(k => (k.details as Reachable).phone === phone)) await activity.delete({ id: a.id });
+}
+
 type Reachable = Partial<Pick<SalesProspect, 'phone' | 'email'>>;
 
 /** Tells whether someone asked this business not to message them: as any of its prospects, or as a deleted one. */
