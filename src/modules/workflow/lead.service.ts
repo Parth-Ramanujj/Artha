@@ -1,16 +1,21 @@
 import { randomBytes } from 'crypto';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, MoreThan, In } from 'typeorm';
+import { FindOptionsWhere, Repository, MoreThan, In } from 'typeorm';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
 import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
+import { phoneOfChat } from './inbound-message-filter';
 import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
 
 export type LeadWithFollowup = Lead & { followupSentAt: Date | null; followupRepliedAt: Date | null };
 
 /** mainService of the plain lead captured from a customer's first message, before a flow learns more. */
 const INBOUND_MAIN_SERVICE = 'general';
+
+/** Older leads can hold the digits of a privacy or social id as their phone; that is no number to call. */
+const realPhone = (lead: Pick<Lead, 'chatId' | 'customerPhone'>): string =>
+  !phoneOfChat(lead.chatId) && lead.customerPhone === lead.chatId.replace(/\D/g, '') ? '' : lead.customerPhone;
 
 /** Time-ordered and collision-safe (the old 5 random digits clashed with the UNIQUE leadNumber). */
 function generateLeadNumber(prefix: string): string {
@@ -60,23 +65,29 @@ export class LeadService {
 
     // 1. Reuse instead of duplicating: the same service asked again within 10 minutes, or the plain
     // lead captured from this customer's first WhatsApp message (now learning what they want).
+    // Without a phone the chat identifies the customer; with one, it also finds their lead from before it was known.
+    const unknownPhone = phoneOfChat(dto.chatId) ? [''] : ['', dto.chatId.replace(/\D/g, '')];
+    const customer: FindOptionsWhere<Lead>[] = cleanPhone
+      ? [{ customerPhone: cleanPhone }, { chatId: dto.chatId, customerPhone: In(unknownPhone) }]
+      : [{ chatId: dto.chatId }];
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
     const existing =
       (await this.leadRepo.findOne({
-        where: {
+        where: customer.map(c => ({
+          ...c,
           businessId: dto.businessId,
-          customerPhone: cleanPhone,
           mainService: dto.mainService,
           createdAt: MoreThan(tenMinutesAgo),
-        },
+        })),
         order: { createdAt: 'DESC' },
       })) ??
       (await this.leadRepo.findOne({
-        where: { businessId: dto.businessId, customerPhone: cleanPhone, mainService: INBOUND_MAIN_SERVICE },
+        where: customer.map(c => ({ ...c, businessId: dto.businessId, mainService: INBOUND_MAIN_SERVICE })),
         order: { createdAt: 'DESC' },
       }));
 
     if (existing) {
+      existing.customerPhone = cleanPhone || realPhone(existing);
       existing.mainService = dto.mainService || existing.mainService;
       existing.selectedService = dto.selectedService || existing.selectedService;
       existing.productCategory = dto.productCategory || existing.productCategory;
@@ -172,8 +183,9 @@ export class LeadService {
         existing.customerName = input.customerName;
         changed = true;
       }
-      if (!existing.customerPhone && cleanPhone) {
-        existing.customerPhone = cleanPhone;
+      const phone = realPhone(existing) || cleanPhone;
+      if (phone !== existing.customerPhone) {
+        existing.customerPhone = phone;
         changed = true;
       }
       return { lead: changed ? await this.leadRepo.save(existing) : existing, created: false };
@@ -248,11 +260,10 @@ export class LeadService {
     if (businessId) where['businessId'] = businessId;
     if (status) where['status'] = status;
 
-    const leads = await this.leadRepo.find({
-      where,
-      order: { createdAt: 'DESC' },
-      take: 500,
-    });
+    const leads = (await this.leadRepo.find({ where, order: { createdAt: 'DESC' }, take: 500 })).map(l => ({
+      ...l,
+      customerPhone: realPhone(l),
+    }));
     if (leads.length === 0 || !this.attemptRepo) {
       return leads.map(l => ({ ...l, followupSentAt: null, followupRepliedAt: null }));
     }

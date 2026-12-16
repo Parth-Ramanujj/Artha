@@ -11,6 +11,14 @@ export function isReachablePersonalChat(chatId: string): boolean {
   return !!phone && phone.length >= 7;
 }
 
+/**
+ * The phone number in a chat id, or ''. Only WhatsApp's @c.us ids are phone numbers: the digits of a privacy id
+ * (@lid) or of an Instagram/Facebook user (ig:, fb:) look like one and belong to nobody, or to a stranger.
+ */
+export function phoneOfChat(chatId: string | null | undefined): string {
+  return /^(\d{7,15})(@c\.us)?$/.exec(chatId ?? '')?.[1] ?? '';
+}
+
 /** A recent message from a customer in a one-to-one chat — not ours, not a group, channel or status. */
 export function isFreshPersonalMessage(msg: IncomingMessage, maxAgeMs: number, now = Date.now()): boolean {
   if (msg.fromMe || msg.isGroup || msg.isStatusBroadcast || msg.kind !== 'individual') return false;

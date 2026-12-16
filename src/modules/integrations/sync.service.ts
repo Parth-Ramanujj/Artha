@@ -6,6 +6,7 @@ import { CreateSyncConfigDto, UpdateSyncConfigDto } from './dto/sync-config.dto'
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { scalarToString } from '../../common/utils/scalar-string';
+import { phoneOfChat } from '../workflow/inbound-message-filter';
 import { readableBusinessIds } from './owner-scope';
 
 @Injectable()
@@ -95,12 +96,12 @@ export class SyncService {
         });
 
         const contactsToInsert = convs.map(c => {
-          const rawPhone = c.chatId ? c.chatId.replace(/@.*$/, '') : '';
+          const rawPhone = phoneOfChat(c.chatId);
           return this.contactRepo.create({
             businessId: effectiveBusinessId,
             waContactId: c.chatId,
-            phone: rawPhone.length > 5 ? rawPhone : null,
-            name: c.chatName || (rawPhone.length > 5 ? `WhatsApp (+${rawPhone})` : 'Customer'),
+            phone: rawPhone || null,
+            name: c.chatName || (rawPhone ? `WhatsApp (+${rawPhone})` : 'Customer'),
             notes: 'WhatsApp Conversation Lead',
             tags: ['whatsapp', 'inbound'],
             metadata: {
@@ -130,7 +131,7 @@ export class SyncService {
 
       records = contacts.map(c => ({
         name: c.name || 'Customer',
-        phone: c.phone || (c.waContactId ? c.waContactId.replace(/@.*$/, '') : ''),
+        phone: c.phone || phoneOfChat(c.waContactId),
         email: c.email || '',
         notes: c.notes || '',
         tags: c.tags ? c.tags.join(', ') : '',
@@ -267,12 +268,12 @@ export class SyncService {
         order: { updatedAt: 'DESC' },
       });
       contacts = convs.map(c => {
-        const rawPhone = c.chatId ? c.chatId.replace(/@.*$/, '') : '';
+        const rawPhone = phoneOfChat(c.chatId);
         return this.contactRepo.create({
           businessId: effectiveBusinessId,
           waContactId: c.chatId,
-          phone: rawPhone.length > 5 ? rawPhone : null,
-          name: c.chatName || (rawPhone.length > 5 ? `WhatsApp (+${rawPhone})` : 'Customer'),
+          phone: rawPhone || null,
+          name: c.chatName || (rawPhone ? `WhatsApp (+${rawPhone})` : 'Customer'),
           notes: 'WhatsApp Conversation Lead',
           tags: ['whatsapp', 'inbound'],
         });
@@ -281,7 +282,7 @@ export class SyncService {
 
     const records = contacts.map(c => ({
       name: c.name || 'Customer',
-      phone: c.phone || (c.waContactId ? c.waContactId.replace(/@.*$/, '') : ''),
+      phone: c.phone || phoneOfChat(c.waContactId),
       email: c.email || '',
       notes: c.notes || '',
       tags: c.tags ? c.tags.join('; ') : '',

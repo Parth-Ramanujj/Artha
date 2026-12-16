@@ -1,0 +1,86 @@
+import { DataSource } from 'typeorm';
+import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
+import { Agent } from './entities/agent.entity';
+import { Lead } from './entities/lead.entity';
+import { ActionType, type WorkflowAction } from './entities/workflow-definition.entity';
+import { phoneOfChat } from './inbound-message-filter';
+import { LeadService } from './lead.service';
+import { WorkflowExecutor, type TriggerContext } from './workflow-executor.service';
+
+const LID = '551234567890123@lid';
+
+describe('phone numbers on leads', () => {
+  let ds: DataSource;
+  let leads: LeadService;
+
+  beforeEach(async () => {
+    ds = await new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [Lead, Agent, FollowupAttempt],
+      synchronize: true,
+    }).initialize();
+    leads = new LeadService(ds.getRepository(Lead), ds.getRepository(Agent), ds.getRepository(FollowupAttempt));
+  });
+  afterEach(() => ds.destroy());
+
+  const createLead = async (chatId: string, resolved: string | null, config: Record<string, unknown> = {}) => {
+    const engines = { get: () => ({ resolveContactPhone: () => Promise.resolve(resolved) }) };
+    const executor = new WorkflowExecutor(
+      {} as never,
+      undefined,
+      undefined,
+      undefined,
+      engines as never,
+      undefined,
+      leads,
+    );
+    const action = {
+      type: ActionType.CREATE_LEAD,
+      config: { customerPhone: '{{trigger.phone}}', mainService: 'insurance', ...config },
+    } as unknown as WorkflowAction;
+    type Run = (a: WorkflowAction, ctx: TriggerContext) => Promise<Record<string, unknown>>;
+    return (executor as unknown as { runAction: Run }).runAction(action, { businessId: 'biz', sessionId: 's', chatId });
+  };
+  const capture = (chatId: string, customerPhone?: string) =>
+    leads.captureInboundLead({ businessId: 'biz', sessionId: 's', chatId, customerPhone });
+
+  it('knows a phone chat from a privacy id and a social user', () => {
+    expect(phoneOfChat('919876543210@c.us')).toBe('919876543210');
+    expect(['ig:17841400000000000', 'fb:123456789', LID, '120363@g.us', '', undefined].map(phoneOfChat)).toEqual(
+      Array(6).fill(''),
+    );
+  });
+
+  it.each([LID, 'ig:17841400000000000'])(
+    'updates the lead already captured from %s, without a number',
+    async chatId => {
+      await capture(chatId);
+      await capture('ig:999999999'); // another lead without a phone must not be taken for this one
+      await createLead(chatId, null);
+      const all = await leads.listLeads('biz');
+      expect(all).toHaveLength(2);
+      expect(all.find(l => l.chatId === chatId)).toMatchObject({ customerPhone: '', mainService: 'insurance' });
+    },
+  );
+
+  it('uses the real number when WhatsApp knows it', async () => {
+    await capture(LID);
+    await createLead(LID, '919876543210');
+    expect(await leads.listLeads('biz')).toMatchObject([{ customerPhone: '919876543210', mainService: 'insurance' }]);
+  });
+
+  it('keeps a second lead for another number typed in the same phone chat', async () => {
+    await capture('919876543210@c.us', '919876543210');
+    await createLead('919876543210@c.us', null, { customerPhone: '919800000000' });
+    expect((await leads.listLeads('biz')).map(l => l.customerPhone).sort()).toEqual(['919800000000', '919876543210']);
+  });
+
+  it('hides a privacy id saved earlier as a phone, and repairs it when the customer writes again', async () => {
+    const { lead } = await capture(LID);
+    await ds.getRepository(Lead).update(lead.id, { customerPhone: '551234567890123' });
+    expect((await leads.listLeads('biz'))[0].customerPhone).toBe('');
+    await capture(LID, '919876543210');
+    expect((await ds.getRepository(Lead).findOneByOrFail({ id: lead.id })).customerPhone).toBe('919876543210');
+  });
+});

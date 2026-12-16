@@ -26,6 +26,7 @@ import { MessageService } from '../message/message.service';
 import { metaTemplateComponents, readMetaTemplate } from '../campaign/campaign-meta-template';
 import { AiService } from '../ai/ai.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
+import { phoneOfChat } from './inbound-message-filter';
 import { AgentService } from './agent.service';
 import { LeadService } from './lead.service';
 import { Agent } from './entities/agent.entity';
@@ -45,6 +46,8 @@ export interface TriggerContext {
   businessId: string;
   sessionId?: string;
   chatId?: string;
+  /** The customer's phone number, looked up when the chat hides it; '' when unknown. */
+  phone?: string;
   contactId?: string;
   contactTags?: string[];
   messageBody?: string;
@@ -747,12 +750,23 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     stepOutputs['last'] = output;
   }
 
+  private async customerPhone(ctx: TriggerContext): Promise<string> {
+    const { chatId, sessionId } = ctx;
+    if (!chatId?.endsWith('@lid') || !sessionId) return phoneOfChat(chatId);
+    const found = await this.engineRegistry
+      ?.get(sessionId)
+      ?.resolveContactPhone(chatId)
+      .catch(() => null);
+    return phoneOfChat(found?.replace(/\D/g, ''));
+  }
+
   private async runAction(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
     action = localizeAction(action, run);
+    ctx.phone ??= await this.customerPhone(ctx);
     switch (action.type) {
       case ActionType.SEND_MESSAGE:
         return this.actionSendMessage(action, ctx, run);
@@ -915,7 +929,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!text || typeof text !== 'string') return '';
 
     const sender = ctx.chatId ?? '';
-    const phone = sender.replace(/@.*$/, '');
+    const phone = ctx.phone ?? phoneOfChat(sender);
     const message = ctx.messageBody ?? '';
     const contactName = (ctx.metadata?.['contactName'] as string) || (ctx.metadata?.['name'] as string) || phone;
 
@@ -926,7 +940,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const triggerObj: Record<string, unknown> = {
       phone,
       sender,
-      from: phone,
+      from: phone || sender,
       chatId: sender,
       message,
       body: message,
@@ -1272,7 +1286,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!this.conversationService || !ctx.chatId) {
       return { created: false, reason: 'No conversation service or chatId' };
     }
-    const phone = ctx.chatId.replace(/@.*$/, '');
+    const phone = ctx.phone ?? phoneOfChat(ctx.chatId);
     const rawName = (action.config['name'] as string) || (ctx.metadata?.['contactName'] as string) || phone;
     const name = this.interpolateVariables(rawName, ctx, run);
     const rawEmail = action.config['email'] as string | undefined;
@@ -2523,7 +2537,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
     const value = configuredKey
       ? this.interpolateVariables(configuredKey, ctx, run).trim()
-      : (extractPhoneFromText(ctx.messageBody ?? '') ?? (ctx.chatId ?? '').replace(/@.*$/, ''));
+      : (extractPhoneFromText(ctx.messageBody ?? '') ?? ctx.phone ?? phoneOfChat(ctx.chatId));
 
     if (ctx.metadata?.isTest || action.config['dryRun']) {
       this.logger.log(`Workflow sheets lookup (simulated dry-run): sheet=${spreadsheetId} key=${value}`);
@@ -2543,7 +2557,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       result = { found: all.rowCount > 0, rowText: all.rowsText, fields: {} };
       output = { ...all, rowText: all.rowsText, found: result.found, branch: result.found ? 'found' : 'not_found' };
     } else {
-      result = await this.googleService.lookupRow(integration, { spreadsheetId, sheetName, keyColumn, value });
+      // An empty key would match a row whose key is empty: someone else's.
+      result = value
+        ? await this.googleService.lookupRow(integration, { spreadsheetId, sheetName, keyColumn, value })
+        : { found: false };
       output = { ...result, value, branch: result.found ? 'found' : 'not_found' };
     }
 
@@ -2587,7 +2604,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (Object.keys(columns).length === 0) {
-      columns['Phone'] = ctx.chatId?.replace(/@.*$/, '') || '';
+      columns['Phone'] = ctx.phone ?? phoneOfChat(ctx.chatId);
       columns['Message'] = ctx.messageBody || '';
       columns['Timestamp'] = new Date().toISOString();
     }
@@ -2808,7 +2825,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const field = (key: string, fallback = ''): string =>
       this.configOrAnswer(action, key, ctx, run, captured[key]) || fallback;
 
-    const customerPhone = field('customerPhone', ctx.chatId?.replace(/@.*$/, '') || '');
+    const customerPhone = field('customerPhone', ctx.phone ?? phoneOfChat(ctx.chatId));
     const mainService = menuChoiceValue(field('mainService', 'insurance'));
     const selectedService = menuChoiceValue(field('selectedService', 'General Enquiry'));
     const productCategory = menuChoiceValue(field('productCategory'));
