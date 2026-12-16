@@ -14,7 +14,7 @@ import {
   SocialMessage,
   SocialPost,
 } from './entities/social-automation.entity';
-import { secretTransformer } from './entities/secret.transformer';
+import { assertSecretsEncrypted, secretTransformer } from './entities/secret.transformer';
 import { needsHuman, SocialSafetyService, withinReplyWindow } from './social-safety.service';
 
 const HOUR = 60 * 60_000;
@@ -196,10 +196,25 @@ describe('secretTransformer', () => {
     expect(secretTransformer.to(stored)).toBe(stored); // never encrypted twice
   });
 
-  it('returns an empty token when the key changed, so the account asks to reconnect', () => {
+  it('a token it cannot read is written back unchanged, so saving a setting never erases it', () => {
     process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'old-key';
     const stored = secretTransformer.to('tok') as string;
     process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'new-key';
-    expect(secretTransformer.from(stored)).toBe('');
+    expect(secretTransformer.to(secretTransformer.from(stored))).toBe(stored);
+    process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'old-key';
+    expect(secretTransformer.from(stored)).toBe('tok');
+  });
+
+  it('a live server without the key takes no new login', () => {
+    const env = process.env.NODE_ENV;
+    delete process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
+    try {
+      process.env.NODE_ENV = 'production';
+      expect(assertSecretsEncrypted).toThrow('GOOGLE_TOKEN_ENCRYPTION_KEY');
+      process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'k';
+      expect(assertSecretsEncrypted).not.toThrow();
+    } finally {
+      process.env.NODE_ENV = env;
+    }
   });
 });
