@@ -128,6 +128,26 @@ export function TemplateFields({ content, onChange, issues, sessionId, cloudApi 
               issues={issuesFor(issues, 'template.headerMediaUrl')}
             />
           )}
+          {selected.headerFormat === 'TEXT' && selected.headerVariable && (
+            <TextField
+              label={`Header value for {{${selected.headerVariable}}}`}
+              required
+              value={t.headerValue ?? ''}
+              onChange={v => onChange({ template: { ...t, headerValue: v } })}
+              issues={issuesFor(issues, 'template.headerValue')}
+            />
+          )}
+          {selected.buttons.some(b => b.type === 'COPY_CODE') && (
+            <TextField
+              label="Offer code to copy"
+              required
+              max={15}
+              value={t.couponCode ?? ''}
+              placeholder="e.g. SAVE20"
+              onChange={v => onChange({ template: { ...t, couponCode: v } })}
+              issues={issuesFor(issues, 'template.couponCode')}
+            />
+          )}
           {selected.isCarousel &&
             (selected.carouselCards ?? []).map((card, ci) => (
               <fieldset key={ci} className="ms-list-section">
@@ -160,7 +180,7 @@ export function TemplateFields({ content, onChange, issues, sessionId, cloudApi 
             t.variables.map((v, i) => (
               <TextField
                 key={i}
-                label={`Value for {{${i + 1}}}`}
+                label={`Value for {{${selected.bodyVariables?.[i] ?? i + 1}}}`}
                 required
                 value={v}
                 placeholder={i === 0 ? 'e.g. {{trigger.contactName}}' : ''}

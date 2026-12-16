@@ -250,6 +250,61 @@ describe('buildSendPlan', () => {
     ]);
   });
 
+  it('names the values of a NAMED template and fills its text header and offer code', () => {
+    const p = plan(
+      'template',
+      {
+        template: {
+          name: 'offer',
+          language: 'en',
+          variables: ['{{name}}'],
+          headerValue: '{{name}}',
+          couponCode: 'SAVE20',
+        },
+      },
+      {
+        ...CLOUD,
+        fill: t => t.replace('{{name}}', 'Asha'),
+        templates: [
+          {
+            name: 'offer',
+            language: 'en',
+            status: 'APPROVED',
+            category: 'MARKETING',
+            bodyText: 'Hi {{first_name}}',
+            bodyVariableCount: 1,
+            parameterFormat: 'NAMED',
+            bodyVariables: ['first_name'],
+            headerFormat: 'TEXT',
+            headerVariable: 'who',
+            buttons: [
+              { type: 'QUICK_REPLY', text: 'Stop' },
+              { type: 'COPY_CODE', text: 'Copy code' },
+            ],
+            isCarousel: false,
+          },
+        ],
+      },
+    );
+    expect(p.parts).toEqual([
+      {
+        type: 'template',
+        name: 'offer',
+        language: 'en',
+        components: [
+          { type: 'header', parameters: [{ type: 'text', text: 'Asha', parameter_name: 'who' }] },
+          { type: 'body', parameters: [{ type: 'text', text: 'Asha', parameter_name: 'first_name' }] },
+          {
+            type: 'button',
+            sub_type: 'copy_code',
+            index: '1',
+            parameters: [{ type: 'coupon_code', coupon_code: 'SAVE20' }],
+          },
+        ],
+      },
+    ]);
+  });
+
   it('builds template components from the approved template', () => {
     const p = plan(
       'template',

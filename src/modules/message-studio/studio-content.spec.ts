@@ -371,3 +371,35 @@ describe('new message formats readiness', () => {
     expect(wrong.readiness).toBe('needs_attention');
   });
 });
+
+describe('template values', () => {
+  const upload = { source: 'upload' as const, base64: 'AAAA', mimetype: 'image/png', filename: 'a.png' };
+  const saved = (t: Record<string, unknown>) =>
+    normalizeContent('template', { template: { name: 'order_update', language: 'en_US', variables: [], ...t } });
+  const run = (content: StudioContent, over: Partial<TemplateInfo>) =>
+    check('template', content, {
+      caps: CLOUD,
+      templates: [template({ bodyText: 'Hi', bodyVariableCount: 0, ...over })],
+    });
+
+  it('keeps an uploaded header file when the message is saved', () => {
+    const content = saved({ headerMedia: { ...upload, base64: 'data:image/png;base64,AAAA' } });
+    expect(content.template?.headerMedia).toEqual(upload);
+    expect(run(content, { headerFormat: 'IMAGE' }).readiness).toBe('ready');
+  });
+
+  it('asks for the text header value and the offer code', () => {
+    const over: Partial<TemplateInfo> = {
+      headerFormat: 'TEXT',
+      headerVariable: '1',
+      buttons: [{ type: 'COPY_CODE', text: 'Copy code' }],
+    };
+    expect(errorFields(run(saved({}), over))).toEqual(['template.headerValue', 'template.couponCode']);
+    expect(run(saved({ headerValue: 'Asha', couponCode: 'SAVE20' }), over).readiness).toBe('ready');
+  });
+
+  it('refuses a template whose link button needs a value', () => {
+    const r = run(saved({}), { buttons: [{ type: 'URL', text: 'Track', url: 'https://x.example/{{1}}' }] });
+    expect(r.readiness).toBe('unsupported');
+  });
+});

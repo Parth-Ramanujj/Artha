@@ -904,6 +904,10 @@ function cleanProduct(dto: Partial<ProductDto> & { archived?: boolean }): Partia
 }
 
 function stripUploads(content: StudioContent): StudioContent {
-  if (!content?.media?.base64) return content;
-  return { ...content, media: { ...content.media, base64: undefined } };
+  const { media, template } = content ?? {};
+  return {
+    ...content,
+    ...(media?.base64 ? { media: { ...media, base64: undefined } } : {}),
+    ...(template?.headerMedia ? { template: { ...template, headerMedia: undefined } } : {}),
+  };
 }

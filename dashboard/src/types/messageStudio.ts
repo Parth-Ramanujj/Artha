@@ -73,6 +73,10 @@ export interface StudioContent {
     headerMediaUrl?: string;
     /** Uploaded header file, used when there is no link. */
     headerMedia?: StudioMedia;
+    /** Value for the variable in a text header. */
+    headerValue?: string;
+    /** The code a "copy offer code" button copies. */
+    couponCode?: string;
     cards?: Array<{ headerMediaUrl?: string; variables: string[] }>;
   };
   location?: { latitude: number; longitude: number; name?: string; address?: string };

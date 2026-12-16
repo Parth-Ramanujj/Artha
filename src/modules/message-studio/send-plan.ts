@@ -269,6 +269,12 @@ export function buildSendPlan(input: PlanInput): SendPlan {
       const t = content.template!;
       const info = input.templates?.find(x => x.name === t.name && x.language === t.language);
       const components: Array<Record<string, unknown>> = [];
+      // Meta wants the variable's name with each value of a NAMED template, and none for {{1}}-style ones.
+      const textParam = (text: string, name?: string) => ({
+        type: 'text',
+        text,
+        ...(info?.parameterFormat === 'NAMED' && name ? { parameter_name: name } : {}),
+      });
       let headerUpload: Extract<SendPart, { type: 'template' }>['headerUpload'];
       if (info && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(info.headerFormat) && t.headerMediaUrl) {
         const key = info.headerFormat.toLowerCase();
@@ -280,12 +286,23 @@ export function buildSendPlan(input: PlanInput): SendPlan {
           mimetype: t.headerMedia.mimetype ?? 'application/octet-stream',
           ...(t.headerMedia.filename ? { filename: t.headerMedia.filename } : {}),
         };
+      } else if (info?.headerFormat === 'TEXT' && info.headerVariable && t.headerValue) {
+        components.push({ type: 'header', parameters: [textParam(fill(t.headerValue), info.headerVariable)] });
       }
       const count = info?.bodyVariableCount ?? t.variables.length;
       if (count > 0) {
         components.push({
           type: 'body',
-          parameters: t.variables.slice(0, count).map(v => ({ type: 'text', text: fill(v) })),
+          parameters: t.variables.slice(0, count).map((v, i) => textParam(fill(v), info?.bodyVariables?.[i])),
+        });
+      }
+      const couponIndex = info?.buttons.findIndex(b => b.type === 'COPY_CODE') ?? -1;
+      if (couponIndex >= 0 && t.couponCode) {
+        components.push({
+          type: 'button',
+          sub_type: 'copy_code',
+          index: String(couponIndex),
+          parameters: [{ type: 'coupon_code', coupon_code: t.couponCode }],
         });
       }
       if (info?.isCarousel && info.carouselCards) {

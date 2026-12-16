@@ -105,6 +105,10 @@ export interface StudioContent {
     headerMediaUrl?: string;
     /** An uploaded header file, used when there is no link; sent to Meta at send time. */
     headerMedia?: StudioMedia;
+    /** Value for the variable in a text header. */
+    headerValue?: string;
+    /** The code a "copy offer code" button copies. */
+    couponCode?: string;
     /** Carousel templates: one entry per card, in the order Meta shows them. */
     cards?: Array<{ headerMediaUrl?: string; variables: string[] }>;
   };
@@ -569,6 +573,12 @@ function checkTemplate(c: Collector, ctx: Ctx): void {
     if (!vars[i]?.trim()) c.error(`template.variables.${i}`, `Fill in variable {{${i + 1}}}.`);
   }
   if (vars.length > info.bodyVariableCount) c.warn('template.variables', 'Extra values are ignored.');
+  if (info.headerFormat === 'TEXT' && info.headerVariable && !chosen.headerValue?.trim())
+    c.error('template.headerValue', 'Fill in the header value.');
+  if (info.buttons.some(b => b.type === 'COPY_CODE') && !chosen.couponCode?.trim())
+    c.error('template.couponCode', 'Enter the offer code customers copy.');
+  if (info.buttons.some(b => b.url?.includes('{{')))
+    c.error('template', 'Templates whose link button has a variable are not supported yet.', 'unsupported');
   if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(info.headerFormat) && !isHttpsUrl(chosen.headerMediaUrl)) {
     const kind = info.headerFormat.toLowerCase() as 'image' | 'video' | 'document';
     const up = chosen.headerMedia;
@@ -787,11 +797,24 @@ export function normalizeContent(kind: StudioKind, raw: unknown): StudioContent 
   }
   if (kind === 'template' && src.template && typeof src.template === 'object') {
     const t = src.template as Record<string, unknown>;
+    const file = (t.headerMedia && typeof t.headerMedia === 'object' ? t.headerMedia : {}) as Record<string, unknown>;
     out.template = {
       name: str(t.name, 512) ?? '',
       language: str(t.language, 20) ?? 'en_US',
       variables: (Array.isArray(t.variables) ? t.variables.slice(0, 20) : []).map(v => String(v ?? '').slice(0, 1000)),
       ...(str(t.headerMediaUrl, 2000) ? { headerMediaUrl: str(t.headerMediaUrl, 2000) } : {}),
+      ...(typeof file.base64 === 'string' && file.base64
+        ? {
+            headerMedia: {
+              source: 'upload' as const,
+              base64: file.base64.replace(/^data:[^,]*,/, ''),
+              ...(str(file.mimetype, 120) ? { mimetype: str(file.mimetype, 120) } : {}),
+              ...(str(file.filename, 200) ? { filename: str(file.filename, 200) } : {}),
+            },
+          }
+        : {}),
+      ...(str(t.headerValue, 1000) ? { headerValue: str(t.headerValue, 1000) } : {}),
+      ...(str(t.couponCode, 15) ? { couponCode: str(t.couponCode, 15) } : {}),
       ...(Array.isArray(t.cards)
         ? {
             cards: t.cards.slice(0, 10).map(card => {
