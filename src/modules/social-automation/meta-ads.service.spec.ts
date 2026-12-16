@@ -69,6 +69,7 @@ describe('Meta Ads helpers', () => {
       actions: [
         { action_type: 'onsite_conversion.messaging_conversation_started_7d', value: '7' },
         { action_type: 'lead', value: '3' },
+        { action_type: 'onsite_conversion.lead_grouped', value: '3' }, // the same three
         { action_type: 'link_click', value: '30' },
       ],
     });
@@ -235,6 +236,20 @@ describe('MetaAdsService', () => {
     await expect(svc.createCampaign('biz', baseDto({ imageUrl: undefined }))).rejects.toThrow(/image/);
     await expect(svc.createCampaign('biz', baseDto({ ageMin: 50, ageMax: 30 }))).rejects.toThrow(/age/);
     expect(calls).toHaveLength(0);
+  });
+
+  it('takes the totals from Meta: one person reached twice is one person', async () => {
+    await connectDefault();
+    responder = (_m, url) => ({
+      json: url.includes('level=account')
+        ? { data: [{ reach: '100', spend: '50', impressions: '400', clicks: '4', ctr: '1' }] }
+        : url.includes('/insights')
+          ? { data: ['1', '2'].map(campaign_id => ({ campaign_id, reach: '100', spend: '25' })) }
+          : { data: [{ id: '1' }, { id: '2' }] },
+    });
+    const { totals, campaigns } = await svc.campaigns('biz', 'last_7d');
+    expect(campaigns.map(c => c.stats.reach)).toEqual([100, 100]);
+    expect(totals).toMatchObject({ reach: 100, spend: 50 });
   });
 
   it('needs a connected account', async () => {

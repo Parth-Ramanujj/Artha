@@ -68,7 +68,10 @@ export function summarizeInsights(row: Record<string, unknown> | undefined): AdS
     clicks: num(row?.clicks),
     ctr: num(row?.ctr),
     conversations: actionTotal(actions, ['onsite_conversion.messaging_conversation_started_7d']),
-    leads: actionTotal(actions, ['lead', 'onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead']),
+    // 'lead' is Meta's own total of the other two; adding them up counts one lead twice.
+    leads:
+      actionTotal(actions, ['lead']) ||
+      actionTotal(actions, ['onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead']),
     linkClicks: actionTotal(actions, ['link_click']),
   };
 }
@@ -284,7 +287,7 @@ export class MetaAdsService {
 
   async campaigns(businessId: string, preset: DatePreset) {
     const { acc, token } = await this.load(businessId);
-    const [list, insights] = await Promise.all([
+    const [list, insights, account] = await Promise.all([
       // shortcut: first 200 campaigns only; add paging if an account ever has more.
       this.call('GET', `${acc.adAccountId}/campaigns`, token, {
         fields: 'id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time',
@@ -295,6 +298,12 @@ export class MetaAdsService {
         date_preset: preset,
         fields: 'campaign_id,spend,impressions,reach,clicks,ctr,actions',
         limit: 500,
+      }),
+      // The total comes from Meta: one person reached by three campaigns is one person.
+      this.call('GET', `${acc.adAccountId}/insights`, token, {
+        level: 'account',
+        date_preset: preset,
+        fields: 'spend,impressions,reach,clicks,ctr,actions',
       }),
     ]);
     const byCampaign = new Map(
@@ -311,11 +320,7 @@ export class MetaAdsService {
       createdAt: str(c.created_time),
       stats: byCampaign.get(str(c.id)) ?? summarizeInsights(undefined),
     }));
-    const totals = rows.reduce<AdStats>((t, r) => {
-      for (const k of Object.keys(t) as (keyof AdStats)[]) if (k !== 'ctr') t[k] += r.stats[k];
-      return t;
-    }, summarizeInsights(undefined));
-    totals.ctr = totals.impressions ? (totals.clicks / totals.impressions) * 100 : 0;
+    const totals = summarizeInsights((account.data as Record<string, unknown>[] | undefined)?.[0]);
     return { currency: acc.currency, preset, totals, campaigns: rows };
   }
 

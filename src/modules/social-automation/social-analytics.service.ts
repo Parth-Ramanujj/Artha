@@ -119,8 +119,10 @@ export class SocialAnalyticsService implements OnModuleInit, OnModuleDestroy {
         .getMany();
       for (const account of accounts) {
         if (this.metaGraph.isTestToken(account.accessToken)) continue;
+        await this.collectStories(account, now).catch(err =>
+          this.logger.warn(`Instagram stories of ${account.accountName} failed: ${errMsg(err)}`),
+        );
         try {
-          await this.collectStories(account, now);
           if (!(await this.statRepo.exists({ where: { accountId: account.id, date: isoDate(now) } }))) {
             await this.collect(account, now);
           }
@@ -139,11 +141,6 @@ export class SocialAnalyticsService implements OnModuleInit, OnModuleDestroy {
     const token = account.accessToken;
 
     const profile = await this.metaGraph.read(ig, token, { fields: 'followers_count,media_count' });
-    await this.upsertStat(account, isoDate(now), {
-      followersCount: typeof profile.followers_count === 'number' ? profile.followers_count : null,
-      mediaCount: typeof profile.media_count === 'number' ? profile.media_count : null,
-    });
-
     // One call per metric: a metric Meta refuses (e.g. follows_and_unfollows under 100 followers) stays null
     // instead of failing the rest.
     const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -191,6 +188,11 @@ export class SocialAnalyticsService implements OnModuleInit, OnModuleDestroy {
       await this.saveMediaInsights(account, m, now);
       refreshed++;
     }
+    // Last: this row is what tells tick() that today is done, so a failure above is tried again next hour.
+    await this.upsertStat(account, isoDate(now), {
+      followersCount: typeof profile.followers_count === 'number' ? profile.followers_count : null,
+      mediaCount: typeof profile.media_count === 'number' ? profile.media_count : null,
+    });
     return { posts: refreshed };
   }
 
