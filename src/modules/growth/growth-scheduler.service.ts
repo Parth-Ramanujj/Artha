@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, LessThan, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { EngineRegistry } from '../../engine/engine-registry.service';
+import { EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface';
 import { AiService } from '../ai/ai.service';
 import { CampaignService } from '../campaign/campaign.service';
 import { Contact } from '../conversation/entities/contact.entity';
@@ -22,6 +24,10 @@ const TICK_MS = 60_000;
 const SEND_GAP_MS = 1500;
 /** Win-back only reaches chats that went quiet within this window after `winbackDays`, never ancient ones. */
 const WINBACK_WINDOW_DAYS = 30;
+/** Greetings that failed are tried again this often, for this long after the greeting time. */
+const RETRY_EVERY_MS = 60 * 60_000;
+const RETRY_FOR_MS = 3 * 60 * 60_000;
+const OFFLINE = 'The WhatsApp number is not connected. This goes out today once it is back.';
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -55,7 +61,21 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
     private readonly messageService: MessageService,
     private readonly campaigns: CampaignService,
     private readonly ai: AiService,
+    private readonly engines: EngineRegistry,
   ) {}
+
+  /** 'run' now, 'wait' for the number to come back today, or 'skip' a time that belongs to an earlier day. */
+  private decide(s: GrowthSettings, time: string, due: Date, now: Date): 'run' | 'wait' | 'skip' {
+    const today = localDay(s.timezone, now).date;
+    if (localDay(s.timezone, due).date !== today && now < this.todayAt(s, time, now)) return 'skip';
+    if (!s.sessionId || this.engines.get(s.sessionId)?.getStatus() === EngineStatus.READY) return 'run';
+    return localDay(s.timezone, due).date === today ? 'wait' : 'skip';
+  }
+
+  private todayAt(s: GrowthSettings, time: string, now: Date): Date {
+    const { start } = localDayBounds(s.timezone, now);
+    return nextDaily(time, s.timezone, new Date(start.getTime() - 1)) ?? now;
+  }
 
   onModuleInit(): void {
     this.timer = setInterval(() => void this.tick(), TICK_MS);
@@ -73,10 +93,16 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
       // shortcut: one in-process scheduler (same as Library); with several API replicas add a DB lock.
       const dueSummaries = await this.settingsRepo.find({
         where: { summaryEnabled: true, summaryNextRunAt: LessThanOrEqual(now) },
-        take: 20,
+        take: 200,
       });
       for (const s of dueSummaries) {
+        const plan = this.decide(s, s.summaryTime, s.summaryNextRunAt!, now);
+        if (plan === 'wait') {
+          if (s.summaryLastError !== OFFLINE) await this.settingsRepo.update(s.id, { summaryLastError: OFFLINE });
+          continue;
+        }
         await this.settingsRepo.update(s.id, { summaryNextRunAt: nextDaily(s.summaryTime, s.timezone, now) });
+        if (plan === 'skip') continue;
         try {
           await this.sendSummary(s, now);
           await this.settingsRepo.update(s.id, { summaryLastError: null });
@@ -88,13 +114,25 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
 
       const dueGreetings = await this.settingsRepo.find({
         where: { greetingsEnabled: true, greetingsNextRunAt: LessThanOrEqual(now) },
-        take: 20,
+        take: 200,
       });
       for (const s of dueGreetings) {
+        const plan = this.decide(s, s.greetingTime, s.greetingsNextRunAt!, now);
+        if (plan === 'wait') {
+          if (s.greetingsLastError !== OFFLINE) await this.settingsRepo.update(s.id, { greetingsLastError: OFFLINE });
+          continue;
+        }
         await this.settingsRepo.update(s.id, { greetingsNextRunAt: nextDaily(s.greetingTime, s.timezone, now) });
+        if (plan === 'skip') continue;
         try {
-          await this.runGreetings(s, now);
-          await this.settingsRepo.update(s.id, { greetingsLastError: null });
+          const { failed } = await this.runGreetings(s, now);
+          const again = failed > 0 && now.getTime() - this.todayAt(s, s.greetingTime, now).getTime() < RETRY_FOR_MS;
+          await this.settingsRepo.update(s.id, {
+            greetingsLastError: failed
+              ? `${failed} greeting(s) could not be sent${again ? '; trying again in an hour' : ''}`
+              : null,
+            ...(again ? { greetingsNextRunAt: new Date(now.getTime() + RETRY_EVERY_MS) } : {}),
+          });
         } catch (err) {
           this.logger.error(`Greetings for ${s.businessId} failed: ${errMsg(err)}`);
           await this.settingsRepo.update(s.id, { greetingsLastError: errMsg(err).slice(0, 2000) });
@@ -172,15 +210,17 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
     const result = { sent: 0, skipped: 0, failed: 0 };
     for (const r of recipients) {
       if (sentToday >= s.dailySendCap) break;
-      const already = await this.greetingLog.exists({
+      const before = await this.greetingLog.findOne({
         where: { businessId: s.businessId, chatId: r.chatId, kind: r.kind, periodKey: r.periodKey },
       });
-      if (already) continue;
+      // Only a greeting that failed today is tried again; yesterday's birthday wish is too late.
+      if (before && (before.status !== 'failed' || new Date(before.createdAt) < start)) continue;
       const optedOut = await this.campaigns.isOptedOut(s.businessId, s.sessionId, r.chatId);
       // The log row is written before the send: its unique key is the claim, so a crash never double-sends.
       const log = await this.greetingLog
         .save(
           this.greetingLog.create({
+            ...(before ? { id: before.id } : {}),
             businessId: s.businessId,
             chatId: r.chatId,
             name: r.name,
