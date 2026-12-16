@@ -82,16 +82,15 @@ export function CannedResponses() {
   };
 
   const handleSave = async () => {
-    if (!form.title.trim() || !form.content.trim()) {
-      toast.warning('Validation', 'Title and Content are required');
+    const cleanShortcut = form.shortcut.trim().replace(/^\/+/, '');
+    if (!form.title.trim() || !form.content.trim() || !cleanShortcut) {
+      toast.warning('Validation', 'Title, shortcut and content are required');
       return;
     }
 
-    const cleanShortcut = form.shortcut.trim().replace(/^\//, '');
-
     const payload = {
       title: form.title.trim(),
-      shortcut: cleanShortcut ? `/${cleanShortcut}` : '/reply',
+      shortcut: `/${cleanShortcut}`,
       content: form.content.trim(),
       category: form.category.trim() || 'General',
     };
@@ -477,7 +476,7 @@ export function CannedResponses() {
               <button className="btn btn-secondary" onClick={() => setShowModal(false)}>
                 {t('common.cancel')}
               </button>
-              <button className="btn btn-primary" onClick={handleSave} disabled={!form.title.trim() || !form.content.trim()}>
+              <button className="btn btn-primary" onClick={handleSave} disabled={!form.title.trim() || !form.shortcut.trim() || !form.content.trim()}>
                 {editItem ? 'Update Quick Reply' : 'Create Quick Reply'}
               </button>
             </div>

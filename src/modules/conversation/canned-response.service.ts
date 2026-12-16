@@ -1,12 +1,15 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { BusinessService } from '../business/business.service';
 import { CannedResponse } from './entities/canned-response.entity';
 import { CreateCannedResponseDto, UpdateCannedResponseDto } from './dto/canned-response.dto';
 
 /** The page says so when it gets this many (CANNED_RESPONSE_LIMIT in the dashboard). */
 const MAX_LISTED = 500;
+
+/** "/Welcome" and "welcome" are the same shortcut to the person typing it. */
+const shortcutKey = (shortcut: string): string => shortcut.trim().replace(/^\/+/, '').toLowerCase();
 
 @Injectable()
 export class CannedResponseService {
@@ -55,6 +58,7 @@ export class CannedResponseService {
   }
 
   async create(businessId: string, dto: CreateCannedResponseDto, createdBy?: string): Promise<CannedResponse> {
+    await this.assertShortcutFree(businessId, dto.shortcut);
     const item = this.repo.create({
       businessId,
       ...dto,
@@ -66,10 +70,27 @@ export class CannedResponseService {
   async update(id: string, businessId: string, dto: UpdateCannedResponseDto): Promise<CannedResponse> {
     const item = await this.findOne(id, businessId);
     if (dto.title !== undefined) item.title = dto.title;
-    if (dto.shortcut !== undefined) item.shortcut = dto.shortcut;
+    if (dto.shortcut !== undefined) {
+      // Only a changed shortcut is checked, so duplicates saved earlier can still be edited.
+      if (shortcutKey(dto.shortcut) !== shortcutKey(item.shortcut)) {
+        await this.assertShortcutFree(businessId, dto.shortcut);
+      }
+      item.shortcut = dto.shortcut;
+    }
     if (dto.content !== undefined) item.content = dto.content;
     if (dto.category !== undefined) item.category = dto.category ?? null;
     return this.repo.save(item);
+  }
+
+  // shortcut: two saves at the same instant can both pass; a unique index on (businessId, shortcut) closes that.
+  private async assertShortcutFree(businessId: string, shortcut: string): Promise<void> {
+    const rows = await this.repo.find({
+      where: { businessId: In(await this.ownerIds(businessId)) },
+      select: { id: true, shortcut: true },
+    });
+    if (rows.some(r => shortcutKey(r.shortcut) === shortcutKey(shortcut))) {
+      throw new ConflictException(`The shortcut /${shortcutKey(shortcut)} is already used by another quick reply`);
+    }
   }
 
   async remove(id: string, businessId: string): Promise<void> {
