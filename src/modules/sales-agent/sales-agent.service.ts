@@ -707,6 +707,29 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     await this.prospects.remove(prospect);
   }
 
+  /** The owner was told "no" somewhere the agent cannot see: by phone, in person, in a mailbox it cannot read. */
+  async optOutProspect(businessId: string, id: string) {
+    const prospect = await this.prospects.findOne({ where: { businessId, id } });
+    if (!prospect) throw new NotFoundException('Prospect not found');
+    await this.markOptedOut(prospect, 'owner');
+  }
+
+  /** The unsubscribe link of an email. Silent when the prospect is gone: then nothing is left to stop. */
+  async unsubscribe(id: string) {
+    const prospect = await this.prospects.findOne({ where: { id } });
+    if (prospect) await this.markOptedOut(prospect, 'unsubscribe link');
+  }
+
+  private async markOptedOut(prospect: SalesProspect, by: string) {
+    if (prospect.status === 'opted_out') return;
+    await this.prospects.update(prospect.id, { status: 'opted_out' });
+    await this.outbox.update(
+      { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
+      { status: 'cancelled', error: 'this person asked not to be messaged' },
+    );
+    await this.log(prospect.businessId, 'opt_out', { prospectId: prospect.id, by });
+  }
+
   private async pendingRow(businessId: string, id: string) {
     const row = await this.outbox.findOne({ where: { businessId, id } });
     if (!row) throw new NotFoundException('Outbox message not found');

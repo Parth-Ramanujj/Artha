@@ -42,8 +42,18 @@ export class EmailSalesChannel implements SalesChannel {
     return Math.max(0, config.email?.maxHourlySends ?? 0);
   }
 
-  footer(config: SalesAgentConfig): string {
-    return [config.email?.optOutLine, config.email?.postalAddress]
+  async readsReplies(config: SalesAgentConfig): Promise<boolean> {
+    // A missing mailbox is reported by the send itself.
+    const integration = await this.integrations
+      .findOne(config.email.integrationId, config.businessId)
+      .catch(() => null);
+    return integration?.type === (IntegrationType.EMAIL_SMTP as string);
+  }
+
+  async footer(config: SalesAgentConfig, unsubscribeUrl: string): Promise<string> {
+    // The opt-out line asks for a reply, so it only goes out from a mailbox whose replies are read.
+    const optOutLine = (await this.readsReplies(config)) ? config.email?.optOutLine : '';
+    return [optOutLine, unsubscribeUrl && `Unsubscribe: ${unsubscribeUrl}`, config.email?.postalAddress]
       .map(s => s?.trim())
       .filter(Boolean)
       .join('\n');
@@ -51,7 +61,10 @@ export class EmailSalesChannel implements SalesChannel {
 
   async send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string }> {
     const integration = await this.integrations.findOne(config.email.integrationId, config.businessId);
-    const email = { to: msg.to, subject: msg.subject, text: msg.body };
+    const headers = msg.unsubscribeUrl
+      ? { 'List-Unsubscribe': `<${msg.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+      : undefined;
+    const email = { to: msg.to, subject: msg.subject, text: msg.body, headers };
     if (integration.type === (IntegrationType.GOOGLE_GMAIL as string)) {
       const res = await this.google.gmailSend(integration, email);
       return { messageId: typeof res.id === 'string' ? res.id : '' };
@@ -68,7 +81,7 @@ export class EmailSalesChannel implements SalesChannel {
     const integration = await this.integrations.findOne(config.email.integrationId, config.businessId);
     // shortcut: a Google account can't read mail with its send-only scope, so its replies aren't fetched
     // automatically; add gmail.readonly to the Google connection if that is ever needed.
-    if (integration.type !== (IntegrationType.EMAIL_SMTP as string)) return [];
+    if (!(await this.readsReplies(config))) return [];
     const smtp = readSmtpConfig(integration.config);
     const host = config.email.imapHost?.trim() || smtp.host.replace(/^smtp\./i, 'imap.');
     const client = new ImapFlow({

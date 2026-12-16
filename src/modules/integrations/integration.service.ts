@@ -72,6 +72,7 @@ export interface EmailMessage {
   text: string;
   html?: string;
   attachments?: { filename: string; content: Buffer; contentType: string }[];
+  headers?: Record<string, string>;
 }
 
 @Injectable()
@@ -284,6 +285,7 @@ export class IntegrationService {
         text: msg.text,
         ...(msg.html ? { html: msg.html } : {}),
         ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
+        ...(msg.headers ? { headers: msg.headers } : {}),
       });
       return { success: true, messageId: info.messageId };
     } finally {
@@ -305,6 +307,7 @@ export class IntegrationService {
         ...(msg.attachments?.length
           ? { attachment: msg.attachments.map(a => ({ name: a.filename, content: a.content.toString('base64') })) }
           : {}),
+        ...(msg.headers ? { headers: msg.headers } : {}),
       }),
       signal: AbortSignal.timeout(BREVO_TIMEOUT_MS),
     });

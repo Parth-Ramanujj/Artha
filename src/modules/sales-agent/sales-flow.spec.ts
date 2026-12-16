@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { SalesSenderService } from './sender.service';
 import { SalesAgentController } from './sales-agent.controller';
+import { SalesUnsubscribeController } from './unsubscribe.controller';
 import { REQUIRED_ROLE_KEY } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
@@ -532,6 +533,84 @@ describe('people who asked not to be messaged', () => {
     service.onModuleDestroy();
     expect(t.prospects.rows.get(p.id)?.status).toBe('replied');
     expect([...t.activity.rows.values()].some(a => a.type === 'do_not_contact')).toBe(false);
+  });
+});
+
+describe('saying no to emails', () => {
+  const env = { BASE_URL: process.env.BASE_URL, RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL };
+  afterEach(() => {
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  const sequence = async (t: ReturnType<typeof setup>) => {
+    const p = (await t.prospects.save({ businessId: 'biz', phone: '', email: 'a@b.co', status: 'queued' })) as Row;
+    const row = {
+      businessId: 'biz',
+      prospectId: p.id,
+      channel: 'email',
+      kind: 'sequence',
+      subject: 'Hello',
+      body: 'Hi',
+      status: 'approved',
+      approvedBy: 'you',
+      sendAt: new Date('2026-10-24T05:00:00Z'),
+    };
+    await t.outbox.save([
+      { ...row, step: 1 },
+      { ...row, step: 2 },
+    ]);
+    const send = jest.fn<Promise<{ messageId: string }>, [SalesAgentConfig, OutgoingMessage]>(() =>
+      Promise.resolve({ messageId: 'm' }),
+    );
+    const email: SalesChannel = {
+      ...t.channel,
+      name: 'email',
+      recipientFor: () => 'a@b.co',
+      readsReplies: () => Promise.resolve(false),
+      footer: (_c, url) => url,
+      send,
+    };
+    const step2 = () => [...t.outbox.rows.values()].find(r => r.step === 2)!;
+    return { id: p.id as string, email, send, step2 };
+  };
+  const later = new Date(due.getTime() + 2 * 86_400_000);
+
+  it('the link stops what is still queued, for good', async () => {
+    process.env.BASE_URL = 'https://api.example.com/';
+    const t = setup();
+    const { id, email, send, step2 } = await sequence(t);
+    expect(await t.sender.drain(config(), [email], due)).toBe(1);
+    const url = `https://api.example.com/api/sales-agent/unsubscribe/${id}`;
+    expect(send.mock.calls[0][1]).toMatchObject({ unsubscribeUrl: url, body: `Hi\n\n${url}` });
+
+    const args: unknown[] = [[email], null, null, null, t.sender, t.handler, null, null];
+    args.push(t.prospects, t.outbox, t.conversations, t.activity);
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    await service.unsubscribe(id);
+    await service.unsubscribe(id); // a second click changes nothing
+    await service.unsubscribe(randomUUID());
+    expect(t.prospects.rows.get(id)?.status).toBe('opted_out');
+    expect(step2().status).toBe('cancelled');
+    expect(t.activity.rows.size).toBe(1);
+    expect(await t.sender.drain(config(), [email], later)).toBe(0);
+  });
+
+  it('only one email goes out when neither a link nor a reply can say no', async () => {
+    delete process.env.RENDER_EXTERNAL_URL;
+    process.env.BASE_URL = 'http://localhost:2785';
+    const t = setup();
+    const { email, step2 } = await sequence(t);
+    expect(await t.sender.drain(config(), [email], due)).toBe(1);
+    expect(await t.sender.drain(config(), [email], later)).toBe(0);
+    expect(step2()).toMatchObject({ status: 'cancelled', error: expect.stringContaining('BASE_URL') as string });
+  });
+
+  it('opening the link only asks, since mail scanners open every link', () => {
+    const agent = { unsubscribe: jest.fn() };
+    expect(new SalesUnsubscribeController(agent as never).ask(randomUUID())).toContain('<form method="post">');
+    expect(agent.unsubscribe).not.toHaveBeenCalled();
   });
 });
 

@@ -1,3 +1,6 @@
+import { IntegrationType } from '../../integrations/entities/integration.entity';
+import type { SalesAgentConfig } from '../entities/sales-agent.entity';
+import { EmailSalesChannel } from './email.channel';
 import { spawnSync } from 'node:child_process';
 
 describe('reading replies', () => {
@@ -9,5 +12,46 @@ describe('reading replies', () => {
     const res = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
     expect(res.stderr).toBe('');
     expect(res.stdout).toBe('hello');
+  });
+});
+
+describe('a way to say no in every cold email', () => {
+  const config = {
+    businessId: 'biz',
+    email: { integrationId: 'i1', optOutLine: 'Reply "no thanks"', postalAddress: '1 Road' },
+  } as SalesAgentConfig;
+  const url = 'https://api.example.com/api/sales-agent/unsubscribe/p1';
+  const setup = (type: IntegrationType) => {
+    const integrations = {
+      findOne: () => Promise.resolve({ id: 'i1', type }),
+      sendEmail: jest.fn(() => Promise.resolve({ messageId: 'm1' })),
+    };
+    const google = { gmailSend: jest.fn(() => Promise.resolve({ id: 'g1' })) };
+    return { integrations, google, channel: new EmailSalesChannel(integrations as never, google as never) };
+  };
+
+  it('asks for a reply only from a mailbox that is read', async () => {
+    const smtp = setup(IntegrationType.EMAIL_SMTP).channel;
+    await expect(smtp.footer(config, url)).resolves.toBe(`Reply "no thanks"\nUnsubscribe: ${url}\n1 Road`);
+    for (const type of [IntegrationType.GOOGLE_GMAIL, IntegrationType.EMAIL_BREVO]) {
+      await expect(setup(type).channel.footer(config, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
+    }
+  });
+
+  it('carries the one-click headers on every mailbox type, and none without a link', async () => {
+    const headers = { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+    const msg = { to: 'a@b.co', subject: 's', body: 'b', unsubscribeUrl: url };
+    const gmail = setup(IntegrationType.GOOGLE_GMAIL);
+    await gmail.channel.send(config, msg);
+    expect(gmail.google.gmailSend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ headers }));
+    const brevo = setup(IntegrationType.EMAIL_BREVO);
+    await brevo.channel.send(config, msg);
+    expect(brevo.integrations.sendEmail).toHaveBeenCalledWith('i1', 'biz', expect.objectContaining({ headers }));
+    await brevo.channel.send(config, { ...msg, unsubscribeUrl: '' });
+    expect(brevo.integrations.sendEmail).toHaveBeenLastCalledWith(
+      'i1',
+      'biz',
+      expect.objectContaining({ headers: undefined }),
+    );
   });
 });

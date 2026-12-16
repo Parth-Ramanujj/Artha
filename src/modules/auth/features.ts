@@ -29,7 +29,7 @@ export const FEATURE_CONTROLLER_PATHS = {
   ai: ['ai'],
   aiCalling: ['ai-calling', 'ai-calling/twilio'],
   customerCare: ['customer-care', 'assistant'],
-  salesAgent: ['sales-agent'],
+  salesAgent: ['sales-agent', 'sales-agent/unsubscribe'],
   googleBusiness: ['google-business', 'google', 'google/oauth'],
   library: ['library'],
   growth: ['growth', 'g'],

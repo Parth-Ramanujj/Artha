@@ -215,6 +215,14 @@ export class SalesAgentController {
     return this.agent.startOutreach(await this.businessId(apiKey), dto.ids);
   }
 
+  @Post('prospects/:id/opt-out')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'This person said no elsewhere: never message them again' })
+  async optOutProspect(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    await this.agent.optOutProspect(await this.businessId(apiKey), id);
+  }
+
   @Delete('prospects/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequireRole(ApiKeyRole.OPERATOR)

@@ -310,7 +310,10 @@ export class GoogleWorkspaceService {
     }
   }
 
-  async gmailSend(integration: Integration, msg: { to: string; subject: string; text: string }) {
+  async gmailSend(
+    integration: Integration,
+    msg: { to: string; subject: string; text: string; headers?: Record<string, string> },
+  ) {
     this.requireService(integration, 'gmail');
     const token = await this.accessToken(integration);
     const from = this.readConfig(integration).accountEmail;
@@ -318,6 +321,7 @@ export class GoogleWorkspaceService {
       `From: ${from}`,
       `To: ${msg.to}`,
       `Subject: ${msg.subject.replace(/[\r\n]+/g, ' ')}`,
+      ...Object.entries(msg.headers ?? {}).map(([name, value]) => `${name}: ${value}`),
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset="UTF-8"',
       '',

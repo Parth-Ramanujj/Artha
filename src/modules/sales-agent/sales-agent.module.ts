@@ -19,6 +19,7 @@ import { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { EmailSalesChannel } from './channels/email.channel';
 import { SalesAgentService } from './sales-agent.service';
 import { SalesAgentController } from './sales-agent.controller';
+import { SalesUnsubscribeController } from './unsubscribe.controller';
 import { SalesDiscoveryService } from './discovery.service';
 import { SalesWriterService } from './writer.service';
 import { SalesSenderService } from './sender.service';
@@ -54,7 +55,7 @@ export class SalesAgentModule {
         MessageModule,
         ...(emailEnabled ? [IntegrationModule] : []),
       ],
-      controllers: [SalesAgentController],
+      controllers: [SalesUnsubscribeController, SalesAgentController],
       providers: [
         ...channels,
         { provide: SALES_CHANNELS, useFactory: (...list: SalesChannel[]) => list, inject: channels },

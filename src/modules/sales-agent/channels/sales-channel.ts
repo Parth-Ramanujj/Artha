@@ -9,6 +9,8 @@ export interface OutgoingMessage {
   subject: string;
   body: string;
   inReplyTo?: string;
+  /** Link that opts this person out; set on cold emails when the server has a public address. */
+  unsubscribeUrl?: string;
   /** The lead's name, for a template's {{name}}. */
   name?: string;
   /** The first message of the sequence: the only one a template stands in for. */
@@ -46,7 +48,9 @@ export interface SalesChannel {
   /** At most this many sends in any hour; 0 or left out: no hourly limit. */
   hourlyCap?(config: SalesAgentConfig): number;
   /** Text appended to cold (sequence step 1) messages so recipients know how to opt out. */
-  footer(config: SalesAgentConfig): string;
+  footer(config: SalesAgentConfig, unsubscribeUrl: string): string | Promise<string>;
+  /** Whether an answer sent to this channel's address reaches the agent; left out when it always does. */
+  readsReplies?(config: SalesAgentConfig): Promise<boolean>;
   send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string }>;
   /**
    * Pull-based channels (email) fetch replies received since `since` from senders `wanted` accepts, each

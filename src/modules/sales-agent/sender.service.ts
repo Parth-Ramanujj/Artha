@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { In, LessThan, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import {
   SalesActivity,
   SalesAgentConfig,
@@ -11,6 +11,7 @@ import {
 import { OptedOutError, type SalesChannel } from './channels/sales-channel';
 import { CampaignService } from '../campaign/campaign.service';
 import { loadDoNotContact } from './do-not-contact';
+import { unsubscribeUrl } from './unsubscribe-url';
 import { autopilotHoldReason, phoneToChatId, preSendProblems, STOP_STATUSES } from './sales-rules';
 import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
 import { retryLater } from '../../engine/adapters/cloud-api.adapter';
@@ -170,11 +171,16 @@ export class SalesSenderService {
       }
     }
 
+    const optOutUrl = channel.name === 'email' && row.kind === 'sequence' ? unsubscribeUrl(prospect.id) : '';
+    if (row.kind === 'sequence' && row.step > 1 && !optOutUrl && (await channel.readsReplies?.(config)) === false) {
+      return this.close(row, 'cancelled', 'no follow-up: this mailbox cannot receive a "no", and BASE_URL is not set');
+    }
+
     // Atomic claim: only one worker may move a row to `sending`.
     const claim = await this.outbox.update({ id: row.id, status: 'approved' }, { status: 'sending' });
     if (!claim.affected) return false;
 
-    const footer = channel.footer(config);
+    const footer = await channel.footer(config, optOutUrl);
     const withFooter = row.kind === 'sequence' && footer && (channel.name === 'email' || row.step === 1);
     const body = withFooter ? `${row.body}\n\n${footer}` : row.body;
     try {
@@ -183,6 +189,7 @@ export class SalesSenderService {
         subject: row.subject,
         body,
         inReplyTo: row.inReplyTo,
+        unsubscribeUrl: optOutUrl,
         name: prospect.name,
         first: row.kind === 'sequence' && row.step === 1,
       });
@@ -216,7 +223,8 @@ export class SalesSenderService {
     }
 
     if (prospect.status === 'new' || prospect.status === 'queued') {
-      await this.prospects.update(prospect.id, { status: 'contacted' });
+      // Only from these two: they may have unsubscribed while the message went out.
+      await this.prospects.update({ id: prospect.id, status: In(['new', 'queued']) }, { status: 'contacted' });
     }
     await this.appendToThread(config, prospect, channel, body);
     return true;
