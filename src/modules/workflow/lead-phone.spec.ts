@@ -1,7 +1,7 @@
 import { DataSource } from 'typeorm';
 import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
 import { Agent } from './entities/agent.entity';
-import { Lead } from './entities/lead.entity';
+import { Lead, LeadStatus } from './entities/lead.entity';
 import { ActionType, type WorkflowAction } from './entities/workflow-definition.entity';
 import { phoneOfChat } from './inbound-message-filter';
 import { LeadService } from './lead.service';
@@ -70,6 +70,13 @@ describe('phone numbers on leads', () => {
     expect(await leads.listLeads('biz')).toMatchObject([{ customerPhone: '919876543210', mainService: 'insurance' }]);
   });
 
+  it('leaves a finished lead of the same chat alone', async () => {
+    const { lead } = await capture(LID);
+    await leads.updateLeadStatus(lead.id, LeadStatus.CONVERTED);
+    await createLead(LID, null);
+    expect((await leads.listLeads('biz')).map(l => l.status).sort()).toEqual(['converted', 'qualified']);
+  });
+
   it('keeps a second lead for another number typed in the same phone chat', async () => {
     await capture('919876543210@c.us', '919876543210');
     await createLead('919876543210@c.us', null, { customerPhone: '919800000000' });
@@ -80,6 +87,8 @@ describe('phone numbers on leads', () => {
     const { lead } = await capture(LID);
     await ds.getRepository(Lead).update(lead.id, { customerPhone: '551234567890123' });
     expect((await leads.listLeads('biz'))[0].customerPhone).toBe('');
+    expect((await leads.updateLeadStatus(lead.id, LeadStatus.CONTACTED)).customerPhone).toBe('');
+    await ds.getRepository(Lead).update(lead.id, { customerPhone: '551234567890123' });
     await capture(LID, '919876543210');
     expect((await ds.getRepository(Lead).findOneByOrFail({ id: lead.id })).customerPhone).toBe('919876543210');
   });

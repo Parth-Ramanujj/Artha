@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository, MoreThan, In } from 'typeorm';
+import { FindOptionsWhere, Repository, MoreThan, In, Not } from 'typeorm';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
 import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
@@ -82,7 +82,13 @@ export class LeadService {
         order: { createdAt: 'DESC' },
       })) ??
       (await this.leadRepo.findOne({
-        where: customer.map(c => ({ ...c, businessId: dto.businessId, mainService: INBOUND_MAIN_SERVICE })),
+        where: customer.map(c => ({
+          ...c,
+          // A lead found by its chat can be years old: a finished one stays as it is and this becomes a new lead.
+          ...(c.chatId ? { status: Not(In([LeadStatus.CLOSED, LeadStatus.CONVERTED, LeadStatus.LOST])) } : {}),
+          businessId: dto.businessId,
+          mainService: INBOUND_MAIN_SERVICE,
+        })),
         order: { createdAt: 'DESC' },
       }));
 
@@ -250,6 +256,7 @@ export class LeadService {
     if (!lead) throw new NotFoundException('Lead not found');
     if (change.temperature) lead.temperature = change.temperature;
     if (change.interest) lead.interest = change.interest;
+    lead.customerPhone = realPhone(lead);
     lead.classifiedBy = LeadClassifiedBy.MANUAL;
     lead.classificationReason = 'Set by a team member';
     return this.leadRepo.save(lead);
@@ -313,6 +320,7 @@ export class LeadService {
     const lead = await this.leadRepo.findOne({ where: { id, ...(businessId ? { businessId } : {}) } });
     if (!lead) throw new NotFoundException('Lead not found');
     lead.status = status;
+    lead.customerPhone = realPhone(lead);
     if (status === LeadStatus.CONTACTED) {
       lead.contactedAt = new Date();
     }
