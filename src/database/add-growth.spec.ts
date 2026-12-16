@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { AddGrowth1788400000000 } from './migrations/1788400000000-AddGrowth';
+import { EnableAutoStop1792200000000 } from './migrations/1792200000000-EnableAutoStop';
 import { GrowthGreetingLog, GrowthLink, GrowthSettings } from '../modules/growth/entities/growth.entity';
 import { Contact } from '../modules/conversation/entities/contact.entity';
 
@@ -24,6 +25,11 @@ describe('AddGrowth migration', () => {
 
     const s = await ds.getRepository(GrowthSettings).save({ businessId: 'b', summaryEnabled: true });
     expect((await ds.getRepository(GrowthSettings).findOneByOrFail({ id: s.id })).summaryTime).toBe('20:00');
+
+    expect((await ds.getRepository(GrowthSettings).findOneByOrFail({ id: s.id })).autoStopEnabled).toBe(false);
+    await new EnableAutoStop1792200000000().up(qr);
+    expect((await ds.getRepository(GrowthSettings).findOneByOrFail({ id: s.id })).autoStopEnabled).toBe(true);
+
     await ds.getRepository(GrowthLink).save({ businessId: 'b', name: 'Shop', ref: 'ab12cd34', phone: '919876543210' });
     await ds.getRepository(Contact).save({ businessId: 'b', waContactId: '91987@c.us', birthday: '10-31' });
     expect(await ds.getRepository(Contact).count({ where: { birthday: '10-31' } })).toBe(1);

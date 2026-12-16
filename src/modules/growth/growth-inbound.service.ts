@@ -183,7 +183,8 @@ export class GrowthInboundService implements OnModuleInit, OnModuleDestroy {
     }
     try {
       const { businessId, settings } = await this.context(sessionId);
-      if (!settings?.autoStopEnabled) return pass();
+      // On unless the business turned it off; without saved settings it is on.
+      if (settings?.autoStopEnabled === false) return pass();
       const phone = msg.chatId.replace(/@.*$/, '');
       const consent =
         (await this.consents.findOne({

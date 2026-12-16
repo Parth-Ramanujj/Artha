@@ -36,6 +36,7 @@ export class GrowthService {
     return this.settingsRepo.save(
       this.settingsRepo.create({
         businessId,
+        autoStopEnabled: true, // the column default is still false
         birthdayText: 'Happy birthday {name}! 🎉 Wishing you a wonderful year ahead.',
         anniversaryText: 'Happy anniversary {name}! 💐 Thank you for being with us.',
         winbackText: 'Hi {name}, we miss you! Reply to this message if there is anything we can help with.',
