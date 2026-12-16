@@ -45,11 +45,19 @@ export function canAutoPublish(
   return !config.autoPublishRequiresText || !!review.comment.trim();
 }
 
+/** Older reviews are history: the first sync brings in years of them, and each would be a WhatsApp message. */
+const ALERT_MAX_AGE_MS = 7 * 86_400_000;
+
 export function shouldAlert(
   config: Pick<GbpConfig, 'alertMaxStars' | 'alertSessionId' | 'alertPhone'>,
-  review: Pick<GbpReview, 'stars' | 'alertedAt'>,
+  review: Pick<GbpReview, 'stars' | 'alertedAt' | 'reviewedAt' | 'reviewUpdatedAt'>,
+  now = Date.now(),
 ): boolean {
+  // An old review rewritten today counts as new.
+  const written = (review.reviewUpdatedAt ?? review.reviewedAt)?.getTime();
   return (
+    !!written &&
+    now - written <= ALERT_MAX_AGE_MS &&
     !!config.alertMaxStars &&
     !!config.alertSessionId &&
     !!config.alertPhone &&

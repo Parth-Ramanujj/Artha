@@ -88,9 +88,11 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
       c => !c.lastSyncAt || now.getTime() - c.lastSyncAt.getTime() >= c.syncMinutes * 60_000,
     );
     for (const config of due) {
-      await this.sync(config, now).catch(err =>
-        this.logger.error(`Google Business sync failed for ${config.businessId}: ${errMsg(err)}`),
-      );
+      await this.sync(config, now).catch(async err => {
+        this.logger.error(`Google Business sync failed for ${config.businessId}: ${errMsg(err)}`);
+        // Without the time, a broken connection would be tried again every minute; the owner sees the reason.
+        await this.configs.update(config.id, { lastSyncAt: now, lastError: errMsg(err).slice(0, 2000) });
+      });
     }
   }
 

@@ -31,10 +31,14 @@ describe('gbp-rules', () => {
 
   it('alerts once for low ratings when a WhatsApp target is set', () => {
     const cfg = { alertMaxStars: 3, alertSessionId: 's1', alertPhone: '919999999999' };
-    expect(shouldAlert(cfg, { stars: 2, alertedAt: null })).toBe(true);
-    expect(shouldAlert(cfg, { stars: 2, alertedAt: new Date() })).toBe(false);
-    expect(shouldAlert(cfg, { stars: 4, alertedAt: null })).toBe(false);
-    expect(shouldAlert({ ...cfg, alertPhone: '' }, { stars: 1, alertedAt: null })).toBe(false);
+    const fresh = { reviewedAt: new Date(), reviewUpdatedAt: null };
+    expect(shouldAlert(cfg, { ...fresh, stars: 2, alertedAt: null })).toBe(true);
+    expect(shouldAlert(cfg, { ...fresh, stars: 2, alertedAt: new Date() })).toBe(false);
+    expect(shouldAlert(cfg, { ...fresh, stars: 4, alertedAt: null })).toBe(false);
+    expect(shouldAlert({ ...cfg, alertPhone: '' }, { ...fresh, stars: 1, alertedAt: null })).toBe(false);
+    const old = new Date('2021-01-01');
+    expect(shouldAlert(cfg, { stars: 2, alertedAt: null, reviewedAt: old, reviewUpdatedAt: old })).toBe(false);
+    expect(shouldAlert(cfg, { stars: 2, alertedAt: null, reviewedAt: old, reviewUpdatedAt: new Date() })).toBe(true);
   });
 
   it('refuses empty, overlong and incentive replies', () => {
