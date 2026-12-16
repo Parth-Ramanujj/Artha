@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import {
   SalesActivity,
@@ -92,7 +92,7 @@ export class SalesReplyHandlerService {
     prospect.status = 'replied';
 
     if (conv.status === 'needs_human') {
-      await this.prospects.save(prospect);
+      await this.saveStatus(prospect);
       await this.conversations.save(conv);
       return 'needs_human';
     }
@@ -123,9 +123,14 @@ export class SalesReplyHandlerService {
       outcome = await this.draftReply(config, prospect, conv, intent, reply);
     }
 
-    await this.prospects.save(prospect);
+    await this.saveStatus(prospect);
     await this.conversations.save(conv);
     return outcome;
+  }
+
+  /** They may have unsubscribed while the AI was reading; that is never written over. */
+  private saveStatus(prospect: SalesProspect) {
+    return this.prospects.update({ id: prospect.id, status: Not('opted_out') }, { status: prospect.status });
   }
 
   private async classify(text: string): Promise<Intent> {

@@ -112,7 +112,12 @@ export class EmailSalesChannel implements SalesChannel {
           replies.push({
             from,
             subject: parsed.subject ?? '',
-            text: stripQuotedReply(parsed.text ?? ''),
+            // Their mail app may quote our opt-out line without marking it; it must not read as their "no thanks".
+            text: stripQuotedReply(
+              config.email.optOutLine
+                ? (parsed.text ?? '').replaceAll(config.email.optOutLine, '')
+                : (parsed.text ?? ''),
+            ),
             ref: parsed.messageId ?? `uid:${uid}`,
           });
         }

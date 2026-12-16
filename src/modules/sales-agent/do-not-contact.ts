@@ -17,6 +17,9 @@ export async function clearDoNotContact(
   for (const a of kept.filter(k => (k.details as Reachable).phone === phone)) await activity.delete({ id: a.id });
 }
 
+/** Activity entry for a deleted prospect whose emails carry an unsubscribe link that must keep working. */
+export const EMAILED_AND_DELETED = 'emailed_and_deleted';
+
 type Reachable = Partial<Pick<SalesProspect, 'phone' | 'email'>>;
 
 /** Tells whether someone asked this business not to message them: as any of its prospects, or as a deleted one. */

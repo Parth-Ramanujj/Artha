@@ -69,6 +69,11 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
     setCfg({ ...cfg, [key]: { ...(cfg[key] as object), ...patch } });
 
   const save = async () => {
+    if (cfg.whatsapp.template?.params.some(v => !v.trim())) {
+      setNotice(null);
+      setError('Fill every value of the message template, or choose no template.');
+      return;
+    }
     setSaving(true);
     setError(null);
     setNotice(null);

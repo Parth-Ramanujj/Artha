@@ -229,12 +229,18 @@ export function phoneToChatId(phone: string): string | null {
   return d.length >= 8 && d.length <= 15 ? `${d}@c.us` : null;
 }
 
-/** Drops quoted history from an email reply ("On … wrote:" and `>` lines). */
+/**
+ * Drops quoted history from an email reply: "On … wrote:", `>` lines and Outlook's From/Sent/To block. What is
+ * left is read for "stop" and "unsubscribe", and our own footer, quoted back, contains both kinds of words.
+ */
 export function stripQuotedReply(body: string): string {
   const lines: string[] = [];
-  for (const line of body.split(/\r?\n/)) {
+  const all = body.split(/\r?\n/);
+  for (const [i, line] of all.entries()) {
     if (/^On .+wrote:\s*$/i.test(line.trim()) || /^-{2,}\s*Original Message/i.test(line.trim())) break;
-    if (line.trim().startsWith('>')) continue;
+    if (/^_{10,}\s*$/.test(line.trim())) break;
+    if (/^\W*From:/i.test(line) && all.slice(i + 1, i + 5).some(l => /^\W*(Sent|Date|To|Subject):/i.test(l))) break;
+    if (line.trim().startsWith('>') || line.includes('/api/sales-agent/unsubscribe/')) continue;
     lines.push(line);
   }
   return lines.join('\n').trim();

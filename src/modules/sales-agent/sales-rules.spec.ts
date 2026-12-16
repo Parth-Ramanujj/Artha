@@ -77,6 +77,15 @@ describe('sales rules', () => {
 
   it('drops quoted history from email replies', () => {
     expect(stripQuotedReply('Yes please\n\nOn Mon, Bob wrote:\n> old text')).toBe('Yes please');
+    const footer = 'Not interested? Reply "no thanks"\nUnsubscribe: https://x.co/api/sales-agent/unsubscribe/1';
+    const outlook = `From: Arjun <a@x.co>\nSent: Monday\nTo: Lead\nSubject: hello\n\nHi\n${footer}`;
+    for (const quoted of [outlook, `${'_'.repeat(32)}\n${outlook}`]) {
+      const text = stripQuotedReply(`Yes, please send pricing\n\n${quoted}`);
+      expect(text).toBe('Yes, please send pricing');
+      expect(isOptOut(text)).toBe(false);
+    }
+    expect(stripQuotedReply('From: our side all good\nSend pricing')).toBe('From: our side all good\nSend pricing');
+    expect(isOptOut(stripQuotedReply(`Please unsubscribe me\n\n${outlook}`))).toBe(true);
   });
 });
 

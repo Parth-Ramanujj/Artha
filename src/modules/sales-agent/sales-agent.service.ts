@@ -33,7 +33,7 @@ import type { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { DEFAULT_DISCOVER_LIMIT, SalesDiscoveryService } from './discovery.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { isOptInMessage } from '../conversation/dnd';
-import { clearDoNotContact, KEPT_OPT_OUT, loadDoNotContact } from './do-not-contact';
+import { clearDoNotContact, EMAILED_AND_DELETED, KEPT_OPT_OUT, loadDoNotContact } from './do-not-contact';
 import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
@@ -244,7 +244,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const ready = this.channels.filter(c => c.isReady(config));
     if (!ready.length) return 0;
     const candidates = await this.prospects.find({
-      where: { businessId: config.businessId, status: 'new' },
+      // Only those a ready channel can reach: the others stay 'new' and would fill every batch.
+      where: ready.map(c => ({
+        businessId: config.businessId,
+        status: 'new' as const,
+        [c.name === 'email' ? 'email' : 'phone']: Not(''),
+      })),
       order: { createdAt: 'ASC' },
       take: WRITES_PER_CYCLE * 4,
     });
@@ -700,9 +705,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const prospect = await this.prospects.findOne({ where: { businessId, id } });
     if (!prospect) throw new NotFoundException('Prospect not found');
     await this.outbox.delete({ businessId, prospectId: id, status: In(['pending_review', 'approved']) });
+    const { phone, email } = prospect;
     // Deleting the prospect must not undo their "stop".
-    if (prospect.status === 'opted_out') {
-      await this.log(businessId, KEPT_OPT_OUT, { phone: prospect.phone, email: prospect.email });
+    if (prospect.status === 'opted_out') await this.log(businessId, KEPT_OPT_OUT, { phone, email });
+    // Nor break the unsubscribe link of an email they already have.
+    else if (await this.outbox.count({ where: { businessId, prospectId: id, channel: 'email', status: 'sent' } })) {
+      await this.log(businessId, EMAILED_AND_DELETED, { prospectId: id, phone, email });
     }
     await this.prospects.remove(prospect);
   }
@@ -714,10 +722,18 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     await this.markOptedOut(prospect, 'owner');
   }
 
-  /** The unsubscribe link of an email. Silent when the prospect is gone: then nothing is left to stop. */
+  /** The unsubscribe link of an email; it keeps working after the owner deleted the prospect. */
   async unsubscribe(id: string) {
     const prospect = await this.prospects.findOne({ where: { id } });
-    if (prospect) await this.markOptedOut(prospect, 'unsubscribe link');
+    if (prospect) return this.markOptedOut(prospect, 'unsubscribe link');
+    const sent = await this.outbox.findOne({ where: { prospectId: id, status: 'sent' } });
+    if (!sent) return;
+    const { businessId } = sent;
+    const deleted = await this.activity.find({ where: { businessId, type: EMAILED_AND_DELETED } });
+    const entry = deleted.find(a => a.details.prospectId === id);
+    if (!entry) return;
+    await this.log(businessId, KEPT_OPT_OUT, { phone: entry.details.phone, email: entry.details.email });
+    await this.activity.delete({ id: entry.id });
   }
 
   private async markOptedOut(prospect: SalesProspect, by: string) {
@@ -809,7 +825,22 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     if (!channel || !to || !channel.isReady(config))
       throw new BadRequestException('This lead cannot be reached on this channel now');
     if ((await loadDoNotContact(this.prospects, this.activity, businessId))(prospect)) throw new OptedOutError();
-    await channel.send(config, { to, subject: '', body: text.trim(), name: prospect.name });
+    const lastEmail =
+      channel.name === 'email' &&
+      (await this.outbox.findOne({
+        where: { prospectId: prospect.id, channel: 'email' },
+        order: { createdAt: 'DESC' },
+      }));
+    const subject =
+      channel.name === 'email'
+        ? `Re: ${((lastEmail && lastEmail.subject) || 'your message').replace(/^re:\s*/i, '')}`
+        : '';
+    await channel.send(config, { to, subject, body: text.trim(), name: prospect.name });
+    // Answered by a person: the agent's own draft would be a second answer.
+    await this.outbox.update(
+      { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
+      { status: 'cancelled', error: 'you replied yourself' },
+    );
     conv.thread = [
       ...conv.thread,
       { from: 'agent', text: text.trim(), at: new Date().toISOString(), channel: channel.name },

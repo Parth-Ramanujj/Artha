@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import {
   SalesAgentConfig,
@@ -81,11 +81,13 @@ export class SalesWriterService {
         delayDays: Math.max(0, Math.min(Number(s.delayDays) || 0, 14)),
       }))
       .filter(s => s.body);
+    // The AI took its time: an opt-out or a reply that came in meanwhile wins over what was loaded before.
+    const unchanged = { id: prospect.id, status: prospect.status };
     const bad = usable.length === 0 || usable.some(s => preSendProblems(channel, 'sequence', s).length > 0);
     if (bad) {
       prospect.writeAttempts += 1;
       if (prospect.writeAttempts >= MAX_WRITE_ATTEMPTS) prospect.status = 'write_failed';
-      await this.prospects.save(prospect);
+      await this.prospects.update(unchanged, { writeAttempts: prospect.writeAttempts, status: prospect.status });
       return false;
     }
 
@@ -105,11 +107,16 @@ export class SalesWriterService {
         sendAt: new Date(at),
       });
     });
-    await this.outbox.save(rows);
+    const saved = await this.outbox.save(rows);
     prospect.status = 'queued';
     prospect.channel = channel;
-    await this.prospects.save(prospect);
-    return true;
+    const queued = await this.prospects.update(unchanged, { status: 'queued', channel });
+    if (queued.affected) return true;
+    await this.outbox.update(
+      { id: In(saved.map(r => r.id)) },
+      { status: 'cancelled', error: 'the prospect changed while this was written' },
+    );
+    return false;
   }
 
   systemPrompt(config: SalesAgentConfig): string {

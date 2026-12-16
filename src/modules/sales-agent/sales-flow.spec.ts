@@ -2,6 +2,7 @@ import { GraphApiError } from '../../engine/adapters/cloud-api.adapter';
 import { randomUUID } from 'crypto';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { SalesSenderService } from './sender.service';
+import { SalesWriterService } from './writer.service';
 import { SalesAgentController } from './sales-agent.controller';
 import { SalesUnsubscribeController } from './unsubscribe.controller';
 import { REQUIRED_ROLE_KEY } from '../auth/decorators/auth.decorators';
@@ -575,6 +576,13 @@ describe('saying no to emails', () => {
     const step2 = () => [...t.outbox.rows.values()].find(r => r.step === 2)!;
     return { id: p.id as string, email, send, step2 };
   };
+  const serviceOf = (t: ReturnType<typeof setup>, channels: SalesChannel[]) => {
+    const args: unknown[] = [channels, null, null, null, t.sender, t.handler, null, null];
+    args.push(t.prospects, t.outbox, t.conversations, t.activity);
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    jest.spyOn(service, 'getConfig').mockResolvedValue(config());
+    return service;
+  };
   const later = new Date(due.getTime() + 2 * 86_400_000);
 
   it('the link stops what is still queued, for good', async () => {
@@ -585,9 +593,7 @@ describe('saying no to emails', () => {
     const url = `https://api.example.com/api/sales-agent/unsubscribe/${id}`;
     expect(send.mock.calls[0][1]).toMatchObject({ unsubscribeUrl: url, body: `Hi\n\n${url}` });
 
-    const args: unknown[] = [[email], null, null, null, t.sender, t.handler, null, null];
-    args.push(t.prospects, t.outbox, t.conversations, t.activity);
-    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    const service = serviceOf(t, [email]);
     await service.unsubscribe(id);
     await service.unsubscribe(id); // a second click changes nothing
     await service.unsubscribe(randomUUID());
@@ -595,6 +601,49 @@ describe('saying no to emails', () => {
     expect(step2().status).toBe('cancelled');
     expect(t.activity.rows.size).toBe(1);
     expect(await t.sender.drain(config(), [email], later)).toBe(0);
+  });
+
+  it('the link still works after the owner deleted the prospect', async () => {
+    process.env.BASE_URL = 'https://api.example.com';
+    const t = setup();
+    const { id, email } = await sequence(t);
+    await t.sender.drain(config(), [email], due);
+    const service = serviceOf(t, [email]);
+    await service.removeProspect('biz', id);
+    const again = [{ email: 'a@b.co' }] as never;
+    await service.unsubscribe(id);
+    await expect(service.addProspects('biz', again)).resolves.toEqual({ added: 0, skipped: 1 });
+  });
+
+  it('wins over a sequence the AI was still writing', async () => {
+    const t = setup();
+    const p = await seedProspect(t.prospects, 'new');
+    const steps = JSON.stringify({ messages: [{ body: 'Hi Asha, how do you take bookings today?', delayDays: 0 }] });
+    const ai = {
+      complete: async () => {
+        await serviceOf(t, []).optOutProspect('biz', p.id);
+        return { content: steps };
+      },
+    };
+    const companies = { findOne: () => Promise.resolve(null) };
+    const writer = new SalesWriterService(ai as never, t.prospects as never, companies as never, t.outbox as never);
+    await expect(writer.write(config(), p as never, 'whatsapp')).resolves.toBe(false);
+    expect(t.prospects.rows.get(p.id)?.status).toBe('opted_out');
+    expect([...t.outbox.rows.values()].map(r => r.status)).toEqual(['cancelled']);
+  });
+
+  it('a reply written by hand has a subject and replaces the draft of the agent', async () => {
+    const t = setup();
+    const { id, email, send } = await sequence(t);
+    const conv = (await t.conversations.save({
+      businessId: 'biz',
+      prospectId: id,
+      channel: 'email',
+      thread: [],
+    })) as Row;
+    await serviceOf(t, [email]).replyInConversation('biz', conv.id as string, 'Sure');
+    expect(send.mock.calls[0][1]).toMatchObject({ subject: 'Re: Hello', body: 'Sure' });
+    expect([...t.outbox.rows.values()].every(r => r.status === 'cancelled')).toBe(true);
   });
 
   it('only one email goes out when neither a link nor a reply can say no', async () => {
