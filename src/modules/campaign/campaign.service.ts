@@ -486,9 +486,9 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-      // Determine template / text content
+      // The written text wins: the dashboard fills it from the template and the operator may have edited it.
       let baseText = campaign.messageContent || '';
-      if (campaign.templateId) {
+      if (!baseText && campaign.templateId) {
         const tpl = await this.templateRepo.findOne({ where: { id: campaign.templateId } });
         if (tpl) {
           const parts: string[] = [];

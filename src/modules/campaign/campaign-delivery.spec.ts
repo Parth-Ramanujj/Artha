@@ -84,6 +84,16 @@ describe('campaign delivery', () => {
     expect(sends).toHaveLength(3);
   }, 20_000);
 
+  it('sends the text the operator edited, not the stored template', async () => {
+    const edited = await campaign({ templateId: 't1', messageContent: 'Get 20% off' });
+    await service.startCampaign(edited, 'biz');
+    await finished(edited);
+    const untouched = await campaign({ templateId: 't1', messageContent: undefined });
+    await service.startCampaign(untouched, 'biz');
+    await finished(untouched);
+    expect(sends).toEqual([...Array<string>(3).fill('Get 20% off'), ...Array<string>(3).fill('Get 10% off')]);
+  }, 20_000);
+
   describe('scheduled queue', () => {
     const HOUR = 3_600_000;
     const queue = (sessionId: string, hoursLate: number, chatId = '919999999991@c.us') =>
