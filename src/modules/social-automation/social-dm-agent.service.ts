@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { IntegrationType } from '../integrations/entities/integration.entity';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
@@ -99,7 +99,9 @@ export class SocialDmAgentService {
     if (typeof turn?.requirement === 'string' && turn.requirement.trim()) {
       thread.requirement = turn.requirement.trim().slice(0, 1000);
     }
-    await this.threadRepo.save(thread);
+    // Only these columns: the customer may have said stop while the AI wrote, and save() would undo it.
+    const { leadName, leadPhone, requirement } = thread;
+    await this.threadRepo.update(thread.id, { leadName, leadPhone, requirement });
     await this.saveLead(account, thread, who);
 
     const reply = typeof turn?.reply === 'string' ? turn.reply.trim().slice(0, 1000) : '';
@@ -110,8 +112,7 @@ export class SocialDmAgentService {
       return { handled: true };
     }
     if ((turn?.hot === true || (thread.leadPhone && thread.requirement)) && !thread.hotAlertedAt) {
-      thread.hotAlertedAt = new Date();
-      await this.threadRepo.save(thread);
+      await this.threadRepo.update(thread.id, { hotAlertedAt: new Date() });
       void this.alerts.alert(account, 'Hot lead in DMs', this.leadSummary(thread, who));
     }
     return { handled: true, replyText: reply, quickReplies: [TALK_TO_PERSON] };
@@ -136,6 +137,15 @@ export class SocialDmAgentService {
     return this.threadRepo.save(thread);
   }
 
+  /** Chats ("accountId:threadId") whose customer said stop; no automated message may go there. */
+  async optedOut(businessId: string, chat: { accountId?: string; threadId?: string } = {}): Promise<Set<string>> {
+    const rows = await this.threadRepo.find({
+      where: { ...chat, businessId, mode: 'stopped' },
+      select: { accountId: true, threadId: true },
+    });
+    return new Set(rows.map(t => `${t.accountId}:${t.threadId}`));
+  }
+
   private async thread(account: SocialAccount, threadId: string): Promise<SocialDmThread> {
     const where = { accountId: account.id, threadId };
     const found = await this.threadRepo.findOne({ where });
@@ -155,9 +165,8 @@ export class SocialDmAgentService {
     reason: string,
     text: string,
   ): Promise<void> {
-    thread.mode = mode;
-    thread.reason = reason;
-    await this.threadRepo.save(thread);
+    // An opt-out that arrived meanwhile stays.
+    await this.threadRepo.update({ id: thread.id, mode: Not('stopped') }, { mode, reason });
     this.safety.record(
       account,
       'escalated',
@@ -239,8 +248,7 @@ export class SocialDmAgentService {
         thread.leadPhone,
         thread.requirement ?? '',
       ]);
-      thread.sheetSavedAt = new Date();
-      await this.threadRepo.save(thread);
+      await this.threadRepo.update(thread.id, { sheetSavedAt: new Date() });
     } catch (err) {
       this.logger.warn(`Adding the DM lead to Google Sheets failed: ${errMsg(err)}`);
     }

@@ -315,10 +315,15 @@ export class SocialInboxService implements OnModuleInit {
         // Meta allows replies only within 24 hours; Telegram has no such window.
         ...(platform === 'telegram' ? {} : { createdAt: MoreThanOrEqual(new Date(Date.now() - REPLY_WINDOW_MS)) }),
       },
-      select: { accountId: true, threadId: true },
+      select: { accountId: true, threadId: true, text: true },
     });
+    // The DM agent records a stop only while it is on, so the messages themselves are checked too.
+    const stopped = (await this.dmAgent?.optedOut(businessId)) ?? new Set<string>();
+    for (const m of recent) if (needsHuman(m.text) === 'stop') stopped.add(`${m.accountId}:${m.threadId}`);
     const seen = new Map(
-      recent.map(m => [`${m.accountId}:${m.threadId}`, { accountId: m.accountId, threadId: m.threadId }]),
+      recent
+        .filter(m => !stopped.has(`${m.accountId}:${m.threadId}`))
+        .map(m => [`${m.accountId}:${m.threadId}`, { accountId: m.accountId, threadId: m.threadId }]),
     );
     return [...seen.values()];
   }
@@ -460,6 +465,9 @@ export class SocialInboxService implements OnModuleInit {
       .where('a.id = :accountId AND a.businessId = :businessId', { accountId, businessId })
       .getOne();
     if (!account) throw new NotFoundException('Account not found');
+    if (automated && (await this.dmAgent?.optedOut(businessId, { accountId, threadId }))?.size) {
+      throw new BadRequestException('The customer opted out of automated messages');
+    }
     const verdict = await this.safety.check(account, 'dm', { automated, threadId });
     if (verdict.mode === 'blocked') throw new BadRequestException(verdict.reason);
     if (verdict.mode === 'dry_run') {

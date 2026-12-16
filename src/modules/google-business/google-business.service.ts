@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
+import { CampaignService, OPTED_OUT_REASON } from '../campaign/campaign.service';
 import { MessageService } from '../message/message.service';
 import { IntegrationService } from '../integrations/integration.service';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
@@ -70,6 +71,7 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
     private readonly ai: AiService,
     private readonly messages: MessageService,
     private readonly businesses: BusinessService,
+    private readonly campaigns: CampaignService,
   ) {}
 
   onModuleInit() {
@@ -591,6 +593,9 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
       // Spaced out so a batch does not look like spam to WhatsApp.
       if (i > 0) await new Promise(r => setTimeout(r, REQUEST_GAP_MS));
       try {
+        if (await this.campaigns.isOptedOut(businessId, sessionId, `${c.phone}@c.us`)) {
+          throw new Error(OPTED_OUT_REASON);
+        }
         const text = fillTemplate(template, { name: c.name.split(/\s+/)[0], link: location.reviewUrl });
         await this.messages.sendText(sessionId, { chatId: `${c.phone}@c.us`, text });
         sent++;

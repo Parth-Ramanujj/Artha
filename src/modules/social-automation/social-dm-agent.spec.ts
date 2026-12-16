@@ -205,10 +205,28 @@ describe('DM agent', () => {
     await expect(agent.resume('b', t.id)).rejects.toThrow('opted out');
   });
 
+  it('a "stop" sent while the bot is still writing is kept, and no automated message follows it', async () => {
+    complete.mockImplementationOnce(async () => {
+      await dm('stop');
+      return { content: JSON.stringify({ reply: 'Chocolate cake is ₹1500.', name: 'Priya' }) };
+    });
+    await dm('cake price?');
+    expect(await thread()).toMatchObject({ mode: 'stopped', leadName: 'Priya' });
+    expect(send).not.toHaveBeenCalled();
+
+    await expect(inbox.sendMessage('b', account.id, 'cust', 'Diwali offer')).rejects.toThrow('opted out');
+    expect(await inbox.broadcastAudience('b', 'instagram')).toEqual([]);
+    await inbox.sendMessage('b', account.id, 'cust', 'Hi, this is Ravi', { automated: false });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('with the DM agent off, the older auto-reply rules answer as before', async () => {
     await ds.getRepository(SocialAccount).update(account.id, { agentSettings: '{}' });
     await dm('price?');
     expect(dmAutoReply).toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
+
+    await dm('stop');
+    expect(await inbox.broadcastAudience('b', 'instagram')).toEqual([]);
   });
 });

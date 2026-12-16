@@ -29,9 +29,33 @@ function setup() {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { service, published };
 }
+
+describe('review requests', () => {
+  it('skips a customer who opted out', async () => {
+    const sent: string[] = [];
+    const location = { name: 'l', title: 'Shop', reviewUrl: 'https://g.page/r/x' };
+    const service = new GoogleBusinessService(
+      {
+        findOne: () => Promise.resolve({ businessId: 'b', locations: [location], reviewRequestTemplate: '' }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { sendText: (_s: string, m: { chatId: string }) => Promise.resolve(sent.push(m.chatId)) } as never,
+      {} as never,
+      { isOptedOut: (_b: string, _s: string, id: string) => Promise.resolve(id === '919999999991@c.us') } as never,
+    );
+    const contacts = [{ phone: '919999999991' }, { phone: '919999999992' }];
+    const res = await service.requestReviews('b', { sessionId: 's', contacts });
+    expect(sent).toEqual(['919999999992@c.us']);
+    expect(res).toEqual({ sent: 1, failed: [{ phone: '919999999991', error: 'Contact opted out (DND)' }] });
+  });
+});
 
 describe('publish all review replies', () => {
   it('publishes only the replies the person saw, and reports failures', async () => {
