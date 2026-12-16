@@ -277,7 +277,7 @@ curl -X POST "https://graph.facebook.com/v21.0/YOUR_PHONE_NUMBER_ID/messages" \
 | `CLOUD_API_PHONE_NUMBER_ID` | Yes | Phone Number ID from Meta |
 | `CLOUD_API_WABA_ID` | No | WhatsApp Business Account ID |
 | `CLOUD_API_VERIFY_TOKEN` | Yes | Your chosen secret for webhook verification |
-| `CLOUD_API_APP_SECRET` | Recommended | Meta App Secret (for webhook signature validation) |
+| `CLOUD_API_APP_SECRET` | Yes | Meta App Secret. In production every webhook is refused without it |
 | `CLOUD_API_GRAPH_VERSION` | No | Graph API version (default: `v21.0`) |
 | `CLOUD_API_DATA_DIR` | No | Data directory (default: `./data/cloud-api`) |
 

@@ -608,6 +608,7 @@
     "messageType": "Tipo de mensagem",
     "types": {
       "text": "Texto",
+      "template": "Modelo",
       "image": "Imagem",
       "video": "Vídeo",
       "audio": "Áudio",
@@ -682,6 +683,11 @@
         "failed": "Falhou"
       },
       "progress": "Enviadas {{sent}} de {{total}} · {{failed}} falharam · {{pending}} pendentes",
+      "past": "Envios em massa anteriores",
+      "remaining": "{{count}} ainda não tentados",
+      "sendRest": "Enviar aos restantes",
+      "sendRestConfirm": "Enviar esta mensagem às {{count}} pessoas que ainda não a receberam?",
+      "optedOut": "{{skipped}} ignorados: cancelaram o recebimento de mensagens",
       "cancel": "Cancelar lote",
       "cancelling": "Cancelando..."
     }

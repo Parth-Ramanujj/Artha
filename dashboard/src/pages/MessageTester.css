@@ -514,3 +514,15 @@
     padding: 0.625rem 0.75rem;
   }
 }
+
+.message-tester .past-batches {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.message-tester .past-batches li {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}

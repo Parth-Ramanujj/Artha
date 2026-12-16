@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
   CheckCheck,
@@ -21,10 +21,12 @@ import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { sessionApi, whatsappLogsApi, type HealthCheck, type WhatsAppLogEvent } from '../services/api';
 import { copyToClipboard } from '../utils/clipboard';
-import { buildJourneys, journeyStats, took, type MessageJourney } from '../utils/messageJourneys';
+import { buildJourneys, took, type MessageJourney } from '../utils/messageJourneys';
 import './WhatsAppLogs.css';
 
 type View = 'messages' | 'activity' | 'raw';
+const ALL = 'all';
+const LIST_MAX = 1000;
 type Filter = 'all' | 'failed' | 'pending' | 'delivered';
 const PERIODS: Array<[number, string]> = [
   [60, 'Last hour'],
@@ -46,7 +48,9 @@ const dateTime = (iso: string) =>
 /** Every official WhatsApp message from send to delivery, what else Meta told us, and what is broken. */
 export function WhatsAppLogs() {
   const [params] = useSearchParams();
-  const [sessionId, setSessionId] = useState('');
+  const qc = useQueryClient();
+  // A link to one message does not say which number it is on, so it searches all of them.
+  const [picked, setPicked] = useState(params.get('search') ? ALL : '');
   const [view, setView] = useState<View>('messages');
   const [filter, setFilter] = useState<Filter>('all');
   const [period, setPeriod] = useState(1440);
@@ -55,16 +59,35 @@ export function WhatsAppLogs() {
 
   const sessions = useQuery({ queryKey: ['sessions', 'list'], queryFn: () => sessionApi.list() });
   const cloud = (sessions.data ?? []).filter(s => s.engineType === 'cloud-api');
-  const activeId = sessionId || cloud[0]?.id || '';
+  const activeId = cloud.length > 1 ? picked || cloud[0].id : (cloud[0]?.id ?? '');
+  const sessionId = cloud.length > 1 && activeId !== ALL ? activeId : undefined;
 
   const events = useQuery({
     queryKey: ['whatsapp-logs', 'list', sessionId, period],
-    queryFn: () => whatsappLogsApi.list({ sessionId: sessionId || undefined, sinceMinutes: period, limit: 1000 }),
+    // After the first load only what is new is fetched, with a few seconds' overlap for rows saved late.
+    queryFn: async () => {
+      const had = qc.getQueryData<WhatsAppLogEvent[]>(['whatsapp-logs', 'list', sessionId, period]) ?? [];
+      const after = had[0] && new Date(new Date(had[0].createdAt).getTime() - 10_000).toISOString();
+      const fresh = await whatsappLogsApi.list({ sessionId, sinceMinutes: period, after, limit: LIST_MAX });
+      const ids = new Set(fresh.map(e => e.id));
+      const oldest = Date.now() - period * 60_000;
+      const kept = had.filter(e => !ids.has(e.id) && new Date(e.createdAt).getTime() >= oldest);
+      return [...fresh, ...kept].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LIST_MAX);
+    },
+    enabled: !sessions.isLoading,
     refetchInterval: live ? 5000 : false,
   });
   const list = useMemo(() => events.data ?? [], [events.data]);
   const { journeys, activity } = useMemo(() => buildJourneys(list), [list]);
-  const stats = journeyStats(journeys);
+  // Counted again only when something new arrived.
+  const totals = useQuery({
+    queryKey: ['whatsapp-logs', 'stats', sessionId, period, list[0]?.id, list.length],
+    queryFn: () => whatsappLogsApi.stats(sessionId, period),
+    enabled: events.isSuccess,
+    placeholderData: (old, oldQuery) =>
+      oldQuery?.queryKey[2] === sessionId && oldQuery?.queryKey[3] === period ? old : undefined,
+  });
+  const stats = totals.data;
 
   const q = search.trim().toLowerCase().replace(/[\s+]/g, '');
   const shown = journeys.filter(
@@ -92,7 +115,8 @@ export function WhatsAppLogs() {
 
       <div className="wl2-toolbar">
         {cloud.length > 1 && (
-          <select className="wl2-select" value={activeId} onChange={e => setSessionId(e.target.value)} aria-label="WhatsApp number">
+          <select className="wl2-select" value={activeId} onChange={e => setPicked(e.target.value)} aria-label="WhatsApp number">
+            <option value={ALL}>All numbers</option>
             {cloud.map(s => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -109,83 +133,108 @@ export function WhatsAppLogs() {
         </select>
       </div>
 
-      {activeId && <HealthPanel sessionId={activeId} />}
+      {activeId === ALL ? (
+        <p className="wl2-muted">Choose one number above to check its delivery setup.</p>
+      ) : (
+        activeId && <HealthPanel sessionId={activeId} />
+      )}
 
-      <section className="wl2-stats" aria-label="Summary">
-        <Stat label="Messages sent" value={stats.total} />
-        <Stat label="Delivered" value={stats.delivered} tone="good" />
-        <Stat label="Read" value={stats.read} tone="good" />
-        <Stat label="Failed" value={stats.failed} tone={stats.failed ? 'bad' : undefined} />
-        <Stat label="Delivery rate" value={stats.deliveryRate === null ? '—' : `${stats.deliveryRate}%`} />
-      </section>
-
-      <section className="wl2-card">
-        <div className="wl2-tabs" role="tablist" aria-label="View">
-          {(
-            [
-              ['messages', `Messages (${journeys.length})`],
-              ['activity', `Activity (${activity.length})`],
-              ['raw', 'Raw log'],
-            ] as Array<[View, string]>
-          ).map(([v, l]) => (
-            <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'is-active' : ''} onClick={() => setView(v)}>
-              {l}
+      {events.isError && (
+        <div className="wl2-card" role="alert">
+          <strong>Could not load the logs{events.data ? ' — what you see below may be out of date' : ''}</strong>
+          <span className="wl2-muted">{events.error.message}</span>
+          <div>
+            <button className="btn btn-secondary" onClick={() => void events.refetch()} disabled={events.isFetching}>
+              <RefreshCw size={14} /> Try again
             </button>
-          ))}
+          </div>
         </div>
+      )}
 
-        {events.isLoading ? (
-          <p className="wl2-muted">Loading…</p>
-        ) : view === 'messages' ? (
-          <>
-            <div className="wl2-toolbar">
-              <div className="wl2-chips" role="radiogroup" aria-label="Filter">
-                {(
-                  [
-                    ['all', 'All'],
-                    ['failed', `Failed${stats.failed ? ` (${stats.failed})` : ''}`],
-                    ['pending', 'Waiting'],
-                    ['delivered', 'Delivered'],
-                  ] as Array<[Filter, string]>
-                ).map(([v, l]) => (
-                  <button key={v} role="radio" aria-checked={filter === v} className={filter === v ? 'is-active' : ''} onClick={() => setFilter(v)}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <input
-                className="wl2-search"
-                type="search"
-                placeholder="Search number, template or message id"
-                aria-label="Search messages"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
-            {shown.length === 0 ? (
-              <Empty text={journeys.length ? 'No message matches this filter.' : 'No messages in this period. Send one and it shows up here within seconds.'} />
-            ) : (
-              <ul className="wl2-journeys">
-                {shown.map(j => (
-                  <JourneyCard key={j.waMessageId} j={j} />
-                ))}
-              </ul>
-            )}
-          </>
-        ) : view === 'activity' ? (
-          activity.length === 0 ? (
-            <Empty text="Nothing else happened in this period." />
-          ) : (
-            <ul className="wl2-activity">
-              {activity.map(e => (
-                <ActivityRow key={e.id} e={e} />
+      {(events.data || !events.isError) && (
+        <>
+          <section className="wl2-stats" aria-label="Summary">
+            <Stat label="Messages sent" value={stats?.total ?? '—'} />
+            <Stat label="Delivered" value={stats?.delivered ?? '—'} tone="good" />
+            <Stat label="Read" value={stats?.read ?? '—'} tone="good" />
+            <Stat label="Failed" value={stats?.failed ?? '—'} tone={stats?.failed ? 'bad' : undefined} />
+            <Stat label="Delivery rate" value={stats?.deliveryRate == null ? '—' : `${stats.deliveryRate}%`} />
+          </section>
+
+          <section className="wl2-card">
+            <div className="wl2-tabs" role="tablist" aria-label="View">
+              {(
+                [
+                  ['messages', `Messages (${journeys.length})`],
+                  ['activity', `Activity (${activity.length})`],
+                  ['raw', 'Raw log'],
+                ] as Array<[View, string]>
+              ).map(([v, l]) => (
+                <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'is-active' : ''} onClick={() => setView(v)}>
+                  {l}
+                </button>
               ))}
-            </ul>
-          )
-        ) : (
-          <RawLog events={list} />
-        )}
-      </section>
+            </div>
+
+            {list.length >= LIST_MAX && (
+              <p className="wl2-muted">
+                The list shows the latest {LIST_MAX} events. The totals above count every message in the period.
+              </p>
+            )}
+            {events.isLoading ? (
+              <p className="wl2-muted">Loading…</p>
+            ) : view === 'messages' ? (
+              <>
+                <div className="wl2-toolbar">
+                  <div className="wl2-chips" role="radiogroup" aria-label="Filter">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['failed', `Failed${stats?.failed ? ` (${stats.failed})` : ''}`],
+                        ['pending', 'Waiting'],
+                        ['delivered', 'Delivered'],
+                      ] as Array<[Filter, string]>
+                    ).map(([v, l]) => (
+                      <button key={v} role="radio" aria-checked={filter === v} className={filter === v ? 'is-active' : ''} onClick={() => setFilter(v)}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    className="wl2-search"
+                    type="search"
+                    placeholder="Search number, template or message id"
+                    aria-label="Search messages"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                  />
+                </div>
+                {shown.length === 0 ? (
+                  <Empty text={journeys.length ? 'No message matches this filter.' : 'No messages in this period. Send one and it shows up here within seconds.'} />
+                ) : (
+                  <ul className="wl2-journeys">
+                    {shown.map(j => (
+                      <JourneyCard key={j.waMessageId} j={j} />
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : view === 'activity' ? (
+              activity.length === 0 ? (
+                <Empty text="Nothing else happened in this period." />
+              ) : (
+                <ul className="wl2-activity">
+                  {activity.map(e => (
+                    <ActivityRow key={e.id} e={e} />
+                  ))}
+                </ul>
+              )
+            ) : (
+              <RawLog events={list} />
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }
@@ -328,17 +377,26 @@ function HealthPanel({ sessionId }: { sessionId: string }) {
   });
   const checks = health.data ?? [];
   const broken = checks.filter(c => c.ok === false);
+  const unknown = checks.filter(c => c.ok === null).length;
   const show = expanded || broken.length > 0;
   const callbackUrl = `${window.location.origin}/api/cloud-api/webhook`;
 
   return (
-    <section className={`wl2-card wl2-health ${broken.length ? 'is-bad' : health.data ? 'is-good' : ''}`} aria-label="Delivery health">
+    <section className={`wl2-card wl2-health ${broken.length ? 'is-bad' : health.data && !unknown ? 'is-good' : ''}`} aria-label="Delivery health">
       <div className="wl2-health-head">
         {health.isLoading ? (
           <span className="wl2-muted">Checking delivery setup with Meta…</span>
         ) : broken.length ? (
           <strong>
             <XCircle size={18} /> {broken.length} problem{broken.length > 1 ? 's' : ''} need attention
+          </strong>
+        ) : health.isError && !health.data ? (
+          <strong role="alert">
+            <CircleHelp size={18} /> Could not check the delivery setup: {health.error.message}
+          </strong>
+        ) : unknown ? (
+          <strong>
+            <CircleHelp size={18} /> No problem found, but {unknown} of {checks.length} checks gave no answer
           </strong>
         ) : (
           <strong>
@@ -349,7 +407,7 @@ function HealthPanel({ sessionId }: { sessionId: string }) {
           <button className="btn btn-secondary" onClick={() => void health.refetch()} disabled={health.isFetching}>
             <RefreshCw size={14} /> {health.isFetching ? 'Checking…' : 'Check again'}
           </button>
-          {!broken.length && (
+          {!broken.length && checks.length > 0 && (
             <button className="wl2-more" aria-expanded={expanded} onClick={() => setExpanded(e => !e)}>
               {expanded ? 'Hide' : 'Show'} checks <ChevronDown size={14} className={expanded ? 'is-open' : ''} />
             </button>

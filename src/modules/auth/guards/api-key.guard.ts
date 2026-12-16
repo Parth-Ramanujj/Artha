@@ -141,7 +141,11 @@ export class ApiKeyGuard implements CanActivate {
     // Confine a customer key's list/search/stats reads to its own sessions (after the unscoped-key
     // check above, which is about the key's stored scope). A copy, so the stored key is untouched.
     if (isCustomerKey(apiKey)) {
-      apiKey = { ...apiKey, allowedSessions: await this.authService.effectiveSessionScope(apiKey) };
+      apiKey = {
+        ...apiKey,
+        numberLimit: apiKey.allowedSessions,
+        allowedSessions: await this.authService.effectiveSessionScope(apiKey),
+      };
     }
 
     // Attach API key to request for use in controllers

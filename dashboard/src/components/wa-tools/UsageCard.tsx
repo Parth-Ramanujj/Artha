@@ -1,7 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { waToolsApi } from '../../services/api';
 
-function Meter({ label, used, limit, note }: { label: string; used: number; limit: number | null; note: string }) {
+function Meter({ label, used, limit, noLimit, note }: {
+  label: string;
+  used: number;
+  limit: number | null;
+  /** What to say when there is no figure to measure against. */
+  noLimit?: string;
+  note: string;
+}) {
   const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
   const level = !limit ? '' : pct >= 100 ? 'is-bad' : pct >= 80 ? 'is-warn' : '';
   return (
@@ -9,7 +16,7 @@ function Meter({ label, used, limit, note }: { label: string; used: number; limi
       <strong>{label}</strong>
       <span>
         <strong>{used.toLocaleString('en-IN')}</strong>
-        {limit ? ` / ${limit.toLocaleString('en-IN')}` : ' (no limit)'}
+        {limit ? ` / ${limit.toLocaleString('en-IN')}` : ` (${noLimit})`}
       </span>
       {limit ? (
         <div
@@ -43,6 +50,7 @@ export function UsageCard({ sessionId }: { sessionId: string }) {
         label="People messaged with templates (last 24 h)"
         used={u.peopleLast24h}
         limit={u.dailyLimit}
+        noLimit={/UNLIMITED/i.test(u.tier ?? '') ? 'no limit' : 'limit not known yet'}
         note={`Meta's daily messaging limit${u.tier ? ` (${u.tier})` : ''}. New people beyond it are refused until the 24 hours roll over.`}
       />
       <Meter

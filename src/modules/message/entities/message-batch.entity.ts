@@ -66,6 +66,8 @@ export class MessageBatch {
     delayBetweenMessages: number;
     randomizeDelay: boolean;
     stopOnError: boolean;
+    /** Progress is saved around every message, so what was never tried is known and can be sent later. */
+    resumable?: boolean;
   };
 
   @Column({ type: jsonColumnType(), nullable: true })

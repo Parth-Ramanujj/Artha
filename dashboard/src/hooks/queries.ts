@@ -316,10 +316,11 @@ export function useEnginesQuery() {
   });
 }
 
-export function useCurrentEngineQuery() {
+export function useCurrentEngineQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.currentEngine,
     queryFn: pluginsApi.getCurrentEngine,
+    enabled,
     staleTime: 60_000,
   });
 }

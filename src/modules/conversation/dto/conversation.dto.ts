@@ -1,5 +1,6 @@
-import { IsEnum, IsOptional, IsString, IsArray, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, IsArray, Matches, MaxLength } from 'class-validator';
 import { ConversationStatus } from '../entities/conversation.entity';
+import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
 
 export class UpdateConversationDto {
   @IsOptional()
@@ -20,6 +21,12 @@ export class UpdateConversationDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  /** When closing: false = do not send the customer the rating question. */
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  askRating?: boolean;
 }
 
 export class CreateContactDto {

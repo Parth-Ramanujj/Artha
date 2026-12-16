@@ -128,6 +128,26 @@ describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
     expect(retryLater(new GraphApiError('Graph API error 131026: undeliverable', 131026))).toBe(false);
   });
 
+  it.each([
+    [131047, 400, 'More than 24 hours passed'],
+    [132001, 400, 'This template does not exist in that language'],
+    [100, 400, '(#100) Invalid parameter. Look up error 100'],
+    [130429, 429, 'Meta is limiting this WhatsApp account'],
+    [131000, 503, 'temporary problem at Meta'],
+  ])('answers refusal %i with HTTP %i in plain words, and keeps Meta’s text for the logs', (code, status, text) => {
+    const raw = `Graph API error ${code}: (#${code}) Invalid parameter`;
+    const error = new GraphApiError(raw, code);
+    expect(error.getStatus()).toBe(status);
+    expect((error.getResponse() as { message: string }).message).toContain(text);
+    expect(error.message).toBe(raw);
+  });
+
+  it('does not answer an expired Meta token with a 401, which would look like a bad API key', () => {
+    const error = new TokenExpiredError('Access token expired. Set CLOUD_API_APP_ID');
+    expect(error.getStatus()).toBe(409);
+    expect(JSON.stringify(error.getResponse())).not.toContain('CLOUD_API');
+  });
+
   it('lets the watchdog act only on a problem a person must fix', async () => {
     const graph = jest.fn().mockResolvedValueOnce({ id: 'PN1' });
     const adapter = setup(graph);

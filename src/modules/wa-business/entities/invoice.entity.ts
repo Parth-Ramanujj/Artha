@@ -12,6 +12,7 @@ export interface InvoiceItem {
 /** A simple GST invoice / receipt sent to a customer on WhatsApp as a PDF. */
 @Entity('wa_invoices')
 @Index('IDX_wa_invoices_business_created', ['businessId', 'createdAt'])
+@Index('UQ_wa_invoices_business_number', ['businessId', 'number'], { unique: true })
 export class Invoice {
   @PrimaryGeneratedColumn('uuid')
   id: string;

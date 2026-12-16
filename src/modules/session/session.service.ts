@@ -52,6 +52,7 @@ import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { HookManager } from '../../core/hooks';
 import { WhatsAppLogsService } from '../whatsapp-logs/whatsapp-logs.service';
+import { ConversationService } from '../conversation/conversation.service';
 import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
 
 // Message types that carry downloadable media. Any persisted row of these types must have a media
@@ -244,6 +245,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     private readonly shutdownService?: ShutdownService,
     @Optional()
     private readonly whatsappLogs?: WhatsAppLogsService,
+    @Optional()
+    private readonly conversations?: ConversationService,
   ) {}
 
   /**
@@ -1978,16 +1981,20 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       take: 5000,
       select: { chatId: true, chatName: true, body: true, type: true, timestamp: true, createdAt: true },
     });
+    // Only incoming messages carry the customer's name, so take the newest one that has it.
+    const names = new Map<string, string>();
+    for (const m of rows) if (m.chatName && !names.has(m.chatId)) names.set(m.chatId, m.chatName);
+    const unread = await this.conversations?.unreadByChat(sessionId);
     const byChat = new Map<string, ChatSummary>();
     for (const m of rows) {
       if (byChat.has(m.chatId)) continue;
       const isGroup = m.chatId.endsWith('@g.us');
       byChat.set(m.chatId, {
         id: m.chatId,
-        name: m.chatName || m.chatId.replace(/@.*$/, ''),
+        name: names.get(m.chatId) ?? m.chatId.replace(/@.*$/, ''),
         isGroup,
         kind: isGroup ? 'group' : 'individual',
-        unreadCount: 0,
+        unreadCount: unread?.get(m.chatId) ?? 0,
         timestamp: m.timestamp || Math.floor(new Date(m.createdAt).getTime() / 1000),
         lastMessage: m.body || (m.type !== 'text' ? `[${m.type}]` : undefined),
       });
@@ -2003,6 +2010,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       throw new BadRequestException('Session is not started');
     }
 
+    // Our own count first: the chat was opened here even if WhatsApp does not take the read receipt.
+    await this.conversations?.setUnread(id, chatId, 0);
     return engine.sendSeen(chatId);
   }
 
@@ -2014,7 +2023,9 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       throw new BadRequestException('Session is not started');
     }
 
-    return engine.markUnread(chatId);
+    const marked = await engine.markUnread(chatId);
+    await this.conversations?.setUnread(id, chatId, 1);
+    return marked;
   }
 
   async deleteChat(id: string, chatId: string): Promise<boolean> {

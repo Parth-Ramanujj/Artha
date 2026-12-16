@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Feedback } from './entities/feedback.entity';
@@ -12,6 +13,7 @@ export class FeedbackService {
   constructor(
     @InjectRepository(Feedback, 'data') private readonly repo: Repository<Feedback>,
     @Optional() private readonly engineRegistry?: EngineRegistry,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async findAll(
@@ -72,6 +74,15 @@ export class FeedbackService {
     };
   }
 
+  // Both services are loaded at call time: a top-level import would close the cycle
+  // message -> session -> conversation -> feedback.
+  private isOptedOut(businessId: string, dto: SubmitFeedbackViaWhatsAppDto): Promise<boolean> {
+    const { CampaignService } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('../campaign/campaign.service') as typeof import('../campaign/campaign.service');
+    return this.moduleRef!.get(CampaignService, { strict: false }).isOptedOut(businessId, dto.sessionId, dto.chatId);
+  }
+
   async requestFeedbackViaWhatsApp(businessId: string, dto: SubmitFeedbackViaWhatsAppDto) {
     const engine = this.engineRegistry?.get(dto.sessionId);
     if (!engine) {
@@ -80,6 +91,8 @@ export class FeedbackService {
     }
 
     try {
+      if (await this.isOptedOut(businessId, dto))
+        return { success: false, reason: 'This contact opted out of messages' };
       const feedbackMsg = [
         '⭐ *How was your experience?*',
         '',
@@ -94,7 +107,14 @@ export class FeedbackService {
         'Example: "5 Great service!"',
       ].join('\n');
 
-      await engine.sendTextMessage(dto.chatId, feedbackMsg);
+      // The normal send path, so the request shows in the chat and in Message Logs.
+      const { MessageService } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        require('../message/message.service') as typeof import('../message/message.service');
+      await this.moduleRef!.get(MessageService, { strict: false }).sendText(dto.sessionId, {
+        chatId: dto.chatId,
+        text: feedbackMsg,
+      });
       return { success: true };
     } catch (error) {
       this.logger.error(`Failed to send feedback request: ${error}`);

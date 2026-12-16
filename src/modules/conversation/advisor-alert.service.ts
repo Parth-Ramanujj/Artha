@@ -80,13 +80,14 @@ export class AdvisorAlertService {
     conversationId: string,
     customerName: string,
     assignedTo: string,
+    sessionId: string,
   ) {
     await this.sendAlert(
       businessId,
       NotificationType.CONVERSATION_ASSIGNED,
       'New Conversation Assigned',
       `Customer *${customerName}* has been assigned to agent *${assignedTo}*.\nConversation ID: ${conversationId}`,
-      { conversationId, customerName, assignedTo },
+      { conversationId, customerName, assignedTo, sessionId },
     );
   }
 

@@ -31,7 +31,7 @@ import { metaTemplateComponents, readMetaTemplate } from './campaign-meta-templa
 import { MessageCostsService } from '../message-costs/message-costs.service';
 import { WalletService } from '../wallet/wallet.service';
 
-const OPTED_OUT_REASON = 'Contact opted out (DND)';
+export const OPTED_OUT_REASON = 'Contact opted out (DND)';
 
 const MAX_RECIPIENTS_PER_CAMPAIGN = 10_000;
 

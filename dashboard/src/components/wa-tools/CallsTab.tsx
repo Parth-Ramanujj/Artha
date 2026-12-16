@@ -50,6 +50,8 @@ export function CallsTab({ sessionId }: { sessionId: string }) {
         <strong>Calling on this number</strong>
         {q.isLoading ? (
           <span className="wt-muted">Checking with Meta…</span>
+        ) : q.isError && !d ? (
+          <span className="wt-error">Could not read the settings: {q.error.message}</span>
         ) : d?.settingsError ? (
           <span className="wt-error">Could not read the settings from Meta: {d.settingsError}</span>
         ) : (
@@ -113,7 +115,9 @@ export function CallsTab({ sessionId }: { sessionId: string }) {
       </form>
 
       <h3 className="wt-h">Call log {d?.missed ? <span className="wt-badge is-bad">{d.missed} missed</span> : null}</h3>
-      {!d?.recent.length ? (
+      {!d ? (
+        q.isError && <p className="wt-error">Could not load the call log: {q.error.message}</p>
+      ) : !d.recent.length ? (
         <p className="wt-muted">No WhatsApp calls yet.</p>
       ) : (
         <ul className="wt-list">

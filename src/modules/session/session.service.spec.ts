@@ -4136,7 +4136,8 @@ describe('SessionService', () => {
       await service.start('sess-uuid-1');
       mockEngine.getChats.mockRejectedValueOnce(new EngineNotSupportedError('getChats'));
       (messageRepository.find as jest.Mock).mockResolvedValueOnce([
-        { chatId: '91999@c.us', chatName: 'Ravi', body: 'latest', type: 'text', timestamp: 200 },
+        // Our own reply is the newest row and has no customer name.
+        { chatId: '91999@c.us', chatName: null, body: 'latest', type: 'text', timestamp: 200 },
         { chatId: '91999@c.us', chatName: 'Ravi', body: 'older', type: 'text', timestamp: 100 },
         { chatId: '91888@c.us', chatName: null, body: null, type: 'image', timestamp: 150 },
       ]);
@@ -4163,6 +4164,28 @@ describe('SessionService', () => {
           lastMessage: '[image]',
         },
       ]);
+    });
+
+    it('shows the unread count the Shared Inbox keeps, and clears it when the chat is opened', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      await service.start('sess-uuid-1');
+      const conversations = {
+        unreadByChat: jest.fn().mockResolvedValue(new Map([['91999@c.us', 4]])),
+        setUnread: jest.fn().mockResolvedValue(undefined),
+      };
+      Object.assign(service, { conversations });
+      mockEngine.getChats.mockRejectedValueOnce(new EngineNotSupportedError('getChats'));
+      (messageRepository.find as jest.Mock).mockResolvedValueOnce([
+        { chatId: '91999@c.us', chatName: 'Ravi', body: 'hi', type: 'text', timestamp: 100 },
+      ]);
+
+      expect((await service.getChats('sess-uuid-1'))[0].unreadCount).toBe(4);
+
+      // Even when WhatsApp does not take the read receipt.
+      mockEngine.sendSeen.mockRejectedValueOnce(new Error('refused'));
+      await expect(service.sendSeen('sess-uuid-1', '91999@c.us')).rejects.toThrow('refused');
+      expect(conversations.setUnread).toHaveBeenCalledWith('sess-uuid-1', '91999@c.us', 0);
     });
 
     it('still surfaces engine errors other than "not supported"', async () => {

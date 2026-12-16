@@ -20,12 +20,14 @@
  *   - Outbound conversations outside the 24-hour window require approved templates
  */
 
+import { HttpException, HttpStatus } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import * as https from 'https';
 import * as http from 'http';
 import { randomUUID } from 'crypto';
 import { createLogger } from '../../common/services/logger.service';
 import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
+import { explainDeliveryError } from '../../modules/message-costs/delivery-errors';
 import {
   IWhatsAppEngine,
   EngineStatus,
@@ -109,12 +111,43 @@ const TEMPLATE_MAX_PAGES = 10;
 /** After Meta throttles template calls, wait this long: every call made while blocked pushes the unblock later. */
 export const TEMPLATE_COOLDOWN_MS = 15 * 60_000;
 
-export class GraphApiError extends Error {
+/**
+ * Something Meta refused. `message` keeps Meta's own words for the logs; a client gets `plain`, through
+ * Nest's built-in handler like {@link EngineNotSupportedError}. Never a 401/403: those would read as a
+ * problem with the caller's API key.
+ */
+export class MetaError extends HttpException {
+  constructor(
+    message: string,
+    readonly plain: string,
+    status: HttpStatus,
+  ) {
+    super({ statusCode: status, message: plain, error: 'WhatsApp refused the request' }, status);
+    this.message = message;
+  }
+}
+
+function plainRefusal(message: string, code: number): [plain: string, status: HttpStatus] {
+  if (RATE_LIMIT_CODES.has(code))
+    return [
+      'Meta is limiting this WhatsApp account right now. Wait a few minutes and try again.',
+      HttpStatus.TOO_MANY_REQUESTS,
+    ];
+  if (SERVER_BUSY_CODES.has(code))
+    return [
+      'WhatsApp is having a temporary problem at Meta. Try again in a few minutes.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    ];
+  const { why, fix } = explainDeliveryError(code, message.replace(/^Graph API error \d+: /, ''));
+  return [`${why.replace(/\.?$/, '.')} ${fix}`, HttpStatus.BAD_REQUEST];
+}
+
+export class GraphApiError extends MetaError {
   constructor(
     message: string,
     readonly code: number,
   ) {
-    super(message);
+    super(message, ...plainRefusal(message, code));
   }
 }
 
@@ -138,9 +171,13 @@ export function needsPerson(error: unknown): boolean {
   return error.code === 10 || error.code === 33 || error.code === 100 || (error.code >= 200 && error.code < 300);
 }
 
-export class TokenExpiredError extends Error {
+export class TokenExpiredError extends MetaError {
   constructor(message: string) {
-    super(message);
+    super(
+      message,
+      'The WhatsApp access token of this number has expired. Connect the number again with a new token.',
+      HttpStatus.CONFLICT,
+    );
     this.name = 'TokenExpiredError';
   }
 }
@@ -201,6 +238,10 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
 
   getPhoneNumberId(): string {
     return this.phoneNumberId;
+  }
+
+  getWabaId(): string {
+    return this.wabaId;
   }
 
   constructor(config: CloudApiAdapterConfig) {
@@ -577,6 +618,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   // Webhook payload dispatch (called by CloudApiWebhookController)
   // ============================================================================
 
+  /** Expects one entry: CloudApiWebhookService splits a batched delivery before routing it. */
   dispatchWebhookPayload(body: Record<string, unknown>): void {
     try {
       const entry = (body.entry as Array<Record<string, unknown>>)?.[0];
@@ -1100,7 +1142,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   // unreachable recipient surfaces later as a failed-delivery status webhook (error 131026).
   async getNumberId(number: string): Promise<string | null> {
     const digits = this.toE164(number).replace(/\D/g, '');
-    return /^\d{7,15}$/.test(digits) ? this.toNeutralJid(digits) : null;
+    // Meta cannot tell who has WhatsApp; a country code and number are at least 8 digits.
+    return /^\d{8,15}$/.test(digits) ? this.toNeutralJid(digits) : null;
   }
 
   async resolveContactPhone(contactId: string): Promise<string | null> {

@@ -20,7 +20,8 @@ import { AdReferral } from './entities/ad-referral.entity';
 import { WaCall } from './entities/wa-call.entity';
 import { Invoice, InvoiceItem } from './entities/invoice.entity';
 import { readWebhookInsights } from './wa-webhook-insights';
-import { buildInvoicePdf, invoiceTotals, rupees } from './invoice-pdf';
+import { GSTIN, invoiceTotals, renderInvoicePdf, rupees } from './invoice-pdf';
+import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import {
   FREE_SERVICE_PER_MONTH,
@@ -65,6 +66,9 @@ export interface CreateInvoiceInput {
  * WhatsApp business tools for official numbers: leads from Click-to-WhatsApp ads, the WhatsApp call
  * log and call settings, quality alerts from Meta, and GST invoices sent as PDF.
  */
+/** The total is stored as a 32-bit number of paise (₹2.14 crore at most). */
+const MAX_TOTAL_PAISE = 2_00_00_000_00;
+
 @Injectable()
 export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('WaBusinessService');
@@ -175,6 +179,7 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
             a.message,
             {
               source: 'wa-usage',
+              sessionId,
             },
           );
         }
@@ -216,7 +221,12 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
 
   private async saveReferral(sessionId: string, r: ReturnType<typeof readWebhookInsights>['referrals'][number]) {
     const { phoneNumberId: _id, ...data } = r;
-    await this.referrals.save(this.referrals.create({ ...data, sessionId }));
+    try {
+      await this.referrals.insert(this.referrals.create({ ...data, sessionId }));
+    } catch (e) {
+      if (isUniqueConstraintError(e)) return; // Meta sent the same message again
+      throw e;
+    }
     if (!this.conversations) return;
     try {
       const businessId = await this.businessOf(sessionId);
@@ -238,16 +248,17 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
     const row = existing ?? this.calls.create({ sessionId, callId: c.callId, phone: c.phone, direction: c.direction });
     // A late "connect" must not undo a finished call.
     if (existing && c.status === 'ringing') return;
+    const alreadyMissed = existing?.status === 'missed';
     row.status = c.status;
     row.durationSec = c.durationSec;
     await this.calls.save(row);
-    if (c.status === 'missed')
+    if (c.status === 'missed' && !alreadyMissed)
       await this.notifications?.notify(
         await this.businessOf(sessionId),
         NotificationType.SYSTEM,
         `Missed WhatsApp call from +${c.phone}`,
         'Call them back or reply in Chats.',
-        { source: 'wa-call', phone: c.phone },
+        { source: 'wa-call', phone: c.phone, sessionId },
       );
   }
 
@@ -349,8 +360,13 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
 
   // ── invoices ──
 
-  async listInvoices(businessId: string) {
-    const rows = await this.invoices.find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 200 });
+  /** `numbers` is the calling key's limit (null = every number of the business). */
+  async listInvoices(businessId: string, numbers?: string[] | null) {
+    const rows = await this.invoices.find({
+      where: { businessId, ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
+      order: { createdAt: 'DESC' },
+      take: 200,
+    });
     const last = rows[0];
     return {
       invoices: rows,
@@ -364,24 +380,44 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
   async createInvoice(businessId: string, input: CreateInvoiceInput) {
     const items = input.items.filter(i => i.name.trim() && i.qty > 0 && i.price >= 0);
     if (!items.length) throw new BadRequestException('Add at least one item with a quantity and price.');
-    const count = await this.invoices.count({ where: { businessId } });
-    const invoice = await this.invoices.save(
-      this.invoices.create({
-        businessId,
-        sessionId: input.sessionId,
-        number: `INV-${String(count + 1).padStart(4, '0')}`,
-        sellerName: input.sellerName.trim(),
-        sellerGstin: input.sellerGstin?.trim().toUpperCase() || null,
-        sellerAddress: input.sellerAddress?.trim() || null,
-        customerName: input.customerName.trim(),
-        phone: input.phone.replace(/\D/g, ''),
-        items,
-        gstPercent: input.gstPercent,
-        totalPaise: invoiceTotals(items, input.gstPercent).totalPaise,
-        status: input.status,
-      }),
-    );
+    const sellerGstin = input.sellerGstin?.replace(/\s/g, '').toUpperCase() || null;
+    if (sellerGstin && !GSTIN.test(sellerGstin))
+      throw new BadRequestException('This GSTIN is not valid. It has 15 characters, e.g. 24ABCDE1234F1Z5.');
+    const digits = input.phone.replace(/\D/g, '').replace(/^0+/, '');
+    const phone = digits.length === 10 ? `91${digits}` : digits; // India-first, like the Studio test number
+    if (!/^\d{11,15}$/.test(phone))
+      throw new BadRequestException("Enter the customer's number with country code, e.g. 919876543210");
+    const { totalPaise } = invoiceTotals(items, input.gstPercent);
+    if (totalPaise > MAX_TOTAL_PAISE) throw new BadRequestException('An invoice can be at most ₹2 crore.');
+    const invoice = await this.saveNumbered({
+      businessId,
+      sessionId: input.sessionId,
+      sellerName: input.sellerName.trim(),
+      sellerGstin,
+      sellerAddress: input.sellerAddress?.trim() || null,
+      customerName: input.customerName.trim(),
+      phone,
+      items,
+      gstPercent: input.gstPercent,
+      totalPaise,
+      status: input.status,
+    });
     return input.send ? this.sendInvoice(businessId, invoice.id) : invoice;
+  }
+
+  /** Saves under the next free number; another request taking it first means trying the one after. */
+  private async saveNumbered(data: Partial<Invoice> & { businessId: string }): Promise<Invoice> {
+    let last = 0;
+    for (let attempt = 1; ; attempt++) {
+      last = Math.max(await this.invoices.count({ where: { businessId: data.businessId } }), last) + 1;
+      const invoice = this.invoices.create({ ...data, number: `INV-${String(last).padStart(4, '0')}` });
+      try {
+        await this.invoices.insert(invoice);
+        return this.getInvoice(data.businessId, invoice.id);
+      } catch (e) {
+        if (!isUniqueConstraintError(e) || attempt >= 100) throw e;
+      }
+    }
   }
 
   async getInvoice(businessId: string, id: string): Promise<Invoice> {
@@ -390,8 +426,8 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
     return inv;
   }
 
-  pdfOf(inv: Invoice): Buffer {
-    return buildInvoicePdf({ ...inv, date: inv.createdAt });
+  pdfOf(inv: Invoice): Promise<Buffer> {
+    return renderInvoicePdf({ ...inv, date: inv.createdAt });
   }
 
   async sendInvoice(businessId: string, id: string): Promise<Invoice> {
@@ -401,7 +437,7 @@ export class WaBusinessService implements OnModuleInit, OnModuleDestroy {
       if (!engine) throw new Error('This WhatsApp number is not connected.');
       await engine.sendDocumentMessage(`${inv.phone}@c.us`, {
         mimetype: 'application/pdf',
-        data: this.pdfOf(inv).toString('base64'),
+        data: (await this.pdfOf(inv)).toString('base64'),
         filename: `${inv.number}.pdf`,
         caption: `${inv.status === 'paid' ? 'Receipt' : 'Invoice'} ${inv.number} · Total ${rupees(inv.totalPaise)}`,
       });

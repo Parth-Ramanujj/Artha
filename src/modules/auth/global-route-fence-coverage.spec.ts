@@ -75,6 +75,7 @@ const ALLOWLIST = new Map<string, string>([
   ['partner.controller.ts :: ledger', 'partner-scoped via partnerForKey(apiKey)'],
   ['auth-validate.controller.ts :: validate', 'self-validation of the calling key; no resource access'],
   ['conversation.controller.ts :: findAll', 'business-scoped via getBusinessId(apiKey)'],
+  ['conversation.controller.ts :: counts', 'business-scoped, and limited to the key numbers via numberLimit(apiKey)'],
   ['conversation.controller.ts :: findOne', 'business-scoped via getBusinessId(apiKey)'],
   ['conversation.controller.ts :: update', 'business-scoped via getBusinessId(apiKey)'],
   ['conversation.controller.ts :: markRead', 'business-scoped via getBusinessId(apiKey)'],
@@ -382,6 +383,10 @@ const ALLOWLIST = new Map<string, string>([
   [
     'whatsapp-logs.controller.ts :: list',
     'sessions narrowed to the business + sessionScopeVisible; global rows for unscoped admins only',
+  ],
+  [
+    'whatsapp-logs.controller.ts :: stats',
+    'same scope as list: own business + sessionScopeVisible; global rows for unscoped admins only',
   ],
   ['whatsapp-logs.controller.ts :: check', 'assertSession: business ownership + sessionScopeVisible'],
   ['whatsapp-logs.controller.ts :: subscribe', 'assertSession: business ownership + sessionScopeVisible'],

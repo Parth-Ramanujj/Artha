@@ -721,6 +721,7 @@
     "messageType": "Message Type",
     "types": {
       "text": "Text",
+      "template": "ટેમ્પલેટ",
       "image": "Image",
       "video": "Video",
       "audio": "Audio",
@@ -795,6 +796,11 @@
         "failed": "Failed"
       },
       "progress": "Sent {{sent}} of {{total}} · {{failed}} failed · {{pending}} pending",
+      "past": "અગાઉના બલ્ક મેસેજ",
+      "remaining": "{{count}} લોકોને હજી મોકલાયો નથી",
+      "sendRest": "બાકીનાને મોકલો",
+      "sendRestConfirm": "જે {{count}} લોકોને હજી આ મેસેજ મોકલાયો નથી તેમને મોકલવો છે?",
+      "optedOut": "{{skipped}} છોડી દીધા: મેસેજ માટે ના પાડી છે",
       "cancel": "Cancel Batch",
       "cancelling": "Cancelling..."
     }

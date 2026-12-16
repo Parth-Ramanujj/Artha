@@ -108,18 +108,3 @@ export function took(from: string, to: string | undefined): string | null {
   const s = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
   return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 }
-
-/** Counts for the summary bar. */
-export function journeyStats(journeys: MessageJourney[]) {
-  const count = (stages: JourneyStage[]) => journeys.filter(j => stages.includes(j.stage)).length;
-  const total = journeys.length;
-  const reached = count(['delivered', 'read']);
-  return {
-    total,
-    delivered: reached,
-    read: count(['read']),
-    failed: count(['failed', 'refused']),
-    pending: count(['accepted', 'sent']),
-    deliveryRate: total ? Math.round((reached / total) * 100) : null,
-  };
-}

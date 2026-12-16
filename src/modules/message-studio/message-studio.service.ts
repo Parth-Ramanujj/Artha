@@ -336,19 +336,20 @@ export class MessageStudioService {
     }
     await this.assertCanAfford(sessionId, template.name, template.language);
     try {
-      const result = await engine.sendTemplateMessage(
-        `${phone}@c.us`,
-        template.name,
-        template.language,
-        metaTemplateComponents(template, contactName),
-      );
+      // The normal send path, so the template shows in the chat and in Message Logs.
+      const { messageId } = await this.messageService!.sendTemplate(sessionId, {
+        chatId: `${phone}@c.us`,
+        templateName: template.name,
+        language: template.language,
+        components: metaTemplateComponents(template, contactName),
+      });
       await this.messageCosts?.recordSend({
         sessionId,
-        waMessageId: result.id,
+        waMessageId: messageId,
         chatId: `${phone}@c.us`,
         source: 'template_send',
       });
-      return { messageId: result.id };
+      return { messageId };
     } catch (err) {
       throw new BadRequestException(`WhatsApp did not send it: ${err instanceof Error ? err.message : String(err)}`);
     }

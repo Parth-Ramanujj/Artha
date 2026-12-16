@@ -33,6 +33,7 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 import { fence, inQuietHours, looksLikeMetaReply, preSendProblems } from '../sales-agent/sales-rules';
 import { SalesWriterService } from '../sales-agent/writer.service';
 import { SocialPost } from '../social-automation/entities/social-automation.entity';
+import { MetaError } from '../../engine/adapters/cloud-api.adapter';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
@@ -119,7 +120,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 /** What the owner reads: our own refusal as written; a provider's raw error (may hold internals) in plain words. */
 const problemText = (err: unknown) =>
   err instanceof HttpException && err.getStatus() < 500
-    ? oneLine(err.message, 200)
+    ? oneLine(err instanceof MetaError ? err.plain : err.message, 200)
     : 'A service it needs did not answer';
 const STEP_LABEL: Record<PipelineStep, string> = {
   search: "Arjun's search",

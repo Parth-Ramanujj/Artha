@@ -355,10 +355,15 @@ describe('MessageStudioService (real SQLite)', () => {
       await expect(service.sendApprovedTemplate(BIZ, session.id, '919800000001', promo)).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(sendTemplateMessage).not.toHaveBeenCalled();
+      expect(messageService.sendTemplate).not.toHaveBeenCalled();
       await expect(service.sendApprovedTemplate(BIZ, session.id, '919800000002', promo)).resolves.toEqual({
-        messageId: 'wamid.t',
+        messageId: 'wamid.1',
       });
+      // Through the normal send path, which saves it in the chat.
+      expect(messageService.sendTemplate).toHaveBeenCalledWith(
+        session.id,
+        expect.objectContaining({ chatId: '919800000002@c.us', templateName: 'promo', language: 'en' }),
+      );
     });
 
     it('sends a Studio template through the normal send path, which keeps the chat history', async () => {
@@ -400,7 +405,7 @@ describe('MessageStudioService (real SQLite)', () => {
         await expect(
           service.sendApprovedTemplate(BIZ, session.id, '919800000002', { ...promo, category: 'service' }),
         ).rejects.toThrow('Wallet empty');
-        expect(sendTemplateMessage).not.toHaveBeenCalled();
+        expect(messageService.sendTemplate).not.toHaveBeenCalled();
       });
 
       it('stops a Studio test and an automation send', async () => {

@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, LessThan, Like, MoreThanOrEqual, Repository } from 'typeorm';
+import { And, In, IsNull, LessThan, Like, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
 import { WhatsAppEvent } from './entities/whatsapp-event.entity';
 import { explainDeliveryError } from '../message-costs/delivery-errors';
@@ -18,7 +18,7 @@ export interface NewEvent {
 }
 
 const KEEP_DAYS = 7;
-const CLEAN_EVERY = 200;
+const CLEAN_EVERY_MS = 86_400_000;
 const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
 /**
@@ -123,11 +123,24 @@ export function describeWebhook(body: Record<string, unknown>): Array<NewEvent &
 
 /** Stores message/webhook log lines and reads them back. Writing never throws into the caller. */
 @Injectable()
-export class WhatsAppLogsService {
+export class WhatsAppLogsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = createLogger('WhatsAppLogsService');
-  private writes = 0;
+  private cleaner?: NodeJS.Timeout;
 
   constructor(@InjectRepository(WhatsAppEvent, 'data') private readonly events: Repository<WhatsAppEvent>) {}
+
+  /** The page promises 7 days, so old rows go at start and once a day, however quiet the server is. */
+  onApplicationBootstrap(): void {
+    const clean = () =>
+      void this.cleanup().catch(err => this.logger.warn(`Could not delete old log events: ${String(err)}`));
+    clean();
+    this.cleaner = setInterval(clean, CLEAN_EVERY_MS);
+    this.cleaner.unref();
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.cleaner);
+  }
 
   record(event: NewEvent): void {
     void this.events
@@ -142,9 +155,6 @@ export class WhatsAppLogsService {
           details: event.details ?? null,
         }),
       )
-      .then(() => {
-        if (++this.writes % CLEAN_EVERY === 0) return this.cleanup();
-      })
       .catch(err => this.logger.warn(`Could not store log event ${event.kind}: ${String(err)}`));
   }
 
@@ -159,9 +169,13 @@ export class WhatsAppLogsService {
     kind?: string;
     search?: string;
     sinceMinutes?: number;
+    /** Only events from this moment on (ISO), for a page that already has the older ones. */
+    after?: string;
     limit?: number;
   }) {
-    const since = new Date(Date.now() - (opts.sinceMinutes ?? KEEP_DAYS * 1440) * 60_000);
+    const since = new Date(
+      Math.max(Date.now() - (opts.sinceMinutes ?? KEEP_DAYS * 1440) * 60_000, opts.after ? Date.parse(opts.after) : 0),
+    );
     const base = {
       createdAt: MoreThanOrEqual(since),
       ...(opts.level ? { level: opts.level } : {}),
@@ -185,10 +199,62 @@ export class WhatsAppLogsService {
     return this.events.find({ where, order: { createdAt: 'DESC' }, take: Math.min(opts.limit ?? 200, 1000) });
   }
 
+  /**
+   * Counts over every message in the period. The rules are those of the page's message list: a refused
+   * send has no message id, and a message that failed counts as failed whatever came before.
+   */
+  async stats(opts: { sessionIds: string[]; includeGlobal: boolean; sinceMinutes?: number }) {
+    const scopes = [
+      ...(opts.sessionIds.length ? ['e.sessionId IN (:...sessionIds)'] : []),
+      ...(opts.includeGlobal ? ['e.sessionId IS NULL'] : []),
+    ];
+    const count = { total: 0, delivered: 0, read: 0, failed: 0 };
+    if (scopes.length) {
+      const scoped = () =>
+        this.events
+          .createQueryBuilder('e')
+          .where(`(${scopes.join(' OR ')})`, { sessionIds: opts.sessionIds })
+          .andWhere('e.createdAt >= :since', {
+            since: new Date(Date.now() - (opts.sinceMinutes ?? KEEP_DAYS * 1440) * 60_000),
+          });
+      const had = (kind: string) => `MAX(CASE WHEN e.kind = '${kind}' THEN 1 ELSE 0 END)`;
+      const perMessage = scoped()
+        .select(had('status.failed'), 'failed')
+        .addSelect(had('status.read'), 'seen')
+        .addSelect(had('status.delivered'), 'arrived')
+        .andWhere('e.waMessageId IS NOT NULL')
+        .andWhere("(e.kind LIKE 'send.%' OR e.kind LIKE 'status.%')")
+        .groupBy('e.waMessageId');
+      const row = await this.events.manager
+        .createQueryBuilder()
+        .select('COUNT(*)', 'total')
+        .addSelect('SUM(j.failed)', 'failed')
+        .addSelect('SUM(CASE WHEN j.failed = 0 THEN j.seen ELSE 0 END)', 'read')
+        .addSelect('SUM(CASE WHEN j.failed = 0 AND j.seen + j.arrived > 0 THEN 1 ELSE 0 END)', 'delivered')
+        .from(`(${perMessage.getQuery()})`, 'j')
+        .setParameters(perMessage.getParameters())
+        .getRawOne<Record<keyof typeof count, string | number | null>>();
+      const refused = await scoped().andWhere("e.kind = 'send.rejected' AND e.waMessageId IS NULL").getCount();
+      count.total = Number(row?.total ?? 0) + refused;
+      count.failed = Number(row?.failed ?? 0) + refused;
+      count.read = Number(row?.read ?? 0);
+      count.delivered = Number(row?.delivered ?? 0);
+    }
+    return { ...count, deliveryRate: count.total ? Math.round((count.delivered / count.total) * 100) : null };
+  }
+
   /** When Meta last reached us at all, and with a status, for the health check. */
   async lastSeen(sessionIds: string[]) {
-    const lastWebhook = await this.events.findOne({
-      where: [{ kind: Like('status.%') }, { kind: Like('message.%') }, { kind: Like('webhook.%') }],
+    const lastAccepted = await this.events.findOne({
+      where: [
+        { kind: Like('status.%') },
+        { kind: Like('message.%') },
+        { kind: And(Like('webhook.%'), Not('webhook.rejected')) },
+      ],
+      order: { createdAt: 'DESC' },
+    });
+    const lastRejected = await this.events.findOne({
+      where: { kind: 'webhook.rejected' },
       order: { createdAt: 'DESC' },
     });
     const lastStatus = sessionIds.length
@@ -198,9 +264,6 @@ export class WhatsAppLogsService {
         })
       : null;
     const dayAgo = new Date(Date.now() - 86_400_000);
-    const rejected = await this.events.count({
-      where: { kind: 'webhook.rejected', createdAt: MoreThanOrEqual(dayAgo) },
-    });
     const unmatched = await this.events.count({
       where: { kind: 'webhook.unmatched', createdAt: MoreThanOrEqual(dayAgo) },
     });
@@ -208,9 +271,10 @@ export class WhatsAppLogsService {
       ? await this.events.findOne({ where: { kind: 'webhook.unmatched' }, order: { createdAt: 'DESC' } })
       : null;
     return {
-      lastWebhookAt: lastWebhook?.createdAt ?? null,
+      lastWebhookAt: lastAccepted?.createdAt ?? lastRejected?.createdAt ?? null,
       lastStatusAt: lastStatus?.createdAt ?? null,
-      rejected24h: rejected,
+      accepted24h: Boolean(lastAccepted && lastAccepted.createdAt >= dayAgo),
+      rejected24h: Boolean(lastRejected && lastRejected.createdAt >= dayAgo),
       unmatched24h: unmatched,
       lastUnmatched,
     };

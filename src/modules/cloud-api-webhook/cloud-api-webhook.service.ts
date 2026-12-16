@@ -7,10 +7,20 @@ import { CloudApiAdapter } from '../../engine/adapters/cloud-api.adapter';
 import { WhatsAppLogsService, describeWebhook } from '../whatsapp-logs/whatsapp-logs.service';
 import { WaBusinessService } from '../wa-business/wa-business.service';
 
+const REJECTED_LOG_EVERY_MS = 60 * 60_000;
+
+const objects = (v: unknown) => (Array.isArray(v) ? (v as Array<Record<string, unknown>>).filter(Boolean) : []);
+
 @Injectable()
 export class CloudApiWebhookService {
   private readonly logger = createLogger('CloudApiWebhookService');
   private readonly appSecret: string;
+  /**
+   * The WhatsApp account (WABA) of each number as Meta reports it. Preferred over the configured id,
+   * which can be missing or just the server-wide default.
+   */
+  private readonly wabaByPhoneId = new Map<string, string>();
+  private readonly rejectedLoggedAt = new Map<string, number>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -29,9 +39,6 @@ export class CloudApiWebhookService {
   signatureProblem(rawBody: Buffer, signature: string | undefined): string | null {
     if (!this.appSecret) {
       if (process.env.NODE_ENV === 'production') {
-        this.logger.error(
-          'CRITICAL: engine.cloudApi.appSecret is not configured in production mode. Rejecting unverified webhook.',
-        );
         return 'CLOUD_API_APP_SECRET is not set on the server, so production rejects unsigned webhooks.';
       }
       return null;
@@ -48,12 +55,15 @@ export class CloudApiWebhookService {
     return null;
   }
 
-  get isSignatureValidationEnabled(): boolean {
-    return !!this.appSecret;
-  }
-
-  /** A webhook we refused, so the logs show Meta did reach us. */
+  /**
+   * A webhook we refused, so the logs show Meta did reach us. Once an hour per reason: anyone can post
+   * here without a key, so a row per request would let strangers fill the log.
+   */
   recordRejected(reason: string, body: Record<string, unknown>): void {
+    const now = Date.now();
+    if (now - (this.rejectedLoggedAt.get(reason) ?? -Infinity) < REJECTED_LOG_EVERY_MS) return;
+    this.rejectedLoggedAt.set(reason, now);
+    this.logger.warn(`Cloud API webhook rejected: ${reason}`, { action: 'cloud_api_webhook_sig_failed' });
     this.logs?.record({
       kind: 'webhook.rejected',
       level: 'error',
@@ -62,19 +72,45 @@ export class CloudApiWebhookService {
     });
   }
 
+  /**
+   * Meta may batch several accounts (entries) and numbers (changes) into one delivery, so each change
+   * is routed on its own: by its phone number id, or by WhatsApp account for account-level events.
+   */
   dispatchToAdapters(body: Record<string, unknown>): void {
-    const phoneNumberId = this.extractPhoneNumberId(body);
-    const matched: string[] = [];
+    const routed: Array<{ body: Record<string, unknown>; sessionIds: string[] }> = [];
 
-    for (const [sessionId, engine] of this.engineRegistry.entries()) {
-      if (!(engine instanceof CloudApiAdapter)) continue;
-      if (phoneNumberId && engine.getPhoneNumberId() !== phoneNumberId) continue;
-      matched.push(sessionId);
-      engine.dispatchWebhookPayload(body);
+    for (const entry of objects(body.entry)) {
+      for (const change of objects(entry.changes)) {
+        const value = change.value as { metadata?: { phone_number_id?: string } } | undefined;
+        const phoneNumberId = value?.metadata?.phone_number_id;
+        const single = { ...body, entry: [{ ...entry, changes: [change] }] };
+        const matched: string[] = [];
+
+        for (const [sessionId, engine] of this.engineRegistry.entries()) {
+          if (!(engine instanceof CloudApiAdapter) || !this.isFor(engine, phoneNumberId, entry.id)) continue;
+          matched.push(sessionId);
+          engine.dispatchWebhookPayload(single);
+        }
+
+        this.recordEvents(single, phoneNumberId, matched);
+        routed.push({ body: single, sessionIds: matched });
+      }
     }
 
-    this.recordEvents(body, phoneNumberId, matched);
-    void this.waBusiness?.onWebhook(body, matched);
+    void this.notifyBusinessTools(routed);
+  }
+
+  private isFor(engine: CloudApiAdapter, phoneNumberId: string | undefined, wabaId: unknown): boolean {
+    const own = engine.getPhoneNumberId();
+    if (!phoneNumberId) return !!wabaId && (this.wabaByPhoneId.get(own) ?? engine.getWabaId()) === wabaId;
+    if (own !== phoneNumberId) return false;
+    if (typeof wabaId === 'string') this.wabaByPhoneId.set(own, wabaId);
+    return true;
+  }
+
+  /** One at a time, so a call's "connect" and "terminate" from the same delivery stay in order. */
+  private async notifyBusinessTools(routed: Array<{ body: Record<string, unknown>; sessionIds: string[] }>) {
+    for (const r of routed) await this.waBusiness?.onWebhook(r.body, r.sessionIds);
   }
 
   private recordEvents(body: Record<string, unknown>, phoneNumberId: string | undefined, matched: string[]): void {
@@ -95,16 +131,6 @@ export class CloudApiWebhookService {
     for (const event of describeWebhook(body)) {
       const { phoneNumberId: _id, ...rest } = event;
       this.logs.record({ ...rest, sessionId: matched[0] ?? null });
-    }
-  }
-
-  private extractPhoneNumberId(body: Record<string, unknown>): string | undefined {
-    try {
-      const entry = (body as { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string } } }[] }[] })
-        .entry?.[0];
-      return entry?.changes?.[0]?.value?.metadata?.phone_number_id;
-    } catch {
-      return undefined;
     }
   }
 }

@@ -5,6 +5,7 @@ import { Send, CheckCircle, XCircle, Loader2, Upload, X, Plus } from 'lucide-rea
 import {
   messageApi,
   contactApi,
+  messageStudioApi,
   type SendMediaPayload,
   type MessageResponse,
   type BatchStatus,
@@ -15,6 +16,8 @@ import { useRole } from '../hooks/useRole';
 import { useSessionsQuery, useSessionGroupsQuery, useTemplatesQuery } from '../hooks/queries';
 import { parseBulkRecipients, BULK_MAX_RECIPIENTS } from '../utils/bulkRecipients';
 import { PageHeader } from '../components/PageHeader';
+import { PastBulkSends } from '../components/PastBulkSends';
+import { CampaignTemplatePicker, type CampaignMetaTemplate } from '../components/CampaignTemplatePicker';
 import './MessageTester.css';
 
 interface ApiResponse {
@@ -151,6 +154,14 @@ export function MessageTester() {
   const [templateVars, setTemplateVars] = useState<Record<string, string>>({});
   const { data: templates = [], isLoading: loadingTemplates } = useTemplatesQuery(session, messageType === 'template' && !!session);
 
+  // Official numbers can also send a template Meta approved, which is the only way to reach someone who has
+  // not written in the last 24 hours.
+  const officialNumber = sessions.find(s => s.id === session)?.engineType === 'cloud-api';
+  const [metaTemplate, setMetaTemplate] = useState<CampaignMetaTemplate | null>(null);
+  const [metaTemplateChosen, setMetaTemplateChosen] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const usesMetaTemplate = officialNumber && metaTemplateChosen;
+
   const activeTemplate = templates.find(t => t.id === selectedTemplateId) || templates[0];
   const templatePlaceholders = useMemo(() => {
     if (!activeTemplate) return [];
@@ -210,6 +221,14 @@ export function MessageTester() {
         // A transient poll failure (network blip, backend restart) must not kill progress tracking.
       }
     }, 2000);
+  };
+
+  const watchBatch = (batchSessionId: string, batch: BatchStatusResponse) => {
+    batchSessionRef.current = batchSessionId;
+    setBatchError(null);
+    setResponse({ success: true, timestamp: new Date().toISOString(), batchId: batch.batchId });
+    setBatchStatus(batch);
+    startBatchPolling(batchSessionId, batch.batchId);
   };
 
   const handleCancelBatch = async () => {
@@ -286,7 +305,7 @@ export function MessageTester() {
       bulkRecipientList.length <= BULK_MAX_RECIPIENTS &&
       (delayMs === undefined || (!Number.isNaN(delayMs) && delayMs >= 1000 && delayMs <= 60000));
   } else if (messageType === 'template') {
-    formValid = !!activeTemplate;
+    formValid = usesMetaTemplate ? !!metaTemplate && recipientType === 'personal' : !!activeTemplate;
   }
 
   const isSendDisabled =
@@ -334,14 +353,11 @@ export function MessageTester() {
           })),
           ...(delayMs !== undefined ? { options: { delayBetweenMessages: delayMs } } : {}),
         });
-        batchSessionRef.current = session;
-        setResponse({ success: true, timestamp: new Date().toISOString(), batchId: batch.batchId });
-        setBatchStatus({
+        watchBatch(session, {
           batchId: batch.batchId,
           status: 'pending',
           progress: { total: batch.totalMessages, sent: 0, failed: 0, pending: batch.totalMessages, cancelled: 0 },
         });
-        startBatchPolling(session, batch.batchId);
         return;
       }
 
@@ -351,6 +367,16 @@ export function MessageTester() {
           result = await messageApi.sendText(session, chatId, content);
           break;
         case 'template': {
+          if (usesMetaTemplate) {
+            const sent = await messageStudioApi.sendTemplate({
+              sessionId: session,
+              phone: chatId.split('@')[0],
+              ...(templateName.trim() ? { contactName: templateName.trim() } : {}),
+              metaTemplate: metaTemplate!,
+            });
+            result = { messageId: sent.messageId, timestamp: Math.floor(Date.now() / 1000) };
+            break;
+          }
           if (!activeTemplate) throw new Error('No template selected');
           result = await messageApi.sendTemplate(session, {
             chatId,
@@ -459,6 +485,8 @@ export function MessageTester() {
         )
       : 0;
 
+  const batchOptedOut = batchStatus?.results?.filter(r => r.error?.code === 'OPTED_OUT').length ?? 0;
+
   if (loadingSessions) {
     return (
       <div
@@ -479,8 +507,8 @@ export function MessageTester() {
           <h2 className="eyebrow">{t('messageTester.compose')}</h2>
 
           <div className="form-group">
-            <label>{t('messageTester.session')}</label>
-            <select value={session} onChange={e => setSession(e.target.value)}>
+            <label htmlFor="mt-session">{t('messageTester.session')}</label>
+            <select id="mt-session" value={session} onChange={e => setSession(e.target.value)}>
               {sessions.length === 0 && <option value="">{t('messageTester.noReadySessions')}</option>}
               {sessions.map(s => (
                 <option key={s.id} value={s.id}>
@@ -495,14 +523,16 @@ export function MessageTester() {
             <>
               <div className="form-group">
                 <label>{t('messageTester.recipientType')}</label>
-                <div className="toggle-group">
+                <div className="toggle-group" role="group" aria-label={t('messageTester.recipientType')}>
                   <button
+                    aria-pressed={recipientType === 'personal'}
                     className={recipientType === 'personal' ? 'active' : ''}
                     onClick={() => setRecipientType('personal')}
                   >
                     {t('messageTester.personal')}
                   </button>
                   <button
+                    aria-pressed={recipientType === 'group'}
                     className={recipientType === 'group' ? 'active' : ''}
                     onClick={() => setRecipientType('group')}
                   >
@@ -512,12 +542,12 @@ export function MessageTester() {
               </div>
 
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-recipient">
                   {recipientType === 'group' ? t('messageTester.selectGroup') : t('messageTester.recipientPhone')}
                 </label>
                 {recipientType === 'group' ? (
                   <>
-                    <select
+                    <select id="mt-recipient"
                       value={selectedGroup}
                       onChange={e => setSelectedGroup(e.target.value)}
                       disabled={loadingGroups || groups.length === 0}
@@ -537,6 +567,7 @@ export function MessageTester() {
                 ) : (
                   <>
                     <input
+                      id="mt-recipient"
                       type="text"
                       value={recipient}
                       onChange={e => setRecipient(e.target.value)}
@@ -551,10 +582,11 @@ export function MessageTester() {
 
           <div className="form-group">
             <label>{t('messageTester.messageType')}</label>
-            <div className="toggle-group toggle-group-wrap">
+            <div className="toggle-group toggle-group-wrap" role="group" aria-label={t('messageTester.messageType')}>
               {messageTypes.map(type => (
                 <button
                   key={type}
+                  aria-pressed={messageType === type}
                   className={messageType === type ? 'active' : ''}
                   onClick={() => {
                     // A picked file's mimetype is bound to the category active at pick time, so dropping the
@@ -571,8 +603,8 @@ export function MessageTester() {
 
           {messageType === 'text' && (
             <div className="form-group">
-              <label>{t('messageTester.messageContent')}</label>
-              <textarea
+              <label htmlFor="mt-content">{t('messageTester.messageContent')}</label>
+              <textarea id="mt-content"
                 value={content}
                 onChange={e => setContent(e.target.value)}
                 placeholder={t('messageTester.messagePlaceholder')}
@@ -581,10 +613,35 @@ export function MessageTester() {
             </div>
           )}
 
-          {messageType === 'template' && (
+          {messageType === 'template' && officialNumber && (
+            <>
+              <CampaignTemplatePicker
+                sessionId={session}
+                recipientsCount={1}
+                onChange={(template, chosen) => {
+                  setMetaTemplate(template);
+                  setMetaTemplateChosen(chosen);
+                }}
+              />
+              {usesMetaTemplate && (
+                <div className="form-group">
+                  <label htmlFor="meta-template-name">Their name (fills {'{{name}}'})</label>
+                  <input
+                    id="meta-template-name"
+                    type="text"
+                    value={templateName}
+                    onChange={e => setTemplateName(e.target.value)}
+                    placeholder="Ravi"
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {messageType === 'template' && !usesMetaTemplate && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.types.template') || 'Template'}</label>
+                <label htmlFor="mt-selectedTemplateId">{t('messageTester.types.template') || 'Template'}</label>
                 {loadingTemplates ? (
                   <div className="hint" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
                     <Loader2 className="animate-spin" size={16} /> Loading templates...
@@ -594,7 +651,7 @@ export function MessageTester() {
                     No templates saved for this session. Please create one on the <Link to="/templates" style={{ color: 'var(--primary)' }}>Saved Messages</Link> page first.
                   </div>
                 ) : (
-                  <select
+                  <select id="mt-selectedTemplateId"
                     value={selectedTemplateId || (activeTemplate?.id ?? '')}
                     onChange={e => {
                       setSelectedTemplateId(e.target.value);
@@ -629,6 +686,7 @@ export function MessageTester() {
                             }))
                           }
                           placeholder={`Value for ${placeholder}`}
+                          aria-label={`Value for ${placeholder}`}
                         />
                       </div>
                     ))}
@@ -661,8 +719,8 @@ export function MessageTester() {
           {isMediaMessageType && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.mediaUrl')}</label>
-                <input
+                <label htmlFor="mt-mediaUrl">{t('messageTester.mediaUrl')}</label>
+                <input id="mt-mediaUrl"
                   type="text"
                   value={mediaUrl}
                   onChange={e => {
@@ -702,11 +760,11 @@ export function MessageTester() {
               </div>
               {messageType !== 'audio' && messageType !== 'sticker' && (
                 <div className="form-group">
-                  <label>
+                  <label htmlFor="mt-content-caption">
                     {messageType === 'document' ? t('messageTester.filename') : t('messageTester.caption')} (
                     {t('common.optional')})
                   </label>
-                  <input
+                  <input id="mt-content-caption"
                     type="text"
                     value={content}
                     onChange={e => setContent(e.target.value)}
@@ -725,8 +783,8 @@ export function MessageTester() {
             <>
               <div className="form-row">
                 <div className="form-group">
-                  <label>{t('messageTester.locationLatitude')}</label>
-                  <input
+                  <label htmlFor="mt-latitude">{t('messageTester.locationLatitude')}</label>
+                  <input id="mt-latitude"
                     type="number"
                     step="any"
                     min={-90}
@@ -737,8 +795,8 @@ export function MessageTester() {
                   />
                 </div>
                 <div className="form-group">
-                  <label>{t('messageTester.locationLongitude')}</label>
-                  <input
+                  <label htmlFor="mt-longitude">{t('messageTester.locationLongitude')}</label>
+                  <input id="mt-longitude"
                     type="number"
                     step="any"
                     min={-180}
@@ -750,16 +808,16 @@ export function MessageTester() {
                 </div>
               </div>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-locationDescription">
                   {t('messageTester.locationDescription')} ({t('common.optional')})
                 </label>
-                <input type="text" value={locationDescription} onChange={e => setLocationDescription(e.target.value)} />
+                <input id="mt-locationDescription" type="text" value={locationDescription} onChange={e => setLocationDescription(e.target.value)} />
               </div>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-locationAddress">
                   {t('messageTester.locationAddress')} ({t('common.optional')})
                 </label>
-                <input type="text" value={locationAddress} onChange={e => setLocationAddress(e.target.value)} />
+                <input id="mt-locationAddress" type="text" value={locationAddress} onChange={e => setLocationAddress(e.target.value)} />
               </div>
             </>
           )}
@@ -767,8 +825,8 @@ export function MessageTester() {
           {messageType === 'contact' && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.contactName')}</label>
-                <input
+                <label htmlFor="mt-contactName">{t('messageTester.contactName')}</label>
+                <input id="mt-contactName"
                   type="text"
                   value={contactName}
                   onChange={e => setContactName(e.target.value)}
@@ -776,8 +834,8 @@ export function MessageTester() {
                 />
               </div>
               <div className="form-group">
-                <label>{t('messageTester.contactNumber')}</label>
-                <input
+                <label htmlFor="mt-contactNumber">{t('messageTester.contactNumber')}</label>
+                <input id="mt-contactNumber"
                   type="text"
                   value={contactNumber}
                   onChange={e => setContactNumber(e.target.value)}
@@ -790,8 +848,8 @@ export function MessageTester() {
           {messageType === 'poll' && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.pollQuestion')}</label>
-                <input
+                <label htmlFor="mt-pollQuestion">{t('messageTester.pollQuestion')}</label>
+                <input id="mt-pollQuestion"
                   type="text"
                   value={pollQuestion}
                   onChange={e => setPollQuestion(e.target.value)}
@@ -807,6 +865,7 @@ export function MessageTester() {
                       value={option}
                       onChange={e => setPollOptions(prev => prev.map((o, i) => (i === index ? e.target.value : o)))}
                       placeholder={t('messageTester.pollOptionPlaceholder', { index: index + 1 })}
+                      aria-label={t('messageTester.pollOptionPlaceholder', { index: index + 1 })}
                     />
                     <button
                       type="button"
@@ -845,10 +904,10 @@ export function MessageTester() {
           {messageType === 'forward' && (
             <>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-forwardFrom">
                   {t('messageTester.forwardFromChatId')} ({t('common.optional')})
                 </label>
-                <input
+                <input id="mt-forwardFrom"
                   type="text"
                   value={forwardFrom}
                   onChange={e => setForwardFrom(e.target.value)}
@@ -859,8 +918,8 @@ export function MessageTester() {
                 <span className="hint">{t('messageTester.forwardFromHint')}</span>
               </div>
               <div className="form-group">
-                <label>{t('messageTester.forwardToChatId')}</label>
-                <input
+                <label htmlFor="mt-forwardTo">{t('messageTester.forwardToChatId')}</label>
+                <input id="mt-forwardTo"
                   type="text"
                   value={forwardTo}
                   onChange={e => setForwardTo(e.target.value)}
@@ -868,8 +927,8 @@ export function MessageTester() {
                 />
               </div>
               <div className="form-group">
-                <label>{t('messageTester.forwardMessageId')}</label>
-                <input type="text" value={forwardMessageId} onChange={e => setForwardMessageId(e.target.value)} />
+                <label htmlFor="mt-forwardMessageId">{t('messageTester.forwardMessageId')}</label>
+                <input id="mt-forwardMessageId" type="text" value={forwardMessageId} onChange={e => setForwardMessageId(e.target.value)} />
                 <span className="hint">{t('messageTester.forwardMessageIdHint')}</span>
               </div>
             </>
@@ -878,8 +937,8 @@ export function MessageTester() {
           {messageType === 'bulk' && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.bulkRecipients')}</label>
-                <textarea
+                <label htmlFor="mt-bulkRecipients">{t('messageTester.bulkRecipients')}</label>
+                <textarea id="mt-bulkRecipients"
                   value={bulkRecipients}
                   onChange={e => setBulkRecipients(e.target.value)}
                   placeholder={t('messageTester.bulkRecipientsPlaceholder')}
@@ -891,8 +950,8 @@ export function MessageTester() {
                 </span>
               </div>
               <div className="form-group">
-                <label>{t('messageTester.messageContent')}</label>
-                <textarea
+                <label htmlFor="mt-content-bulk">{t('messageTester.messageContent')}</label>
+                <textarea id="mt-content-bulk"
                   value={content}
                   onChange={e => setContent(e.target.value)}
                   placeholder={t('messageTester.messagePlaceholder')}
@@ -900,10 +959,10 @@ export function MessageTester() {
                 />
               </div>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-bulkDelay">
                   {t('messageTester.bulkDelay')} ({t('common.optional')})
                 </label>
-                <input
+                <input id="mt-bulkDelay"
                   type="number"
                   min={1000}
                   max={60000}
@@ -914,6 +973,7 @@ export function MessageTester() {
                 />
                 <span className="hint">{t('messageTester.bulkDelayHint')}</span>
               </div>
+              {session && <PastBulkSends sessionId={session} canWrite={canWrite} onStarted={watchBatch} />}
             </>
           )}
 
@@ -1002,6 +1062,11 @@ export function MessageTester() {
                       total: batchStatus.progress.total,
                     })}
                   </div>
+                  {batchOptedOut > 0 && (
+                    <div className="batch-progress-line">
+                      {t('messageTester.batch.optedOut', { skipped: batchOptedOut })}
+                    </div>
+                  )}
                   {batchError && <div className="batch-error">{batchError}</div>}
                 </div>
               )}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { InvoiceItem, NewInvoice, SellerDetails } from '../../services/api';
 
-const GST_RATES = [0, 5, 12, 18, 28];
+const GST_RATES = [0, 5, 12, 18, 28, 40];
 const inr = (rupees: number) =>
   `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -65,7 +65,9 @@ export function InvoiceForm({ sessionId, seller, busy, onSubmit }: Props) {
           value={sellerGstin}
           onChange={e => setSellerGstin(e.target.value)}
           aria-label="GSTIN"
-          maxLength={20}
+          maxLength={15}
+          pattern="\d{2}[A-Za-z]{5}\d{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]"
+          title="15 characters, e.g. 24ABCDE1234F1Z5"
         />
         <input
           className="wt-input"
@@ -88,6 +90,9 @@ export function InvoiceForm({ sessionId, seller, busy, onSubmit }: Props) {
           value={phone}
           onChange={e => setPhone(e.target.value)}
           aria-label="Customer WhatsApp number"
+          type="tel"
+          pattern="[+\d\s\(\)\-]{10,20}"
+          title="The full number with country code, e.g. 919876543210"
           required
         />
       </div>

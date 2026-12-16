@@ -23,6 +23,17 @@ export function resolveSessionScope(
 }
 
 /**
+ * The numbers a key was limited to when it was made; null/empty = all numbers of its business. For a customer
+ * key `allowedSessions` is replaced by the business's CURRENT numbers, which would hide the history of a
+ * number removed since. Use this, together with the businessId filter, on saved history rows.
+ */
+export function numberLimit(
+  apiKey: { allowedSessions?: string[] | null; numberLimit?: string[] | null } | null | undefined,
+): string[] | null {
+  return (apiKey?.numberLimit !== undefined ? apiKey.numberLimit : apiKey?.allowedSessions) ?? null;
+}
+
+/**
  * True when `sessionScope` — a resource's session binding, where null/undefined means "all
  * sessions" — falls inside the calling key's `allowedSessions`. An unrestricted key (no allowlist)
  * sees every scope; a scoped key only sees resources bound to one of its own sessions, so a null

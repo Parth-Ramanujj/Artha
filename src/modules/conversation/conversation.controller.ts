@@ -7,6 +7,8 @@ import { ConversationStatus } from './entities/conversation.entity';
 import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
+import { numberLimit } from '../../common/security/session-scope';
+import { queryWindow } from '../../common/utils/paginate';
 
 @ApiTags('conversations')
 @Controller('conversations')
@@ -23,6 +25,7 @@ export class ConversationController {
   @ApiQuery({ name: 'sessionId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: ConversationStatus })
   @ApiQuery({ name: 'assignedTo', required: false })
+  @ApiQuery({ name: 'search', required: false, description: 'Part of the name, number, last message or assignee' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
   async findAll(
@@ -32,21 +35,29 @@ export class ConversationController {
     @Query('assignedTo') assignedTo?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('search') search?: string,
   ) {
     return this.conversationService.findAllConversations(this.getBusinessId(apiKey), {
+      numbers: numberLimit(apiKey),
       sessionId,
       status,
       assignedTo,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      search: search?.trim(),
+      ...queryWindow(limit, offset),
     });
+  }
+
+  @Get('counts')
+  @ApiOperation({ summary: 'Number of conversations per status, and unread messages, over the whole inbox' })
+  async counts(@CurrentApiKey() apiKey: ApiKey) {
+    return this.conversationService.countConversations(this.getBusinessId(apiKey), { numbers: numberLimit(apiKey) });
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a conversation by ID' })
   @ApiParam({ name: 'id' })
   async findOne(@Param('id') id: string, @CurrentApiKey() apiKey: ApiKey) {
-    return this.conversationService.findOneConversation(id, this.getBusinessId(apiKey));
+    return this.conversationService.findOneConversation(id, this.getBusinessId(apiKey), numberLimit(apiKey));
   }
 
   @Put(':id')
@@ -54,15 +65,16 @@ export class ConversationController {
   @ApiOperation({ summary: 'Update a conversation (assign, close, tag)' })
   @ApiParam({ name: 'id' })
   async update(@Param('id') id: string, @Body() dto: UpdateConversationDto, @CurrentApiKey() apiKey: ApiKey) {
-    return this.conversationService.updateConversation(id, this.getBusinessId(apiKey), dto);
+    return this.conversationService.updateConversation(id, this.getBusinessId(apiKey), dto, numberLimit(apiKey));
   }
 
   @Post(':id/read')
+  @RequireRole(ApiKeyRole.OPERATOR)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark a conversation as read (reset unread count)' })
   @ApiParam({ name: 'id' })
   async markRead(@Param('id') id: string, @CurrentApiKey() apiKey: ApiKey) {
-    return this.conversationService.resetUnread(id, this.getBusinessId(apiKey));
+    return this.conversationService.resetUnread(id, this.getBusinessId(apiKey), numberLimit(apiKey));
   }
 }
 
@@ -89,8 +101,7 @@ export class ContactController {
   ) {
     return this.conversationService.findAllContacts(this.getBusinessId(apiKey), {
       search,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      ...queryWindow(limit, offset),
     });
   }
 
@@ -158,7 +169,7 @@ export class ExportController {
   @Get('conversations')
   @ApiOperation({ summary: 'Export conversations as CSV' })
   async exportConversations(@CurrentApiKey() apiKey: ApiKey, @Res() res: Response) {
-    const csv = await this.conversationService.exportConversationsCsv(this.getBusinessId(apiKey));
+    const csv = await this.conversationService.exportConversationsCsv(this.getBusinessId(apiKey), numberLimit(apiKey));
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', 'attachment; filename=conversations.csv');
     res.send(csv);

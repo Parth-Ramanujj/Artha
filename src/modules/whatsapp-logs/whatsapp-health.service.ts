@@ -57,7 +57,8 @@ export class WhatsAppHealthService {
     @InjectRepository(AiConfig, 'data') private readonly aiConfigs: Repository<AiConfig>,
   ) {}
 
-  async check(sessionId: string): Promise<HealthCheck[]> {
+  /** `viewer`: ids of other businesses' numbers are kept out of what this caller reads. */
+  async check(sessionId: string, viewer: { visible: string[]; platformAdmin: boolean }): Promise<HealthCheck[]> {
     const checks: HealthCheck[] = [];
     const engine = this.engines.get(sessionId);
     const cloud = engine instanceof CloudApiAdapter ? engine : null;
@@ -67,12 +68,17 @@ export class WhatsAppHealthService {
         .filter(([id, e]) => id !== sessionId && e instanceof CloudApiAdapter)
         .filter(([, e]) => (e as CloudApiAdapter).getPhoneNumberId() === cloud.getPhoneNumberId())
         .map(([id]) => id);
+      const own = twins.filter(id => viewer.platformAdmin || viewer.visible.includes(id));
+      const where = [
+        ...(own.length ? [`Other sessions with the same phone number id: ${own.join(', ')}.`] : []),
+        ...(own.length < twins.length ? ['Another account in Artha also uses this phone number id.'] : []),
+      ].join(' ');
       if (twins.length)
         checks.push({
           id: 'twin',
           ok: false,
           title: 'This number is connected more than once in Artha',
-          detail: `Other sessions with the same phone number id: ${twins.join(', ')}. Each customer message reaches all of them, so a workflow in one and the AI in another can both reply.`,
+          detail: `${where} Each customer message reaches all of them, so a workflow in one and the AI in another can both reply.`,
           fix: 'Keep one session for this number: stop and delete the others in Sessions.',
         });
     }
@@ -188,23 +194,36 @@ export class WhatsAppHealthService {
             fix: 'In Meta: App → WhatsApp → Configuration: Callback URL must be this server’s /api/cloud-api/webhook and verified; the messages field subscribed; and the app published (Live) — unpublished apps only get test webhooks.',
           },
     );
+    const appSecret = this.config.get<string>('engine.cloudApi.appSecret');
     checks.push(
-      seen.rejected24h
+      !appSecret
         ? {
             id: 'signature',
             ok: false,
-            title: `${seen.rejected24h} webhooks were rejected in the last 24 h`,
-            detail: 'Their signature did not match.',
-            fix: 'Set CLOUD_API_APP_SECRET to the App Secret of the same Meta app whose webhook is configured (App settings → Basic), then redeploy.',
+            title: 'Webhook signatures cannot be checked',
+            detail: 'CLOUD_API_APP_SECRET is missing, so a production server refuses every webhook from Meta.',
+            fix: 'Set CLOUD_API_APP_SECRET to the App Secret of your Meta app (App settings → Basic), then redeploy.',
           }
-        : {
-            id: 'signature',
-            ok: true,
-            title: 'Webhook signatures are valid',
-            detail: 'No rejected webhooks in the last 24 h.',
-          },
+        : // Strangers can post unsigned requests too, so a refusal only counts while nothing valid gets in.
+          seen.rejected24h && !seen.accepted24h
+          ? {
+              id: 'signature',
+              ok: false,
+              title: 'Webhooks are being rejected',
+              detail: 'No webhook with a valid signature arrived in the last 24 h.',
+              fix: 'Set CLOUD_API_APP_SECRET to the App Secret of the same Meta app whose webhook is configured (App settings → Basic), then redeploy.',
+            }
+          : {
+              id: 'signature',
+              ok: true,
+              title: 'Webhook signatures are valid',
+              detail: seen.rejected24h
+                ? 'A few requests without a valid signature were refused, as they should be.'
+                : 'No rejected webhooks in the last 24 h.',
+            },
     );
-    if (seen.unmatched24h) {
+    // A webhook for an unknown number may be another business's, so only the platform admin reads its id.
+    if (seen.unmatched24h && viewer.platformAdmin) {
       const d = (seen.lastUnmatched?.details ?? {}) as { phoneNumberId?: string };
       checks.push({
         id: 'unmatched',
@@ -235,7 +254,6 @@ export class WhatsAppHealthService {
 
     checks.push(await this.aiCheck(sessionId));
 
-    const appSecret = this.config.get<string>('engine.cloudApi.appSecret');
     const verifyToken = this.config.get<string>('engine.cloudApi.verifyToken');
     checks.push({
       id: 'config',

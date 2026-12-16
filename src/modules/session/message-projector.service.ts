@@ -69,6 +69,8 @@ export class MessageProjector {
     this.logger.error(`Unexpected failure applying message mutation: ${key}`, String(err));
   });
 
+  private readonly groupNames = new Map<string, string>();
+
   constructor(
     @InjectRepository(Message, 'data')
     private readonly messageRepository: Repository<Message>,
@@ -700,6 +702,19 @@ export class MessageProjector {
    * whose `events` array includes `status.received`, so no extra gating is needed here. No media
    * bytes are included in the payload — consumers fetch media via the status media endpoint.
    */
+  /** Asked of WhatsApp until it answers, then kept for this run; '' when it could not be read. */
+  private async groupName(sessionId: string, chatId: string): Promise<string> {
+    const key = `${sessionId}:${chatId}`;
+    let name = this.groupNames.get(key);
+    if (name === undefined) {
+      name = await Promise.resolve(this.engines.get(sessionId)?.getGroupInfo?.(chatId))
+        .then(g => g?.name ?? '')
+        .catch(() => '');
+      if (name) this.groupNames.set(key, name);
+    }
+    return name;
+  }
+
   private async projectConversation(sessionId: string, message: IncomingMessage): Promise<void> {
     const session = await this.sessionRepository.findOne({
       where: { id: sessionId },
@@ -709,7 +724,16 @@ export class MessageProjector {
 
     const businessId = session.businessId ?? 'default';
     const chatName = message.contact?.pushName ?? message.contact?.name ?? undefined;
-    await this.conversationService!.getOrCreateConversation(businessId, sessionId, message.chatId, chatName);
+    const conv = await this.conversationService!.getOrCreateConversation(
+      businessId,
+      sessionId,
+      message.chatId,
+      chatName,
+    );
+    if (message.chatId.endsWith('@g.us')) {
+      await this.conversationService!.setGroupName(conv, await this.groupName(sessionId, message.chatId));
+    }
+    if (!message.fromMe) await this.conversationService!.reopenOnReply(conv, message.body);
 
     const preview = message.body?.substring(0, 200) ?? message.type ?? '';
     const timestamp = message.timestamp ? new Date(message.timestamp * 1000) : new Date();

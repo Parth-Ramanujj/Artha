@@ -698,6 +698,7 @@
     "messageType": "Message Type",
     "types": {
       "text": "Text",
+      "template": "Template",
       "image": "Image",
       "video": "Video",
       "audio": "Audio",
@@ -772,6 +773,11 @@
         "failed": "Failed"
       },
       "progress": "Sent {{sent}} of {{total}} · {{failed}} failed · {{pending}} pending",
+      "past": "Past bulk sends",
+      "remaining": "{{count}} not tried yet",
+      "sendRest": "Send to the rest",
+      "sendRestConfirm": "Send this message to the {{count}} people it has not reached yet?",
+      "optedOut": "{{skipped}} skipped: opted out of messages",
       "cancel": "Cancel Batch",
       "cancelling": "Cancelling..."
     }

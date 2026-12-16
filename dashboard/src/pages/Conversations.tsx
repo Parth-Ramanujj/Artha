@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Loader2,
@@ -13,7 +13,9 @@ import {
   Inbox,
   CheckCircle,
 } from 'lucide-react';
-import { conversationApi, type Conversation } from '../services/api';
+import { conversationApi, type Conversation, type ConversationCounts } from '../services/api';
+import { useSessionsQuery } from '../hooks/queries';
+import { useWebSocket } from '../hooks/useWebSocket';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
@@ -21,17 +23,10 @@ import { useToast } from '../components/Toast';
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; dot: string; icon: string }> = {
   open: { label: 'Open', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.1)', dot: '#22c55e', icon: '🟢' },
   pending: { label: 'Pending', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.1)', dot: '#f59e0b', icon: '🟡' },
-  resolved: { label: 'Resolved', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.1)', dot: '#3b82f6', icon: '🔵' },
   closed: { label: 'Closed', color: '#6b7280', bg: 'rgba(107, 114, 128, 0.1)', dot: '#6b7280', icon: '⚪' },
 };
 
-const PRESET_ADVISORS = [
-  { name: 'Ramesh Patel', role: 'Senior Wealth Advisor', avatar: 'RP' },
-  { name: 'Priya Sharma', role: 'Insurance & Claims Lead', avatar: 'PS' },
-  { name: 'Aditi Verma', role: 'Mutual Funds Specialist', avatar: 'AV' },
-  { name: 'Kavita Dave', role: 'Client Support Manager', avatar: 'KD' },
-  { name: 'Antigravity AI Bot', role: 'Automated 24/7 Agent', avatar: '🤖' },
-];
+const PAGE_SIZE = 100;
 
 export function Conversations() {
   const { t } = useTranslation();
@@ -39,41 +34,133 @@ export function Conversations() {
   const toast = useToast();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [search, setSearch] = useState<string>('');
+  // What the server was asked for: the typed text, once typing pauses.
+  const [searchTerm, setSearchTerm] = useState('');
+  const [counts, setCounts] = useState<ConversationCounts | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // Closing a chat can send the customer a rating question, so it asks first.
+  const [closeTarget, setCloseTarget] = useState<Conversation | null>(null);
+  const [askRating, setAskRating] = useState(true);
 
   // Assign Agent Modal
   const [assignTarget, setAssignTarget] = useState<Conversation | null>(null);
   const [selectedAgentName, setSelectedAgentName] = useState('');
   const [isAssigning, setIsAssigning] = useState(false);
 
-  const loadConversations = () => {
-    setLoading(true);
-    conversationApi
-      .list({ status: statusFilter || undefined, limit: 100 })
-      .then(res => setConversations(res || []))
-      .catch(() => setConversations([]))
-      .finally(() => setLoading(false));
-  };
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Rows already on screen, so a live refresh keeps the pages the user has opened.
+  const loadedRef = useRef(0);
+  useEffect(() => {
+    loadedRef.current = conversations.length;
+  }, [conversations]);
+  // Only the newest request may fill the list: an older, slower answer is for another filter or search.
+  const requestRef = useRef(0);
+  // A live refresh gives way to a load the user is waiting for.
+  const busyRef = useRef(false);
+
+  const loadConversations = useCallback(
+    async (quiet = false) => {
+      if (quiet && busyRef.current) return;
+      const request = ++requestRef.current;
+      const limit = quiet ? Math.max(PAGE_SIZE, loadedRef.current) : PAGE_SIZE;
+      if (!quiet) {
+        busyRef.current = true;
+        setLoading(true);
+        setLoadError('');
+      }
+      try {
+        const [rows, totals] = await Promise.all([
+          conversationApi.list({ status: statusFilter || undefined, search: searchTerm || undefined, limit }),
+          conversationApi.counts(),
+        ]);
+        if (request !== requestRef.current) return;
+        setConversations(rows);
+        setHasMore(rows.length === limit);
+        setCounts(totals);
+        setLoadError('');
+      } catch (err) {
+        // A failed quiet refresh leaves the last good list on screen.
+        if (request !== requestRef.current || quiet) return;
+        setConversations([]);
+        setCounts(null);
+        setHasMore(false);
+        setLoadError((err instanceof Error && err.message) || 'The server did not answer');
+      } finally {
+        if (request === requestRef.current) {
+          busyRef.current = false;
+          setLoading(false);
+        }
+      }
+    },
+    [statusFilter, searchTerm],
+  );
 
   useEffect(() => {
-    loadConversations();
-  }, [statusFilter]);
+    void loadConversations();
+  }, [loadConversations]);
+
+  const handleLoadMore = async () => {
+    const request = requestRef.current;
+    busyRef.current = true;
+    setLoadingMore(true);
+    try {
+      const rows = await conversationApi.list({
+        status: statusFilter || undefined,
+        search: searchTerm || undefined,
+        limit: PAGE_SIZE,
+        offset: conversations.length,
+      });
+      if (request !== requestRef.current) return;
+      setConversations(prev => [...prev, ...rows.filter(r => !prev.some(c => c.id === r.id))]);
+      setHasMore(rows.length === PAGE_SIZE);
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to load more');
+    } finally {
+      if (request === requestRef.current) busyRef.current = false;
+      setLoadingMore(false);
+    }
+  };
+
+  // New messages on any of the user's numbers refresh the list; a burst of them counts as one.
+  const { data: sessions = [] } = useSessionsQuery();
+  const sessionIds = sessions.map(s => s.id).join(',');
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refreshSoon = useCallback(() => {
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => void loadConversations(true), 1000);
+  }, [loadConversations]);
+  useEffect(() => () => clearTimeout(refreshTimer.current), [loadConversations]);
+  const { isConnected, subscribe } = useWebSocket({ onMessage: refreshSoon });
+  useEffect(() => {
+    if (!isConnected || !sessionIds) return;
+    for (const id of sessionIds.split(',')) subscribe(id, ['message.received', 'message.sent']);
+  }, [isConnected, sessionIds, subscribe]);
 
   const handleMarkRead = async (id: string) => {
     try {
       const updated = await conversationApi.markRead(id);
       setConversations(prev => prev.map(c => (c.id === id ? updated : c)));
+      void loadConversations(true);
       toast.success(t('common.success', 'Success'), 'Marked as read');
     } catch (err) {
       toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to mark as read');
     }
   };
 
-  const handleStatusChange = async (id: string, newStatus: string) => {
+  const handleStatusChange = async (id: string, newStatus: string, rating?: boolean) => {
     try {
-      const updated = await conversationApi.update(id, { status: newStatus });
+      const updated = await conversationApi.update(id, { status: newStatus, askRating: rating });
       setConversations(prev => prev.map(c => (c.id === id ? updated : c)));
+      void loadConversations(true);
       toast.success(t('common.success', 'Success'), `Status updated to ${newStatus}`);
     } catch (err) {
       toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to update status');
@@ -106,24 +193,17 @@ export function Conversations() {
     }
   };
 
-  const filteredConversations = conversations.filter(conv => {
-    if (!search.trim()) return true;
-    const term = search.toLowerCase();
-    return (
-      conv.chatId.toLowerCase().includes(term) ||
-      (conv.chatName && conv.chatName.toLowerCase().includes(term)) ||
-      (conv.lastMessagePreview && conv.lastMessagePreview.toLowerCase().includes(term)) ||
-      (conv.assignedTo && conv.assignedTo.toLowerCase().includes(term)) ||
-      (conv.sessionId && conv.sessionId.toLowerCase().includes(term))
-    );
-  });
+  const confirmClose = () => {
+    if (!closeTarget) return;
+    void handleStatusChange(closeTarget.id, 'closed', askRating);
+    setCloseTarget(null);
+  };
 
-  // Calculate metrics
-  const totalCount = conversations.length;
-  const openCount = conversations.filter(c => c.status === 'open').length;
-  const pendingCount = conversations.filter(c => c.status === 'pending').length;
-  const resolvedCount = conversations.filter(c => c.status === 'resolved' || c.status === 'closed').length;
-  const totalUnread = conversations.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
+  /** People chats are already assigned to; the app has no list of team members. */
+  const advisors = [...new Set(conversations.map(c => c.assignedTo).filter((n): n is string => Boolean(n)))].sort();
+
+  /** A count is unknown, not zero, until the server has given it. */
+  const shown = (n: number | undefined) => n ?? '—';
 
   return (
     <div style={{ padding: '24px 32px', maxWidth: 1280, margin: '0 auto' }}>
@@ -154,7 +234,7 @@ export function Conversations() {
         >
           <div>
             <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>Total Inquiries</div>
-            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{totalCount}</div>
+            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{shown(counts?.total)}</div>
           </div>
           <div style={{ padding: 10, borderRadius: 10, background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
             <Inbox size={22} />
@@ -174,7 +254,7 @@ export function Conversations() {
         >
           <div>
             <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>Active / Open</div>
-            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: '#22c55e' }}>{openCount}</div>
+            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: '#22c55e' }}>{shown(counts?.open)}</div>
           </div>
           <div style={{ padding: 10, borderRadius: 10, background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e' }}>
             <CheckCircle size={22} />
@@ -194,7 +274,7 @@ export function Conversations() {
         >
           <div>
             <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>Pending Follow-up</div>
-            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: '#f59e0b' }}>{pendingCount}</div>
+            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: '#f59e0b' }}>{shown(counts?.pending)}</div>
           </div>
           <div style={{ padding: 10, borderRadius: 10, background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b' }}>
             <Clock size={22} />
@@ -213,8 +293,8 @@ export function Conversations() {
           }}
         >
           <div>
-            <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>Resolved</div>
-            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: '#3b82f6' }}>{resolvedCount}</div>
+            <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>Closed</div>
+            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: '#3b82f6' }}>{shown(counts?.closed)}</div>
           </div>
           <div style={{ padding: 10, borderRadius: 10, background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
             <CheckCheck size={22} />
@@ -234,8 +314,8 @@ export function Conversations() {
         >
           <div>
             <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>Unread Messages</div>
-            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: totalUnread > 0 ? '#ef4444' : 'var(--color-text)' }}>
-              {totalUnread}
+            <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4, color: (counts?.unread ?? 0) > 0 ? '#ef4444' : 'var(--color-text)' }}>
+              {shown(counts?.unread)}
             </div>
           </div>
           <div style={{ padding: 10, borderRadius: 10, background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>
@@ -257,11 +337,10 @@ export function Conversations() {
       >
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {[
-            { key: '', label: 'All Inquiries', count: totalCount },
-            { key: 'open', label: 'Open', count: openCount },
-            { key: 'pending', label: 'Pending', count: pendingCount },
-            { key: 'resolved', label: 'Resolved', count: conversations.filter(c => c.status === 'resolved').length },
-            { key: 'closed', label: 'Closed', count: conversations.filter(c => c.status === 'closed').length },
+            { key: '', label: 'All Inquiries', count: counts?.total },
+            { key: 'open', label: 'Open', count: counts?.open },
+            { key: 'pending', label: 'Pending', count: counts?.pending },
+            { key: 'closed', label: 'Closed', count: counts?.closed },
           ].map(tab => (
             <button
               key={tab.key}
@@ -279,7 +358,7 @@ export function Conversations() {
                   fontWeight: 600,
                 }}
               >
-                {tab.count}
+                {shown(tab.count)}
               </span>
             </button>
           ))}
@@ -302,15 +381,17 @@ export function Conversations() {
               className="input input-sm"
               style={{ paddingLeft: 32, width: '100%' }}
               placeholder={t('common.search', 'Search by name, phone, message...')}
+              aria-label="Search chats by name, phone or message"
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
           </div>
           <button
             className="btn btn-secondary btn-sm"
-            onClick={loadConversations}
+            onClick={() => void loadConversations()}
             disabled={loading}
             title="Refresh list"
+            aria-label="Refresh list"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
@@ -322,7 +403,24 @@ export function Conversations() {
         <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}>
           <Loader2 className="animate-spin" size={32} style={{ color: 'var(--color-primary)' }} />
         </div>
-      ) : filteredConversations.length === 0 ? (
+      ) : loadError ? (
+        <div
+          role="alert"
+          style={{
+            padding: '60px 24px',
+            textAlign: 'center',
+            background: 'var(--color-bg-secondary)',
+            borderRadius: 12,
+            border: '1px solid #ef4444',
+          }}
+        >
+          <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 6px 0' }}>Could not load the conversations</h3>
+          <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: '0 0 12px 0' }}>{loadError}</p>
+          <button className="btn btn-primary btn-sm" onClick={() => void loadConversations()}>
+            Try again
+          </button>
+        </div>
+      ) : conversations.length === 0 ? (
         <div
           style={{
             padding: '60px 24px',
@@ -360,7 +458,7 @@ export function Conversations() {
                 </tr>
               </thead>
               <tbody>
-                {filteredConversations.map(conv => {
+                {conversations.map(conv => {
                   const cfg = STATUS_CONFIG[conv.status] || {
                     label: conv.status,
                     color: '#6b7280',
@@ -398,24 +496,13 @@ export function Conversations() {
                             {initial}
                           </div>
                           <div>
-                            <div
-                              style={{
-                                fontWeight: 600,
-                                fontSize: 14,
-                                color: 'var(--color-primary)',
-                                cursor: 'pointer',
-                              }}
-                              onClick={() =>
-                                navigate(
-                                  `/chats?sessionId=${encodeURIComponent(conv.sessionId)}&chatId=${encodeURIComponent(
-                                    conv.chatId
-                                  )}`
-                                )
-                              }
-                              title="Click to open full chat interface"
+                            <Link
+                              style={{ fontWeight: 600, fontSize: 14, color: 'var(--color-primary)' }}
+                              to={`/chats?sessionId=${encodeURIComponent(conv.sessionId)}&chatId=${encodeURIComponent(conv.chatId)}`}
+                              title="Open the full chat"
                             >
                               {conv.chatName || conv.chatId}
-                            </div>
+                            </Link>
                             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 }}>
                               <span style={{ fontFamily: 'monospace' }}>{conv.chatId}</span>
                               {conv.sessionId && (
@@ -441,7 +528,12 @@ export function Conversations() {
                           <select
                             className="input input-xs"
                             value={conv.status}
-                            onChange={e => void handleStatusChange(conv.id, e.target.value)}
+                            aria-label={`Status of ${conv.chatName || conv.chatId}`}
+                            onChange={e => {
+                              if (e.target.value !== 'closed') return void handleStatusChange(conv.id, e.target.value);
+                              setAskRating(true);
+                              setCloseTarget(conv);
+                            }}
                             style={{
                               color: cfg.color,
                               fontWeight: 600,
@@ -454,7 +546,6 @@ export function Conversations() {
                           >
                             <option value="open">Open</option>
                             <option value="pending">Pending</option>
-                            <option value="resolved">Resolved</option>
                             <option value="closed">Closed</option>
                           </select>
                         </div>
@@ -565,7 +656,43 @@ export function Conversations() {
               </tbody>
             </table>
           </div>
+          {hasMore && (
+            <div style={{ padding: 14, textAlign: 'center', borderTop: '1px solid var(--color-border)' }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          )}
         </div>
+      )}
+
+      {closeTarget && (
+        <Modal title={`Close chat: ${closeTarget.chatName || closeTarget.chatId}`} onClose={() => setCloseTarget(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 14 }}>
+              <input type="checkbox" checked={askRating} onChange={e => setAskRating(e.target.checked)} />
+              <span>
+                Send the customer a message asking for a 1–5 rating
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  Sent at most once in 30 days per chat, and never to people who opted out. The chat opens again when the
+                  customer writes.
+                </span>
+              </span>
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button className="btn btn-secondary" onClick={() => setCloseTarget(null)}>
+                {t('common.cancel', 'Cancel')}
+              </button>
+              <button className="btn btn-primary" onClick={confirmClose}>
+                Close chat
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* ASSIGN ADVISOR MODAL (Replaces window.prompt) */}
@@ -575,69 +702,20 @@ export function Conversations() {
           onClose={() => setAssignTarget(null)}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 8 }}>
-                Select Team Advisor:
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                {PRESET_ADVISORS.map(adv => {
-                  const isSelected = selectedAgentName === adv.name;
-                  return (
-                    <button
-                      key={adv.name}
-                      type="button"
-                      onClick={() => setSelectedAgentName(adv.name)}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
-                        background: isSelected ? 'rgba(59, 130, 246, 0.08)' : 'var(--color-bg-secondary)',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: '50%',
-                          background: isSelected ? 'var(--color-primary)' : 'rgba(0,0,0,0.06)',
-                          color: isSelected ? '#fff' : 'inherit',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 700,
-                          fontSize: 12,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {adv.avatar}
-                      </div>
-                      <div style={{ overflow: 'hidden' }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {adv.name}
-                        </div>
-                        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {adv.role}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 500 }}>
-              Or Enter Custom Agent / Team Name:
+              Advisor or team name
               <input
                 className="input"
                 placeholder="e.g. Inbound Sales Tier 1"
+                list="advisor-names"
                 value={selectedAgentName}
                 onChange={e => setSelectedAgentName(e.target.value)}
               />
+              <datalist id="advisor-names">
+                {advisors.map(name => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
             </label>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>

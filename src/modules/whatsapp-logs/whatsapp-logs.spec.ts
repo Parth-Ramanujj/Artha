@@ -1,7 +1,9 @@
 import { createHmac } from 'crypto';
 import { DataSource } from 'typeorm';
 import { describeWebhook, WhatsAppLogsService } from './whatsapp-logs.service';
-import { throughputLevel } from './whatsapp-health.service';
+import { throughputLevel, WhatsAppHealthService } from './whatsapp-health.service';
+import { CloudApiAdapter } from '../../engine/adapters/cloud-api.adapter';
+import { EngineRegistry } from '../../engine/engine-registry.service';
 import { AddWhatsAppEvents1789100000000 } from '../../database/migrations/1789100000000-AddWhatsAppEvents';
 import { WhatsAppEvent } from './entities/whatsapp-event.entity';
 import { CloudApiWebhookService } from '../cloud-api-webhook/cloud-api-webhook.service';
@@ -88,7 +90,97 @@ describe('whatsapp events storage', () => {
     expect(await logs.list({ sessionIds: ['s1'], includeGlobal: true })).toHaveLength(2);
     expect(await logs.list({ sessionIds: [], includeGlobal: false })).toEqual([]);
     expect((await logs.lastSeen(['s1'])).unmatched24h).toBe(1);
+
+    logs.record({ kind: 'webhook.rejected', level: 'error', summary: 'Rejected' });
+    await new Promise(r => setTimeout(r, 50));
+    expect(await logs.lastSeen(['s1'])).toMatchObject({ rejected24h: true, accepted24h: true });
+    await ds.getRepository(WhatsAppEvent).delete({ kind: 'webhook.unmatched' });
+    expect(await logs.lastSeen(['s1'])).toMatchObject({ rejected24h: true, accepted24h: false });
     await ds.destroy();
+  });
+});
+
+describe('WhatsAppLogsService totals and cleanup', () => {
+  let ds: DataSource;
+  let logs: WhatsAppLogsService;
+  beforeEach(async () => {
+    ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [WhatsAppEvent] });
+    await ds.initialize();
+    await new AddWhatsAppEvents1789100000000().up(ds.createQueryRunner());
+    logs = new WhatsAppLogsService(ds.getRepository(WhatsAppEvent));
+  });
+  afterEach(() => ds.destroy());
+  const add = (kind: string, waMessageId: string | null, extra: Partial<WhatsAppEvent> = {}) =>
+    ds.getRepository(WhatsAppEvent).save({ sessionId: 's1', kind, waMessageId, summary: kind, ...extra });
+
+  it('counts each message once, however many events it has', async () => {
+    for (const k of ['send.accepted', 'status.sent', 'status.delivered', 'status.read']) await add(k, 'm1');
+    for (const k of ['send.accepted', 'status.delivered']) await add(k, 'm2');
+    for (const k of ['send.accepted', 'status.failed']) await add(k, 'm3');
+    await add('send.accepted', 'm4');
+    await add('send.rejected', null);
+    await add('message.incoming', 'in1');
+    await add('send.accepted', 'x', { sessionId: 's2' });
+    await add('send.accepted', 'old', { createdAt: new Date(Date.now() - 2 * 3_600_000) });
+
+    expect(await logs.stats({ sessionIds: ['s1'], includeGlobal: false, sinceMinutes: 60 })).toEqual({
+      total: 5,
+      delivered: 2,
+      read: 1,
+      failed: 2,
+      deliveryRate: 40,
+    });
+    expect(await logs.stats({ sessionIds: [], includeGlobal: false })).toMatchObject({ total: 0, deliveryRate: null });
+  });
+
+  it('returns only what is new when asked for events after a moment', async () => {
+    await add('send.accepted', 'old', { createdAt: new Date(Date.now() - 60_000) });
+    await add('send.accepted', 'new');
+    const after = new Date(Date.now() - 30_000).toISOString();
+    const rows = await logs.list({ sessionIds: ['s1'], includeGlobal: false, after });
+    expect(rows.map(e => e.waMessageId)).toEqual(['new']);
+  });
+
+  it('deletes events older than 7 days at start, without waiting for new ones', async () => {
+    await add('send.accepted', 'old', { createdAt: new Date(Date.now() - 8 * 86_400_000) });
+    await add('send.accepted', 'new');
+    logs.onApplicationBootstrap();
+    await new Promise(r => setTimeout(r, 50));
+    logs.onModuleDestroy();
+    expect((await ds.getRepository(WhatsAppEvent).find()).map(e => e.waMessageId)).toEqual(['new']);
+  });
+});
+
+describe('health check and other accounts', () => {
+  it('does not tell a customer the ids of another account’s numbers', async () => {
+    const engines = new EngineRegistry();
+    for (const sessionId of ['mine', 'theirs']) {
+      const engine = new CloudApiAdapter({ sessionId, accessToken: 't', phoneNumberId: '111', wabaId: 'W' });
+      jest.spyOn(engine, 'getPhoneNumberStatus').mockResolvedValue({});
+      jest.spyOn(engine, 'getSubscribedApps').mockResolvedValue([]);
+      engines.set(sessionId, engine);
+    }
+    const seen = {
+      lastWebhookAt: null,
+      rejected24h: false,
+      accepted24h: false,
+      unmatched24h: 4,
+      lastUnmatched: { details: { phoneNumberId: '999' } },
+    };
+    const health = new WhatsAppHealthService(
+      engines,
+      { lastSeen: () => Promise.resolve(seen) } as never,
+      { get: () => 'secret' } as never,
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'A' }) } as never,
+      { findOne: () => Promise.resolve(null) } as never,
+      { findOne: () => Promise.resolve(null), find: () => Promise.resolve([]) } as never,
+    );
+    const customer = await health.check('mine', { visible: ['mine'], platformAdmin: false });
+    expect(customer.find(c => c.id === 'twin')?.detail).toContain('Another account');
+    expect(JSON.stringify(customer)).not.toMatch(/theirs|999/);
+    const admin = await health.check('mine', { visible: ['mine', 'theirs'], platformAdmin: true });
+    expect(admin.find(c => c.id === 'twin')?.detail).toContain('theirs');
+    expect(JSON.stringify(admin)).toContain('999');
   });
 });
 

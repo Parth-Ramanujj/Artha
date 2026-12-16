@@ -2,7 +2,7 @@ import { Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Post, 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Repository } from 'typeorm';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -19,6 +19,12 @@ class LogsQueryDto {
   @IsOptional() @IsString() @MaxLength(128) search?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_080) sinceMinutes?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) limit?: number;
+  @IsOptional() @IsISO8601() after?: string;
+}
+
+class StatsQueryDto {
+  @IsOptional() @IsString() @MaxLength(64) sessionId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_080) sinceMinutes?: number;
 }
 
 class SessionDto {
@@ -59,18 +65,34 @@ export class WhatsAppLogsController {
   @Get()
   @ApiOperation({ summary: 'Message and webhook log for your official numbers (newest first, kept 7 days)' })
   async list(@CurrentApiKey() apiKey: ApiKey, @Query() q: LogsQueryDto) {
+    return this.logs.list({ ...q, ...(await this.scope(apiKey, q.sessionId)) });
+  }
+
+  @Get('stats')
+  @ApiOperation({ summary: 'Messages sent, delivered, read and failed in the period, over all of them' })
+  async stats(@CurrentApiKey() apiKey: ApiKey, @Query() q: StatsQueryDto) {
+    return this.logs.stats({ sinceMinutes: q.sinceMinutes, ...(await this.scope(apiKey, q.sessionId)) });
+  }
+
+  private async scope(apiKey: ApiKey | undefined, sessionId?: string) {
     const visible = await this.visibleSessionIds(apiKey);
-    const sessionIds = q.sessionId ? visible.filter(id => id === q.sessionId) : visible;
-    // Rejected / unmatched webhooks belong to no number; only the platform admin may see them.
-    const includeGlobal = !q.sessionId && !apiKey?.businessId && !apiKey?.allowedSessions?.length;
-    return this.logs.list({ ...q, sessionIds, includeGlobal });
+    return {
+      sessionIds: sessionId ? visible.filter(id => id === sessionId) : visible,
+      // Rejected / unmatched webhooks belong to no number; only the platform admin may see them.
+      includeGlobal: !sessionId && this.isPlatformAdmin(apiKey),
+    };
+  }
+
+  private isPlatformAdmin(apiKey?: ApiKey): boolean {
+    return !apiKey?.businessId && !apiKey?.allowedSessions?.length;
   }
 
   @Get('health')
   @ApiOperation({ summary: 'Checks every link from sending to the delivery report for one number' })
   async check(@CurrentApiKey() apiKey: ApiKey, @Query() q: SessionDto) {
-    await this.assertSession(apiKey, q.sessionId);
-    return this.health.check(q.sessionId);
+    const visible = await this.visibleSessionIds(apiKey);
+    if (!visible.includes(q.sessionId)) throw new ForbiddenException('That WhatsApp number is not available to you');
+    return this.health.check(q.sessionId, { visible, platformAdmin: this.isPlatformAdmin(apiKey) });
   }
 
   @Post('health/subscribe')

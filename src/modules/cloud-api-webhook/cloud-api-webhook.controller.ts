@@ -1,4 +1,16 @@
-import { Controller, ForbiddenException, Get, HttpCode, HttpStatus, Post, Query, Body, Req, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+  Body,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SkipThrottle } from '@nestjs/throttler';
 import * as express from 'express';
@@ -7,8 +19,9 @@ import { Public } from '../auth/decorators/auth.decorators';
 import { CloudApiWebhookService } from './cloud-api-webhook.service';
 
 // Meta delivers from a few shared IPs, so per-IP throttling would 429 real traffic bursts;
-// HMAC signature validation is the guard here.
-@SkipThrottle()
+// HMAC signature validation is the guard here. Our throttlers are named, and a bare @SkipThrottle()
+// only skips one called "default".
+@SkipThrottle({ short: true, medium: true, long: true })
 @Controller('cloud-api/webhook')
 export class CloudApiWebhookController {
   private readonly logger = createLogger('CloudApiWebhookController');
@@ -29,7 +42,7 @@ export class CloudApiWebhookController {
     @Query('hub.challenge') challenge: string,
     @Res() res: express.Response,
   ): void {
-    if (mode === 'subscribe' && token === this.verifyToken) {
+    if (mode === 'subscribe' && this.verifyToken && token === this.verifyToken) {
       this.logger.log('Cloud API webhook verified', {
         action: 'cloud_api_webhook_verified',
       });
@@ -47,18 +60,16 @@ export class CloudApiWebhookController {
   @HttpCode(HttpStatus.OK)
   receive(@Body() body: Record<string, unknown>, @Req() req: express.Request): string {
     const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
-    if (this.webhookService.isSignatureValidationEnabled && rawBody) {
-      const signature = req.headers['x-hub-signature-256'] as string;
-      const problem = this.webhookService.signatureProblem(rawBody, signature);
-      if (problem) {
-        this.logger.warn('Cloud API webhook signature validation failed', {
-          action: 'cloud_api_webhook_sig_failed',
-        });
-        this.webhookService.recordRejected(problem, body);
-        throw new ForbiddenException('Invalid webhook signature');
-      }
+    const signature = req.headers['x-hub-signature-256'] as string;
+    const problem = this.webhookService.signatureProblem(rawBody ?? Buffer.alloc(0), signature);
+    if (problem) {
+      this.webhookService.recordRejected(problem, body ?? {});
+      throw new ForbiddenException('Invalid webhook signature');
     }
 
+    if (!body || typeof body !== 'object' || !Array.isArray(body.entry)) {
+      throw new BadRequestException('Not a WhatsApp webhook');
+    }
     this.webhookService.dispatchToAdapters(body);
 
     return 'OK';

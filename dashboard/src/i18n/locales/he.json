@@ -662,6 +662,7 @@
     "messageType": "סוג הודעה",
     "types": {
       "text": "טקסט",
+      "template": "תבנית",
       "image": "תמונה",
       "video": "וידאו",
       "audio": "אודיו",
@@ -736,6 +737,11 @@
         "failed": "נכשל"
       },
       "progress": "נשלחו {{sent}} מתוך {{total}} · {{failed}} נכשלו · {{pending}} ממתינים",
+      "past": "שליחות מרובות קודמות",
+      "remaining": "{{count}} שטרם נשלח אליהם",
+      "sendRest": "שליחה לשאר",
+      "sendRestConfirm": "לשלוח את ההודעה ל-{{count}} הנמענים שטרם נשלחה אליהם?",
+      "optedOut": "{{skipped}} דולגו: ביקשו לא לקבל הודעות",
       "cancel": "ביטול אצווה",
       "cancelling": "מבטל..."
     }

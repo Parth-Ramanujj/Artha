@@ -37,6 +37,9 @@ export class ApiKey {
   @Column({ type: 'simple-array', nullable: true })
   allowedSessions: string[] | null;
 
+  /** Not stored: set per request by ApiKeyGuard when it narrows allowedSessions (see numberLimit()). */
+  numberLimit?: string[] | null;
+
   @Column({ type: 'varchar', length: 36, nullable: true })
   businessId: string | null;
 

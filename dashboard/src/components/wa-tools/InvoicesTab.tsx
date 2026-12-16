@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Send } from 'lucide-react';
 import { useToast } from '../Toast';
@@ -23,15 +24,20 @@ export function InvoicesTab({ sessionId }: { sessionId: string }) {
   const toast = useToast();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['wa-tools', 'invoices'], queryFn: () => waToolsApi.invoices() });
+  // A new key after each saved invoice: the form starts empty, with the seller just used.
+  const [formNo, setFormNo] = useState(0);
   const done = (inv: InvoiceRow) => {
-    void qc.invalidateQueries({ queryKey: ['wa-tools', 'invoices'] });
     if (inv.sendError) toast.error(`${inv.number} saved, not sent`, inv.sendError);
     else toast.success(inv.number, inv.sentAt ? 'Sent on WhatsApp as a PDF.' : 'Saved.');
+    return qc.invalidateQueries({ queryKey: ['wa-tools', 'invoices'] });
   };
   const fail = (e: Error) => toast.error('Not done', e.message);
   const create = useMutation({
     mutationFn: (b: NewInvoice) => waToolsApi.createInvoice(b),
-    onSuccess: done,
+    onSuccess: async inv => {
+      await done(inv);
+      setFormNo(n => n + 1);
+    },
     onError: fail,
   });
   const resend = useMutation({
@@ -46,7 +52,7 @@ export function InvoicesTab({ sessionId }: { sessionId: string }) {
   return (
     <section className="wt-stack" aria-label="Invoices">
       <InvoiceForm
-        key={q.data?.seller?.sellerName ?? 'new'}
+        key={formNo}
         sessionId={sessionId}
         seller={q.data?.seller ?? null}
         busy={create.isPending}

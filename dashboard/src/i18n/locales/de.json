@@ -653,6 +653,7 @@
     "messageType": "Nachrichtentyp",
     "types": {
       "text": "Text",
+      "template": "Vorlage",
       "image": "Bild",
       "video": "Video",
       "audio": "Audio",
@@ -727,6 +728,11 @@
         "failed": "Fehlgeschlagen"
       },
       "progress": "{{sent}} von {{total}} gesendet · {{failed}} fehlgeschlagen · {{pending}} ausstehend",
+      "past": "Frühere Massensendungen",
+      "remaining": "{{count}} noch nicht versucht",
+      "sendRest": "An die übrigen senden",
+      "sendRestConfirm": "Diese Nachricht an die {{count}} noch nicht angeschriebenen Personen senden?",
+      "optedOut": "{{skipped}} übersprungen: von Nachrichten abgemeldet",
       "cancel": "Batch abbrechen",
       "cancelling": "Wird abgebrochen..."
     }

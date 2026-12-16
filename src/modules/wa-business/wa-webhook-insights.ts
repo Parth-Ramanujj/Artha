@@ -6,6 +6,7 @@
 
 export interface AdReferralInfo {
   phoneNumberId?: string;
+  messageId: string | null;
   phone: string;
   customerName: string | null;
   sourceType: string;
@@ -141,6 +142,7 @@ export function readWebhookInsights(body: Obj): WebhookInsights {
           if (!r) continue;
           out.referrals.push({
             phoneNumberId,
+            messageId: cut(m.id, 191),
             phone: str(m.from),
             customerName: nameOf(str(m.from)),
             sourceType: str(r.source_type) || 'unknown',

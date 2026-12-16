@@ -70,6 +70,7 @@ import RemoteMedia from '../components/chats/RemoteMedia';
 import { loadMessageMedia } from '../utils/loadMessageMedia';
 import { QuickReplies } from '../components/chats/QuickReplies';
 import { SocialInbox } from '../components/chats/SocialInbox';
+import { pressable } from '../utils/pressable';
 import './Chats.css';
 
 const CHAT_CHANNELS = [
@@ -250,7 +251,7 @@ const statusFontStyle = (font?: number): { fontFamily?: string; fontWeight?: num
 export function Chats() {
   const { t } = useTranslation();
   useDocumentTitle(t('nav.chats'));
-  const { canWrite } = useRole();
+  const { canWrite, isAdmin } = useRole();
   const { success: showSuccessToast, error: showErrorToast, warning: showWarningToast } = useToast();
   const [searchParams] = useSearchParams();
   const paramSessionId = searchParams.get('sessionId');
@@ -281,7 +282,15 @@ export function Chats() {
 
   // Chats/Channels/Status tab selection. Switching tabs closes whatever conversation is open so a
   // press on another tab doesn't leave a Chats-tab room rendered underneath a Channels/Status list.
-  const [activeTab, setActiveTab] = useState<'chats' | 'channels' | 'status'>('chats');
+  const [selectedTab, setActiveTab] = useState<'chats' | 'channels' | 'status'>('chats');
+  // A session without its own engine runs on the server default, which only an admin key may read; for
+  // anyone else the engine is then unknown and the server answers what it can't do.
+  const sessionEngine = sessions.find(s => s.id === selectedSessionId)?.engineType;
+  const currentEngine = useCurrentEngineQuery(isAdmin && Boolean(selectedSessionId) && !sessionEngine);
+  const engineType = sessionEngine ?? currentEngine.data?.engineType;
+  // Meta's official API has neither channels nor status posts.
+  const isOfficial = engineType === 'cloud-api';
+  const activeTab = isOfficial ? 'chats' : selectedTab;
   const switchTab = useCallback((tab: 'chats' | 'channels' | 'status') => {
     setActiveTab(tab);
     setActiveChat(null);
@@ -291,8 +300,7 @@ export function Chats() {
 
   // Channels tab: only whatsapp-web.js implements channel listing/reading — Baileys throws 501 for
   // both, so the query is gated off entirely (never fired) rather than left to fail per-request.
-  const currentEngine = useCurrentEngineQuery();
-  const channelsSupported = currentEngine.data?.engineType === 'whatsapp-web.js';
+  const channelsSupported = engineType ? engineType === 'whatsapp-web.js' : !isAdmin;
   const channelsQuery = useQuery({
     queryKey: ['channels', selectedSessionId],
     queryFn: () => sessionApi.getSubscribedChannels(selectedSessionId!),
@@ -318,7 +326,8 @@ export function Chats() {
   // Baileys targets a status post to an explicit allow-list (statusJidList); whatsapp-web.js has no
   // per-recipient concept and broadcasts to the account's status-privacy audience instead, so the
   // recipient picker is Baileys-only.
-  const isBaileysEngine = currentEngine.data?.engineType === 'baileys';
+  // While the engine is unknown the list is asked for too: Baileys needs it and whatsapp-web.js ignores it.
+  const needsRecipients = engineType !== 'whatsapp-web.js';
 
   const [composeOpen, setComposeOpen] = useState<boolean>(false);
   const [composeType, setComposeType] = useState<'text' | 'image'>('text');
@@ -341,7 +350,7 @@ export function Chats() {
   const composeContactsQuery = useQuery({
     queryKey: ['status-compose-contacts', selectedSessionId],
     queryFn: () => contactApi.list(selectedSessionId!),
-    enabled: composeOpen && isBaileysEngine && Boolean(selectedSessionId),
+    enabled: composeOpen && needsRecipients && Boolean(selectedSessionId),
   });
   const composeContacts = composeContactsQuery.data ?? [];
   const composeRecipientSearchLower = composeRecipientSearch.toLowerCase();
@@ -403,11 +412,8 @@ export function Chats() {
   const composeCanSubmit =
     Boolean(selectedSessionId) &&
     !composePosting &&
-    // The engine type decides whether recipients are required (Baileys) or omitted (wwjs) — while
-    // it's still unknown, a Baileys submit would go out with no recipients and 400.
-    Boolean(currentEngine.data) &&
     (composeType === 'text' ? composeText.trim().length > 0 : Boolean(composeImageBase64 || composeImageUrl.trim())) &&
-    (!isBaileysEngine || composeRecipients.length > 0);
+    (!needsRecipients || composeRecipients.length > 0);
 
   const handleComposeSubmit = async () => {
     if (!selectedSessionId || !composeCanSubmit) return;
@@ -416,7 +422,7 @@ export function Chats() {
       // whatsapp-web.js ignores `recipients` entirely (it broadcasts to status@broadcast), so none
       // are sent — the backend DTO treats the list as optional and only the Baileys engine requires
       // (and honors) it. The picker is hidden on wwjs since it has no effect there.
-      const recipients = isBaileysEngine ? composeRecipients : undefined;
+      const recipients = needsRecipients ? composeRecipients : undefined;
       if (composeType === 'text') {
         await sessionApi.postTextStatus(selectedSessionId, composeText.trim(), recipients, {
           backgroundColor: composeBgColor || undefined,
@@ -616,6 +622,9 @@ export function Chats() {
   useEffect(() => {
     if (selectedSessionId) {
       void loadChats(selectedSessionId);
+      // An open channel or status belongs to the number it was opened on.
+      setActiveChannel(null);
+      setActiveStatusContactId(null);
       if (!paramChatId || initialChatHandled.current) {
         setActiveChat(null);
       }
@@ -1263,7 +1272,7 @@ export function Chats() {
   const renderChatRow = (chat: Chat) => {
     const isActive = activeChat?.id === chat.id;
     return (
-      <div key={chat.id} className={`chat-item-card ${isActive ? 'active' : ''}`} onClick={() => setActiveChat(chat)}>
+      <div key={chat.id} className={`chat-item-card ${isActive ? 'active' : ''}`} {...pressable(() => setActiveChat(chat))}>
         <ChatAvatar pictureUrl={listPics.data?.[chat.id]} kind={chat.kind} />
 
         <div className="chat-item-info">
@@ -1388,8 +1397,11 @@ export function Chats() {
             <div className="sidebar-header-box">
               {/* Session selector */}
               <div className="session-select-group">
-                <label className="form-label">{t('chats.sessionLabel')}</label>
+                <label className="form-label" htmlFor="chats-session">
+                  {t('chats.sessionLabel')}
+                </label>
                 <select
+                  id="chats-session"
                   value={selectedSessionId}
                   onChange={e => setSelectedSessionId(e.target.value)}
                   className="session-selector"
@@ -1403,20 +1415,22 @@ export function Chats() {
               </div>
 
               {/* Chats / Channels / Status tabs */}
-              <div className="chats-tabs" role="tablist">
-                {(['chats', 'channels', 'status'] as const).map(tab => (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === tab}
-                    className={`chats-tab ${activeTab === tab ? 'active' : ''}`}
-                    onClick={() => switchTab(tab)}
-                  >
-                    {t(`chats.tab.${tab}`)}
-                  </button>
-                ))}
-              </div>
+              {!isOfficial && (
+                <div className="chats-tabs" role="tablist">
+                  {(['chats', 'channels', 'status'] as const).map(tab => (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === tab}
+                      className={`chats-tab ${activeTab === tab ? 'active' : ''}`}
+                      onClick={() => switchTab(tab)}
+                    >
+                      {t(`chats.tab.${tab}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Search bar */}
               <div className="chat-search-input">
@@ -1424,6 +1438,7 @@ export function Chats() {
                 <input
                   type="text"
                   placeholder={t('chats.searchPlaceholder')}
+                  aria-label={t('chats.searchPlaceholder')}
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                 />
@@ -1491,7 +1506,7 @@ export function Chats() {
                     <div
                       key={ch.id}
                       className={`chat-item-card ${activeChannel?.id === ch.id ? 'active' : ''}`}
-                      onClick={() => setActiveChannel(ch)}
+                      {...pressable(() => setActiveChannel(ch))}
                     >
                       <div className="chat-avatar">
                         <Megaphone size={20} />
@@ -1536,7 +1551,7 @@ export function Chats() {
                     <div
                       key={group.contact.id}
                       className={`chat-item-card ${activeStatusContactId === group.contact.id ? 'active' : ''}`}
-                      onClick={() => setActiveStatusContactId(group.contact.id)}
+                      {...pressable(() => setActiveStatusContactId(group.contact.id))}
                     >
                       <div className="chat-avatar">
                         <CircleDashed size={20} />
@@ -1880,6 +1895,7 @@ export function Chats() {
                                         <button
                                           key={emoji}
                                           type="button"
+                                          aria-label={emoji}
                                           onClick={() => handleReactMessage(msg, emoji)}
                                         >
                                           {emoji}
@@ -1888,7 +1904,8 @@ export function Chats() {
                                     </div>
                                   </div>
 
-                                  {isMe && msg.status !== 'pending' && (
+                                  {/* Meta's official API has no way to delete a sent message. */}
+                                  {isMe && !isOfficial && msg.status !== 'pending' && (
                                     <button
                                       type="button"
                                       className="action-btn delete-btn"
@@ -2001,6 +2018,7 @@ export function Chats() {
 
                       <input
                         type="text"
+                        aria-label={t('chats.messagePlaceholder')}
                         placeholder={
                           canWrite
                             ? attachment
@@ -2195,6 +2213,7 @@ export function Chats() {
                   onChange={e => setComposeText(e.target.value)}
                   maxLength={4096}
                   placeholder={t('chats.status.composeText')}
+                  aria-label={t('chats.status.composeText')}
                 />
               </div>
               <div className="compose-row">
@@ -2228,6 +2247,7 @@ export function Chats() {
                 <input
                   type="url"
                   placeholder="https://example.com/image.jpg"
+                  aria-label="Image URL"
                   value={composeImageUrl}
                   onChange={e => handleComposeImageUrlChange(e.target.value)}
                 />
@@ -2241,6 +2261,7 @@ export function Chats() {
                 <input
                   type="text"
                   placeholder={t('chats.captionPlaceholder')}
+                  aria-label={t('chats.captionPlaceholder')}
                   value={composeCaption}
                   onChange={e => setComposeCaption(e.target.value)}
                   maxLength={1024}
@@ -2249,12 +2270,13 @@ export function Chats() {
             </>
           )}
 
-          {isBaileysEngine && (
+          {needsRecipients && (
             <div className="compose-field">
               <label>{t('chats.status.recipients')}</label>
               <input
                 type="text"
                 placeholder={t('common.search')}
+                aria-label={t('common.search')}
                 value={composeRecipientSearch}
                 onChange={e => setComposeRecipientSearch(e.target.value)}
               />

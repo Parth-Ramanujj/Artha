@@ -653,6 +653,7 @@
     "messageType": "Tipo di Messaggio",
     "types": {
       "text": "Testo",
+      "template": "Modello",
       "image": "Immagine",
       "video": "Video",
       "audio": "Audio",
@@ -727,6 +728,11 @@
         "failed": "Non riuscito"
       },
       "progress": "Inviati {{sent}} di {{total}} · {{failed}} non riusciti · {{pending}} in attesa",
+      "past": "Invii di massa precedenti",
+      "remaining": "{{count}} non ancora tentati",
+      "sendRest": "Invia ai rimanenti",
+      "sendRestConfirm": "Inviare questo messaggio alle {{count}} persone non ancora contattate?",
+      "optedOut": "{{skipped}} saltati: non vogliono ricevere messaggi",
       "cancel": "Annulla batch",
       "cancelling": "Annullamento..."
     }

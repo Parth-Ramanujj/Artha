@@ -653,6 +653,7 @@
     "messageType": "訊息類型",
     "types": {
       "text": "文字",
+      "template": "範本",
       "image": "圖片",
       "video": "影片",
       "audio": "音訊",
@@ -727,6 +728,11 @@
         "failed": "失敗"
       },
       "progress": "已發送 {{sent}}/{{total}} · {{failed}} 失敗 · {{pending}} 待發送",
+      "past": "以往的群發",
+      "remaining": "還有 {{count}} 人未發送",
+      "sendRest": "發送給其餘的人",
+      "sendRestConfirm": "要將此訊息發送給尚未發送的 {{count}} 人嗎？",
+      "optedOut": "已略過 {{skipped}} 個：已取消接收訊息",
       "cancel": "取消批次",
       "cancelling": "取消中..."
     }

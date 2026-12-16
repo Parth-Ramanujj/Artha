@@ -506,6 +506,26 @@ export class MessageController {
     };
   }
 
+  @Get('batches')
+  @ApiOperation({ summary: 'Latest bulk sends of this number, with how many recipients were never tried' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  async listBatches(@Param('sessionId') sessionId: string) {
+    return this.bulkMessageService.listBatches(sessionId);
+  }
+
+  @Post('batch/:batchId/send-rest')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Send a stopped batch to the recipients it never tried, as a new batch' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiParam({ name: 'batchId', description: 'Batch ID' })
+  @ApiResponse({ status: 202, description: 'New batch created and processing started' })
+  @ApiResponse({ status: 400, description: 'Nothing is left to send' })
+  async sendRest(@Param('sessionId') sessionId: string, @Param('batchId') batchId: string) {
+    const batch = await this.bulkMessageService.sendRest(sessionId, batchId);
+    return { batchId: batch.batchId, status: batch.status, progress: batch.progress };
+  }
+
   @Get('batch/:batchId')
   @ApiOperation({ summary: 'Get batch processing status' })
   @ApiParam({ name: 'sessionId', description: 'Session ID' })

@@ -639,6 +639,15 @@ export interface BatchMessageResult {
   sentAt?: string;
 }
 
+export interface BatchSummary {
+  batchId: string;
+  status: BatchStatus;
+  progress: BatchProgress;
+  createdAt: string;
+  /** People a stopped batch never tried. */
+  remaining: number;
+}
+
 /** GET batch/:batchId shape; the cancel endpoint returns the same minus results/timestamps. */
 export interface BatchStatusResponse {
   batchId: string;
@@ -1418,6 +1427,12 @@ export const messageApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  listBatches: (sessionId: string) => request<BatchSummary[]>(`/sessions/${sessionId}/messages/batches`),
+  /** Sends a stopped batch to the people it never tried, as a new batch. */
+  sendRest: (sessionId: string, batchId: string) =>
+    request<BatchStatusResponse>(`/sessions/${sessionId}/messages/batch/${encodeURIComponent(batchId)}/send-rest`, {
+      method: 'POST',
+    }),
   getBatchStatus: (sessionId: string, batchId: string) =>
     request<BatchStatusResponse>(`/sessions/${sessionId}/messages/batch/${encodeURIComponent(batchId)}`),
   cancelBatch: (sessionId: string, batchId: string) =>
@@ -1809,6 +1824,9 @@ export interface Conversation {
   updatedAt: string;
 }
 
+/** Over the whole inbox, not only the loaded page. */
+export type ConversationCounts = Record<'total' | 'open' | 'pending' | 'closed' | 'unread', number>;
+
 export interface BusinessContact {
   id: string;
   businessId: string;
@@ -1826,17 +1844,19 @@ export interface BusinessContact {
 }
 
 export const conversationApi = {
-  list: (params?: { status?: string; sessionId?: string; limit?: number; offset?: number }) => {
+  list: (params?: { status?: string; sessionId?: string; search?: string; limit?: number; offset?: number }) => {
     const query = new URLSearchParams();
     if (params?.status) query.set('status', params.status);
     if (params?.sessionId) query.set('sessionId', params.sessionId);
+    if (params?.search) query.set('search', params.search);
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.offset) query.set('offset', String(params.offset));
     const qs = query.toString();
     return request<Conversation[]>(`/conversations${qs ? `?${qs}` : ''}`);
   },
+  counts: () => request<ConversationCounts>('/conversations/counts'),
   get: (id: string) => request<Conversation>(`/conversations/${id}`),
-  update: (id: string, data: Partial<Conversation>) =>
+  update: (id: string, data: Partial<Conversation> & { askRating?: boolean }) =>
     request<Conversation>(`/conversations/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   markRead: (id: string) => request<Conversation>(`/conversations/${id}/read`, { method: 'POST' }),
 };
@@ -2899,6 +2919,14 @@ export interface HealthCheck {
 }
 
 /** Message logs of official numbers: every send and webhook, and the delivery health check. */
+export interface WhatsAppLogStats {
+  total: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  deliveryRate: number | null;
+}
+
 export const whatsappLogsApi = {
   list: (params: {
     sessionId?: string;
@@ -2906,12 +2934,19 @@ export const whatsappLogsApi = {
     kind?: string;
     search?: string;
     sinceMinutes?: number;
+    /** Only events from this moment on (ISO). */
+    after?: string;
     limit?: number;
   }) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v));
     return request<WhatsAppLogEvent[]>(`/whatsapp-logs?${q.toString()}`);
   },
+  /** Counted by the server over every message in the period, not only the ones listed. */
+  stats: (sessionId: string | undefined, sinceMinutes: number) =>
+    request<WhatsAppLogStats>(
+      `/whatsapp-logs/stats?sinceMinutes=${sinceMinutes}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`,
+    ),
   health: (sessionId: string) =>
     request<HealthCheck[]>(`/whatsapp-logs/health?sessionId=${encodeURIComponent(sessionId)}`),
   subscribe: (sessionId: string) =>

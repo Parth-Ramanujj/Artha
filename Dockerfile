@@ -88,11 +88,14 @@ FROM docker.io/node:22-slim AS production
 # --no-sandbox would otherwise get a chromium that can't launch. Verified on real arm64 hardware:
 # with --no-install-recommends the package is dropped, and chromium launches fine under --no-sandbox.
 ARG TARGETARCH
+# fonts-lohit-* draw Gujarati and Hindi names on invoice PDFs.
 # sqlite3 ships the CLI so an in-container scripts/backup.sh run takes online-consistent SQLite
 # snapshots (.backup) instead of plain-copying a live database (which can archive a torn file).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     $([ "$TARGETARCH" = arm64 ] && echo "chromium chromium-sandbox") \
     fonts-liberation \
+    fonts-lohit-deva \
+    fonts-lohit-gujr \
     libappindicator3-1 \
     libasound2 \
     libatk-bridge2.0-0 \

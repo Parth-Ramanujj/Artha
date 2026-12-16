@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WhatsAppLogEvent } from '../services/api';
-import { buildJourneys, journeyStats, took } from './messageJourneys.ts';
+import { buildJourneys, took } from './messageJourneys.ts';
 
 let n = 0;
 const ev = (kind: string, at: string, extra: Partial<WhatsAppLogEvent> = {}): WhatsAppLogEvent => ({
@@ -68,5 +68,4 @@ test('journeys: failures keep the code, reason and fix; refused sends are journe
   });
   const refused = journeys.find(j => j.stage === 'refused')!;
   assert.equal(refused.failure?.reason, 'Invalid parameter');
-  assert.deepEqual(journeyStats(journeys), { total: 2, delivered: 0, read: 0, failed: 2, pending: 0, deliveryRate: 0 });
 });

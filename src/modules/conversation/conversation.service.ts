@@ -1,12 +1,30 @@
 import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import { Conversation, ConversationStatus } from './entities/conversation.entity';
 import { Contact } from './entities/contact.entity';
 import { UpdateConversationDto, CreateContactDto, UpdateContactDto } from './dto/conversation.dto';
 import { BusinessService } from '../business/business.service';
 import { AdvisorAlertService } from './advisor-alert.service';
 import { FeedbackService } from './feedback.service';
+import { resolveSessionScope, sessionScopeVisible } from '../../common/security/session-scope';
+import { csvCell, readCsvCell } from '../../common/utils/csv';
+
+/** Conversations of one business, optionally only those on certain numbers (`numbers`: the key's limit). */
+interface ConversationScope {
+  sessionId?: string;
+  numbers?: string[] | null;
+}
+
+const DAY_MS = 86_400_000;
+/** A customer is asked to rate a chat at most once in this many days, however often it is closed. */
+const ASK_RATING_EVERY_DAYS = 30;
+
+/** Days since this chat was last asked for a rating; Infinity when never. */
+function daysSinceRatingAsked(conv: Conversation): number {
+  const at = conv.metadata?.ratingAskedAt;
+  return typeof at === 'string' ? (Date.now() - new Date(at).getTime()) / DAY_MS : Infinity;
+}
 
 @Injectable()
 export class ConversationService {
@@ -22,34 +40,67 @@ export class ConversationService {
     private readonly feedbackService: FeedbackService,
   ) {}
 
+  private scopedConversations(businessId: string | null, scope: ConversationScope) {
+    const qb = this.conversationRepo.createQueryBuilder('c');
+    if (businessId) qb.where('c.businessId = :businessId', { businessId });
+    const sessions = resolveSessionScope(scope.numbers, scope.sessionId);
+    if (sessions) qb.andWhere(sessions.length ? 'c.sessionId IN (:...sessions)' : '1 = 0', { sessions });
+    return qb;
+  }
+
   async findAllConversations(
     businessId: string | null,
-    opts: {
-      sessionId?: string;
+    opts: ConversationScope & {
       status?: ConversationStatus;
       assignedTo?: string;
+      search?: string;
       limit?: number;
       offset?: number;
     } = {},
   ): Promise<Conversation[]> {
-    const qb = this.conversationRepo.createQueryBuilder('c');
-    if (businessId) qb.where('c.businessId = :businessId', { businessId });
-
-    if (opts.sessionId) qb.andWhere('c.sessionId = :sessionId', { sessionId: opts.sessionId });
+    const qb = this.scopedConversations(businessId, opts);
+    if (opts.search) {
+      qb.andWhere(
+        '(LOWER(c.chatName) LIKE :s OR LOWER(c.chatId) LIKE :s OR LOWER(c.lastMessagePreview) LIKE :s OR LOWER(c.assignedTo) LIKE :s)',
+        { s: `%${opts.search.toLowerCase()}%` },
+      );
+    }
     if (opts.status) qb.andWhere('c.status = :status', { status: opts.status });
     if (opts.assignedTo) qb.andWhere('c.assignedTo = :assignedTo', { assignedTo: opts.assignedTo });
 
-    qb.orderBy('c.lastMessageAt', 'DESC', 'NULLS LAST');
+    // The id settles ties, so a row never shows on two pages or on none.
+    qb.orderBy('c.lastMessageAt', 'DESC', 'NULLS LAST').addOrderBy('c.id', 'ASC');
     qb.take(opts.limit ?? 50);
     if (opts.offset) qb.skip(opts.offset);
 
     return qb.getMany();
   }
 
-  async findOneConversation(id: string, businessId: string | null): Promise<Conversation> {
+  /** Totals over every conversation, not just the page the Shared Inbox has loaded. */
+  async countConversations(
+    businessId: string | null,
+    scope: ConversationScope = {},
+  ): Promise<Record<'total' | 'unread' | ConversationStatus, number>> {
+    const rows = await this.scopedConversations(businessId, scope)
+      .select('c.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .addSelect('SUM(c.unreadCount)', 'unread')
+      .groupBy('c.status')
+      .getRawMany<{ status: ConversationStatus; count: string | number; unread: string | number | null }>();
+    const counts = { total: 0, unread: 0, open: 0, pending: 0, closed: 0 };
+    for (const r of rows) {
+      counts[r.status] = Number(r.count);
+      counts.total += Number(r.count);
+      counts.unread += Number(r.unread ?? 0);
+    }
+    return counts;
+  }
+
+  /** `numbers` is the calling key's limit (null = every number of the business). */
+  async findOneConversation(id: string, businessId: string | null, numbers?: string[] | null): Promise<Conversation> {
     const conv = await this.conversationRepo.findOne({ where: { id } });
     if (!conv) throw new NotFoundException('Conversation not found');
-    if (businessId && conv.businessId !== businessId)
+    if ((businessId && conv.businessId !== businessId) || !sessionScopeVisible(numbers, conv.sessionId))
       throw new ForbiddenException('Not authorized for this conversation');
     return conv;
   }
@@ -58,8 +109,10 @@ export class ConversationService {
     businessId: string | null,
     sessionId: string,
     chatId: string,
-    chatName?: string,
+    senderName?: string,
   ): Promise<Conversation> {
+    // In a group the sender is one member, not the chat; setGroupName gives a group its name.
+    const chatName = chatId.endsWith('@g.us') ? undefined : senderName;
     const targetBusinessId = businessId || (await this.businessService.getOrCreateDefaultBusiness()).id;
     const existing = await this.conversationRepo.findOne({ where: { sessionId, chatId } });
     if (existing) {
@@ -80,10 +133,17 @@ export class ConversationService {
     return this.conversationRepo.save(conv);
   }
 
-  async updateConversation(id: string, businessId: string | null, dto: UpdateConversationDto): Promise<Conversation> {
-    const conv = await this.findOneConversation(id, businessId);
+  async updateConversation(
+    id: string,
+    businessId: string | null,
+    dto: UpdateConversationDto,
+    numbers?: string[] | null,
+  ): Promise<Conversation> {
+    const conv = await this.findOneConversation(id, businessId, numbers);
     const previousAssignee = conv.assignedTo;
-    const wasClosed = conv.status === ConversationStatus.CLOSED;
+    const closing = dto.status === ConversationStatus.CLOSED && conv.status !== ConversationStatus.CLOSED;
+    const askRating = closing && dto.askRating !== false && daysSinceRatingAsked(conv) >= ASK_RATING_EVERY_DAYS;
+    if (askRating) conv.metadata = { ...conv.metadata, ratingAskedAt: new Date().toISOString() };
 
     if (dto.status !== undefined) conv.status = dto.status;
     if (dto.assignedTo !== undefined) conv.assignedTo = dto.assignedTo;
@@ -91,11 +151,11 @@ export class ConversationService {
     if (dto.tags !== undefined) conv.tags = dto.tags;
 
     const saved = await this.conversationRepo.save(conv);
-    this.runPostUpdateHooks(saved, previousAssignee, wasClosed);
+    this.runPostUpdateHooks(saved, previousAssignee, askRating);
     return saved;
   }
 
-  private runPostUpdateHooks(conv: Conversation, previousAssignee: string | null, wasClosed: boolean) {
+  private runPostUpdateHooks(conv: Conversation, previousAssignee: string | null, askRating: boolean) {
     if (!conv.businessId) return;
 
     if (conv.assignedTo && conv.assignedTo !== previousAssignee) {
@@ -105,11 +165,12 @@ export class ConversationService {
           conv.id,
           conv.chatName || conv.chatId,
           conv.assignedName || conv.assignedTo,
+          conv.sessionId,
         )
         .catch(err => this.logger.warn(`Advisor assignment alert failed: ${err}`));
     }
 
-    if (conv.status === ConversationStatus.CLOSED && !wasClosed) {
+    if (askRating) {
       this.feedbackService
         .requestFeedbackViaWhatsApp(conv.businessId, {
           conversationId: conv.id,
@@ -118,6 +179,23 @@ export class ConversationService {
         })
         .catch(err => this.logger.warn(`Feedback request failed: ${err}`));
     }
+  }
+
+  async setGroupName(conv: Conversation, name: string): Promise<void> {
+    if (name && name !== conv.chatName) await this.conversationRepo.update(conv.id, { chatName: name.slice(0, 200) });
+  }
+
+  /**
+   * A customer who writes again needs an answer, so their closed chat goes back to Open. Only a bare
+   * score after our rating question leaves it closed; a score with a comment is worth reading.
+   */
+  async reopenOnReply(conv: Conversation, body: string | undefined): Promise<void> {
+    if (conv.status !== ConversationStatus.CLOSED) return;
+    if (/^[1-5]$/.test((body ?? '').trim()) && daysSinceRatingAsked(conv) < 7) return;
+    await this.conversationRepo.update(
+      { id: conv.id, status: ConversationStatus.CLOSED },
+      { status: ConversationStatus.OPEN },
+    );
   }
 
   async updateLastMessage(
@@ -148,8 +226,21 @@ export class ConversationService {
       .execute();
   }
 
-  async resetUnread(id: string, businessId: string | null): Promise<Conversation> {
-    const conv = await this.findOneConversation(id, businessId);
+  /** Keeps the Shared Inbox in step when a chat is opened, or marked unread, in Chats. */
+  async setUnread(sessionId: string, chatId: string, unreadCount: number): Promise<void> {
+    await this.conversationRepo.update({ sessionId, chatId }, { unreadCount });
+  }
+
+  async unreadByChat(sessionId: string): Promise<Map<string, number>> {
+    const rows = await this.conversationRepo.find({
+      where: { sessionId, unreadCount: MoreThan(0) },
+      select: { id: true, chatId: true, unreadCount: true },
+    });
+    return new Map(rows.map(r => [r.chatId, r.unreadCount]));
+  }
+
+  async resetUnread(id: string, businessId: string | null, numbers?: string[] | null): Promise<Conversation> {
+    const conv = await this.findOneConversation(id, businessId, numbers);
     conv.unreadCount = 0;
     return this.conversationRepo.save(conv);
   }
@@ -256,7 +347,7 @@ export class ConversationService {
       const values = this.parseCsvLine(lines[i]);
       const row: Record<string, string> = {};
       header.forEach((h, idx) => {
-        row[h] = values[idx] ?? '';
+        row[h] = readCsvCell(values[idx] ?? '');
       });
 
       const waContactId = row['wacontactid'] || row['phone'];
@@ -327,38 +418,23 @@ export class ConversationService {
   async exportContactsCsv(businessId: string | null): Promise<string> {
     const contacts = await this.findAllContacts(businessId, { limit: 10000 });
     const header = 'waContactId,phone,name,email,notes,tags';
-    const rows = contacts.map(c => {
-      const esc = (v: string | null) => (v ? `"${v.replace(/"/g, '""')}"` : '');
-      return [
-        esc(c.waContactId),
-        esc(c.phone),
-        esc(c.name),
-        esc(c.email),
-        esc(c.notes),
-        esc(c.tags?.join(';') ?? ''),
-      ].join(',');
-    });
+    const rows = contacts.map(c =>
+      [c.waContactId, c.phone, c.name, c.email, c.notes, c.tags?.join(';')].map(csvCell).join(','),
+    );
     return [header, ...rows].join('\n');
   }
 
-  async exportConversationsCsv(businessId: string | null): Promise<string> {
-    const conversations = await this.findAllConversations(businessId, { limit: 10000 });
+  async exportConversationsCsv(businessId: string | null, numbers?: string[] | null): Promise<string> {
+    const conversations = await this.findAllConversations(businessId, { numbers, limit: 10000 });
     const header = 'id,sessionId,chatId,chatName,status,assignedTo,assignedName,unreadCount,lastMessageAt,tags';
-    const rows = conversations.map(c => {
-      const esc = (v: string | null | undefined) => (v ? `"${v.replace(/"/g, '""')}"` : '');
-      return [
-        esc(c.id),
-        esc(c.sessionId),
-        esc(c.chatId),
-        esc(c.chatName),
-        esc(c.status),
-        esc(c.assignedTo),
-        esc(c.assignedName),
+    const rows = conversations.map(c =>
+      [
+        ...[c.id, c.sessionId, c.chatId, c.chatName, c.status, c.assignedTo, c.assignedName].map(csvCell),
         String(c.unreadCount),
         c.lastMessageAt ? c.lastMessageAt.toISOString() : '',
-        esc(c.tags?.join(';') ?? ''),
-      ].join(',');
-    });
+        csvCell(c.tags?.join(';')),
+      ].join(','),
+    );
     return [header, ...rows].join('\n');
   }
 }

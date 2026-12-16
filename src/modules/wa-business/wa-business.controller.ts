@@ -35,7 +35,7 @@ import { Repository } from 'typeorm';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
-import { sessionScopeVisible } from '../../common/security/session-scope';
+import { numberLimit, sessionScopeVisible } from '../../common/security/session-scope';
 import { Session } from '../session/entities/session.entity';
 import { WaBusinessService } from './wa-business.service';
 
@@ -78,7 +78,7 @@ class CreateInvoiceDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(25)
   items: InvoiceItemDto[];
-  @IsNumber() @IsIn([0, 5, 12, 18, 28]) gstPercent: number;
+  @IsNumber() @IsIn([0, 5, 12, 18, 28, 40]) gstPercent: number;
   @IsIn(['paid', 'unpaid']) status: 'paid' | 'unpaid';
   @IsBoolean() send: boolean;
 }
@@ -153,7 +153,7 @@ export class WaBusinessController {
   @Get('invoices')
   @ApiOperation({ summary: 'Invoices sent on WhatsApp (newest first)' })
   async invoices(@CurrentApiKey() apiKey: ApiKey) {
-    return this.service.listInvoices(await this.businessId(apiKey));
+    return this.service.listInvoices(await this.businessId(apiKey), numberLimit(apiKey));
   }
 
   @Post('invoices')
@@ -179,8 +179,11 @@ export class WaBusinessController {
   @ApiOperation({ summary: 'Download an invoice PDF' })
   async pdf(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
     const inv = await this.service.getInvoice(await this.businessId(apiKey), id);
+    if (!sessionScopeVisible(numberLimit(apiKey), inv.sessionId))
+      throw new ForbiddenException('That WhatsApp number is not available to you');
+    const pdf = await this.service.pdfOf(inv);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${inv.number}.pdf"`);
-    res.send(this.service.pdfOf(inv));
+    res.send(pdf);
   }
 }

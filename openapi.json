@@ -1893,6 +1893,15 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Part of the name, number, last message or assignee",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1901,6 +1910,21 @@
           }
         },
         "summary": "List conversations for the current business",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/conversations/counts": {
+      "get": {
+        "operationId": "ConversationController_counts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Number of conversations per status, and unread messages, over the whole inbox",
         "tags": [
           "conversations"
         ]
@@ -4314,6 +4338,38 @@
         ]
       }
     },
+    "/api/whatsapp-logs/stats": {
+      "get": {
+        "operationId": "WhatsAppLogsController_stats",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sinceMinutes",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Messages sent, delivered, read and failed in the period, over all of them",
+        "tags": [
+          "whatsapp-logs"
+        ]
+      }
+    },
     "/api/whatsapp-logs/health": {
       "get": {
         "operationId": "WhatsAppLogsController_check",
@@ -5466,6 +5522,62 @@
           }
         },
         "summary": "Send messages to multiple recipients (async batch processing)",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/api/sessions/{sessionId}/messages/batches": {
+      "get": {
+        "operationId": "MessageController_listBatches",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Latest bulk sends of this number, with how many recipients were never tried",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/api/sessions/{sessionId}/messages/batch/{batchId}/send-rest": {
+      "post": {
+        "operationId": "MessageController_sendRest",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "Send a stopped batch to the recipients it never tried, as a new batch",
         "tags": [
           "messages"
         ]

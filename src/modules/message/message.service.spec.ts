@@ -417,6 +417,81 @@ describe('MessageService', () => {
         await service.sendTemplate('sess-1', { chatId: 'test@c.us', templateName: 'promo' });
         expect(sendTemplateMessage).toHaveBeenCalledWith('test@c.us', 'promo', 'en_US', undefined);
       });
+
+      describe('with the template list from Meta', () => {
+        const tpl = (name: string, language: string, text: string, parameterFormat = 'POSITIONAL') => ({
+          name,
+          language,
+          status: 'APPROVED',
+          category: 'UTILITY',
+          parameterFormat,
+          components: [{ type: 'BODY', text }],
+        });
+        beforeEach(() => {
+          (templateService.resolve as jest.Mock).mockRejectedValue(new NotFoundException('Template not found'));
+          Object.assign(mockEngine, {
+            listMessageTemplates: jest
+              .fn()
+              .mockResolvedValue([
+                tpl('order', 'gu', 'Order {{2}} for {{1}}'),
+                tpl('visit', 'en', 'Hi {{customer}}, see you {{day}}', 'NAMED'),
+              ]),
+          });
+        });
+        afterEach(() => {
+          delete (mockEngine as { listMessageTemplates?: unknown }).listMessageTemplates;
+        });
+        const send = (templateName: string, vars: Record<string, string>) =>
+          service.sendTemplate('sess-1', { chatId: 'test@c.us', templateName, vars });
+        const body = (...parameters: object[]) => [
+          { type: 'body', parameters: parameters.map(p => ({ type: 'text', ...p })) },
+        ];
+
+        it('uses the language and blank names the template was approved with, and saves what the customer reads', async () => {
+          await send('order', { '2': 'A-42', '1': 'Ravi' });
+          expect(sendTemplateMessage).toHaveBeenLastCalledWith(
+            'test@c.us',
+            'order',
+            'gu',
+            body({ text: 'Ravi' }, { text: 'A-42' }),
+          );
+          expect(repository.create).toHaveBeenLastCalledWith(
+            expect.objectContaining({ chatId: 'test@c.us', body: 'Order A-42 for Ravi', direction: 'outgoing' }),
+          );
+          await send('visit', { day: 'Monday', customer: 'Ravi' });
+          expect(sendTemplateMessage).toHaveBeenLastCalledWith(
+            'test@c.us',
+            'visit',
+            'en',
+            body({ text: 'Ravi', parameter_name: 'customer' }, { text: 'Monday', parameter_name: 'day' }),
+          );
+        });
+
+        it('keeps the given order when the caller names the blanks of a numbered template itself', async () => {
+          await send('order', { who: 'Ravi', id: 'A-42' });
+          expect(sendTemplateMessage).toHaveBeenLastCalledWith(
+            'test@c.us',
+            'order',
+            'gu',
+            body({ text: 'Ravi' }, { text: 'A-42' }),
+          );
+        });
+
+        it('names the missing value and sends nothing', async () => {
+          await expect(send('visit', { customer: 'Ravi' })).rejects.toThrow('needs a value for: day');
+          expect(sendTemplateMessage).not.toHaveBeenCalled();
+        });
+
+        it('asks the plugin gate first, and records a refusal by Meta as failed', async () => {
+          (hookManager.execute as jest.Mock).mockResolvedValueOnce({ continue: false, data: {} });
+          await expect(send('order', { '1': 'a', '2': 'b' })).rejects.toThrow('Message sending blocked by plugin');
+          expect(sendTemplateMessage).not.toHaveBeenCalled();
+
+          sendTemplateMessage.mockRejectedValueOnce(new Error('refused'));
+          await expect(send('order', { '1': 'a', '2': 'b' })).rejects.toThrow('refused');
+          expect(repository.save).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'failed' }));
+        });
+      });
     });
 
     it('should propagate NotFoundException when the template cannot be resolved', async () => {

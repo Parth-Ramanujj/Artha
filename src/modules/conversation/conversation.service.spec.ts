@@ -1,0 +1,117 @@
+import { DataSource } from 'typeorm';
+import { Conversation, ConversationStatus } from './entities/conversation.entity';
+import { Contact } from './entities/contact.entity';
+import { ConversationService } from './conversation.service';
+
+describe('ConversationService (real queries)', () => {
+  let ds: DataSource;
+  let service: ConversationService;
+  let a1: Conversation;
+  let a2: Conversation;
+  const askRating = jest.fn().mockResolvedValue(undefined);
+
+  beforeEach(async () => {
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [Conversation, Contact],
+      synchronize: true,
+    });
+    await ds.initialize();
+    service = new ConversationService(
+      ds.getRepository(Conversation),
+      ds.getRepository(Contact),
+      {} as never,
+      { alertConversationAssigned: () => Promise.resolve() } as never,
+      { requestFeedbackViaWhatsApp: askRating } as never,
+    );
+    const add = (businessId: string, sessionId: string, chatId: string, extra: Partial<Conversation> = {}) =>
+      ds.getRepository(Conversation).save({ businessId, sessionId, chatId, lastMessageAt: new Date(1), ...extra });
+    a1 = await add('A', 'num-1', '911@c.us', { chatName: 'Ravi Shah', unreadCount: 3 });
+    a2 = await add('A', 'num-2', '912@c.us', { chatName: '=cmd()', unreadCount: 2, status: ConversationStatus.CLOSED });
+    await add('B', 'num-3', '913@c.us', { unreadCount: 9 });
+  });
+  afterEach(() => ds.destroy());
+
+  const ids = async (opts: Parameters<ConversationService['findAllConversations']>[1]) =>
+    (await service.findAllConversations('A', opts)).map(c => c.chatId).sort();
+
+  it('keeps a key limited to one number out of the other numbers’ chats', async () => {
+    const numbers = ['num-1'];
+    expect(await ids({})).toEqual(['911@c.us', '912@c.us']);
+    expect(await ids({ numbers })).toEqual(['911@c.us']);
+    expect(await ids({ numbers, sessionId: 'num-2' })).toEqual([]);
+    expect(await service.exportConversationsCsv('A', numbers)).not.toContain('912@c.us');
+
+    await expect(service.findOneConversation(a2.id, 'A', numbers)).rejects.toThrow('Not authorized');
+    await expect(service.resetUnread(a2.id, 'A', numbers)).rejects.toThrow('Not authorized');
+    await expect(service.updateConversation(a2.id, 'A', { status: ConversationStatus.OPEN }, numbers)).rejects.toThrow(
+      'Not authorized',
+    );
+    await expect(service.findOneConversation(a1.id, 'A', numbers)).resolves.toMatchObject({ id: a1.id });
+    // Automations pass no limit.
+    await expect(service.findOneConversation(a2.id, 'A')).resolves.toMatchObject({ id: a2.id });
+  });
+
+  it('counts the whole inbox of the business, or only the allowed numbers', async () => {
+    expect(await service.countConversations('A')).toEqual({ total: 2, open: 1, pending: 0, closed: 1, unread: 5 });
+    expect(await service.countConversations('A', { numbers: ['num-1'] })).toMatchObject({ total: 1, unread: 3 });
+  });
+
+  it('searches on the server and pages without repeating a row', async () => {
+    expect(await ids({ search: 'RAVI' })).toEqual(['911@c.us']);
+    expect(await ids({ search: '912' })).toEqual(['912@c.us']);
+    const pages = [await ids({ limit: 1 }), await ids({ limit: 1, offset: 1 })].flat();
+    expect(pages.sort()).toEqual(['911@c.us', '912@c.us']);
+  });
+
+  describe('closing and reopening', () => {
+    const { CLOSED, OPEN } = ConversationStatus;
+    const load = () => service.findOneConversation(a1.id, 'A');
+    beforeEach(() => askRating.mockClear());
+
+    it('asks for a rating once in 30 days, and never when told not to', async () => {
+      await service.updateConversation(a1.id, 'A', { status: CLOSED, askRating: false });
+      expect(askRating).not.toHaveBeenCalled();
+      for (let i = 0; i < 2; i++) {
+        await service.updateConversation(a1.id, 'A', { status: OPEN });
+        await service.updateConversation(a1.id, 'A', { status: CLOSED });
+      }
+      expect(askRating).toHaveBeenCalledTimes(1);
+    });
+
+    it('reopens when the customer writes, but not for a bare score after the rating question', async () => {
+      await service.updateConversation(a1.id, 'A', { status: CLOSED });
+      await service.reopenOnReply(await load(), ' 5 ');
+      expect((await load()).status).toBe(CLOSED);
+      await service.reopenOnReply(await load(), '2, nobody called me');
+      expect((await load()).status).toBe(OPEN);
+
+      // No rating was asked here, so "1" is an answer to something else.
+      await service.reopenOnReply(await service.findOneConversation(a2.id, 'A'), '1');
+      expect((await service.findOneConversation(a2.id, 'A')).status).toBe(OPEN);
+    });
+  });
+
+  it('names a group after the group, not after whoever wrote', async () => {
+    const group = await service.getOrCreateConversation('A', 'num-1', '1@g.us', 'Ravi');
+    expect(group.chatName).not.toBe('Ravi');
+    await service.setGroupName(group, 'Family');
+    expect((await service.getOrCreateConversation('A', 'num-1', '1@g.us', 'Meena')).chatName).toBe('Family');
+  });
+
+  it('clears the unread count of one chat', async () => {
+    await service.setUnread('num-1', '911@c.us', 0);
+    expect([...(await service.unreadByChat('num-1'))]).toEqual([]);
+    expect([...(await service.unreadByChat('num-2'))]).toEqual([['912@c.us', 2]]);
+  });
+
+  it('exports a customer-chosen formula as text, and imports it back unchanged', async () => {
+    expect(await service.exportConversationsCsv('A')).toContain(`"'=cmd()"`);
+    await service.importContactsCsv('A', `waContactId,phone,name\n914@c.us,+914,"=cmd()"`);
+    const csv = await service.exportContactsCsv('A');
+    expect(csv).toContain(`"+914","'=cmd()"`);
+    await service.importContactsCsv('A', csv);
+    expect((await service.findAllContacts('A'))[0]).toMatchObject({ phone: '+914', name: '=cmd()' });
+  });
+});

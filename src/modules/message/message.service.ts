@@ -70,9 +70,61 @@ export interface ApprovedTemplate {
   headerVar: string;
 }
 
+/** What a Meta template send needs; `vars` fills the template's own blanks when no components are given. */
+interface MetaTemplateSend {
+  chatId: string;
+  templateName: string;
+  language?: string;
+  components?: Array<Record<string, unknown>>;
+  vars: Record<string, string>;
+}
+
+const TEMPLATE_CACHE_MS = 5 * 60_000;
+
+/** The body component for `vars`, in the order and with the names the template has. */
+function bodyFromVars(
+  template: ApprovedTemplate | undefined,
+  vars: Record<string, string>,
+): Array<Record<string, unknown>> | undefined {
+  const given = Object.keys(vars);
+  const needed = template?.vars ?? given;
+  const missing = needed.filter(v => !String(vars[v] ?? '').trim());
+  // Callers may use their own words for a numbered template's blanks; then the given order decides.
+  const ownWords = !template?.named && given.length === needed.length && !given.some(k => needed.includes(k));
+  if (missing.length && !ownWords) {
+    throw new BadRequestException(`Template "${template?.name}" needs a value for: ${missing.join(', ')}`);
+  }
+  const keys = ownWords ? given : needed;
+  if (!keys.length) return undefined;
+  const parameters = keys.map(k => ({
+    type: 'text',
+    text: String(vars[k]),
+    ...(template?.named ? { parameter_name: k } : {}),
+  }));
+  return [{ type: 'body', parameters }];
+}
+
+/** The text the customer sees, for the chat history. */
+function templateText(
+  template: ApprovedTemplate | undefined,
+  name: string,
+  components: Array<Record<string, unknown>> | undefined,
+): string {
+  if (!template?.body) return `[template: ${name}]`;
+  const body = components?.find(c => String(c.type).toLowerCase() === 'body');
+  const params = Array.isArray(body?.parameters)
+    ? (body.parameters as Array<{ text?: string; parameter_name?: string }>)
+    : [];
+  return renderTemplate(
+    template.body,
+    Object.fromEntries(params.map((p, i) => [p.parameter_name ?? template.vars[i], p.text ?? ''])),
+  );
+}
+
 @Injectable()
 export class MessageService {
   private readonly logger = createLogger('MessageService');
+  private readonly templateCache = new Map<string, { at: number; templates: ApprovedTemplate[] }>();
 
   constructor(
     @InjectRepository(Message, 'data')
@@ -224,28 +276,13 @@ export class MessageService {
 
       const templateName = template?.name || dto.templateName || '';
       if (templateName && (!template || dto.language || dto.components)) {
-        const languageCode = dto.language || 'en_US';
-        const vars = dto.vars ?? dto.variables ?? {};
-        const components =
-          dto.components ||
-          (Object.keys(vars).length > 0
-            ? [
-                {
-                  type: 'body',
-                  parameters: Object.entries(vars).map(([, v]) => ({
-                    type: 'text',
-                    text: String(v),
-                  })),
-                },
-              ]
-            : undefined);
-
-        const result = await engine.sendTemplateMessage(dto.chatId, templateName, languageCode, components);
-
-        return {
-          messageId: result.id,
-          timestamp: result.timestamp,
-        };
+        return this.sendMetaTemplate(sessionId, {
+          chatId: dto.chatId,
+          templateName,
+          language: dto.language,
+          components: dto.components,
+          vars: dto.vars ?? dto.variables ?? {},
+        });
       }
     }
 
@@ -270,6 +307,49 @@ export class MessageService {
     }
 
     return this.sendText(sessionId, { chatId: dto.chatId, text });
+  }
+
+  /** Sends a Meta-approved template through the same gate, history and failure handling as sendText. */
+  private async sendMetaTemplate(sessionId: string, dto: MetaTemplateSend): Promise<MessageResponseDto> {
+    const finalDto = await this.applySendingGate(sessionId, 'template', dto);
+    const engine = this.getEngine(sessionId);
+    const sameName = (await this.templatesForSend(sessionId)).filter(t => t.name === finalDto.templateName);
+    const template = finalDto.language
+      ? sameName.find(t => t.language === finalDto.language)
+      : (sameName.find(t => t.language === 'en_US') ?? (sameName.length === 1 ? sameName[0] : undefined));
+    const components = finalDto.components ?? bodyFromVars(template, finalDto.vars);
+
+    const message = await this.saveOutgoingMessage(sessionId, {
+      chatId: finalDto.chatId,
+      body: templateText(template, finalDto.templateName, components),
+      type: 'text',
+    });
+    let result: MessageResult;
+    try {
+      result = await engine.sendTemplateMessage!(
+        finalDto.chatId,
+        finalDto.templateName,
+        finalDto.language ?? template?.language ?? 'en_US',
+        components,
+      );
+    } catch (error) {
+      return this.failSend(sessionId, 'template', message, finalDto, error);
+    }
+    return this.persistSentState(message, result);
+  }
+
+  /** Meta's template list, kept for a few minutes. Empty when it cannot be read: Meta then judges the send. */
+  private async templatesForSend(sessionId: string): Promise<ApprovedTemplate[]> {
+    const cached = this.templateCache.get(sessionId);
+    if (cached && Date.now() - cached.at < TEMPLATE_CACHE_MS) return cached.templates;
+    const templates = await this.approvedTemplates(sessionId).catch((err: unknown) => {
+      this.logger.warn(
+        `Could not read the templates of ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    });
+    this.templateCache.set(sessionId, { at: Date.now(), templates: templates ?? [] });
+    return templates ?? [];
   }
 
   async sendImage(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {

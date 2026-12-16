@@ -1,4 +1,11 @@
+import { createLogger } from '../../common/services/logger.service';
+import { ConcurrencyLimiter } from '../../common/utils/concurrency-limiter';
+import { withHtmlPage } from '../social-automation/services/headless';
 import type { InvoiceItem } from './entities/invoice.entity';
+
+const logger = createLogger('InvoicePdf');
+/** One Chrome at a time: each takes a good part of a small server's memory. */
+const chrome = new ConcurrencyLimiter(1, 20);
 
 export interface InvoiceTotals {
   subtotalPaise: number;
@@ -29,8 +36,14 @@ export function invoiceTotals(items: InvoiceItem[], gstPercent: number): Invoice
 export const rupees = (paise: number) =>
   `Rs. ${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// shortcut: the built-in Helvetica font has no ₹ or Indian scripts, so those print as "Rs." / "?";
-// embed a Unicode font (or render HTML to PDF) if customers need names in Gujarati/Hindi.
+/** 15 characters: state code, PAN, entity number, "Z", check character. */
+export const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+/** Only a business with a GSTIN may issue a tax invoice. */
+export const invoiceTitle = (inv: Pick<InvoicePdfInput, 'gstPercent' | 'sellerGstin'>) =>
+  inv.gstPercent <= 0 ? 'RECEIPT' : inv.sellerGstin ? 'TAX INVOICE' : 'INVOICE';
+
+// The built-in Helvetica font has no ₹ or Indian scripts: renderInvoicePdf sends those through Chrome.
 const pdfText = (s: string) =>
   s
     .replace(/₹/g, 'Rs.')
@@ -52,7 +65,7 @@ export function buildInvoicePdf(inv: InvoicePdfInput): Buffer {
   const line = (y: number) => ops.push(`0.8 G 40 ${y} m 555 ${y} l S 0 G`);
 
   let y = 790;
-  text(40, y, inv.gstPercent > 0 ? 'TAX INVOICE' : 'RECEIPT', 18, true);
+  text(40, y, invoiceTitle(inv), 18, true);
   text(555, y, inv.status === 'paid' ? 'PAID' : 'PAYMENT DUE', 12, true, true);
   y -= 30;
   text(40, y, inv.sellerName, 12, true);
@@ -118,4 +131,54 @@ export function buildInvoicePdf(inv: InvoicePdfInput): Buffer {
   pdf += offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(pdf, 'latin1');
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/** The same invoice as a web page, for names in any script. */
+export function invoiceHtml(inv: InvoicePdfInput): string {
+  const t = invoiceTotals(inv.items, inv.gstPercent);
+  const total = (label: string, paise: number) =>
+    `<tr><td colspan="3">${label}</td><td>${esc(rupees(paise))}</td></tr>`;
+  const half = Math.round(t.gstPaise / 2);
+  const rows = inv.items
+    .map(
+      i =>
+        `<tr><td>${esc(i.name)}</td><td>${i.qty}</td><td>${esc(rupees(Math.round(i.price * 100)))}</td><td>${esc(rupees(Math.round(i.qty * i.price * 100)))}</td></tr>`,
+    )
+    .join('');
+  return `<!doctype html><meta charset="utf-8"><style>
+body{font:13px 'Liberation Sans','Lohit Gujarati','Lohit Devanagari','Nirmala UI',sans-serif;color:#000}
+h1{font-size:24px;margin:0}.row{display:flex;justify-content:space-between;gap:24px;margin-bottom:24px}.r{text-align:right;white-space:nowrap}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 0;text-align:right}td:first-child,th:first-child{text-align:left}
+thead th{border-bottom:1px solid #ccc}tfoot td,tfoot td:first-child{text-align:right}tfoot tr:first-child td{border-top:1px solid #ccc}tfoot tr:last-child{font-weight:bold}
+</style><div class="row"><h1>${invoiceTitle(inv)}</h1><b>${inv.status === 'paid' ? 'PAID' : 'PAYMENT DUE'}</b></div>
+<div class="row"><div><b>${esc(inv.sellerName)}</b><br>${esc(inv.sellerAddress ?? '')}${inv.sellerGstin ? `<br>GSTIN: ${esc(inv.sellerGstin)}` : ''}</div>
+<div class="r">Invoice no: ${esc(inv.number)}<br>Date: ${inv.date.toLocaleDateString('en-IN')}</div></div>
+<p><b>Bill to</b><br>${esc(inv.customerName)} (+${esc(inv.phone)})</p>
+<table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody><tfoot>${total('Subtotal', t.subtotalPaise)}${
+    inv.gstPercent > 0
+      ? total(`CGST ${inv.gstPercent / 2}%`, half) + total(`SGST ${inv.gstPercent / 2}%`, t.gstPaise - half)
+      : ''
+  }${total('Total', t.totalPaise)}</tfoot></table>
+<p>Thank you for your business. This is a computer-generated invoice.</p>`;
+}
+
+/** The invoice PDF. Chrome is started only for text the plain builder cannot print, e.g. a Gujarati name. */
+export async function renderInvoicePdf(inv: InvoicePdfInput): Promise<Buffer> {
+  const text = [inv.sellerName, inv.sellerAddress, inv.customerName, ...inv.items.map(i => i.name)].join(' ');
+  if (/[^\x20-\x7E₹]/.test(text)) {
+    try {
+      return await chrome.run(() =>
+        withHtmlPage(invoiceHtml(inv), null, async page =>
+          Buffer.from(
+            await page.pdf({ format: 'A4', margin: { top: '40px', bottom: '40px', left: '40px', right: '40px' } }),
+          ),
+        ),
+      );
+    } catch (err) {
+      logger.warn(`Invoice ${inv.number}: Chrome could not draw it, so some letters print as "?": ${String(err)}`);
+    }
+  }
+  return buildInvoicePdf(inv);
 }

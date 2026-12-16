@@ -797,6 +797,8 @@ Delete a session.
 
 All routes are mounted under `/api/sessions/:sessionId/messages`. Reads (`GET` history, batch status, reactions) accept any valid API key (including VIEWER). All write/send routes require **API key (OPERATOR)** or higher. Single-recipient send routes return `MessageResponseDto { messageId, timestamp }` (`timestamp` is an epoch **number** in seconds; there is no `status` field); `POST send-bulk` instead returns `202` with `BulkMessageResponseDto`. The global ValidationPipe runs `whitelist` + `forbidNonWhitelisted`, so any body field not listed below is rejected with `400`.
 
+On an official (Cloud API) number, a refusal by Meta is answered with its reason in plain words in `message`: `400` (for example more than 24 hours since the customer last wrote, or an unknown template), `409` the number's Meta access token expired, `429` Meta is rate limiting the account, `503` a temporary problem at Meta.
+
 #### GET /api/sessions/:sessionId/messages
 
 Get persisted message history for a session from the local DB (paginated, filterable). Reads the DB only — does not hit WhatsApp.
@@ -939,6 +941,14 @@ Returns a bare array of `MessageReaction`:
 
 **Errors:** `400` session not active · `401` missing/invalid API key · `500` engine error
 
+#### GET /api/sessions/:sessionId/messages/batches
+
+The number's latest 20 bulk sends: `batchId`, `status`, `progress`, `createdAt` and `remaining`, the recipients a stopped batch never tried.
+
+#### POST /api/sessions/:sessionId/messages/batch/:batchId/send-rest
+
+Send a failed or cancelled batch to the recipients it never tried, as a new batch (**OPERATOR**, `202`). A recipient that was being sent to when the server stopped is marked failed with code `UNKNOWN` and is not sent to again. `400` when nothing is left to send, or when the attached file is no longer stored.
+
 #### GET /api/sessions/:sessionId/messages/batch/:batchId
 
 Get the processing status and progress of a bulk batch.
@@ -973,7 +983,7 @@ Get the processing status and progress of a bulk batch.
 }
 ```
 
-`status` is one of `pending|processing|completed|cancelled|failed`; per-result `status` is `pending|sent|failed|cancelled`. A failed result carries a sanitized `error { code, message }` (internals are not leaked).
+`status` is one of `pending|processing|completed|cancelled|failed`; per-result `status` is `pending|sent|failed|cancelled`. A failed result carries a sanitized `error { code, message }` (internals are not leaked). A recipient who opted out (DND tag or opted-out consent) is not messaged: its result is `cancelled` with error code `OPTED_OUT`, and it counts in `progress.cancelled`.
 
 **Errors:** `401` missing/invalid API key · `404` batch not found for this session
 

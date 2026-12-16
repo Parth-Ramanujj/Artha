@@ -653,6 +653,7 @@
     "messageType": "메시지 유형",
     "types": {
       "text": "텍스트",
+      "template": "템플릿",
       "image": "이미지",
       "video": "동영상",
       "audio": "오디오",
@@ -727,6 +728,11 @@
         "failed": "실패"
       },
       "progress": "{{total}}개 중 {{sent}}개 전송됨 · {{failed}}개 실패 · {{pending}}개 대기 중",
+      "past": "이전 대량 발송",
+      "remaining": "{{count}}명에게 아직 발송하지 않음",
+      "sendRest": "나머지에게 보내기",
+      "sendRestConfirm": "아직 발송하지 않은 {{count}}명에게 이 메시지를 보낼까요?",
+      "optedOut": "{{skipped}}명 건너뜀: 메시지 수신 거부",
       "cancel": "배치 취소",
       "cancelling": "취소 중..."
     }
