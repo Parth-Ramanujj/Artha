@@ -90,6 +90,37 @@ describe('MessageStudioService (real SQLite)', () => {
     expect(reopened.usedIn).toEqual([]);
   });
 
+  it('lists messages without reading their uploaded files', async () => {
+    const base64 = Buffer.from('x'.repeat(5000)).toString('base64');
+    const saved = await draft(
+      { text: 'ગુજરાતી "quote"', media: { base64, mimetype: 'image/png', filename: 'a.png' } },
+      'image',
+    );
+    await ds
+      .getRepository(StudioMessage)
+      .update(saved.id, { status: StudioMessageStatus.READY, lastUsedAt: new Date() });
+    const results: string[] = [];
+    const query = jest.spyOn(
+      ds.driver.createQueryRunner('master').constructor.prototype as { query: typeof ds.query },
+      'query',
+    );
+    query.mockClear();
+
+    const [row] = await service.list(BIZ, { sort: 'recent' });
+    await service.publishedForWorkflows(BIZ);
+
+    for (const r of query.mock.results) results.push(JSON.stringify(await (r.value as Promise<unknown>)));
+    query.mockRestore();
+    expect(results.length).toBeGreaterThan(1);
+    expect(results.join()).not.toContain(base64);
+    expect(row).toMatchObject({ id: saved.id, name: 'Welcome', kind: 'image', status: StudioMessageStatus.READY });
+    expect(row.updatedAt).toBeInstanceOf(Date);
+    // Everything the full message has, except the file itself.
+    const full = (await service.get(BIZ, saved.id)).content;
+    expect(full.media?.base64).toBe(base64);
+    expect(row.content).toEqual({ ...full, media: { ...full.media, base64: undefined } });
+  });
+
   it('never shows another business its messages', async () => {
     const saved = await draft({ text: 'Hi' });
     await expect(service.get('other-biz', saved.id)).rejects.toThrow('Message not found');
@@ -335,7 +366,9 @@ describe('MessageStudioService (real SQLite)', () => {
       engines.set(session.id, {
         sendInteractiveMessage: jest.fn(),
         sendTemplateMessage,
-        listMessageTemplates: jest.fn().mockResolvedValue([{ ...template, components: [{ type: 'BODY', text: 'Hi' }] }]),
+        listMessageTemplates: jest
+          .fn()
+          .mockResolvedValue([{ ...template, components: [{ type: 'BODY', text: 'Hi' }] }]),
       });
       const saved = await draft({ template: { name: 'promo', language: 'en', variables: [] } }, 'template');
       const test = await service.testSend(BIZ, saved.id, session, '919800000002');

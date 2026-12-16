@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import type { IncomingMessage, IWhatsAppEngine } from '../../engine/interfaces/whatsapp-engine.interface';
 import { HookManager } from '../../core/hooks';
@@ -54,6 +54,8 @@ export interface SentForm {
 // shortcut: newest 5000 submissions only (also RESPONSE_LIMIT in the dashboard), add paging when a form collects more.
 const SUBMISSION_LIST_LIMIT = 5000;
 
+const LIST_BATCH = 10;
+
 @Injectable()
 export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('WhatsAppFormService');
@@ -93,8 +95,21 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     for (const id of this.hookIds) this.hookManager.unregister(id);
   }
 
-  list(businessId: string): Promise<WhatsAppForm[]> {
-    return this.forms.find({ where: { businessId }, order: { updatedAt: 'DESC' } });
+  /** Without the pictures inside the forms: each can be 500 KB, so only a few forms are read at a time. */
+  async list(businessId: string): Promise<WhatsAppForm[]> {
+    const order = { updatedAt: 'DESC' } as const;
+    const ids = (await this.forms.find({ where: { businessId }, order, select: { id: true } })).map(f => f.id);
+    const out: WhatsAppForm[] = [];
+    for (let i = 0; i < ids.length; i += LIST_BATCH) {
+      const batch = await this.forms.find({ where: { id: In(ids.slice(i, i + LIST_BATCH)), businessId }, order });
+      for (const form of batch) {
+        if (isFormDefinition(form.definition)) {
+          for (const c of form.definition.screens.flatMap(s => s.components)) if ('src' in c) delete c.src;
+        }
+        out.push(form);
+      }
+    }
+    return out;
   }
 
   async get(businessId: string, id: string): Promise<WhatsAppForm> {

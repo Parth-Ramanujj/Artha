@@ -194,6 +194,18 @@ describe('WhatsAppFormService', () => {
     await expect(service.update('biz', form.id, { definition: {} })).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('lists forms without their images', async () => {
+    const { service } = setup();
+    const image = { id: 'i', type: 'image', src: 'aGVsbG8=' };
+    const form = await service.create('biz', {
+      name: 'Pic',
+      definition: { screens: [{ id: 's', components: [image] }] },
+    });
+    const [listed] = await service.list('biz');
+    expect(listed.definition.screens[0].components).toEqual([{ id: 'i', type: 'image' }]);
+    expect((await service.get('biz', form.id)).definition.screens[0].components).toEqual([image]);
+  });
+
   it('deletes the answers together with the form', async () => {
     const { service, forms, submissions } = setup();
     const input = { name: 'Lead', definition: definition as unknown as Record<string, unknown> };

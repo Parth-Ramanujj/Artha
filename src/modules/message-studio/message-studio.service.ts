@@ -7,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import type { IWhatsAppEngine } from '../../engine/interfaces/whatsapp-engine.interface';
 import { createLogger } from '../../common/services/logger.service';
@@ -439,9 +439,21 @@ export class MessageStudioService {
     if (query.search?.trim()) qb.andWhere('LOWER(m.name) LIKE :q', { q: `%${query.search.trim().toLowerCase()}%` });
     if (query.sort === 'recent') qb.andWhere('m.lastUsedAt IS NOT NULL').orderBy('m.lastUsedAt', 'DESC');
     else qb.orderBy('m.updatedAt', 'DESC');
-    // Content can hold an uploaded file; the list only needs names and badges.
-    const rows = await qb.take(200).getMany();
-    return rows.map(r => ({ ...r, content: stripUploads(r.content) }));
+    return this.withoutUploads(qb.take(200));
+  }
+
+  /** Runs the query without the uploaded files: each can be several MB, and lists never show them. */
+  private async withoutUploads(qb: SelectQueryBuilder<StudioMessage>): Promise<StudioMessage[]> {
+    const columns = this.messages.metadata.columns.map(c => c.propertyName).filter(name => name !== 'content');
+    const content =
+      this.messages.manager.connection.options.type === 'postgres'
+        ? `CAST(CAST(m.content AS jsonb) #- '{media,base64}' #- '{template,headerMedia}' AS text)`
+        : `json_remove(m.content, '$.media.base64', '$.template.headerMedia')`;
+    const { entities, raw } = await qb
+      .select(columns.map(name => `m.${name}`))
+      .addSelect(content, 'light_content')
+      .getRawAndEntities<{ light_content: string }>();
+    return entities.map((m, i) => Object.assign(m, { content: JSON.parse(raw[i].light_content) as StudioContent }));
   }
 
   async get(businessId: string, id: string): Promise<StudioMessage & { usedIn: UsedIn[] }> {
@@ -792,10 +804,12 @@ export class MessageStudioService {
   async publishedForWorkflows(
     businessId: string,
   ): Promise<Array<Pick<StudioMessage, 'id' | 'name' | 'kind'> & { choices: SendPlan['choices'] }>> {
-    const rows = await this.messages.find({
-      where: { businessId, status: StudioMessageStatus.READY },
-      order: { name: 'ASC' },
-    });
+    const rows = await this.withoutUploads(
+      this.messages
+        .createQueryBuilder('m')
+        .where('m.businessId = :businessId AND m.status = :status', { businessId, status: StudioMessageStatus.READY })
+        .orderBy('m.name', 'ASC'),
+    );
     return rows.map(r => ({
       id: r.id,
       name: r.name,
@@ -918,13 +932,4 @@ function cleanProduct(dto: Partial<ProductDto> & { archived?: boolean }): Partia
   if (dto.inStock !== undefined) out.inStock = dto.inStock;
   if (dto.archived !== undefined) out.archived = dto.archived;
   return out;
-}
-
-function stripUploads(content: StudioContent): StudioContent {
-  const { media, template } = content ?? {};
-  return {
-    ...content,
-    ...(media?.base64 ? { media: { ...media, base64: undefined } } : {}),
-    ...(template?.headerMedia ? { template: { ...template, headerMedia: undefined } } : {}),
-  };
 }
