@@ -104,6 +104,8 @@ export interface CloudApiAdapterConfig {
 const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80007, 80008, 130429]);
 /** Templates change rarely; one list per few minutes keeps every send from asking Meta again (error 80008). */
 const TEMPLATE_CACHE_MS = 5 * 60_000;
+// shortcut: 10 pages of 200 templates; raise it if an account has more.
+const TEMPLATE_MAX_PAGES = 10;
 /** After Meta throttles template calls, wait this long: every call made while blocked pushes the unblock later. */
 export const TEMPLATE_COOLDOWN_MS = 15 * 60_000;
 
@@ -1518,7 +1520,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
 
   /**
    * The message templates of this WhatsApp Business account, with Meta's approval status. Needs the
-   * WABA id (CLOUD_API_WABA_ID); without it Meta has no account to list. First 200 templates.
+   * WABA id (CLOUD_API_WABA_ID); without it Meta has no account to list.
    */
   listMessageTemplates() {
     if (Date.now() < this.templatesBlockedUntil && this.lastTemplates) return Promise.resolve(this.lastTemplates);
@@ -1564,13 +1566,24 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     }>
   > {
     if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
-    const res = await this.templateCall(() =>
-      this.graphRequest<{ data?: Array<Record<string, unknown>> }>(
-        'GET',
-        `/${this.wabaId}/message_templates?fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=200`,
-      ),
-    );
-    return (res.data ?? []).map(t => ({
+    const rows: Array<Record<string, unknown>> = [];
+    let after: string | undefined;
+    for (let page = 0; page < TEMPLATE_MAX_PAGES; page++) {
+      const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
+      const res = await this.templateCall(() =>
+        this.graphRequest<{
+          data?: Array<Record<string, unknown>>;
+          paging?: { cursors?: { after?: string }; next?: string };
+        }>(
+          'GET',
+          `/${this.wabaId}/message_templates?fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=200${cursor}`,
+        ),
+      );
+      rows.push(...(res.data ?? []));
+      after = res.paging?.next ? res.paging.cursors?.after : undefined;
+      if (!after) break;
+    }
+    return rows.map(t => ({
       id: scalarToString(t.id),
       name: scalarToString(t.name),
       language: scalarToString(t.language),
