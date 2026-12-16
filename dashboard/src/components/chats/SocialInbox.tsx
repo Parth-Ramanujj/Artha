@@ -230,7 +230,7 @@ export function SocialInbox({ platform }: SocialInboxProps) {
               </p>
             )}
             <form className="social-inbox-composer" onSubmit={e => void send(e)}>
-              <QuickReplies draft={draft} onPick={setDraft} />
+              <QuickReplies draft={draft} onPick={setDraft} contact={{ name: active?.customerName }} />
               <AttachButton
                 platform={platform}
                 disabled={sending}

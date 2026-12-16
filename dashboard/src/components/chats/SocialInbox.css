@@ -147,40 +147,6 @@
   color: #fff;
 }
 .social-inbox-composer { position: relative; }
-.quick-replies { position: static; }
-.quick-replies-menu {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0.75rem;
-  right: 0.75rem;
-  max-width: 420px;
-  max-height: 280px;
-  overflow-y: auto;
-  background: var(--bg-white);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  z-index: 5;
-}
-.quick-replies-menu p { margin: 0; padding: 0.75rem; font-size: 0.82rem; color: var(--text-secondary); }
-.quick-replies-menu a { color: var(--primary); }
-.quick-replies-menu button {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  width: 100%;
-  padding: 0.55rem 0.75rem;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-  font-size: 0.82rem;
-}
-.quick-replies-menu button:hover,
-.quick-replies-menu button:focus-visible { background: var(--bg-secondary); outline: none; }
-.quick-replies-menu button span { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .social-bubble-media { display: block; }
 .social-bubble-media img { display: block; max-width: 240px; max-height: 260px; border-radius: 10px; object-fit: cover; }

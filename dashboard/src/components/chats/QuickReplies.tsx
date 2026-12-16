@@ -1,16 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { cannedResponseApi, type CannedResponse } from '../../services/api';
+import { fillQuickReply, shortcutLabel, type QuickReplyContact } from '../../utils/quickReply';
+import './QuickReplies.css';
 
 interface QuickRepliesProps {
   /** The composer text; "/short" filters by shortcut like in WhatsApp chats. */
   draft: string;
   onPick: (content: string) => void;
+  /** Who the open chat is with; fills {{name}} and {{phone}}. */
+  contact?: QuickReplyContact;
+  className?: string;
 }
 
-/** Canned responses for the Instagram / Facebook composer: a button, or type "/" plus a shortcut. */
-export function QuickReplies({ draft, onPick }: QuickRepliesProps) {
+/** Canned responses inside a chat composer's form: a button, or type "/" plus a shortcut. */
+export function QuickReplies({ draft, onPick, contact, className = 'btn btn-secondary' }: QuickRepliesProps) {
+  const root = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<CannedResponse[] | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -31,15 +37,28 @@ export function QuickReplies({ draft, onPick }: QuickRepliesProps) {
   const visible = open || slash;
 
   const pick = (c: CannedResponse) => {
-    onPick(c.content);
+    onPick(fillQuickReply(c.content, contact));
     setOpen(false);
   };
 
+  // Enter on "/welcome" inserts the reply; without this the customer would get the shortcut itself.
+  useEffect(() => {
+    const form = root.current?.closest('form');
+    if (!form || !slash || (items && !shown.length)) return;
+    const onSubmit = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (shown[0]) pick(shown[0]);
+    };
+    form.addEventListener('submit', onSubmit);
+    return () => form.removeEventListener('submit', onSubmit);
+  });
+
   return (
-    <div className="quick-replies">
+    <div className="quick-replies" ref={root}>
       <button
         type="button"
-        className="btn btn-secondary"
+        className={className}
         aria-label="Quick replies"
         aria-expanded={visible}
         title="Quick replies (or type / and a shortcut)"
@@ -65,7 +84,7 @@ export function QuickReplies({ draft, onPick }: QuickRepliesProps) {
             shown.slice(0, 20).map(c => (
               <button key={c.id} type="button" role="option" aria-selected={false} onClick={() => pick(c)}>
                 <strong>{c.title}</strong>
-                <span>/{c.shortcut} · {c.content.slice(0, 80)}</span>
+                <span>{shortcutLabel(c.shortcut)} · {c.content.slice(0, 80)}</span>
               </button>
             ))
           )}

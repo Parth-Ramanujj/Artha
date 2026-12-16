@@ -68,6 +68,7 @@ import MessageBody from '../components/chats/MessageBody';
 import MediaLightbox, { type LightboxItem } from '../components/chats/MediaLightbox';
 import RemoteMedia from '../components/chats/RemoteMedia';
 import { loadMessageMedia } from '../utils/loadMessageMedia';
+import { QuickReplies } from '../components/chats/QuickReplies';
 import { SocialInbox } from '../components/chats/SocialInbox';
 import './Chats.css';
 
@@ -1988,6 +1989,15 @@ export function Chats() {
                       >
                         <Smile size={20} />
                       </button>
+
+                      {canWrite && (
+                        <QuickReplies
+                          draft={messageInput}
+                          onPick={setMessageInput}
+                          contact={{ name: activeChat.isGroup ? null : activeChat.name, phone: activePhoneText }}
+                          className="btn-input-accessory"
+                        />
+                      )}
 
                       <input
                         type="text"
