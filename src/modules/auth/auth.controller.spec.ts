@@ -68,7 +68,13 @@ describe('AuthController — API-key lifecycle audit logging', () => {
     | {
         apiKey?: ApiKey;
         ipAddress?: string;
-        metadata?: { targetKeyId?: string; before?: { role?: string }; after?: { role?: string } };
+        metadata?: {
+          targetKeyId?: string;
+          action?: string;
+          sessionsCount?: number;
+          before?: { role?: string };
+          after?: { role?: string };
+        };
       }
     | undefined => {
     const calls = auditService.logInfo.mock.calls as Array<
@@ -77,7 +83,13 @@ describe('AuthController — API-key lifecycle audit logging', () => {
         {
           apiKey?: ApiKey;
           ipAddress?: string;
-          metadata?: { targetKeyId?: string; before?: { role?: string }; after?: { role?: string } };
+          metadata?: {
+            targetKeyId?: string;
+            action?: string;
+            sessionsCount?: number;
+            before?: { role?: string };
+            after?: { role?: string };
+          };
         },
       ]
     >;

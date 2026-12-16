@@ -250,7 +250,6 @@ describe('speechFactoryFor router', () => {
       languageCode: 'gu-IN',
       speaker: 'pari',
       pace: 1,
-      style: 'friendly',
       apiKey: 'sarvam-key-secret',
     });
     expect(last().options).toMatchObject({ headers: { 'xi-api-key': 'xi-api-key-real' } });
@@ -304,8 +303,8 @@ describe('speechFactoryFor router', () => {
     expect(errorEmitted).toBe(false);
   });
 
-  it('normalizes legacy short Sarvam speaker names to bulbul:v4-flash persona IDs', async () => {
-    const { normalizeSarvamSpeaker } = await import('./sarvam');
+  it('normalizes legacy short Sarvam speaker names to bulbul:v4-flash persona IDs', () => {
+    const { normalizeSarvamSpeaker } = jest.requireActual<typeof import('./sarvam')>('./sarvam');
     expect(normalizeSarvamSpeaker('pooja', 'gu-IN')).toBe('pooja_gu_customer');
     expect(normalizeSarvamSpeaker('ritu', 'hi-IN')).toBe('ritu_hi_customer_warm');
     expect(normalizeSarvamSpeaker('', 'gu-IN')).toBe('pooja_gu_customer');

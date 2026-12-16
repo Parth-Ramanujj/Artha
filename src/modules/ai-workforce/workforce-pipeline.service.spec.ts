@@ -666,7 +666,7 @@ describe('WorkforcePipelineService', () => {
       await service.updateSettings(business, { enabled: true, queries: ['gym'] });
 
       const saved = await ds.getRepository(SalesAgentConfig).findOneByOrFail({ id: config.id });
-      expect(saved.pipeline.lastRunAt).toBe('');
+      expect(saved.pipeline?.lastRunAt).toBe('');
       const view = await service.overview(business, now);
       expect(view.alerts.some(a => a.text.includes('has not run'))).toBe(false);
     });

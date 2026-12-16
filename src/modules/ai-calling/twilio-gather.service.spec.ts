@@ -8,6 +8,7 @@ import { ContactConsent } from '../campaign/entities/contact-consent.entity';
 import { Session } from '../session/entities/session.entity';
 import { Lead } from '../workflow/entities/lead.entity';
 import { Agent } from '../workflow/entities/agent.entity';
+import { AiService } from '../ai/ai.service';
 import { AiCallingService } from './ai-calling.service';
 import { ProviderSettingsService } from './provider-settings.service';
 import { CallRunnerService } from './call-runner.service';
@@ -55,7 +56,9 @@ describe('TwilioGatherService & Gather TwiML', () => {
       });
       expect(playXml).toContain('<Gather input="speech" language="gu-IN"');
       expect(playXml).toContain('<Play>https://example.com/clip.wav?k=1&amp;b=2</Play>');
-      expect(playXml).toContain('<Redirect method="POST">https://example.com/gather?callId=c1&amp;key=k1&amp;silent=1</Redirect>');
+      expect(playXml).toContain(
+        '<Redirect method="POST">https://example.com/gather?callId=c1&amp;key=k1&amp;silent=1</Redirect>',
+      );
       expect(playXml).not.toContain('<Say');
 
       const sayFallbackXml = gatherTwiml({
@@ -97,7 +100,17 @@ describe('TwilioGatherService & Gather TwiML', () => {
       ds = new DataSource({
         type: 'better-sqlite3',
         database: ':memory:',
-        entities: [VoiceAgent, AiCall, AiCallBatch, AiCallingSetting, Conversation, ContactConsent, Session, Lead, Agent],
+        entities: [
+          VoiceAgent,
+          AiCall,
+          AiCallBatch,
+          AiCallingSetting,
+          Conversation,
+          ContactConsent,
+          Session,
+          Lead,
+          Agent,
+        ],
         synchronize: true,
       });
       await ds.initialize();
@@ -122,9 +135,9 @@ describe('TwilioGatherService & Gather TwiML', () => {
       streamComplete = jest.fn(async function* () {
         yield '[[TONE:warm]] જી સરસ, તમારું નામ જણાવશો?';
       });
-      const ai = { streamComplete } as any;
+      const ai = { streamComplete } as unknown as AiService;
 
-      runner = new CallRunnerService(repo(AiCall), repo(VoiceAgent), outcome, ai, providers);
+      runner = new CallRunnerService(repo(AiCall), repo(VoiceAgent), outcome, ai, undefined, providers);
       gather = new TwilioGatherService(repo(AiCall), repo(VoiceAgent), runner, outcome, providers, ai);
       dialer = new DialerService(
         repo(AiCall),
@@ -150,7 +163,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
       const call = await calling.queueCall('biz-1', {
         agentId: agent.id,
         phone: '+919898555437',
-        contactName: 'Parth',
+        name: 'Parth',
       });
 
       const startTwiml = await gather.startCall(call, 'https://artha.example.com');
@@ -188,7 +201,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
 
       const saved = await ds.getRepository(AiCall).findOneByOrFail({ id: call.id });
       expect(saved.status).toBe(AiCallStatus.COMPLETED);
-      expect(saved.transcript.some(t => t.role === 'customer' && t.text.includes('પાર્થ'))).toBe(true);
+      expect(saved.transcript?.some(t => t.role === 'customer' && t.text.includes('પાર્થ'))).toBe(true);
       expect(outcomeProcess).toHaveBeenCalledWith(call.id, true);
     });
 
@@ -217,7 +230,9 @@ describe('TwilioGatherService & Gather TwiML', () => {
         if (url.endsWith('.json')) {
           return Promise.resolve(new Response(JSON.stringify({ type: 'Trial' }), { status: 200 }));
         }
-        return Promise.resolve(new Response(JSON.stringify({ incoming_phone_numbers: [], outgoing_caller_ids: [] }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ incoming_phone_numbers: [], outgoing_caller_ids: [] }), { status: 200 }),
+        );
       });
 
       // twimlFor only serves calls that are DIALING/RINGING/IN_PROGRESS (Twilio fetches after dial)
@@ -240,10 +255,14 @@ describe('TwilioGatherService & Gather TwiML', () => {
         if (url.endsWith('.json')) {
           return Promise.resolve(new Response(JSON.stringify({ type: 'Full' }), { status: 200 }));
         }
-        return Promise.resolve(new Response(JSON.stringify({ incoming_phone_numbers: [{ sid: 'PN1' }], outgoing_caller_ids: [] }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ incoming_phone_numbers: [{ sid: 'PN1' }], outgoing_caller_ids: [] }), {
+            status: 200,
+          }),
+        );
       });
       await providers.saveConfig({ twilioMode: 'auto' });
-      (dialer as any).accountTypeCache = null;
+      (dialer as unknown as { accountTypeCache: unknown }).accountTypeCache = null;
       const fullCall = await calling.queueCall('biz-1', { agentId: agent.id, phone: '+919898555439' });
       await callRepo.update(fullCall.id, { status: AiCallStatus.DIALING });
       const fullXml = await dialer.answerXml('twilio', fullCall.id);

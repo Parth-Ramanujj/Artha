@@ -260,7 +260,7 @@ describe('AI calling flow (SQLite)', () => {
     expect(init.body.getAll('StatusCallbackEvents[]')).toEqual(['ringing', 'terminal']);
     let [call] = await calls();
     expect(call).toMatchObject({ telephonyProvider: 'exotel', providerCallSid: 'EXO1' });
-    const stream = new URL(init.body.get('StreamUrl')!);
+    const stream = new URL(init.body.get('StreamUrl') as string);
     expect(stream.pathname).toBe('/api/ai-calling/stream/exotel');
     expect(runner.tokens.verify(stream.searchParams.get('token') ?? undefined)).toBe(call.id);
 
