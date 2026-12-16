@@ -33,7 +33,10 @@ import {
 } from './entities/social-automation.entity';
 import { isInstagramLoginToken, MetaGraphService } from './services/meta-graph.service';
 import { initialApproval, PUBLISHABLE, sensitiveReasons } from './social-approval';
-import { readAgentSettings } from './social-comment-agent';
+import { kbForNumberCheck, readAgentSettings } from './social-comment-agent';
+import { unknownNumbers } from './social-report.builder';
+import { fence, UNTRUSTED_RULE } from '../sales-agent/sales-rules';
+import { assertSecretsEncrypted } from './entities/secret.transformer';
 import { SocialCommentAgentService } from './social-comment-agent.service';
 import { SocialAlertService } from './social-alert.service';
 import { isUnclear } from './services/publish-errors';
@@ -105,6 +108,7 @@ function safeRegexTest(pattern: string, text: string): boolean {
     return false;
   }
 }
+const NO_INVENTION = 'Never invent prices, offers, timings, phone numbers, links or promises.';
 const DEFAULT_AI_PROMPT = 'You are a friendly brand social media assistant. Write a short, polite, engaging reply.';
 
 export interface IncomingComment {
@@ -366,6 +370,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   }
 
   async createAccount(businessId: string, dto: CreateSocialAccountDto): Promise<SocialAccount> {
+    if (dto.platform !== 'youtube') assertSecretsEncrypted();
     if (dto.platform === 'x') return this.createXAccount(businessId, dto);
     if (dto.platform === 'youtube') return this.createYoutubeAccount(businessId, dto);
     if (dto.platform === 'telegram') return this.createTelegramAccount(businessId, dto);
@@ -509,6 +514,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   >();
 
   private startOAuth(platform: 'linkedin' | 'instagram', businessId: string, returnTo: string, redirectUri: string) {
+    assertSecretsEncrypted();
     const now = Date.now();
     for (const [key, v] of this.oauthPending) if (v.expiresAt <= now) this.oauthPending.delete(key);
     const state = randomBytes(24).toString('base64url');
@@ -1272,24 +1278,35 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     chat?: { from: 'customer' | 'business'; text: string }[],
   ): Promise<string> {
     if (!rule.useAi || !this.aiService) return '';
+    const instructions = rule.aiPrompt || DEFAULT_AI_PROMPT;
     try {
       const completion = await this.aiService.complete(
         [
-          { role: 'system', content: rule.aiPrompt || DEFAULT_AI_PROMPT },
+          { role: 'system', content: `${instructions}\n${NO_INVENTION}\n${UNTRUSTED_RULE}` },
           {
             role: 'user',
             content: chat
-              ? `Instagram/Facebook direct message conversation with "${username}":\n${chat
-                  .map(m => `${m.from === 'customer' ? username : 'You'}: ${m.text}`)
-                  .join(
-                    '\n',
-                  )}\nWrite the next reply to their last message: short and friendly (max 3 sentences). Reply with the text only.`
-              : `Instagram/Facebook user "${username}" commented: """${comment}"""\nWrite one short, friendly reply (max 2 sentences). Reply with the text only.`,
+              ? `Instagram/Facebook direct message conversation:\n${fence(
+                  chat
+                    .map(m => `${m.from === 'customer' ? username : 'You'}: ${m.text}`)
+                    .join('\n')
+                    .slice(-6000), // the newest words
+                  'chat',
+                )}\nWrite the next reply to their last message: short and friendly (max 3 sentences). Reply with the text only.`
+              : `A comment on an Instagram/Facebook post:\n${fence(`${username}: ${comment}`, 'comment')}\nWrite one short, friendly reply (max 2 sentences). Reply with the text only.`,
           },
         ],
         { maxTokens: 120 },
       );
-      return (completion.content || '').trim().slice(0, 1000);
+      const reply = (completion.content || '').trim().slice(0, 1000);
+      // A price or phone number the owner never wrote is an invention, or the commenter's own words repeated.
+      const known = kbForNumberCheck(`${instructions} ${parseList(rule.replyTemplates).join(' ')}`);
+      const invented = unknownNumbers(reply, known);
+      if (invented.length) {
+        this.logger.warn(`AI reply dropped, it used numbers the rule does not have: ${invented.join(', ')}`);
+        return '';
+      }
+      return reply;
     } catch (err) {
       this.logger.warn(`AI comment reply failed, using templates: ${errMsg(err)}`);
       return '';
@@ -1428,7 +1445,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
     // Record the comment first so a webhook retry during the reply delay is recognised as a duplicate.
     const log = await this.logRepo.save(
-      this.logRepo.create({ ...base, liked: false, replied: false, ruleId: rule.id, status: 'success' }),
+      this.logRepo.create({ ...base, liked: false, replied: false, ruleId: rule.id, status: 'sending' }),
     );
 
     if (rule.delaySeconds > 0) {

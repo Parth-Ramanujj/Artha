@@ -5,7 +5,7 @@ import { SocialAccount, SocialMessage, SocialPlatform } from './entities/social-
 import { MetaGraphService } from './services/meta-graph.service';
 import { telegramSendFile, telegramSendMessage } from './services/telegram.api';
 import { SocialAutomationService } from './social-automation.service';
-import { SocialDmAgentService } from './social-dm-agent.service';
+import { AiDownError, SocialDmAgentService } from './social-dm-agent.service';
 import { needsHuman, REPLY_WINDOW_MS, SocialSafetyService } from './social-safety.service';
 import { ConversationService } from '../conversation/conversation.service';
 import { LeadService } from '../workflow/lead.service';
@@ -91,8 +91,15 @@ export class SocialInboxService implements OnModuleInit {
     return this.accountRepo.createQueryBuilder('a').addSelect('a.accessToken');
   }
 
-  /** Stores a webhook message once (Meta retries and echoes our own sends). Unknown accounts are skipped. */
-  async handleIncomingMessage(event: IncomingMessage): Promise<SocialMessage | null> {
+  /**
+   * Stores a webhook message once (Meta retries and echoes our own sends). Unknown accounts are skipped.
+   * `again`: an earlier try was cut off or the AI was down, so a message that is stored but was never answered is
+   * answered now; `last` is the final try.
+   */
+  async handleIncomingMessage(
+    event: IncomingMessage,
+    { again = false, last = false }: { again?: boolean; last?: boolean } = {},
+  ): Promise<SocialMessage | null> {
     const account = await this.accountWithToken()
       .where('a.accountId = :accountId AND a.platform = :platform', {
         accountId: event.targetAccountId,
@@ -103,7 +110,16 @@ export class SocialInboxService implements OnModuleInit {
       this.social.noteUnmatchedAccount(event.platform, event.targetAccountId);
       return null;
     }
-    if (await this.messageRepo.exists({ where: { remoteMessageId: event.mid } })) return null;
+    const stored = await this.messageRepo.findOne({ where: { remoteMessageId: event.mid } });
+    if (stored) {
+      if (!again || stored.direction !== 'in' || !stored.text) return null;
+      const newest = await this.messageRepo.findOne({
+        where: { accountId: account.id, threadId: stored.threadId },
+        order: { createdAt: 'DESC' },
+      });
+      if (newest?.id === stored.id) await this.answer(account, stored, last);
+      return stored;
+    }
 
     const threadId = event.isEcho ? event.recipientId : event.senderId;
     const named = await this.messageRepo.findOne({
@@ -150,12 +166,22 @@ export class SocialInboxService implements OnModuleInit {
       });
     }
     if (saved.direction === 'in' && saved.text && (await this.runWorkflows(account, saved))) return saved;
-    if (saved.direction === 'in' && saved.text) {
-      await this.autoReply(account, saved).catch((err: unknown) => {
-        this.logger.warn(`Auto-reply to ${saved.threadId} failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }
+    if (saved.direction === 'in' && saved.text) await this.answer(account, saved, last);
     return saved;
+  }
+
+  /** Throws only when the AI is down, so the event is tried again; after the last try a person is told. */
+  private async answer(account: SocialAccount, msg: SocialMessage, last: boolean): Promise<void> {
+    try {
+      await this.autoReply(account, msg);
+    } catch (err) {
+      if (!(err instanceof AiDownError)) {
+        this.logger.warn(`Auto-reply to ${msg.threadId} failed: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+      if (!last) throw err;
+      this.dmAgent?.unanswered(account, msg);
+    }
   }
 
   /**

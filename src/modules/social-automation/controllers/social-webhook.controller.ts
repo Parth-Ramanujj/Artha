@@ -25,7 +25,8 @@ import type { SocialPlatform } from '../entities/social-automation.entity';
 import { MetaGraphService } from '../services/meta-graph.service';
 import { AI_MEDIA_DIR, AI_MEDIA_FILE } from '../social-ai-media.service';
 import { IncomingComment, SocialAutomationService } from '../social-automation.service';
-import { IncomingMessage, SocialInboxService } from '../social-inbox.service';
+import { IncomingMessage } from '../social-inbox.service';
+import { SocialEventQueueService } from '../social-event-queue.service';
 import { SocialApprovalService } from '../social-approval.service';
 
 type Obj = Record<string, unknown>;
@@ -149,7 +150,7 @@ export class SocialWebhookController {
   constructor(
     private readonly socialService: SocialAutomationService,
     private readonly metaGraph: MetaGraphService,
-    private readonly inbox: SocialInboxService,
+    private readonly queue: SocialEventQueueService,
     config: ConfigService,
     private readonly approval: SocialApprovalService,
   ) {
@@ -313,11 +314,7 @@ export class SocialWebhookController {
     const botId = await this.socialService.telegramBotId(accountId);
     const message = botId ? extractTelegramMessage(update, botId) : null;
     this.socialService.noteWebhookDelivery('telegram', 0, message ? 1 : 0);
-    if (message) {
-      this.inbox.handleIncomingMessage(message).catch((err: unknown) => {
-        this.logger.error(`Message ${message.mid} failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }
+    if (message) await this.queue.accept([], [message]);
     return 'OK';
   }
 
@@ -337,7 +334,7 @@ export class SocialWebhookController {
   @Public()
   @Post()
   @HttpCode(HttpStatus.OK)
-  receive(@Body() payload: Obj, @Req() req: express.Request): string {
+  async receive(@Body() payload: Obj, @Req() req: express.Request): Promise<string> {
     const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
     if (!this.signatureOk(rawBody, req.headers['x-hub-signature-256'] as string | undefined)) {
       const reason = this.appSecret ? 'signature' : 'no-secret';
@@ -350,20 +347,11 @@ export class SocialWebhookController {
       throw new ForbiddenException('Invalid webhook signature');
     }
 
-    // Acknowledge at once (Meta retries slow responses); replies run in the background.
+    // Saved, then acknowledged at once (Meta retries slow responses); replies run in the background.
     const comments = extractComments(payload);
     const messages = extractMessages(payload);
     this.socialService.noteWebhookDelivery(str(payload.object), comments.length, messages.length);
-    for (const comment of comments) {
-      this.socialService.handleIncomingComment(comment).catch((err: unknown) => {
-        this.logger.error(`Comment ${comment.commentId} failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }
-    for (const message of messages) {
-      this.inbox.handleIncomingMessage(message).catch((err: unknown) => {
-        this.logger.error(`Message ${message.mid} failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }
+    if (comments.length || messages.length) await this.queue.accept(comments, messages);
     return 'EVENT_RECEIVED';
   }
 }

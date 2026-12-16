@@ -172,6 +172,37 @@ describe('DM agent', () => {
     expect((alert.mock.calls as unknown[][]).filter(c => c[1] === 'Hot lead in DMs')).toHaveLength(1);
   });
 
+  it('an AI outage keeps the chat with the bot; the same message is answered once it is back (REL-10)', async () => {
+    const event = {
+      platform: 'instagram' as const,
+      targetAccountId: '1784',
+      senderId: 'cust',
+      recipientId: '1784',
+      isEcho: false,
+      mid: 'down1',
+      text: 'cake price?',
+    };
+    complete.mockRejectedValueOnce(new Error('timeout'));
+    await expect(inbox.handleIncomingMessage(event)).rejects.toThrow('timeout');
+    expect((await thread()).mode).toBe('bot');
+    expect(send).not.toHaveBeenCalled();
+
+    expect(await inbox.handleIncomingMessage(event)).toBeNull(); // Meta delivers it again: nothing happens
+    ai({ reply: 'Chocolate cake is ₹1500.' });
+    await inbox.handleIncomingMessage(event, { again: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    await inbox.handleIncomingMessage(event, { again: true }); // already answered
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('after the last try a person is told, and the bot stays on', async () => {
+    complete.mockRejectedValue(new Error('timeout'));
+    const event = { platform: 'instagram' as const, targetAccountId: '1784', senderId: 'cust', recipientId: '1784' };
+    await inbox.handleIncomingMessage({ ...event, isEcho: false, mid: 'l1', text: 'hi' }, { last: true });
+    expect(alert).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('AI is not working'), 'cust: hi');
+    expect((await thread()).mode).toBe('bot');
+  });
+
   it('a made-up number is never sent: the chat goes to a person with an alert', async () => {
     ai({ reply: 'Today 20% off, only ₹1,200!' });
     await dm('any offer?');

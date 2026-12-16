@@ -18,6 +18,7 @@ import {
   SocialAccountStat,
   SocialCommentLog,
   SocialDmThread,
+  SocialEvent,
   SocialHashtagSearch,
   SocialMediaInsight,
   SocialCommentRule,
@@ -30,6 +31,7 @@ import { MetaGraphService } from './services/meta-graph.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { SocialAutomationService } from './social-automation.service';
 import { SocialInboxService } from './social-inbox.service';
+import { SocialEventQueueService } from './social-event-queue.service';
 import { SocialSafetyService } from './social-safety.service';
 import { SocialAnalyticsService } from './social-analytics.service';
 import { SocialReportsService } from './social-reports.service';
@@ -57,6 +59,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
         SocialCommentRule,
         SocialCommentLog,
         SocialDmThread,
+        SocialEvent,
         SocialHashtagSearch,
         SocialMessage,
         SocialAccountStat,
@@ -78,6 +81,7 @@ import { YoutubeStudioController } from './controllers/youtube-studio.controller
   ],
   controllers: [SocialAutomationController, SocialWebhookController, MetaAdsController, YoutubeStudioController],
   providers: [
+    SocialEventQueueService,
     SocialAutomationService,
     MetaGraphService,
     SocialSafetyService,

@@ -37,6 +37,9 @@ interface AiTurn {
 }
 
 /** What `handle` did with a customer DM. `replyText` is set when the bot is to answer (the caller sends it). */
+/** The AI gave no usable answer (down, slow, over its limit). Not the same as "I do not know". */
+export class AiDownError extends Error {}
+
 export interface DmDecision {
   handled: boolean;
   replyText?: string;
@@ -93,7 +96,11 @@ export class SocialDmAgentService {
 
     const phone = findPhone(text);
     if (phone) thread.leadPhone = phone;
-    const turn = await this.askAi(account, settings.knowledgeBase ?? '', thread, recent);
+    const turn = await this.askAi(account, settings.knowledgeBase ?? '', thread, recent).catch(async (err: unknown) => {
+      // The phone number is kept; the chat stays with the bot and the message is tried again.
+      await this.threadRepo.update(thread.id, { leadPhone: thread.leadPhone });
+      throw err;
+    });
     if (typeof turn?.name === 'string' && turn.name.trim() && !thread.leadName) {
       thread.leadName = turn.name.trim().slice(0, 150);
     }
@@ -117,6 +124,15 @@ export class SocialDmAgentService {
       void this.alerts.alert(account, 'Hot lead in DMs', this.leadSummary(thread, who));
     }
     return { handled: true, replyText: reply, quickReplies: [TALK_TO_PERSON] };
+  }
+
+  /** The AI stayed down for this message: a person is told, and the bot goes on with the next one. */
+  unanswered(account: SocialAccount, msg: SocialMessage): void {
+    void this.alerts.alert(
+      account,
+      'A DM got no answer: the AI is not working',
+      `${msg.customerName?.replace(/^@/, '') || msg.threadId}: ${(msg.text ?? '').slice(0, 500)}`,
+    );
   }
 
   /** Chats waiting for a person (handed off), newest first. */
@@ -215,10 +231,11 @@ export class SocialDmAgentService {
         ],
         { maxTokens: 300, temperature: 0.4 },
       );
-      return parseJson<AiTurn>(content);
+      const turn = parseJson<AiTurn>(content);
+      if (!turn) throw new Error('the answer was not in the asked form');
+      return turn;
     } catch (err) {
-      this.logger.warn(`DM agent AI failed: ${errMsg(err)}`);
-      return null;
+      throw new AiDownError(`DM agent AI failed: ${errMsg(err)}`);
     }
   }
 

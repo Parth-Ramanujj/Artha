@@ -327,6 +327,29 @@ export class SocialCommentLog {
   createdAt: Date;
 }
 
+/** A comment or DM a platform delivered, kept until it is handled. */
+@Entity('social_events')
+export class SocialEvent {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 10 })
+  kind: 'comment' | 'message';
+
+  @Column({ type: 'text' })
+  payload: string;
+
+  @Column({ type: 'integer', default: 0 })
+  attempts: number;
+
+  @Index()
+  @Column({ type: dateColumnType(), transformer: DateTransformer })
+  nextTryAt: Date;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
 /** One Instagram DM or Facebook Messenger message, in or out. A thread is (accountId, threadId). */
 @Entity('social_messages')
 @Index(['businessId', 'platform', 'createdAt'])
