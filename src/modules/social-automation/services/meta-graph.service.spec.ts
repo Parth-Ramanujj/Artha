@@ -127,9 +127,9 @@ describe('MetaGraphService rate limits and appsecret_proof', () => {
     await new MetaGraphService().replyToComment('instagram', 'c1', 'hi', 'EAAtoken');
     await new MetaGraphService().replyToComment('instagram', 'c1', 'hi', 'IGAAtoken');
     const proof = createHmac('sha256', 'app-secret').update('EAAtoken').digest('hex');
-    expect(calls[0]).toContain('graph.facebook.com');
+    expect(calls[0]).toContain('graph.facebook.com/v26.0/');
     expect(calls[0]).toContain(`appsecret_proof=${proof}`);
-    expect(calls[1]).toContain('graph.instagram.com');
+    expect(calls[1]).toContain('graph.instagram.com/v26.0/');
     expect(calls[1]).not.toContain('appsecret_proof');
   });
 

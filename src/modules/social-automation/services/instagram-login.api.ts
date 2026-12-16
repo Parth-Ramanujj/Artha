@@ -1,3 +1,5 @@
+import { META_VERSION } from './meta-version';
+
 /** "Business Login for Instagram": the user signs in on instagram.com, no Facebook Page or token pasting needed. */
 export const INSTAGRAM_SCOPES = [
   'instagram_business_basic',
@@ -70,7 +72,9 @@ export async function instagramExchangeCode(
 
   const meQs = new URLSearchParams({ fields: 'user_id,username', access_token: accessToken });
   const me = await json(
-    await fetch(`https://graph.instagram.com/v21.0/me?${meQs.toString()}`, { signal: AbortSignal.timeout(20_000) }),
+    await fetch(`https://graph.instagram.com/${META_VERSION}/me?${meQs.toString()}`, {
+      signal: AbortSignal.timeout(20_000),
+    }),
   );
   const userId = str(me.user_id) || str(first?.user_id);
   if (!userId) throw new Error('Instagram did not return the account id');

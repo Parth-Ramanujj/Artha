@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { loadRemoteMediaBuffer } from '../../../common/media/load-remote-media';
 import type { SocialMediaType, SocialPlatform } from '../entities/social-automation.entity';
 import { fitForInstagram } from './instagram-image';
+import { META_VERSION } from './meta-version';
 
 export interface MetaPublishResult {
   remotePostId: string;
@@ -19,8 +20,8 @@ export interface MetaReplyResult {
 
 export type GraphResponse = Record<string, unknown> & { id?: string; error?: { message?: string; code?: number } };
 
-const GRAPH = 'https://graph.facebook.com/v21.0';
-const IG_GRAPH = 'https://graph.instagram.com/v21.0';
+const GRAPH = `https://graph.facebook.com/${META_VERSION}`;
+const IG_GRAPH = `https://graph.instagram.com/${META_VERSION}`;
 /** Tokens from "Business Login for Instagram" start with IG and only work on graph.instagram.com. */
 export const isInstagramLoginToken = (token: string): boolean => token.startsWith('IG');
 const REQUEST_TIMEOUT_MS = 20_000;

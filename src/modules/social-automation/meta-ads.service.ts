@@ -10,8 +10,9 @@ import type {
   SetAdCampaignStatusDto,
   UpdateMetaAdsSettingsDto,
 } from './dto/meta-ads.dto';
+import { META_VERSION } from './services/meta-version';
 
-const GRAPH = 'https://graph.facebook.com/v21.0';
+const GRAPH = `https://graph.facebook.com/${META_VERSION}`;
 const REQUEST_TIMEOUT_MS = 30_000;
 const WHATSAPP_LINK = 'https://api.whatsapp.com/send';
 export const DATE_PRESETS = ['today', 'yesterday', 'last_7d', 'last_30d', 'maximum'] as const;
