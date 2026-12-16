@@ -12,7 +12,10 @@ describe('saved passwords and keys of an integration', () => {
   let ds: DataSource;
   let service: IntegrationService;
   let controller: IntegrationController;
-  const stored = async (id: string) => (await ds.query('select config from integrations where id = ?', [id]))[0].config;
+  const stored = async (id: string) => {
+    const rows: { config: string }[] = await ds.query('select config from integrations where id = ?', [id]);
+    return rows[0].config;
+  };
 
   beforeEach(async () => {
     process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'test-only-key';
