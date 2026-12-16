@@ -24,6 +24,7 @@ import {
   ScheduleCampaignDto,
 } from './dto/campaign.dto';
 import { createLogger } from '../../common/services/logger.service';
+import { notSuspended } from '../business/suspended';
 import { BusinessService } from '../business/business.service';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { hasDndTag } from '../conversation/dnd';
@@ -126,7 +127,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       { status: CampaignStatus.PAUSED },
     );
 
-    await this.resumeInterrupted();
+    const active = await notSuspended(this.businessService);
+    await this.resumeInterrupted(active);
 
     // Only connected numbers: rows of an offline one would fill every batch and block all other customers.
     const sessionId = In([...this.engines.keys()]);
@@ -134,6 +136,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     // 1. Process due scheduled messages
     const dueMessages = await this.scheduledRepo.find({
       where: {
+        ...active,
         sessionId,
         status: ScheduledMessageStatus.PENDING,
         scheduledAt: LessThanOrEqual(now),
@@ -180,6 +183,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     // 2. Process due scheduled campaigns
     const dueCampaigns = await this.campaignRepo.find({
       where: {
+        ...active,
         sessionId,
         status: CampaignStatus.SCHEDULED,
         scheduledAt: LessThanOrEqual(now),
@@ -206,9 +210,9 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Delivery lives in memory, so after a restart a running campaign has no worker until its number is back. */
-  private async resumeInterrupted(): Promise<void> {
+  private async resumeInterrupted(active: Awaited<ReturnType<typeof notSuspended>>): Promise<void> {
     const running = await this.campaignRepo.find({
-      where: { status: CampaignStatus.RUNNING, sessionId: In([...this.engines.keys()]) },
+      where: { ...active, status: CampaignStatus.RUNNING, sessionId: In([...this.engines.keys()]) },
       select: { id: true },
     });
     for (const { id } of running) {
@@ -543,6 +547,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
           this.logger.log(`Campaign ${campaignId} was paused or cancelled during delivery.`);
           return;
         }
+        // It stays RUNNING and goes on by itself if the business is switched back on.
+        if ((await this.businessService.suspendedIds()).includes(campaign.businessId)) return;
 
         try {
           if (await this.isOptedOut(campaign.businessId, campaign.sessionId, recipient.chatId)) {

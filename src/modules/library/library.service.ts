@@ -5,12 +5,15 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
 import { StorageService } from '../../common/storage/storage.service';
 import { AiService } from '../ai/ai.service';
+import { BusinessService } from '../business/business.service';
+import { notSuspended } from '../business/suspended';
 import { CampaignService } from '../campaign/campaign.service';
 import { MessageService } from '../message/message.service';
 import { assertBase64WithinMediaCap, stripBase64DataUri } from '../message/media-cap.util';
@@ -67,6 +70,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
     private readonly status: StatusService,
     private readonly campaigns: CampaignService,
     private readonly ai: AiService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit(): void {
@@ -374,15 +378,19 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
     if (this.ticking) return;
     this.ticking = true;
     try {
-      // shortcut: one in-process scheduler; with several API replicas each would fire, add a DB lock then.
       const due = await this.automations.find({
-        where: { enabled: true, nextRunAt: LessThanOrEqual(now) },
+        where: { ...(await notSuspended(this.businesses)), enabled: true, nextRunAt: LessThanOrEqual(now) },
         order: { nextRunAt: 'ASC' },
         take: 20,
       });
       for (const a of due) {
         const next = nextRunAt(a.schedule, now);
-        await this.automations.update(a.id, { nextRunAt: next, ...(next ? {} : { enabled: false }) });
+        // Claimed on the time it was due, so a second server finds it taken.
+        const claim = await this.automations.update(
+          { id: a.id, nextRunAt: a.nextRunAt! },
+          { nextRunAt: next, ...(next ? {} : { enabled: false }) },
+        );
+        if (!claim.affected) continue;
         try {
           if (this.runningAutomations.has(a.id)) continue; // "Run now" is still sending this one
           await (

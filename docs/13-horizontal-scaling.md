@@ -15,6 +15,11 @@
 > Everything in this guide (session-claim, node affinity, `replicas: 3`) is a **future
 > design sketch**, retained for planning. Until it is implemented, deploy with
 > **`replicas: 1`** for the Artha API service.
+>
+> Marketing also keeps some things on one server: social sign-ins in progress, AI video and video-split jobs,
+> AI daily limits, the copy of AI media on disk (S3 holds a second copy when configured) and the 60-second
+> timers. Scheduled campaigns, library posts, greetings, summaries and social posts claim their row before
+> sending, so a short overlap during a deploy does not send them twice.
 
 This guide explains a *proposed* design for deploying Artha in a horizontally scaled environment for high availability and increased capacity.
 

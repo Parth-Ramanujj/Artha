@@ -9,6 +9,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThanOrEqual, Repository } from 'typeorm';
+import { BusinessService } from '../business/business.service';
+import { notSuspended } from '../business/suspended';
 import { AiService } from '../ai/ai.service';
 import { IntegrationService } from '../integrations/integration.service';
 import {
@@ -83,6 +85,7 @@ export class SocialReportsService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(SocialReport, 'data') private readonly reportRepo: Repository<SocialReport>,
     @Optional() private readonly ai?: AiService,
     @Optional() private readonly integrations?: IntegrationService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit(): void {
@@ -99,7 +102,9 @@ export class SocialReportsService implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      const accounts = await this.accountRepo.find({ where: { platform: 'instagram', status: 'connected' } });
+      const accounts = await this.accountRepo.find({
+        where: { ...(await notSuspended(this.businesses)), platform: 'instagram', status: 'connected' },
+      });
       for (const account of accounts) {
         if (!readReportSettings(account.reportSettings).enabled) continue;
         for (const period of ['week', 'month'] as const) {

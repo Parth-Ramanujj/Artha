@@ -5,9 +5,11 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { BusinessService } from '../business/business.service';
 import { SocialAccount, SocialAccountStat, SocialMediaInsight } from './entities/social-automation.entity';
 import { MetaGraphService, type GraphResponse } from './services/meta-graph.service';
 
@@ -98,6 +100,7 @@ export class SocialAnalyticsService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(SocialAccountStat, 'data') private readonly statRepo: Repository<SocialAccountStat>,
     @InjectRepository(SocialMediaInsight, 'data') private readonly insightRepo: Repository<SocialMediaInsight>,
     private readonly metaGraph: MetaGraphService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit(): void {
@@ -117,7 +120,9 @@ export class SocialAnalyticsService implements OnModuleInit, OnModuleDestroy {
       const accounts = await this.withToken()
         .where('a.platform = :p AND a.status = :s', { p: 'instagram', s: 'connected' })
         .getMany();
+      const stopped = new Set(await this.businesses?.suspendedIds());
       for (const account of accounts) {
+        if (stopped.has(account.businessId)) continue;
         if (this.metaGraph.isTestToken(account.accessToken)) continue;
         await this.collectStories(account, now).catch(err =>
           this.logger.warn(`Instagram stories of ${account.accountName} failed: ${errMsg(err)}`),

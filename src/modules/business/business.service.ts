@@ -212,6 +212,11 @@ export class BusinessService implements OnModuleInit {
     );
   }
 
+  /** Deactivated businesses; background jobs leave them out (see notSuspended). */
+  async suspendedIds(): Promise<string[]> {
+    return (await this.businessRepo.find({ where: { isActive: false }, select: { id: true } })).map(b => b.id);
+  }
+
   private async ownsSession(businessId: string, sessionId: string): Promise<boolean> {
     const session = await this.sessionRepo.findOne({
       where: { id: sessionId },

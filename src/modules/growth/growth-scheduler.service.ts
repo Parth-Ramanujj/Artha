@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, LessThan, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface';
 import { AiService } from '../ai/ai.service';
+import { BusinessService } from '../business/business.service';
+import { notSuspended } from '../business/suspended';
 import { CampaignService } from '../campaign/campaign.service';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation, ConversationStatus } from '../conversation/entities/conversation.entity';
@@ -62,6 +64,7 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
     private readonly campaigns: CampaignService,
     private readonly ai: AiService,
     private readonly engines: EngineRegistry,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   /** 'run' now, 'wait' for the number to come back today, or 'skip' a time that belongs to an earlier day. */
@@ -90,9 +93,9 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
     if (this.ticking) return;
     this.ticking = true;
     try {
-      // shortcut: one in-process scheduler (same as Library); with several API replicas add a DB lock.
+      const active = await notSuspended(this.businesses);
       const dueSummaries = await this.settingsRepo.find({
-        where: { summaryEnabled: true, summaryNextRunAt: LessThanOrEqual(now) },
+        where: { ...active, summaryEnabled: true, summaryNextRunAt: LessThanOrEqual(now) },
         take: 200,
       });
       for (const s of dueSummaries) {
@@ -101,8 +104,11 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
           if (s.summaryLastError !== OFFLINE) await this.settingsRepo.update(s.id, { summaryLastError: OFFLINE });
           continue;
         }
-        await this.settingsRepo.update(s.id, { summaryNextRunAt: nextDaily(s.summaryTime, s.timezone, now) });
-        if (plan === 'skip') continue;
+        const claim = await this.settingsRepo.update(
+          { id: s.id, summaryNextRunAt: s.summaryNextRunAt! },
+          { summaryNextRunAt: nextDaily(s.summaryTime, s.timezone, now) },
+        );
+        if (!claim.affected || plan === 'skip') continue;
         try {
           await this.sendSummary(s, now);
           await this.settingsRepo.update(s.id, { summaryLastError: null });
@@ -113,7 +119,7 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
       }
 
       const dueGreetings = await this.settingsRepo.find({
-        where: { greetingsEnabled: true, greetingsNextRunAt: LessThanOrEqual(now) },
+        where: { ...active, greetingsEnabled: true, greetingsNextRunAt: LessThanOrEqual(now) },
         take: 200,
       });
       for (const s of dueGreetings) {
@@ -122,8 +128,11 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
           if (s.greetingsLastError !== OFFLINE) await this.settingsRepo.update(s.id, { greetingsLastError: OFFLINE });
           continue;
         }
-        await this.settingsRepo.update(s.id, { greetingsNextRunAt: nextDaily(s.greetingTime, s.timezone, now) });
-        if (plan === 'skip') continue;
+        const claim = await this.settingsRepo.update(
+          { id: s.id, greetingsNextRunAt: s.greetingsNextRunAt! },
+          { greetingsNextRunAt: nextDaily(s.greetingTime, s.timezone, now) },
+        );
+        if (!claim.affected || plan === 'skip') continue;
         try {
           const { failed } = await this.runGreetings(s, now);
           const again = failed > 0 && now.getTime() - this.todayAt(s, s.greetingTime, now).getTime() < RETRY_FOR_MS;

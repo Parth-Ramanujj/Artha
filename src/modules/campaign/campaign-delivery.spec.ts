@@ -12,6 +12,7 @@ describe('campaign delivery', () => {
   let ds: DataSource;
   let service: CampaignService;
   let sends: string[];
+  let suspended: string[] = [];
   let engine: object;
   const live = new Map([['sess', {}]]);
 
@@ -24,6 +25,7 @@ describe('campaign delivery', () => {
     });
     await ds.initialize();
     sends = [];
+    suspended = [];
     engine = {
       sendTextMessage: (_to: string, text: string) => {
         sends.push(text);
@@ -36,13 +38,27 @@ describe('campaign delivery', () => {
       ds.getRepository(CampaignRecipient),
       ds.getRepository(ContactConsent),
       { findOne: () => Promise.resolve({ id: 't1', sessionId: 'sess', body: 'Get 10% off' }) } as never,
-      { mayUseSession: () => Promise.resolve(true) } as never,
+      { mayUseSession: () => Promise.resolve(true), suspendedIds: () => Promise.resolve(suspended) } as never,
       { get: (id: string) => (live.has(id) ? engine : undefined), keys: () => live.keys() } as never,
       ds.getRepository(Conversation),
     );
   });
 
   afterEach(() => ds.destroy());
+
+  it('a deactivated business sends nothing until it is switched back on (COMP-02)', async () => {
+    const id = await campaign();
+    await ds
+      .getRepository(Campaign)
+      .update(id, { status: CampaignStatus.SCHEDULED, scheduledAt: new Date(Date.now() - 60_000) });
+    suspended = ['biz'];
+    await tick();
+    expect(await statusOf(id)).toBe(CampaignStatus.SCHEDULED);
+    expect(sends).toEqual([]);
+    suspended = [];
+    await tick();
+    expect(await statusOf(id)).not.toBe(CampaignStatus.SCHEDULED);
+  });
 
   const tick = () => (service as unknown as { checkScheduledJobs(): Promise<void> }).checkScheduledJobs();
   const statusOf = async (id: string) => (await service.findOneCampaign(id, 'biz')).status;

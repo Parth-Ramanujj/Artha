@@ -9,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
+import { notSuspended } from '../business/suspended';
 import { BusinessService } from '../business/business.service';
 import { CampaignService, OPTED_OUT_REASON } from '../campaign/campaign.service';
 import { MessageService } from '../message/message.service';
@@ -84,9 +85,9 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
   }
 
   async tick(now = new Date()): Promise<void> {
-    const due = (await this.configs.find({ where: { enabled: true } })).filter(
-      c => !c.lastSyncAt || now.getTime() - c.lastSyncAt.getTime() >= c.syncMinutes * 60_000,
-    );
+    const due = (
+      await this.configs.find({ where: { ...(await notSuspended(this.businesses)), enabled: true } })
+    ).filter(c => !c.lastSyncAt || now.getTime() - c.lastSyncAt.getTime() >= c.syncMinutes * 60_000);
     for (const config of due) {
       await this.sync(config, now).catch(async err => {
         this.logger.error(`Google Business sync failed for ${config.businessId}: ${errMsg(err)}`);

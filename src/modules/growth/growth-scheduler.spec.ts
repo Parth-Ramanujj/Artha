@@ -27,7 +27,7 @@ function setup() {
     {
       find: ({ where }: { where: { greetingsEnabled?: boolean } }) =>
         Promise.resolve(where.greetingsEnabled && settings.greetingsNextRunAt! <= clock.now ? [{ ...settings }] : []),
-      update: (_id: string, patch: object) => Promise.resolve(Object.assign(settings, patch)),
+      update: (_id: unknown, patch: object) => Promise.resolve({ ...Object.assign(settings, patch), affected: 1 }),
     } as never,
     {
       count: () => Promise.resolve(0),

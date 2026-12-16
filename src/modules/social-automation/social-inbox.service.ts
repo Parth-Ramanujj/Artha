@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThanOrEqual, Repository } from 'typeorm';
+import { BusinessService } from '../business/business.service';
 import { SocialAccount, SocialMessage, SocialPlatform } from './entities/social-automation.entity';
 import { MetaGraphService } from './services/meta-graph.service';
 import { telegramSendFile, telegramSendMessage } from './services/telegram.api';
@@ -75,6 +76,7 @@ export class SocialInboxService implements OnModuleInit {
     @Optional() private readonly webhooks?: WebhookService,
     @Optional() @InjectRepository(Session, 'data') private readonly sessionRepo?: Repository<Session>,
     @Optional() private readonly dmAgent?: SocialDmAgentService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   /** Lets workflow "send message" / question steps answer Instagram (ig:) and Facebook (fb:) chats. */
@@ -157,6 +159,7 @@ export class SocialInboxService implements OnModuleInit {
       this.logger.debug(`Message ${event.mid} not stored: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
+    if ((await this.businesses?.suspendedIds())?.includes(account.businessId)) return saved; // kept, not answered
     if (saved.direction === 'in') void this.notifyWebhooks(account, saved);
     if (saved.direction === 'in' && !named) {
       await this.captureCustomer(account, saved).catch((err: unknown) => {

@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThanOrEqual, Not, Repository } from 'typeorm';
-import { SocialCommentLog, SocialEvent } from './entities/social-automation.entity';
+import { LessThan, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { SocialCommentLog, SocialEvent, SocialMessage } from './entities/social-automation.entity';
 import { IncomingComment, SocialAutomationService } from './social-automation.service';
 import { IncomingMessage, SocialInboxService } from './social-inbox.service';
 
@@ -9,6 +9,7 @@ const TICK_MS = 60_000;
 /** Longer than handling ever takes, so an event still being worked on is not picked up a second time. */
 const RETRY_AFTER_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 5;
+const DAY_MS = 24 * 60 * 60_000;
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -23,6 +24,7 @@ export class SocialEventQueueService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SocialEventQueueService.name);
   private timer?: ReturnType<typeof setInterval>;
   private ticking = false;
+  private lastCleanup = 0;
 
   constructor(
     @InjectRepository(SocialEvent, 'data') private readonly events: Repository<SocialEvent>,
@@ -77,11 +79,22 @@ export class SocialEventQueueService implements OnModuleInit, OnModuleDestroy {
         await this.handle(row);
       }
       await this.recoverReplies(new Date(now.getTime() - 15 * 60_000));
+      await this.removeOld(now.getTime());
     } catch (err) {
       this.logger.error(`Social event retry failed: ${errMsg(err)}`);
     } finally {
       this.ticking = false;
     }
+  }
+
+  /** Deletes old chats and comments, once a day, when the owner set how long to keep them. */
+  private async removeOld(now: number): Promise<void> {
+    const days = Number(process.env.SOCIAL_RETENTION_DAYS);
+    if (!(days >= 1) || now - this.lastCleanup < DAY_MS) return;
+    this.lastCleanup = now;
+    const createdAt = LessThan(new Date(now - days * DAY_MS));
+    await this.logs.manager.delete(SocialMessage, { createdAt });
+    await this.logs.delete({ createdAt });
   }
 
   private async handle(row: SocialEvent): Promise<void> {

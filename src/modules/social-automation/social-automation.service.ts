@@ -12,6 +12,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'node:crypto';
 import { In, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { BusinessService } from '../business/business.service';
+import { notSuspended } from '../business/suspended';
 import { AiService } from '../ai/ai.service';
 import {
   CreateCommentRuleDto,
@@ -24,6 +26,12 @@ import {
 } from './dto/social-automation.dto';
 import {
   SocialAccount,
+  SocialAccountStat,
+  SocialContentPlan,
+  SocialDmThread,
+  SocialHashtagSearch,
+  SocialMediaInsight,
+  SocialReport,
   SocialCommentLog,
   SocialCommentRule,
   SocialMessage,
@@ -225,6 +233,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly commentAgent?: SocialCommentAgentService,
     @Optional() private readonly alerts?: SocialAlertService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit(): void {
@@ -647,8 +656,23 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       .getOne();
     // Best effort: stop Telegram pushing to a webhook that no longer maps to an account.
     if (account?.platform === 'telegram') await telegramDeleteWebhook(account.accessToken).catch(() => undefined);
-    const res = await this.accountRepo.delete({ id, businessId });
-    if (!res.affected) throw new NotFoundException('Social account not found');
+    if (!account) throw new NotFoundException('Social account not found');
+    // Its chats, comments and numbers go with it. Posts stay: they are the business's own work.
+    await this.accountRepo.manager.transaction(async db => {
+      for (const entity of [
+        SocialMessage,
+        SocialDmThread,
+        SocialCommentLog,
+        SocialAccountStat,
+        SocialMediaInsight,
+        SocialReport,
+        SocialContentPlan,
+        SocialHashtagSearch,
+      ]) {
+        await db.delete(entity, { accountId: id });
+      }
+      await db.delete(SocialAccount, { id, businessId });
+    });
   }
 
   async testAccountConnection(
@@ -1062,7 +1086,9 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     this.polling = true;
     this.lastYoutubePoll = now;
     try {
-      for (const account of await this.accountRepo.find({ where: { platform: 'youtube', status: 'connected' } })) {
+      for (const account of await this.accountRepo.find({
+        where: { ...(await notSuspended(this.businesses)), platform: 'youtube', status: 'connected' },
+      })) {
         try {
           for (const comment of await this.youtube.newComments(account)) await this.handleIncomingComment(comment);
           if (!agentPaused() && !account.paused) await this.youtubeStudio?.pollExtras(account, now);
@@ -1106,7 +1132,12 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   private async publishDue(now: Date): Promise<void> {
     if (agentPaused()) return; // they stay scheduled
     const due = await this.postRepo.find({
-      where: { status: 'scheduled', scheduledAt: LessThanOrEqual(now), approval: In(PUBLISHABLE) },
+      where: {
+        ...(await notSuspended(this.businesses)),
+        status: 'scheduled',
+        scheduledAt: LessThanOrEqual(now),
+        approval: In(PUBLISHABLE),
+      },
       order: { scheduledAt: 'ASC' },
       take: 200,
     });
@@ -1381,6 +1412,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       return null;
 
     const businessId = account.businessId;
+    if ((await this.businesses?.suspendedIds())?.includes(businessId)) return null;
     if (await this.logRepo.exists({ where: { businessId, commentId: event.commentId } })) return null;
 
     const commentText = event.commentText.slice(0, MAX_COMMENT_CHARS);
