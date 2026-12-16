@@ -42,6 +42,9 @@ const MAX_SCHEDULED_PER_BUSINESS = 1_000;
 export class CampaignService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('CampaignService');
   private schedulerTimer?: ReturnType<typeof setInterval>;
+  private ticking = false;
+  /** The delivery worker of each campaign. A later start waits for the earlier worker, so two never run at once. */
+  private readonly workers = new Map<string, Promise<void>>();
 
   constructor(
     @InjectRepository(ScheduledMessage, 'data')
@@ -96,6 +99,16 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async checkScheduledJobs(): Promise<void> {
+    if (this.ticking) return; // a slow tick must not be overtaken by the next one, which would re-send its messages
+    this.ticking = true;
+    try {
+      await this.runScheduledJobs();
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async runScheduledJobs(): Promise<void> {
     const now = new Date();
 
     // 1. Process due scheduled messages
@@ -415,15 +428,20 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    campaign.status = CampaignStatus.RUNNING;
-    campaign.totalRecipients = totalRecipients;
-    campaign.startedAt = campaign.startedAt || new Date();
-    const saved = await this.campaignRepo.save(campaign);
+    // One atomic switch to RUNNING: a second click, tab or scheduler tick changes no row and is refused.
+    const claimed = await this.campaignRepo.update(
+      { id, status: In([CampaignStatus.DRAFT, CampaignStatus.SCHEDULED, CampaignStatus.PAUSED]) },
+      { status: CampaignStatus.RUNNING, totalRecipients, startedAt: campaign.startedAt || new Date() },
+    );
+    if (!claimed.affected) throw new BadRequestException('Campaign is already running');
 
-    // Launch asynchronous delivery worker
-    void this.processCampaignDelivery(id);
+    const worker = (this.workers.get(id) ?? Promise.resolve()).then(() => this.processCampaignDelivery(id));
+    this.workers.set(id, worker);
+    void worker.finally(() => {
+      if (this.workers.get(id) === worker) this.workers.delete(id);
+    });
 
-    return saved;
+    return this.findOneCampaign(id, businessId);
   }
 
   private async processCampaignDelivery(campaignId: string): Promise<void> {
