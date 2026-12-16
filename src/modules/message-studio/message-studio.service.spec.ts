@@ -303,6 +303,34 @@ describe('MessageStudioService (real SQLite)', () => {
     });
   });
 
+  describe('sending one approved template', () => {
+    const promo = { name: 'promo', language: 'en', bodyParams: [] };
+    const sendTemplateMessage = jest.fn();
+
+    beforeEach(() => {
+      sendTemplateMessage.mockReset().mockResolvedValue({ id: 'wamid.t', timestamp: 1 });
+      engines.set(session.id, { sendInteractiveMessage: jest.fn(), sendTemplateMessage });
+    });
+
+    it('refuses a contact who opted out', async () => {
+      await ds.getRepository(ContactConsent).save(
+        ds.getRepository(ContactConsent).create({
+          businessId: BIZ,
+          waContactId: '919800000001@c.us',
+          channel: 'whatsapp',
+          status: ConsentStatus.OPTED_OUT,
+        } as Partial<ContactConsent>),
+      );
+      await expect(service.sendApprovedTemplate(BIZ, session.id, '919800000001', promo)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(sendTemplateMessage).not.toHaveBeenCalled();
+      await expect(service.sendApprovedTemplate(BIZ, session.id, '919800000002', promo)).resolves.toEqual({
+        messageId: 'wamid.t',
+      });
+    });
+  });
+
   it('reads Meta templates into what the composer needs', () => {
     const info = toTemplateInfo({
       name: 'promo',

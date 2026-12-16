@@ -318,6 +318,7 @@ export class MessageStudioService {
    * ({{name}} → contactName). Meta charges per its category; the UI shows the price first.
    */
   async sendApprovedTemplate(
+    businessId: string,
     sessionId: string,
     phone: string,
     metaTemplate: Record<string, unknown>,
@@ -330,6 +331,9 @@ export class MessageStudioService {
     }
     const template = readMetaTemplate({ metaTemplate });
     if (!template) throw new BadRequestException('Choose an approved template.');
+    if (await this.isOptedOut(businessId, sessionId, `${phone}@c.us`)) {
+      throw new ForbiddenException('This contact opted out of messages, so the template was not sent');
+    }
     const afford = await this.wallet?.canAfford(sessionId, template.category ?? 'marketing');
     if (afford && !afford.ok) throw new BadRequestException(afford.reason);
     try {

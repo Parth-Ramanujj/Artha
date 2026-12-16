@@ -125,7 +125,7 @@ export class MessageStudioController {
     const session = await this.session(apiKey, businessId, dto.sessionId);
     const phone = normalizeTestPhone(dto.phone);
     if (!phone) throw new BadRequestException('Use a mobile number like 6352701839');
-    return this.studio.sendApprovedTemplate(session!.id, phone, dto.metaTemplate, dto.contactName);
+    return this.studio.sendApprovedTemplate(businessId, session!.id, phone, dto.metaTemplate, dto.contactName);
   }
 
   @Post('templates/advice')
