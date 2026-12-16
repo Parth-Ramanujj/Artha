@@ -722,10 +722,9 @@ export class MessageProjector {
     });
     if (!session) return;
 
-    const businessId = session.businessId ?? 'default';
     const chatName = message.contact?.pushName ?? message.contact?.name ?? undefined;
     const conv = await this.conversationService!.getOrCreateConversation(
-      businessId,
+      session.businessId,
       sessionId,
       message.chatId,
       chatName,

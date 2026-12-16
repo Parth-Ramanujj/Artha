@@ -116,10 +116,12 @@ export class ConversationService {
     const targetBusinessId = businessId || (await this.businessService.getOrCreateDefaultBusiness()).id;
     const existing = await this.conversationRepo.findOne({ where: { sessionId, chatId } });
     if (existing) {
-      if (chatName && chatName !== existing.chatName) {
-        existing.chatName = chatName;
-        await this.conversationRepo.save(existing);
-      }
+      // Chats on a number without a business used to be saved as 'default', which no business id matches.
+      const noBusiness = existing.businessId === 'default';
+      if (noBusiness) existing.businessId = targetBusinessId;
+      const renamed = !!chatName && chatName !== existing.chatName;
+      if (renamed) existing.chatName = chatName;
+      if (noBusiness || renamed) await this.conversationRepo.save(existing);
       return existing;
     }
 

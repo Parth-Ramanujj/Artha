@@ -3355,9 +3355,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Opt-out / DND triggered for ${ctx.chatId}`);
       // Record the opt-out on the conversation so it outlives this run.
       if (!this.isDryRun(ctx, action)) {
-        await this.actionAddTag({ ...action, config: { tag: DND_TAG } }, ctx).catch(err =>
-          this.logger.warn(`Could not tag DND opt-out: ${err instanceof Error ? err.message : String(err)}`),
-        );
+        // A failure fails this step: the customer must not be told they are opted out when they are not.
+        await this.actionAddTag({ ...action, config: { tag: DND_TAG } }, ctx);
       }
 
       if (action.config['sendConfirmation'] !== false && ctx.sessionId && ctx.chatId && !this.isDryRun(ctx, action)) {

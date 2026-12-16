@@ -96,6 +96,23 @@ describe('WorkflowExecutor run safety', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('does not tell a customer they are opted out when the opt-out could not be saved', async () => {
+    const conversations = { findOneConversation: jest.fn().mockRejectedValue(new Error('Not authorized')) };
+    const ex = new WorkflowExecutor(workflowService as never, conversations as never, messageService as never);
+    const wf = workflow(
+      [
+        { id: 'trg', type: 'trigger', data: {} },
+        { id: 'stop', type: ActionType.DND_MANAGER },
+      ],
+      [edge('1', 'trg', 'stop')],
+    );
+    const run = { id: 'run', steps: [] } as unknown as WorkflowRun;
+    await ex.execute(wf, run, { ...ctx, conversationId: 'c1', messageBody: 'STOP' });
+
+    expect(messageService.sendText).not.toHaveBeenCalled();
+    expect(statusCalls()).toContain(RunStatus.FAILED);
+  });
+
   it('stops a node cycle at the action limit instead of messaging forever', async () => {
     const wf = workflow(
       [{ id: 'trg', type: 'trigger', data: {} }, send('a'), send('b')],

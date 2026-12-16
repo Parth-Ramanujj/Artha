@@ -21,7 +21,7 @@ describe('ConversationService (real queries)', () => {
     service = new ConversationService(
       ds.getRepository(Conversation),
       ds.getRepository(Contact),
-      {} as never,
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'owner' }) } as never,
       { alertConversationAssigned: () => Promise.resolve() } as never,
       { requestFeedbackViaWhatsApp: askRating } as never,
     );
@@ -98,6 +98,20 @@ describe('ConversationService (real queries)', () => {
     expect(group.chatName).not.toBe('Ravi');
     await service.setGroupName(group, 'Family');
     expect((await service.getOrCreateConversation('A', 'num-1', '1@g.us', 'Meena')).chatName).toBe('Family');
+  });
+
+  it('moves a chat saved without a real business to the business of its number', async () => {
+    const add = (chatId: string) =>
+      ds.getRepository(Conversation).save({ businessId: 'default', sessionId: 'num-9', chatId });
+    const old = await add('915@c.us');
+    await service.getOrCreateConversation(null, 'num-9', '915@c.us');
+    await expect(service.updateConversation(old.id, 'owner', { tags: ['dnd'] })).resolves.toMatchObject({
+      tags: ['dnd'],
+    });
+    await add('916@c.us');
+    expect((await service.getOrCreateConversation('A', 'num-9', '916@c.us')).businessId).toBe('A');
+    // A chat that has a real business is never moved.
+    expect((await service.getOrCreateConversation('B', 'num-1', '911@c.us')).businessId).toBe('A');
   });
 
   it('clears the unread count of one chat', async () => {
