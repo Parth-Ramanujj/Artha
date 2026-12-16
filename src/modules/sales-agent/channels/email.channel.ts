@@ -92,7 +92,8 @@ export class EmailSalesChannel implements SalesChannel {
         for (const uid of uids.slice(-MAX_REPLIES_PER_POLL)) {
           const full = await client.fetchOne(String(uid), { source: true }, { uid: true });
           if (!full || !full.source) continue;
-          const parsed = await simpleParser(full.source);
+          const parsed = await simpleParser(full.source).catch(() => null);
+          if (!parsed) continue; // one unreadable email must not hide the other replies
           const from = parsed.from?.value?.[0]?.address?.toLowerCase();
           if (!from) continue;
           replies.push({
