@@ -14758,7 +14758,7 @@
             "description": ""
           }
         },
-        "summary": "Publish every waiting draft",
+        "summary": "Publish the waiting drafts in {\"ids\": [...]} (max 100), or every waiting draft without ids",
         "tags": [
           "google-business"
         ]
