@@ -193,7 +193,9 @@ export function SocialAutomation() {
   const [logs, setLogs] = useState<SocialCommentLog[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Shown inside the connect-account window: the page-level message sits behind it and went unseen.
+  // Shown inside their own windows: the page-level message sits behind them and went unseen.
+  const [postError, setPostError] = useState<string | null>(null);
+  const [ruleError, setRuleError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
@@ -256,7 +258,6 @@ export function SocialAutomation() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const [ovData, accData, postData, ruleData, logData] = await Promise.all([
         socialAutomationApi.overview().catch(() => null),
@@ -309,17 +310,31 @@ export function SocialAutomation() {
   };
 
   // Actions
-  const handleCreatePost = async (e: React.FormEvent) => {
+  const openPostModal = () => {
+    setPostError(null);
+    setShowPostModal(true);
+  };
+
+  const openRuleModal = () => {
+    setRuleError(null);
+    setShowRuleModal(true);
+  };
+
+  const handleCreatePost = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
+    setPostError(null);
+    setError(null);
     try {
       // datetime-local is the viewer's local time; send an absolute ISO instant.
-      const scheduled = newPost.publishNow || !newPost.scheduledAt ? undefined : new Date(newPost.scheduledAt);
+      const scheduled =
+        asDraft || newPost.publishNow || !newPost.scheduledAt ? undefined : new Date(newPost.scheduledAt);
       if (scheduled && scheduled.getTime() <= Date.now()) {
-        setError('Pick a time in the future, or tick Publish Immediately');
+        setPostError('Pick a time in the future, or tick Publish Immediately');
         return;
       }
       const saved = await socialAutomationApi.createPost({
         ...newPost,
+        publishNow: newPost.publishNow && !asDraft,
         scheduledAt: scheduled?.toISOString(),
       });
       setShowPostModal(false);
@@ -330,7 +345,9 @@ export function SocialAutomation() {
             ? 'Post published!'
             : saved.status === 'scheduled'
               ? 'Post scheduled!'
-              : 'Draft saved',
+              : saved.approval === 'pending'
+                ? 'Saved. It is waiting in Approvals.'
+                : 'Draft saved',
         );
       setNewPost({
         platform: 'instagram',
@@ -342,7 +359,7 @@ export function SocialAutomation() {
       });
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create post');
+      setPostError(err instanceof Error ? err.message : 'Failed to create post');
     }
   };
 
@@ -364,6 +381,7 @@ export function SocialAutomation() {
 
   const handleDeletePost = async (id: string) => {
     if (!window.confirm('Delete this post?')) return;
+    setError(null);
     try {
       await socialAutomationApi.deletePost(id);
       setNotice('Post deleted');
@@ -375,6 +393,7 @@ export function SocialAutomation() {
 
   const handleCreateRule = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRuleError(null);
     try {
       const keywordsArray = newRule.keywords
         .split(',')
@@ -395,11 +414,12 @@ export function SocialAutomation() {
       setNotice('Automation rule created successfully!');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create rule');
+      setRuleError(err instanceof Error ? err.message : 'Failed to create rule');
     }
   };
 
   const handleToggleRule = async (id: string, currentEnabled: boolean) => {
+    setError(null);
     try {
       await socialAutomationApi.toggleRule(id, !currentEnabled);
       await loadData();
@@ -410,6 +430,7 @@ export function SocialAutomation() {
 
   const handleDeleteRule = async (id: string) => {
     if (!window.confirm('Delete this auto-reply rule?')) return;
+    setError(null);
     try {
       await socialAutomationApi.deleteRule(id);
       setNotice('Rule deleted');
@@ -648,7 +669,7 @@ export function SocialAutomation() {
             <button className="btn btn-secondary" onClick={() => void loadData()} disabled={loading}>
               <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
             </button>
-            <button className="btn btn-primary" onClick={() => setShowPostModal(true)}>
+            <button className="btn btn-primary" onClick={openPostModal}>
               <Plus size={14} /> New Post
             </button>
           </div>
@@ -783,7 +804,7 @@ export function SocialAutomation() {
                 <button className="btn btn-secondary btn-sm" onClick={() => setActiveTab('posts')}>
                   View Posts ({posts.length})
                 </button>
-                <button className="btn btn-primary btn-sm" onClick={() => setShowPostModal(true)}>
+                <button className="btn btn-primary btn-sm" onClick={openPostModal}>
                   <Plus size={14} /> Create Post
                 </button>
               </div>
@@ -801,7 +822,7 @@ export function SocialAutomation() {
                 <button className="btn btn-secondary btn-sm" onClick={() => setActiveTab('rules')}>
                   Manage Rules ({rules.length})
                 </button>
-                <button className="btn btn-primary btn-sm" onClick={() => setShowRuleModal(true)}>
+                <button className="btn btn-primary btn-sm" onClick={openRuleModal}>
                   <Plus size={14} /> Add Rule
                 </button>
               </div>
@@ -862,7 +883,7 @@ export function SocialAutomation() {
                 Scheduled and published posts across Instagram and Facebook
               </p>
             </div>
-            <button className="btn btn-primary" onClick={() => setShowPostModal(true)}>
+            <button className="btn btn-primary" onClick={openPostModal}>
               <Plus size={14} /> New Post
             </button>
           </div>
@@ -872,7 +893,7 @@ export function SocialAutomation() {
               <Send size={36} />
               <h3>No posts scheduled or published</h3>
               <p>Schedule your photo or video post to Instagram Business and Facebook Pages.</p>
-              <button className="btn btn-primary btn-sm" onClick={() => setShowPostModal(true)}>
+              <button className="btn btn-primary btn-sm" onClick={openPostModal}>
                 <Plus size={14} /> Create First Post
               </button>
             </div>
@@ -961,7 +982,7 @@ export function SocialAutomation() {
                 direct messages.
               </p>
             </div>
-            <button className="btn btn-primary" onClick={() => setShowRuleModal(true)}>
+            <button className="btn btn-primary" onClick={openRuleModal}>
               <Plus size={14} /> New Rule
             </button>
           </div>
@@ -973,7 +994,7 @@ export function SocialAutomation() {
               <p>
                 Create a rule to auto-reply and like comments containing keywords like "price", "info", or "details".
               </p>
-              <button className="btn btn-primary btn-sm" onClick={() => setShowRuleModal(true)}>
+              <button className="btn btn-primary btn-sm" onClick={openRuleModal}>
                 <Plus size={14} /> Add First Rule
               </button>
             </div>
@@ -1485,6 +1506,9 @@ export function SocialAutomation() {
             <button type="button" className="btn btn-secondary" onClick={() => setShowPostModal(false)}>
               Cancel
             </button>
+            <button type="button" className="btn btn-secondary" onClick={e => void handleCreatePost(e, true)}>
+              Save draft
+            </button>
             <button type="button" className="btn btn-primary" onClick={e => void handleCreatePost(e)}>
               {newPost.publishNow ? 'Publish Immediately' : 'Schedule Post'}
             </button>
@@ -1492,6 +1516,11 @@ export function SocialAutomation() {
         }
       >
         <form onSubmit={handleCreatePost} className="social-modal-form">
+          {postError && (
+            <p className="sa-error" role="alert" style={{ margin: 0 }}>
+              {postError}
+            </p>
+          )}
           <div className="social-form-row">
             <div className="social-form-group">
               <label>Target Platform</label>
@@ -1635,6 +1664,11 @@ export function SocialAutomation() {
         }
       >
         <form onSubmit={handleCreateRule} className="social-modal-form">
+          {ruleError && (
+            <p className="sa-error" role="alert" style={{ margin: 0 }}>
+              {ruleError}
+            </p>
+          )}
           <div className="social-form-group">
             <label>Rule Name</label>
             <input
