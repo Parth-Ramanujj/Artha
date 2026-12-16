@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
+import { plainCell } from '../../common/utils/csv';
 import { AiService } from '../ai/ai.service';
 import { IntegrationType } from '../integrations/entities/integration.entity';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
@@ -244,9 +245,10 @@ export class SocialDmAgentService {
         new Date().toISOString(),
         account.platform,
         account.accountName,
-        thread.leadName ?? who,
-        thread.leadPhone,
-        thread.requirement ?? '',
+        // Written by a stranger in a DM; Sheets would run "=IMPORTXML(...)" as a formula.
+        plainCell(thread.leadName ?? who),
+        plainCell(thread.leadPhone),
+        plainCell(thread.requirement ?? ''),
       ]);
       await this.threadRepo.update(thread.id, { sheetSavedAt: new Date() });
     } catch (err) {

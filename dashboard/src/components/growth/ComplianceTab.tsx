@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { growthApi } from '../../services/api';
+import { escapeCsvCell } from '../../utils/csv';
 import type { ComplianceReport, GrowthSettings } from '../../types/growth';
 import type { SaveSettings } from '../../pages/Growth';
 import { useSaver } from './useSaver';
 
 const LEVEL = { good: 'Healthy', watch: 'Needs care', risk: 'At risk' } as const;
 const when = (d: string | null) => (d ? new Date(d).toLocaleString() : '');
-const csvCell = (v: string) => `"${v.replace(/"/g, '""')}"`;
 
 /** Estimated sender health plus the opt-in proof you would need if a number gets reported. */
 export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings | null; onSave: SaveSettings }) {
@@ -27,7 +27,7 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
       ...report.proof.map(p => [p.waContactId, p.status, p.source ?? '', when(p.consentedAt), when(p.revokedAt)]),
     ];
     const url = URL.createObjectURL(
-      new Blob([rows.map(r => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv' }),
+      new Blob([rows.map(r => r.map(escapeCsvCell).join(',')).join('\n')], { type: 'text/csv' }),
     );
     const a = document.createElement('a');
     a.href = url;
