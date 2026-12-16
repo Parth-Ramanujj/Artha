@@ -61,6 +61,13 @@ function setup(opts: { reject?: string[]; sessionBusiness?: string } = {}) {
   const engines = { get: jest.fn(() => engine) };
   const businessService = { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'biz' }) };
   const hookManager = { register: jest.fn(() => 'hook-1'), unregister: jest.fn() };
+  const messages = {
+    sendInteractive: jest.fn(async (_: string, dto: { chatId: string; interactive: Record<string, unknown> }) => ({
+      messageId: (
+        await (engine.sendInteractiveMessage as jest.Mock<Promise<{ id: string }>>)(dto.chatId, dto.interactive)
+      ).id,
+    })),
+  };
   const service = new WhatsAppFormService(
     forms as never,
     submissions as never,
@@ -68,8 +75,9 @@ function setup(opts: { reject?: string[]; sessionBusiness?: string } = {}) {
     engines as never,
     businessService as never,
     hookManager as never,
+    messages as never,
   );
-  return { service, engine, forms, submissions, hookManager };
+  return { service, engine, forms, submissions, hookManager, messages };
 }
 
 const submission = (flowToken: string, id = 'wamid.reply'): IncomingMessage =>
@@ -147,7 +155,7 @@ describe('WhatsAppFormService', () => {
   });
 
   it('keeps sending the live version while an edit is unpublished or rejected', async () => {
-    const { service, engine } = setup();
+    const { service, engine, messages } = setup();
     const input = { name: 'Lead', definition: definition as unknown as Record<string, unknown> };
     const form = await service.create('biz', input);
     const target = { sessionId: 'sess', phone: '919876543210' };
@@ -159,6 +167,9 @@ describe('WhatsAppFormService', () => {
     expect((await service.publish('biz', form.id, 'sess')).published).toBe(false);
 
     await service.send('biz', form.id, target);
+
+    // Through MessageService, which saves the sent form in the chat history.
+    expect(messages.sendInteractive).toHaveBeenCalledTimes(1);
 
     const calls = engine.sendInteractiveMessage.mock.calls as unknown as Array<
       [string, { action: { parameters: { flow_id: string } } }]

@@ -49,6 +49,8 @@ describe('MessageStudioService (real SQLite)', () => {
       sendDocument: jest.fn(sent),
       sendLocation: jest.fn(sent),
       sendContact: jest.fn(sent),
+      sendInteractive: jest.fn(sent),
+      sendTemplate: jest.fn(sent),
     };
     service = new MessageStudioService(
       ds.getRepository(StudioMessage),
@@ -277,8 +279,7 @@ describe('MessageStudioService (real SQLite)', () => {
     });
 
     it('sends interactive buttons natively on a Cloud API number', async () => {
-      const sendInteractiveMessage = jest.fn().mockResolvedValue({ id: 'wamid.cloud', timestamp: 1 });
-      engines.set(session.id, { sendInteractiveMessage });
+      engines.set(session.id, { sendInteractiveMessage: jest.fn() });
       const saved = await service.create(
         BIZ,
         {
@@ -295,11 +296,10 @@ describe('MessageStudioService (real SQLite)', () => {
         sessionId: session.id,
         chatId: '91999@c.us',
       });
-      expect(sendInteractiveMessage).toHaveBeenCalledWith(
-        '91999@c.us',
-        expect.objectContaining({ type: 'button', body: { text: 'Pick' } }),
-      );
-      expect(res.parts).toEqual([{ type: 'interactive', status: 'submitted', messageId: 'wamid.cloud' }]);
+      // Through MessageService, which saves the message in the chat history.
+      const [, dto] = messageService.sendInteractive.mock.calls[0] as [string, unknown];
+      expect(dto).toMatchObject({ chatId: '91999@c.us', interactive: { type: 'button', body: { text: 'Pick' } } });
+      expect(res.parts).toEqual([{ type: 'interactive', status: 'submitted', messageId: 'wamid.1' }]);
     });
   });
 
@@ -328,6 +328,20 @@ describe('MessageStudioService (real SQLite)', () => {
       await expect(service.sendApprovedTemplate(BIZ, session.id, '919800000002', promo)).resolves.toEqual({
         messageId: 'wamid.t',
       });
+    });
+
+    it('sends a Studio template through the normal send path, which keeps the chat history', async () => {
+      const template = { name: 'promo', language: 'en', status: 'APPROVED', category: 'UTILITY' };
+      engines.set(session.id, {
+        sendInteractiveMessage: jest.fn(),
+        sendTemplateMessage,
+        listMessageTemplates: jest.fn().mockResolvedValue([{ ...template, components: [{ type: 'BODY', text: 'Hi' }] }]),
+      });
+      const saved = await draft({ template: { name: 'promo', language: 'en', variables: [] } }, 'template');
+      const test = await service.testSend(BIZ, saved.id, session, '919800000002');
+      expect(test.parts).toEqual([{ type: 'template', status: 'submitted', messageId: 'wamid.1' }]);
+      const [, dto] = messageService.sendTemplate.mock.calls[0] as [string, unknown];
+      expect(dto).toMatchObject({ chatId: '919800000002@c.us', templateName: 'promo', language: 'en' });
     });
 
     describe('with an empty wallet', () => {

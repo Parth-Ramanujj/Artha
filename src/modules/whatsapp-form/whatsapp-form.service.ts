@@ -9,6 +9,7 @@ import { createLogger } from '../../common/services/logger.service';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { Session } from '../session/entities/session.entity';
 import { BusinessService } from '../business/business.service';
+import { MessageService } from '../message/message.service';
 import { WhatsAppForm } from './entities/whatsapp-form.entity';
 import { WhatsAppFormSubmission } from './entities/whatsapp-form-submission.entity';
 import {
@@ -66,6 +67,7 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     private readonly engines: EngineRegistry,
     private readonly businessService: BusinessService,
     private readonly hookManager: HookManager,
+    private readonly messages: MessageService,
   ) {}
 
   onModuleInit(): void {
@@ -286,8 +288,9 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
       bodyText: bodyText?.trim() || `Please fill in: ${form.name}`,
       ctaText: 'Open form',
     });
-    const sent = await engine.sendInteractiveMessage(chatId, message);
-    return { messageId: sent.id, flowToken, formName: form.name };
+    // The normal send path, so the form shows in the chat history.
+    const sent = await this.messages.sendInteractive(sessionId, { chatId, interactive: message });
+    return { messageId: sent.messageId, flowToken, formName: form.name };
   }
 
   /** The live engine of a session that belongs to this business. */

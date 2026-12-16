@@ -663,11 +663,9 @@ export class MessageStudioService {
       case 'contact':
         return (await ms.sendContact(sessionId, { chatId, contactName: part.name, contactNumber: part.phone }))
           .messageId;
-      case 'interactive': {
-        const engine: CloudLikeEngine | undefined = this.engines.get(sessionId);
-        if (!engine?.sendInteractiveMessage) throw new Error('This number cannot send interactive messages');
-        return (await engine.sendInteractiveMessage(chatId, part.interactive)).id;
-      }
+      case 'interactive':
+        // The normal send path, so the buttons or list show in the chat history.
+        return (await ms.sendInteractive(sessionId, { chatId, interactive: part.interactive })).messageId;
       case 'reaction': {
         const engine: CloudLikeEngine | undefined = this.engines.get(sessionId);
         if (!engine?.sendReaction) throw new Error('This number cannot send reactions');
@@ -690,7 +688,14 @@ export class MessageStudioService {
           const value = { id, ...(up.kind === 'document' && up.filename ? { filename: up.filename } : {}) };
           components = [{ type: 'header', parameters: [{ type: up.kind, [up.kind]: value }] }, ...components];
         }
-        return (await engine.sendTemplateMessage(chatId, part.name, part.language, components)).id;
+        return (
+          await ms.sendTemplate(sessionId, {
+            chatId,
+            templateName: part.name,
+            language: part.language,
+            components,
+          })
+        ).messageId;
       }
     }
   }
