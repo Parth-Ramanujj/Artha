@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { SalesAgentConfig, SalesChannelName, SalesProspect } from '../entities/sales-agent.entity';
 
 /** Injection token for the list of channels this build includes (email can be left out entirely). */
@@ -12,6 +13,13 @@ export interface OutgoingMessage {
   name?: string;
   /** The first message of the sequence: the only one a template stands in for. */
   first?: boolean;
+}
+
+/** The person asked not to be messaged; thrown before anything goes out. */
+export class OptedOutError extends BadRequestException {
+  constructor() {
+    super('This person asked not to be messaged');
+  }
 }
 
 export interface InboundReply {
@@ -30,6 +38,8 @@ export interface SalesChannel {
   readonly name: SalesChannelName;
   /** Enabled in config and has what it needs to send. */
   isReady(config: SalesAgentConfig): boolean;
+  /** Whether a send can work right now; left out when the channel has no connection of its own to lose. */
+  isConnected?(config: SalesAgentConfig): boolean;
   /** Where this prospect is reached on this channel, or null when they can't be. */
   recipientFor(prospect: SalesProspect): string | null;
   dailyCap(config: SalesAgentConfig): number;

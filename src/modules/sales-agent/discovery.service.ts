@@ -6,6 +6,7 @@ import { IsNull, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { CompanySignal, SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
+import { loadDoNotContact } from './do-not-contact';
 import { searchGoogleMaps } from './google-maps';
 import { normalizePhone } from './sales-rules';
 import { buildOverpassQuery, closeEnough, explicitSplit, parseBusiness, tokenize } from './search-query';
@@ -897,6 +898,7 @@ export class SalesDiscoveryService {
       order: { createdAt: 'ASC' },
       take: limit,
     });
+    const doNotContact = await loadDoNotContact(this.prospects, this.activity, businessId);
     for (const company of pending) {
       let email = '';
       let phone = '';
@@ -909,7 +911,8 @@ export class SalesDiscoveryService {
       }
       company.profiledAt = new Date();
       await this.companies.save(company);
-      await this.ensureProspect(company, email, phone);
+      // Someone who opted out is not found anew just because another search lists their business again.
+      if (!doNotContact({ phone: company.phone || phone, email })) await this.ensureProspect(company, email, phone);
     }
     return pending.length;
   }

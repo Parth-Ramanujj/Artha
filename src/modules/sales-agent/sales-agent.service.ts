@@ -28,10 +28,11 @@ import {
   SalesProspect,
   type SalesWhatsAppTemplate,
 } from './entities/sales-agent.entity';
-import { SALES_CHANNELS, SalesChannel } from './channels/sales-channel';
+import { OptedOutError, SALES_CHANNELS, SalesChannel } from './channels/sales-channel';
 import type { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { DEFAULT_DISCOVER_LIMIT, SalesDiscoveryService } from './discovery.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
+import { KEPT_OPT_OUT, loadDoNotContact } from './do-not-contact';
 import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
@@ -158,7 +159,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
-    // Before the workflow trigger (900): replies are recorded and sequences stopped first.
+    // Before auto-STOP (840), which ends the chain, so a STOP reaches the prospect too; and before the workflow
+    // trigger (900): replies are recorded and sequences stopped first.
     this.hookId = this.hookManager.register(
       'sales-agent-replies',
       'message:received',
@@ -171,7 +173,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         }
         return Promise.resolve({ continue: true });
       },
-      850,
+      830,
     );
   }
 
@@ -653,6 +655,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
 
   async addProspects(businessId: string, input: ProspectInputDto[]) {
     const config = await this.getConfig(businessId);
+    const doNotContact = await loadDoNotContact(this.prospects, this.activity, businessId);
     let added = 0;
     let skipped = 0;
     for (const p of input) {
@@ -661,7 +664,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       const dupe =
         (phone && (await this.prospects.findOne({ where: { businessId, phone } }))) ||
         (email && (await this.prospects.findOne({ where: { businessId, email } })));
-      if ((!phone && !email) || dupe) {
+      if ((!phone && !email) || dupe || doNotContact({ phone, email })) {
         skipped++;
         continue;
       }
@@ -687,6 +690,10 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const prospect = await this.prospects.findOne({ where: { businessId, id } });
     if (!prospect) throw new NotFoundException('Prospect not found');
     await this.outbox.delete({ businessId, prospectId: id, status: In(['pending_review', 'approved']) });
+    // Deleting the prospect must not undo their "stop".
+    if (prospect.status === 'opted_out') {
+      await this.log(businessId, KEPT_OPT_OUT, { phone: prospect.phone, email: prospect.email });
+    }
     await this.prospects.remove(prospect);
   }
 
@@ -768,6 +775,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const to = prospect && channel?.recipientFor(prospect);
     if (!channel || !to || !channel.isReady(config))
       throw new BadRequestException('This lead cannot be reached on this channel now');
+    if ((await loadDoNotContact(this.prospects, this.activity, businessId))(prospect)) throw new OptedOutError();
     await channel.send(config, { to, subject: '', body: text.trim(), name: prospect.name });
     conv.thread = [
       ...conv.thread,
@@ -786,12 +794,13 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const channel = this.whatsappChannel();
     if (!channel.isReady(config)) throw new BadRequestException('Connect a WhatsApp number first');
     const leads = await this.prospects.find({ where: { businessId, id: In(ids) } });
+    const doNotContact = await loadDoNotContact(this.prospects, this.activity, businessId);
     let sent = 0;
     const failed: Array<{ name: string; error: string }> = [];
     for (const p of leads) {
       const to = channel.recipientFor(p);
       const name = p.name || p.companyName || p.phone;
-      if (!to || p.status === 'opted_out') {
+      if (!to || doNotContact(p)) {
         failed.push({ name, error: to ? 'asked not to be messaged' : 'no WhatsApp number' });
         continue;
       }

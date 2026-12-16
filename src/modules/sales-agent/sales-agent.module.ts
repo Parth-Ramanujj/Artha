@@ -2,6 +2,7 @@ import { DynamicModule, Module, Type } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
 import { BusinessModule } from '../business/business.module';
+import { CampaignModule } from '../campaign/campaign.module';
 import { ConversationModule } from '../conversation/conversation.module';
 import { MessageModule } from '../message/message.module';
 import { IntegrationModule } from '../integrations/integration.module';
@@ -48,6 +49,7 @@ export class SalesAgentModule {
         ),
         AiModule,
         BusinessModule,
+        CampaignModule,
         ConversationModule,
         MessageModule,
         ...(emailEnabled ? [IntegrationModule] : []),

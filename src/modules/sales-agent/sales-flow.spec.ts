@@ -4,7 +4,10 @@ import { SalesReplyHandlerService } from './reply-handler.service';
 import { SalesSenderService } from './sender.service';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
 import type { SalesAgentConfig } from './entities/sales-agent.entity';
-import type { OutgoingMessage, SalesChannel } from './channels/sales-channel';
+import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
+import { HookManager } from '../../core/hooks';
+import { GrowthInboundService } from '../growth/growth-inbound.service';
+import { OptedOutError, type OutgoingMessage, type SalesChannel } from './channels/sales-channel';
 
 type Row = Record<string, unknown>;
 
@@ -54,6 +57,12 @@ function fakeRepo() {
       hit.forEach(r => Object.assign(r, patch, { updatedAt: new Date() }));
       return Promise.resolve({ affected: hit.length });
     },
+    delete: (where: Row) => {
+      const hit = all(where);
+      hit.forEach(r => rows.delete(r.id as string));
+      return Promise.resolve({ affected: hit.length });
+    },
+    remove: (r: Row) => Promise.resolve(void rows.delete(r.id as string)),
   };
 }
 
@@ -87,7 +96,7 @@ function setup(aiAnswers: string[] = []) {
     outbox as never,
     activity as never,
   );
-  const sender = new SalesSenderService(outbox as never, prospects as never, conversations as never);
+  const sender = new SalesSenderService(outbox as never, prospects as never, conversations as never, activity as never);
   sender.pause = () => Promise.resolve();
   const sent: Array<{ to: string; body: string }> = [];
   const channel: SalesChannel = {
@@ -360,5 +369,129 @@ describe('picking found businesses', () => {
     expect(prospects.rows.get(picked.id)?.status).toBe('new');
     expect(prospects.rows.get(waiting.id)?.status).toBe('found');
     expect(prospects.rows.get(replied.id)?.status).toBe('replied');
+  });
+});
+
+describe('people who asked not to be messaged', () => {
+  const approved = (prospectId: string, extra: Row = {}) => ({
+    businessId: 'biz',
+    prospectId,
+    channel: 'whatsapp',
+    kind: 'sequence',
+    step: 1,
+    subject: '',
+    body: 'Hi there, quick question?',
+    status: 'approved',
+    approvedBy: 'you',
+    sendAt: new Date('2026-10-24T05:00:00Z'),
+    ...extra,
+  });
+  const serviceOf = (t: ReturnType<typeof setup>, hooks?: HookManager, configs?: unknown) => {
+    const args: unknown[] = [[t.channel], hooks, null, null, t.sender, t.handler, configs, null];
+    args.push(t.prospects, t.outbox, t.conversations, t.activity);
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    jest.spyOn(service, 'getConfig').mockResolvedValue(config());
+    return service;
+  };
+
+  it('stay opted out after their prospect is deleted and added again', async () => {
+    const t = setup();
+    const p = await t.prospects.save({
+      businessId: 'biz',
+      phone: '919876543210',
+      email: 'a@b.co',
+      status: 'opted_out',
+    });
+    const service = serviceOf(t);
+    await service.removeProspect('biz', (p as Row).id as string);
+    expect(t.prospects.rows.size).toBe(0);
+    const again = [{ phone: '98765 43210' }, { email: 'A@b.co' }, { phone: '9876500000' }];
+    await expect(service.addProspects('biz', again as never)).resolves.toEqual({ added: 1, skipped: 2 });
+    // The same phone in another business is that business's own matter.
+    await expect(service.addProspects('other', [again[0]] as never)).resolves.toEqual({ added: 1, skipped: 0 });
+  });
+
+  it('get nothing as a second prospect with the same number, nor when another part of the app knows', async () => {
+    const t = setup();
+    await seedProspect(t.prospects, 'opted_out');
+    const twin = await seedProspect(t.prospects, 'queued');
+    await t.outbox.save(approved(twin.id));
+    expect(await t.sender.drain(config(), [t.channel], due)).toBe(0);
+    expect(t.prospects.rows.get(twin.id)?.status).toBe('opted_out');
+
+    const tagged = await t.prospects.save({ businessId: 'biz', phone: '919800000001', status: 'queued' });
+    const row = (await t.outbox.save(approved((tagged as Row).id as string))) as Row;
+    const refusing = { ...t.channel, send: () => Promise.reject(new OptedOutError()) };
+    expect(await t.sender.drain(config(), [refusing], due)).toBe(0);
+    expect(t.outbox.rows.get(row.id as string)?.status).toBe('cancelled');
+    expect(t.prospects.rows.get((tagged as Row).id as string)?.status).toBe('opted_out');
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it('are opted out when auto-STOP answers them, whichever STOP word they use', async () => {
+    const t = setup();
+    const p = await seedProspect(t.prospects);
+    const hooks = new HookManager();
+    const none = { findOne: () => Promise.resolve(null), create: (x: Row) => x, save: (x: Row) => Promise.resolve(x) };
+    const growth = new GrowthInboundService(
+      hooks,
+      { findOne: () => Promise.resolve({ autoStopEnabled: true }) } as never,
+      none as never,
+      { findOne: () => Promise.resolve({ businessId: 'biz' }) } as never,
+      none as never,
+      null as never,
+      {
+        getOrCreateConversation: () => Promise.resolve({ id: 'c', tags: [] }),
+        updateConversation: () => Promise.resolve(),
+      } as never,
+      { sendText: () => Promise.resolve() } as never,
+      null as never,
+    );
+    const service = serviceOf(t, hooks, { find: () => Promise.resolve([config()]) });
+    growth.onModuleInit();
+    service.onModuleInit();
+    const msg = {
+      id: 'w9',
+      chatId: '919876543210@c.us',
+      body: 'Bandh',
+      type: 'text',
+      kind: 'individual',
+      fromMe: false,
+      timestamp: Math.floor(Date.now() / 1000),
+    };
+    const result = await hooks.execute('message:received', msg, { sessionId: 's1', source: 'test' });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    growth.onModuleDestroy();
+    service.onModuleDestroy();
+    expect(result.continue).toBe(false); // auto-STOP did claim the message
+    expect(t.prospects.rows.get(p.id)?.status).toBe('opted_out');
+  });
+});
+
+describe('a WhatsApp number that is not connected', () => {
+  it('keeps every approved message waiting until it is back', async () => {
+    const t = setup();
+    for (let i = 0; i < 10; i++) {
+      const p = await t.prospects.save({ businessId: 'biz', phone: `91987654321${i}`, status: 'queued' });
+      await t.outbox.save({
+        businessId: 'biz',
+        prospectId: (p as Row).id,
+        channel: 'whatsapp',
+        kind: 'sequence',
+        step: 1,
+        subject: '',
+        body: 'Hi',
+        status: 'approved',
+        approvedBy: 'you',
+        sendAt: new Date('2026-10-24T05:00:00Z'),
+      });
+    }
+    const waiting = () => [...t.outbox.rows.values()].filter(r => r.status === 'approved').length;
+    expect(await t.sender.drain(config(), [{ ...t.channel, isConnected: () => false }], due)).toBe(0);
+    expect(waiting()).toBe(10);
+    const dropped = { ...t.channel, send: () => Promise.reject(new EngineNotReadyError()) };
+    expect(await t.sender.drain(config(), [dropped], due)).toBe(0);
+    expect(waiting()).toBe(10);
+    expect(await t.sender.drain(config(), [{ ...t.channel, isConnected: () => true }], due)).toBe(2);
   });
 });

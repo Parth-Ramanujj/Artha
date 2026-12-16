@@ -54,7 +54,7 @@ export class GrowthInboundService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     // Distinct plugin ids: HookManager ids are `${pluginId}:${event}:${Date.now()}`, so same-ms registrations would collide.
-    // Voice runs first (800) so sales-agent (850), workflows (900) and lead capture (910) see the transcript.
+    // Voice runs first (800) so sales-agent (830), workflows (900) and lead capture (910) see the transcript.
     this.hookIds.push(
       this.hookManager.register(
         'growth-voice',

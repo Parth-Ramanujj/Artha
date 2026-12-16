@@ -1,6 +1,8 @@
 import { WhatsAppSalesChannel } from './whatsapp.channel';
 import type { MessageService } from '../../message/message.service';
 import type { ConversationService } from '../../conversation/conversation.service';
+import type { CampaignService } from '../../campaign/campaign.service';
+import type { EngineRegistry } from '../../../engine/engine-registry.service';
 import type { SalesAgentConfig } from '../entities/sales-agent.entity';
 import { cleanTemplate, SalesAgentService } from '../sales-agent.service';
 
@@ -20,7 +22,7 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
     },
     { ...tpl, name: 'photo_intro', language: 'en', body: 'Hi', vars: [], headerFormat: 'IMAGE' },
   ];
-  function setup(opts: { cloud: boolean; lastInboundAt?: Date | null }) {
+  function setup(opts: { cloud: boolean; lastInboundAt?: Date | null; optedOut?: boolean }) {
     const messages = {
       approvedTemplates: jest.fn(() => Promise.resolve(opts.cloud ? approved : null)),
       sendText: jest.fn(() => Promise.resolve({ messageId: 'text-1' })),
@@ -35,6 +37,8 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
     const channel = new WhatsAppSalesChannel(
       messages as unknown as MessageService,
       conversations as unknown as ConversationService,
+      { isOptedOut: () => Promise.resolve(!!opts.optedOut) } as unknown as CampaignService,
+      { get: () => undefined } as unknown as EngineRegistry,
     );
     return { channel, messages };
   }
@@ -110,6 +114,12 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
     expect(messages.sendText).not.toHaveBeenCalled();
   });
 
+  it('sends nothing to someone who opted out elsewhere in the app', async () => {
+    const { channel, messages } = setup({ cloud: false, optedOut: true });
+    await expect(channel.send(config(null), msg)).rejects.toThrow('asked not to be messaged');
+    expect(messages.sendText).not.toHaveBeenCalled();
+  });
+
   it('asks for text when an open-chat lead would get an empty message', async () => {
     const { channel } = setup({ cloud: false });
     await expect(channel.send(config(null), { ...msg, body: ' ' })).rejects.toThrow('write a message');
@@ -122,9 +132,15 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
       { id: 'b', name: 'Mina', phone: '', status: 'new' },
       { id: 'c', name: 'Om', phone: '919800000001', status: 'opted_out' },
     ];
-    const prospects = { find: jest.fn(() => Promise.resolve(leads)), update: jest.fn() };
+    const prospects = {
+      find: jest.fn((o: { where: { status?: string } }) =>
+        Promise.resolve(o.where.status ? leads.filter(l => l.status === o.where.status) : leads),
+      ),
+      update: jest.fn(),
+    };
+    const activity = { find: () => Promise.resolve([]) };
     const sender = { appendToThread: jest.fn() };
-    const args: unknown[] = [[channel], null, null, null, sender, null, null, null, prospects];
+    const args: unknown[] = [[channel], null, null, null, sender, null, null, null, prospects, null, null, activity];
     const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
     jest
       .spyOn(service, 'getConfig')

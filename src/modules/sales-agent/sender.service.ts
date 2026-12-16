@@ -1,9 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
-import { SalesAgentConfig, SalesConversation, SalesOutboxItem, SalesProspect } from './entities/sales-agent.entity';
-import type { SalesChannel } from './channels/sales-channel';
+import {
+  SalesActivity,
+  SalesAgentConfig,
+  SalesConversation,
+  SalesOutboxItem,
+  SalesProspect,
+} from './entities/sales-agent.entity';
+import { OptedOutError, type SalesChannel } from './channels/sales-channel';
+import { loadDoNotContact } from './do-not-contact';
 import { autopilotHoldReason, preSendProblems, STOP_STATUSES } from './sales-rules';
+import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
 import { retryLater } from '../../engine/adapters/cloud-api.adapter';
 
 const MAX_SENDS_PER_CYCLE = 8;
@@ -25,6 +33,7 @@ export class SalesSenderService {
     @InjectRepository(SalesOutboxItem, 'data') private readonly outbox: Repository<SalesOutboxItem>,
     @InjectRepository(SalesProspect, 'data') private readonly prospects: Repository<SalesProspect>,
     @InjectRepository(SalesConversation, 'data') private readonly conversations: Repository<SalesConversation>,
+    @InjectRepository(SalesActivity, 'data') private readonly activity: Repository<SalesActivity>,
   ) {}
 
   /** Sends due, approved outbox rows within each channel's daily cap. Returns how many went out. */
@@ -89,6 +98,8 @@ export class SalesSenderService {
         if (budget <= 0) break;
         // Pause pressed mid-cycle: the rest stay approved and go out after Resume.
         if (await paused()) return sent;
+        // Number disconnected or still starting: approved messages wait for it instead of failing one by one.
+        if (channel.isConnected?.(config) === false) break;
         if (!(await this.sendOne(config, channel, row, now))) continue;
         sent++;
         budget--;
@@ -123,6 +134,10 @@ export class SalesSenderService {
       }
     } else if (prospect.status === 'opted_out') {
       return this.close(row, 'cancelled', 'prospect opted out');
+    }
+
+    if ((await loadDoNotContact(this.prospects, this.activity, config.businessId))(prospect)) {
+      return this.optOut(row, prospect);
     }
 
     const to = channel.recipientFor(prospect);
@@ -171,6 +186,12 @@ export class SalesSenderService {
         error: '',
       });
     } catch (err) {
+      if (err instanceof OptedOutError) return this.optOut(row, prospect);
+      if (err instanceof EngineNotReadyError) {
+        // Refused before anything was sent: it waits like the rest until the number is back.
+        await this.outbox.update(row.id, { status: 'approved' });
+        return false;
+      }
       const reason = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Send failed for outbox ${row.id}: ${reason}`);
       // Meta was busy or throttling: nothing went out, so the message waits and goes later.
@@ -207,6 +228,11 @@ export class SalesSenderService {
       });
     conv.thread = [...conv.thread, { from: 'agent', text, at: new Date().toISOString(), channel: channel.name }];
     await this.conversations.save(conv);
+  }
+
+  private async optOut(row: SalesOutboxItem, prospect: SalesProspect): Promise<false> {
+    await this.prospects.update(prospect.id, { status: 'opted_out' });
+    return this.close(row, 'cancelled', 'this person asked not to be messaged');
   }
 
   private async close(row: SalesOutboxItem, status: 'cancelled' | 'failed', error: string): Promise<false> {

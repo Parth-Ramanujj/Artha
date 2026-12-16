@@ -4,7 +4,10 @@ import { ConversationService } from '../../conversation/conversation.service';
 import { DND_TAG } from '../../conversation/dnd';
 import type { SalesAgentConfig, SalesProspect } from '../entities/sales-agent.entity';
 import { phoneToChatId, SALES_AGENT_TAG } from '../sales-rules';
-import type { OutgoingMessage, SalesChannel } from './sales-channel';
+import { OptedOutError, type OutgoingMessage, type SalesChannel } from './sales-channel';
+import { EngineRegistry } from '../../../engine/engine-registry.service';
+import { EngineStatus } from '../../../engine/interfaces/whatsapp-engine.interface';
+import { CampaignService } from '../../campaign/campaign.service';
 import { metaTemplateComponents } from '../../campaign/campaign-meta-template';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -17,10 +20,16 @@ export class WhatsAppSalesChannel implements SalesChannel {
   constructor(
     private readonly messages: MessageService,
     private readonly conversations: ConversationService,
+    private readonly campaigns: CampaignService,
+    private readonly engines: EngineRegistry,
   ) {}
 
   isReady(config: SalesAgentConfig): boolean {
     return !!config.whatsapp?.enabled && !!config.whatsapp.sessionId;
+  }
+
+  isConnected(config: SalesAgentConfig): boolean {
+    return this.engines.get(config.whatsapp.sessionId)?.getStatus() === EngineStatus.READY;
   }
 
   recipientFor(prospect: SalesProspect): string | null {
@@ -46,6 +55,8 @@ export class WhatsAppSalesChannel implements SalesChannel {
    */
   async send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string; template?: string }> {
     const sessionId = config.whatsapp.sessionId;
+    // An opt-out given anywhere else in the app (campaign, workflow, compliance page) counts here too.
+    if (await this.campaigns.isOptedOut(config.businessId, sessionId, msg.to)) throw new OptedOutError();
     const conv = await this.conversations
       .getOrCreateConversation(config.businessId, sessionId, msg.to)
       .catch(() => null);

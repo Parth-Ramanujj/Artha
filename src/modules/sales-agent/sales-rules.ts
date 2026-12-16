@@ -2,6 +2,7 @@
  * Pure rules for the sales agent (ported from Harvey's gate/handler/untrusted modules): opt-out and
  * escalation detection, pre-send checks, autopilot holds, quiet hours and LLM output parsing.
  */
+import { OPT_OUT_KEYWORDS } from '../conversation/dnd';
 import type { ConversationStage, SalesChannelName, SalesSchedule } from './entities/sales-agent.entity';
 
 export const INTENTS = [
@@ -57,7 +58,7 @@ const ESCALATE =
 export function isOptOut(text: string): boolean {
   const t = text.trim().toLowerCase();
   if (!t) return false;
-  if (OPT_OUT_ONLY.test(t)) return true;
+  if (OPT_OUT_ONLY.test(t) || OPT_OUT_KEYWORDS.includes(t.replace(/[.!\s]+$/, ''))) return true;
   if (OPT_OUT_PHRASES.some(p => t.includes(p))) return true;
   return t.split('\n').some(line => NO_THANKS.test(line));
 }
