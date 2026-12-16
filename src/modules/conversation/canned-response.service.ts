@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { BusinessService } from '../business/business.service';
 import { CannedResponse } from './entities/canned-response.entity';
 import { CreateCannedResponseDto, UpdateCannedResponseDto } from './dto/canned-response.dto';
 
@@ -9,16 +10,22 @@ export class CannedResponseService {
   constructor(
     @InjectRepository(CannedResponse, 'data')
     private readonly repo: Repository<CannedResponse>,
+    private readonly businessService: BusinessService,
   ) {}
+
+  /** Replies saved by an older version without a business ('') belong to the default business, not to everyone. */
+  private async ownerIds(businessId: string): Promise<string[]> {
+    const fallback = await this.businessService.getOrCreateDefaultBusiness();
+    return businessId === fallback.id ? [businessId, ''] : [businessId];
+  }
 
   async findAll(
     businessId: string,
     opts: { category?: string; search?: string; limit?: number; offset?: number } = {},
   ): Promise<CannedResponse[]> {
-    const qb = this.repo.createQueryBuilder('cr');
-    if (businessId) {
-      qb.where("(cr.businessId = :businessId OR cr.businessId = '' OR cr.businessId IS NULL)", { businessId });
-    }
+    const qb = this.repo
+      .createQueryBuilder('cr')
+      .where('cr.businessId IN (:...owners)', { owners: await this.ownerIds(businessId) });
 
     if (opts.category) qb.andWhere('cr.category = :category', { category: opts.category });
     if (opts.search) {
@@ -35,7 +42,7 @@ export class CannedResponseService {
   async findOne(id: string, businessId: string): Promise<CannedResponse> {
     const item = await this.repo.findOne({ where: { id } });
     if (!item) throw new NotFoundException('Canned response not found');
-    if (item.businessId !== businessId) throw new ForbiddenException('Not authorized');
+    if (!(await this.ownerIds(businessId)).includes(item.businessId)) throw new ForbiddenException('Not authorized');
     return item;
   }
 
