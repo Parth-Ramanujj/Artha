@@ -66,6 +66,8 @@ export interface LibraryRun {
   failed: number;
   skipped: number;
   error: string | null;
+  running?: boolean;
+  failedChatIds?: string[] | null;
   createdAt: string;
 }
 

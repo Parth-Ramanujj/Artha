@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Modal } from '../Modal';
 import { libraryApi } from '../../services/api';
-import type { LibraryItem, LibraryTarget } from '../../types/library';
+import type { LibraryItem, LibraryRun, LibraryTarget } from '../../types/library';
 import { TargetFields } from './TargetFields';
 import { parseChats, runSummary } from './format';
 
@@ -20,16 +20,43 @@ export function PostNowModal({
   const [chats, setChats] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [run, setRun] = useState<LibraryRun | null>(null);
 
   const chatIds = parseChats(chats);
+  const failed = run?.failedChatIds ?? [];
+  // Once it went out, the button only comes back for the chats that did not get it.
+  const done = !!run && !run.running && !failed.length;
+
+  const finish = (latest: LibraryRun) => {
+    setRun(latest);
+    if (latest.running) return;
+    if (latest.failedChatIds?.length) {
+      setChats(latest.failedChatIds.join('\n'));
+      if (latest.postedToStatus) setTarget(t => ({ ...t, postToStatus: false }));
+    }
+    onDone();
+  };
+
+  useEffect(() => {
+    if (!run?.running) return;
+    const timer = setInterval(() => {
+      libraryApi
+        .runs()
+        .then(runs => {
+          const latest = runs.find(r => r.id === run.id);
+          if (latest) finish(latest);
+        })
+        .catch(() => undefined); // try again in a moment
+    }, 3_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run?.id, run?.running]);
+
   const send = async () => {
     setBusy(true);
     setError(null);
     try {
-      const run = await libraryApi.postNow(item.id, { ...target, chatIds });
-      setResult(runSummary(run));
-      onDone();
+      finish(await libraryApi.postNow(item.id, { ...target, chatIds }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not post');
     } finally {
@@ -44,14 +71,15 @@ export function PostNowModal({
       footer={
         <>
           <button className="btn btn-secondary" onClick={onClose}>
-            {result ? 'Close' : 'Cancel'}
+            {run ? 'Close' : 'Cancel'}
           </button>
           <button
             className="btn btn-primary"
-            disabled={busy || !target.sessionId || (!target.postToStatus && !chatIds.length)}
+            disabled={busy || done || !!run?.running || !target.sessionId || (!target.postToStatus && !chatIds.length)}
             onClick={() => void send()}
           >
-            <Send size={14} /> {busy ? 'Posting…' : 'Post now'}
+            <Send size={14} />{' '}
+            {busy || run?.running ? 'Posting…' : failed.length ? `Try ${failed.length} failed again` : 'Post now'}
           </button>
         </>
       }
@@ -63,9 +91,11 @@ export function PostNowModal({
             {error}
           </p>
         )}
-        {result && (
+        {run && (
           <p className="sa-notice" role="status">
-            {result}
+            {run.running
+              ? `Sending: ${run.sent + run.failed} of ${chatIds.length} chats done. You can close this; it goes on.`
+              : runSummary(run)}
           </p>
         )}
       </div>

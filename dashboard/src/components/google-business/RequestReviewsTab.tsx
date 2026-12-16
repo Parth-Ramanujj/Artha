@@ -4,8 +4,11 @@ import { googleBusinessApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { GbpLocation } from '../../types/googleBusiness';
 
-/** "Name, phone" or just "phone" per line → contacts. */
-function parseContacts(raw: string): Array<{ name: string; phone: string }> {
+/** Sent a few at a time: each call stays short, and the list always shows who is still left. */
+const BATCH = 5;
+
+/** "Name, phone" or just "phone" per line → contacts, with the line they came from. */
+function parseContacts(raw: string): Array<{ name: string; phone: string; line: string }> {
   return raw
     .split('\n')
     .map(line => line.trim())
@@ -13,7 +16,7 @@ function parseContacts(raw: string): Array<{ name: string; phone: string }> {
     .map(line => {
       const parts = line.split(/[,\t;]/).map(p => p.trim());
       const phone = parts.find(p => /\d{8,}/.test(p.replace(/\D/g, ''))) ?? '';
-      return { name: parts.filter(p => p !== phone).join(' '), phone };
+      return { name: parts.filter(p => p !== phone).join(' '), phone, line };
     })
     .filter(c => c.phone);
 }
@@ -44,17 +47,29 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
     setError(null);
     setNotice(null);
     try {
-      const res = await googleBusinessApi.requestReviews({
-        sessionId,
-        locationName: location?.name,
-        message,
-        contacts,
-      });
+      let sent = 0;
+      const failed: Array<{ phone: string; error: string }> = [];
+      const keep: string[] = [];
+      for (let i = 0; i < contacts.length; i += BATCH) {
+        const batch = contacts.slice(i, i + BATCH);
+        const res = await googleBusinessApi.requestReviews({
+          sessionId,
+          locationName: location?.name,
+          message,
+          contacts: batch.map(({ name, phone }) => ({ name, phone })),
+        });
+        sent += res.sent;
+        failed.push(...res.failed);
+        // Whoever got the message leaves the list, so pressing Send again never messages them twice.
+        const bad = new Set(res.failed.map(f => f.phone));
+        keep.push(...batch.filter(c => bad.has(c.phone.replace(/\D/g, ''))).map(c => c.line));
+        setList([...keep, ...contacts.slice(i + BATCH).map(c => c.line)].join('\n'));
+        setNotice(`Sent ${sent} of ${contacts.length} request(s).`);
+      }
       setNotice(
-        `Sent ${res.sent} request(s).` +
-          (res.failed.length ? ` Failed: ${res.failed.map(f => `${f.phone} (${f.error})`).join(', ')}` : ''),
+        `Sent ${sent} request(s).` +
+          (failed.length ? ` Failed: ${failed.map(f => `${f.phone} (${f.error})`).join(', ')}` : ''),
       );
-      if (!res.failed.length) setList('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send');
     } finally {
@@ -127,7 +142,7 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
       </label>
       <p className="sa-help">
         {contacts.length} customer(s). Only message people who bought from you; messages go out a couple of seconds
-        apart.
+        apart. Keep this page open until it is done.
       </p>
       {error && (
         <p className="sa-error" role="alert">

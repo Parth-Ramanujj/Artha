@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { AddLibrary1788300000000 } from './migrations/1788300000000-AddLibrary';
+import { AddLibraryRunProgress1792300000000 } from './migrations/1792300000000-AddLibraryRunProgress';
 import { LibraryAutomation, LibraryItem, LibraryRun } from '../modules/library/entities/library.entity';
 
 describe('AddLibrary migration', () => {
@@ -14,6 +15,8 @@ describe('AddLibrary migration', () => {
     const qr = ds.createQueryRunner();
     await new AddLibrary1788300000000().up(qr);
     await new AddLibrary1788300000000().up(qr); // idempotent
+    await new AddLibraryRunProgress1792300000000().up(qr);
+    await new AddLibraryRunProgress1792300000000().up(qr);
 
     const item = await ds.getRepository(LibraryItem).save({ businessId: 'b', title: 'Hi', tags: ['x'], text: 'hello' });
     const a = await ds.getRepository(LibraryAutomation).save({

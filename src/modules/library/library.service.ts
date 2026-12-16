@@ -31,6 +31,8 @@ const TICK_MS = 60_000; // 60s: scheduled posts go out within a minute; halves i
 const MAX_AUTOMATIONS_PER_BUSINESS = 200;
 /** Gap between chat sends so a long list does not look like a spam burst to WhatsApp. */
 const SEND_GAP_MS = 1500;
+/** "Post now" answers with the finished run when it is quick; a longer one goes on in the background. */
+const ANSWER_WITHIN_MS = 8_000;
 const EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -53,6 +55,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LibraryService.name);
   private timer?: ReturnType<typeof setInterval>;
   private ticking = false;
+  private readonly runningAutomations = new Set<string>();
 
   constructor(
     @InjectRepository(LibraryItem, 'data') private readonly items: Repository<LibraryItem>,
@@ -67,6 +70,13 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    // Sending lives in this process, so a run still marked as running was cut off by the restart.
+    void this.runs
+      .update(
+        { running: true },
+        { running: false, error: 'Stopped by a server restart. The counts show what went out.' },
+      )
+      .catch(err => this.logger.warn(`Could not close interrupted runs: ${errMsg(err)}`));
     this.timer = setInterval(() => void this.tick(), TICK_MS);
   }
 
@@ -157,29 +167,43 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
 
   async postNow(businessId: string, itemId: string, dto: LibraryTargetDto): Promise<LibraryRun> {
     const item = await this.getItem(businessId, itemId);
-    return this.deliver(businessId, item, await this.target(businessId, dto), null);
+    return this.answerSoon(await this.begin(businessId, item, await this.target(businessId, dto), null));
   }
 
-  /** Posts one item to every target and records the run; per-chat failures never stop the rest. */
-  private async deliver(
-    businessId: string,
-    item: LibraryItem,
-    target: Target,
-    automationId: string | null,
-  ): Promise<LibraryRun> {
-    const run = this.runs.create({
-      businessId,
-      automationId,
-      itemId: item.id,
-      itemTitle: item.title,
-      sessionId: target.sessionId,
-      postedToStatus: false,
-      sent: 0,
-      failed: 0,
-      skipped: 0,
-      error: null,
+  /** The finished run if it ends soon, else the run as it stands; it stays visible in History. */
+  private async answerSoon({ run, done }: { run: LibraryRun; done: Promise<LibraryRun> }): Promise<LibraryRun> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const soon = new Promise<LibraryRun>(resolve => {
+      timer = setTimeout(() => resolve({ ...run }), ANSWER_WITHIN_MS);
     });
+    done.catch(err => this.logger.error(`Library run ${run.id} failed: ${errMsg(err)}`));
+    return Promise.race([done, soon]).finally(() => clearTimeout(timer));
+  }
+
+  /** Saves the run and starts sending; `done` resolves when every target was tried. */
+  private async begin(businessId: string, item: LibraryItem, target: Target, automationId: string | null) {
+    const run = await this.runs.save(
+      this.runs.create({
+        businessId,
+        automationId,
+        itemId: item.id,
+        itemTitle: item.title,
+        sessionId: target.sessionId,
+        postedToStatus: false,
+        sent: 0,
+        failed: 0,
+        skipped: 0,
+        error: null,
+        running: true,
+      }),
+    );
+    return { run, done: this.deliver(run, item, target) };
+  }
+
+  /** Posts one item to every target; per-chat failures never stop the rest. */
+  private async deliver(run: LibraryRun, item: LibraryItem, target: Target): Promise<LibraryRun> {
     const errors: string[] = [];
+    const failedChatIds: string[] = [];
     try {
       const media =
         item.mediaPath && item.mediaMimetype
@@ -201,7 +225,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
       for (const [i, chatId] of target.chatIds.entries()) {
         if (i > 0) await sleep(SEND_GAP_MS);
         try {
-          if (await this.campaigns.isOptedOut(businessId, target.sessionId, chatId)) {
+          if (await this.campaigns.isOptedOut(run.businessId, target.sessionId, chatId)) {
             run.skipped++;
             continue;
           }
@@ -212,12 +236,16 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
           run.sent++;
         } catch (err) {
           run.failed++;
+          failedChatIds.push(chatId);
           if (errors.length < 5) errors.push(`${chatId.replace(/@.*$/, '')}: ${errMsg(err)}`);
         }
+        await this.runs.update(run.id, { sent: run.sent, failed: run.failed }).catch(() => undefined); // progress only
       }
     } catch (err) {
       errors.push(errMsg(err));
     }
+    run.running = false;
+    run.failedChatIds = failedChatIds.length ? failedChatIds : null;
     run.error = errors.length ? errors.join('\n').slice(0, 2000) : null;
     if (run.postedToStatus || run.sent) {
       await this.items.update(item.id, { useCount: item.useCount + 1, lastUsedAt: new Date() });
@@ -301,15 +329,25 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
 
   /** Runs the automation's next item right away; its schedule stays as it is. */
   async runAutomationNow(businessId: string, id: string): Promise<LibraryRun> {
-    return this.runAutomation(await this.getAutomation(businessId, id));
+    const automation = await this.getAutomation(businessId, id);
+    if (this.runningAutomations.has(id)) throw new BadRequestException('This automation is already posting');
+    return this.answerSoon(await this.startAutomation(automation));
   }
 
-  private async runAutomation(a: LibraryAutomation): Promise<LibraryRun> {
+  private async startAutomation(a: LibraryAutomation): Promise<{ run: LibraryRun; done: Promise<LibraryRun> }> {
     const itemId = a.itemIds[a.cursor % Math.max(1, a.itemIds.length)];
     const item = itemId ? await this.items.findOne({ where: { id: itemId, businessId: a.businessId } }) : null;
-    let run: LibraryRun;
+    const finish = async (run: LibraryRun) => {
+      await this.automations.update(a.id, {
+        cursor: (a.cursor + 1) % Math.max(1, a.itemIds.length),
+        runCount: a.runCount + 1,
+        lastRunAt: new Date(),
+        lastError: run.error,
+      });
+      return run;
+    };
     if (!item) {
-      run = await this.runs.save(
+      const run = await this.runs.save(
         this.runs.create({
           businessId: a.businessId,
           automationId: a.id,
@@ -319,16 +357,16 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
           error: 'The post was deleted',
         }),
       );
-    } else {
-      run = await this.deliver(a.businessId, item, a, a.id);
+      return { run, done: finish(run) };
     }
-    await this.automations.update(a.id, {
-      cursor: (a.cursor + 1) % Math.max(1, a.itemIds.length),
-      runCount: a.runCount + 1,
-      lastRunAt: new Date(),
-      lastError: run.error,
-    });
-    return run;
+    this.runningAutomations.add(a.id);
+    try {
+      const { run, done } = await this.begin(a.businessId, item, a, a.id);
+      return { run, done: done.then(finish).finally(() => this.runningAutomations.delete(a.id)) };
+    } catch (err) {
+      this.runningAutomations.delete(a.id);
+      throw err;
+    }
   }
 
   /** Fires due automations. The next run time is claimed BEFORE sending, so a slow send never double-posts. */
@@ -346,7 +384,10 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
         const next = nextRunAt(a.schedule, now);
         await this.automations.update(a.id, { nextRunAt: next, ...(next ? {} : { enabled: false }) });
         try {
-          await this.runAutomation(a);
+          if (this.runningAutomations.has(a.id)) continue; // "Run now" is still sending this one
+          await (
+            await this.startAutomation(a)
+          ).done;
         } catch (err) {
           this.logger.error(`Library automation ${a.id} failed: ${errMsg(err)}`);
           await this.automations.update(a.id, { lastError: errMsg(err).slice(0, 2000), lastRunAt: new Date() });

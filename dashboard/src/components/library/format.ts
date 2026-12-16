@@ -9,6 +9,7 @@ export function describeSchedule(s: LibrarySchedule): string {
 }
 
 export function runSummary(run: LibraryRun): string {
+  if (run.running) return `Still sending: ${run.sent} sent so far. Follow it in History.`;
   const parts: string[] = [];
   if (run.postedToStatus) parts.push('posted to Status');
   if (run.sent) parts.push(`sent to ${run.sent} chat(s)`);

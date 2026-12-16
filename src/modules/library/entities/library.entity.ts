@@ -158,6 +158,14 @@ export class LibraryRun {
   @Column({ type: 'text', nullable: true })
   error: string | null;
 
+  /** Still sending; the counts above grow until it is false. */
+  @Column({ type: 'boolean', default: false })
+  running: boolean;
+
+  /** The chats that did not get it, so a retry can leave out everyone who did. */
+  @Column({ type: jsonColumnType(), nullable: true })
+  failedChatIds: string[] | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }

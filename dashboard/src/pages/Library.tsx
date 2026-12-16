@@ -50,6 +50,13 @@ export function Library() {
   }, []);
   useEffect(refresh, [refresh]);
 
+  const sending = runs.some(r => r.running);
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(refresh, 5_000);
+    return () => clearInterval(timer);
+  }, [sending, refresh]);
+
   const saved = () => {
     setDialog(null);
     refresh();

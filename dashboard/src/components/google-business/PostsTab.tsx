@@ -8,7 +8,8 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
   const [topic, setTopic] = useState('');
   const [summary, setSummary] = useState('');
   const [url, setUrl] = useState('');
-  const [chosen, setChosen] = useState<string[]>([]);
+  // null = not touched yet: every location. An empty list means none.
+  const [chosen, setChosen] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
   };
 
   if (!locations.length) return <p className="sa-help">Pick your locations in Settings first.</p>;
-  const targets = chosen.length ? chosen : locations.map(l => l.name);
+  const targets = chosen ?? locations.map(l => l.name);
 
   return (
     <section className="sa-panel sa-form">
@@ -94,6 +95,7 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
           className="btn btn-primary"
           disabled={busy || !summary.trim() || !targets.length}
           onClick={() =>
+            window.confirm(`Publish this post on ${targets.length} Google location(s)?`) &&
             void act(async () => {
               const res = await googleBusinessApi.createPost({
                 summary,
@@ -105,6 +107,11 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
                   (res.failed.length ? ` Failed: ${res.failed.map(f => `${f.location} (${f.error})`).join(', ')}` : ''),
               );
               if (!res.failed.length) setSummary('');
+              // Next press: only where it did not go through.
+              else
+                setChosen(
+                  locations.filter(l => res.failed.some(f => f.location === (l.title || l.name))).map(l => l.name),
+                );
             })
           }
         >

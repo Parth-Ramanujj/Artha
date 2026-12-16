@@ -32,7 +32,7 @@ export function HistoryTab({ runs, automations }: { runs: LibraryRun[]; automati
               <td>{r.sent}</td>
               <td>{r.skipped}</td>
               <td>{r.failed}</td>
-              <td className="lib-error-cell">{r.error ?? ''}</td>
+              <td className="lib-error-cell">{r.running ? 'Still sending…' : (r.error ?? '')}</td>
             </tr>
           ))}
         </tbody>
