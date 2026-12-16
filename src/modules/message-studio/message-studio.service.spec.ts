@@ -374,6 +374,31 @@ describe('MessageStudioService (real SQLite)', () => {
     });
   });
 
+  it('keeps a published template message live when its number is offline during a save', async () => {
+    const listMessageTemplates = jest.fn().mockResolvedValue([
+      {
+        name: 'promo',
+        language: 'en',
+        status: 'APPROVED',
+        category: 'MARKETING',
+        components: [{ type: 'BODY', text: 'Hi' }],
+      },
+    ]);
+    await ds.getRepository(Session).update(session.id, { engineType: EngineType.CLOUD_API });
+    session.engineType = EngineType.CLOUD_API;
+    engines.set(session.id, { sendInteractiveMessage: jest.fn(), listMessageTemplates });
+    const content = { template: { name: 'promo', language: 'en', variables: [] } };
+    const saved = await draft(content, 'template');
+    await service.publish(BIZ, saved.id, session);
+
+    engines.delete(session.id);
+    const offline = await service.update(BIZ, saved.id, { content }, session);
+    expect(offline).toMatchObject({ status: StudioMessageStatus.READY, readiness: 'ready' });
+
+    const broken = { template: { name: '', language: 'en', variables: [] } };
+    expect((await service.update(BIZ, saved.id, { content: broken }, session)).status).toBe(StudioMessageStatus.DRAFT);
+  });
+
   it('reads Meta templates into what the composer needs', () => {
     const info = toTemplateInfo({
       name: 'promo',

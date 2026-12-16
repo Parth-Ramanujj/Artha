@@ -401,7 +401,15 @@ export class MessageStudioService {
     kind: StudioKind,
     rawContent: unknown,
     session: Session | null,
-  ): Promise<ReadinessResult & { content: StudioContent; capabilities: SessionCaps; products: ResolvedProduct[] }> {
+  ): Promise<
+    ReadinessResult & {
+      content: StudioContent;
+      capabilities: SessionCaps;
+      products: ResolvedProduct[];
+      /** The only thing missing is Meta's template list (number offline, Meta unreachable). */
+      templatesUnavailable: boolean;
+    }
+  > {
     const content = normalizeContent(kind, rawContent);
     const caps = await this.capabilities(businessId, session);
     const products = await this.resolveProducts(businessId, content);
@@ -415,7 +423,8 @@ export class MessageStudioService {
       });
       if (result.readiness === 'ready') result.readiness = 'needs_attention';
     }
-    return { ...result, content, capabilities: caps, products: [...products.values()] };
+    const templatesUnavailable = result.readiness === 'template_required' && templates === null;
+    return { ...result, content, capabilities: caps, products: [...products.values()], templatesUnavailable };
   }
 
   // ── messages ──
@@ -466,10 +475,13 @@ export class MessageStudioService {
     if (dto.content !== undefined) {
       const check = await this.validate(businessId, message.kind, dto.content, session);
       message.content = check.content;
-      message.readiness = check.readiness;
-      // A published message that no longer passes goes back to draft, so automations stop sending it.
-      if (message.status === StudioMessageStatus.READY && check.readiness !== 'ready') {
-        message.status = StudioMessageStatus.DRAFT;
+      // "Could not check" is not "failed": the message stays live, and every send checks it again.
+      if (message.status !== StudioMessageStatus.READY || !check.templatesUnavailable) {
+        message.readiness = check.readiness;
+        // A published message that no longer passes goes back to draft, so automations stop sending it.
+        if (message.status === StudioMessageStatus.READY && check.readiness !== 'ready') {
+          message.status = StudioMessageStatus.DRAFT;
+        }
       }
     }
     return this.messages.save(message);
