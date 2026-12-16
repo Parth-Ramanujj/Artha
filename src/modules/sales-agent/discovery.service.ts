@@ -248,23 +248,27 @@ export interface DiscoverResult {
   skippedAreas: string[];
 }
 
-/** Circle centres covering a circle of `radiusKm` with circles of `cellKm` (square grid, spacing r*sqrt2). */
-export function gridCells(lat: number, lng: number, radiusKm: number, cellKm: number) {
+/**
+ * Circle centres covering a circle of `radiusKm` with circles of `cellKm` (square grid, spacing r*sqrt2).
+ * Made one at a time: a country in 1 km cells is millions of them, and a search stops long before the last.
+ */
+export function* gridCells(lat: number, lng: number, radiusKm: number, cellKm: number) {
   const r = Math.max(cellKm, 1);
-  if (radiusKm <= r) return [{ lat, lng, radiusKm }];
+  if (radiusKm <= r) {
+    yield { lat, lng, radiusKm };
+    return;
+  }
   const step = r * Math.SQRT2;
   const n = Math.ceil(radiusKm / step);
   const kmPerLng = 111 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
-  const cells: Array<{ lat: number; lng: number; radiusKm: number }> = [];
   for (let i = -n; i <= n; i++) {
     for (let j = -n; j <= n; j++) {
       const [dy, dx] = [i * step, j * step];
       // Keep cells that touch the search circle.
       if (Math.hypot(dx, dy) - r > radiusKm) continue;
-      cells.push({ lat: lat + dy / 111, lng: lng + dx / kmPerLng, radiusKm: r });
+      yield { lat: lat + dy / 111, lng: lng + dx / kmPerLng, radiusKm: r };
     }
   }
-  return cells;
 }
 
 /** "insurance agent" with keywords [insurance, lic, bima] -> insurance agent, lic agent, bima agent. */
@@ -614,17 +618,18 @@ export class SalesDiscoveryService {
           for (const [pi, place] of places.entries()) {
             // Web search has no map area: one search per area and word is all it can do.
             const r = place.radiusKm ?? radiusKm;
-            const cells =
-              input.grid && source !== 'web'
-                ? gridCells(place.lat, place.lng, r, input.cellKm ?? 5)
-                : [{ lat: place.lat, lng: place.lng, radiusKm: r }];
+            const cellKm = input.grid && source !== 'web' ? (input.cellKm ?? 5) : r;
+            const about =
+              cellKm < r ? ` of about ${Math.ceil((Math.PI * (r + cellKm) ** 2) / (2 * cellKm ** 2))}` : '/1';
             for (const [wi, word] of words.entries()) {
-              for (const [ci, cell] of cells.entries()) {
+              let ci = 0;
+              for (const cell of gridCells(place.lat, place.lng, r, cellKm)) {
+                ci++;
                 if (added >= limit || job?.stop) break;
                 if (job) {
                   job.progress =
                     `${source}: area ${pi + 1}/${places.length}, word ${wi + 1}/${words.length} "${word}", ` +
-                    `cell ${ci + 1}/${cells.length}`;
+                    `cell ${ci}${about}`;
                 }
                 const at = { ...place, lat: cell.lat, lng: cell.lng };
                 const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');

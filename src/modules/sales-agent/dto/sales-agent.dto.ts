@@ -76,10 +76,11 @@ export class DiscoverDto {
   @IsString()
   @MaxLength(200)
   location?: string;
-  @ApiPropertyOptional({ default: 10, description: 'Any size; big ones are slower' })
+  @ApiPropertyOptional({ default: 10, description: 'Up to 5000; big ones are slower' })
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(5000)
   radiusKm?: number;
   @ApiPropertyOptional({ enum: DISCOVER_CHOICES, default: 'osm', description: "'all' tries every source in turn" })
   @IsOptional()

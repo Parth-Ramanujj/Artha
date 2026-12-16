@@ -1,4 +1,7 @@
 import type { Repository } from 'typeorm';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { DiscoverDto } from './dto/sales-agent.dto';
 import { SalesDiscoveryService, expandQueries, gridCells } from './discovery.service';
 import type { SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
 
@@ -179,7 +182,7 @@ describe('sales discovery sources', () => {
       radiusKm: 10,
       cellKm: 5,
     });
-    const cells = gridCells(23, 72.5, 10, 5).length;
+    const cells = [...gridCells(23, 72.5, 10, 5)].length;
     const words = expandQueries('insurance agent', ['insurance', 'bima', 'lic', 'policy']).length;
     expect(res.skippedAreas).toEqual(['nowhere']);
     expect(calls).toHaveLength(2 * words * cells);
@@ -272,14 +275,23 @@ describe('place lookup', () => {
 
 describe('search helpers', () => {
   it('grid cells cover the whole circle', () => {
-    expect(gridCells(23, 72.5, 3, 5)).toEqual([{ lat: 23, lng: 72.5, radiusKm: 3 }]);
-    const cells = gridCells(23, 72.5, 50, 5);
+    expect([...gridCells(23, 72.5, 3, 5)]).toEqual([{ lat: 23, lng: 72.5, radiusKm: 3 }]);
+    const cells = [...gridCells(23, 72.5, 50, 5)];
     expect(cells.length).toBeGreaterThan(50);
     // A point on the edge of the 50 km circle is inside some 5 km cell.
     const edge = { lat: 23 + 50 / 111, lng: 72.5 };
     const km = (c: { lat: number; lng: number }) =>
       Math.hypot((c.lat - edge.lat) * 111, (c.lng - edge.lng) * 111 * Math.cos((23 * Math.PI) / 180));
     expect(Math.min(...cells.map(km))).toBeLessThanOrEqual(5);
+  });
+
+  it('starts a huge grid without building all of it first', () => {
+    const started = Date.now();
+    // About 40 million cells: as one list they took all the memory of the process.
+    expect(gridCells(23, 72.5, 5000, 1).next().value).toMatchObject({ radiusKm: 1 });
+    expect(Date.now() - started).toBeLessThan(200);
+    const errors = validateSync(plainToInstance(DiscoverDto, { query: 'dentist', radiusKm: 100_000 }));
+    expect(errors.map(e => e.property)).toEqual(['radiusKm']);
   });
 
   it('expands a query with the other words of its category', () => {
