@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThanOrEqual, In } from 'typeorm';
+import { Repository, LessThan, LessThanOrEqual, In } from 'typeorm';
 import { ScheduledMessage, ScheduledMessageStatus } from './entities/scheduled-message.entity';
 import { Campaign, CampaignStatus } from './entities/campaign.entity';
 import { CampaignRecipient, RecipientStatus } from './entities/campaign-recipient.entity';
@@ -37,6 +37,9 @@ const NOT_YOUR_NUMBER = 'That WhatsApp number is not available to this business'
 const MAX_RECIPIENTS_PER_CAMPAIGN = 10_000;
 
 const MAX_SCHEDULED_PER_BUSINESS = 1_000;
+
+/** Later than this a scheduled message is out of date (an offer or reminder for yesterday), so it is not sent. */
+const MAX_LATE_MS = 24 * 3_600_000;
 
 @Injectable()
 export class CampaignService implements OnModuleInit, OnModuleDestroy {
@@ -110,13 +113,30 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
 
   private async runScheduledJobs(): Promise<void> {
     const now = new Date();
+    const tooLate = LessThan(new Date(now.getTime() - MAX_LATE_MS));
+    await this.scheduledRepo.update(
+      { status: ScheduledMessageStatus.PENDING, scheduledAt: tooLate },
+      {
+        status: ScheduledMessageStatus.FAILED,
+        errorMessage: 'Not sent: the WhatsApp number was offline for more than 24 hours after the scheduled time',
+      },
+    );
+    await this.campaignRepo.update(
+      { status: CampaignStatus.SCHEDULED, scheduledAt: tooLate },
+      { status: CampaignStatus.PAUSED },
+    );
+
+    // Only connected numbers: rows of an offline one would fill every batch and block all other customers.
+    const sessionId = In([...this.engines.keys()]);
 
     // 1. Process due scheduled messages
     const dueMessages = await this.scheduledRepo.find({
       where: {
+        sessionId,
         status: ScheduledMessageStatus.PENDING,
         scheduledAt: LessThanOrEqual(now),
       },
+      order: { scheduledAt: 'ASC' },
       take: 20,
     });
 
@@ -158,9 +178,11 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     // 2. Process due scheduled campaigns
     const dueCampaigns = await this.campaignRepo.find({
       where: {
+        sessionId,
         status: CampaignStatus.SCHEDULED,
         scheduledAt: LessThanOrEqual(now),
       },
+      order: { scheduledAt: 'ASC' },
       take: 5,
     });
 
@@ -171,6 +193,11 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       } catch (err) {
         this.logger.warn(
           `Failed to auto-start scheduled campaign ${camp.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        // Out of the queue, or five broken campaigns would be retried forever ahead of everyone else's.
+        await this.campaignRepo.update(
+          { id: camp.id, status: CampaignStatus.SCHEDULED },
+          { status: CampaignStatus.PAUSED },
         );
       }
     }

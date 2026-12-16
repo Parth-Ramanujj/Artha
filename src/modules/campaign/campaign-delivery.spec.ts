@@ -4,7 +4,7 @@ import { CampaignService } from './campaign.service';
 import { Campaign, CampaignStatus } from './entities/campaign.entity';
 import { CampaignRecipient } from './entities/campaign-recipient.entity';
 import { ContactConsent } from './entities/contact-consent.entity';
-import { ScheduledMessage } from './entities/scheduled-message.entity';
+import { ScheduledMessage, ScheduledMessageStatus } from './entities/scheduled-message.entity';
 
 const PEOPLE = ['919999999991', '919999999992', '919999999993'];
 
@@ -43,6 +43,7 @@ describe('campaign delivery', () => {
 
   afterEach(() => ds.destroy());
 
+  const tick = () => (service as unknown as { checkScheduledJobs(): Promise<void> }).checkScheduledJobs();
   const statusOf = async (id: string) => (await service.findOneCampaign(id, 'biz')).status;
 
   async function campaign(over: object = {}) {
@@ -82,4 +83,52 @@ describe('campaign delivery', () => {
     await finished(id);
     expect(sends).toHaveLength(3);
   }, 20_000);
+
+  describe('scheduled queue', () => {
+    const HOUR = 3_600_000;
+    const queue = (sessionId: string, hoursLate: number, chatId = '919999999991@c.us') =>
+      ds.getRepository(ScheduledMessage).save({
+        businessId: 'biz',
+        sessionId,
+        chatId,
+        content: sessionId,
+        scheduledAt: new Date(Date.now() - hoursLate * HOUR),
+      });
+
+    it("sends a live number's message although many wait for an offline number", async () => {
+      for (let i = 0; i < 25; i++) await queue('offline', 2, `9199999999${i + 10}@c.us`);
+      await queue('sess', 1);
+      await tick();
+      expect(sends).toEqual(['sess']);
+      expect(await service.findScheduledMessages('biz', { status: ScheduledMessageStatus.PENDING })).toHaveLength(25);
+    });
+
+    it('fails a message that is more than a day late instead of sending it', async () => {
+      const { id } = await queue('sess', 25);
+      await tick();
+      expect(sends).toEqual([]);
+      const row = await ds.getRepository(ScheduledMessage).findOneByOrFail({ id });
+      expect(row.status).toBe(ScheduledMessageStatus.FAILED);
+      expect(row.errorMessage).toMatch(/offline/);
+    });
+
+    it('starts a due campaign of a live number behind offline ones, and pauses one a day late', async () => {
+      const repo = ds.getRepository(Campaign);
+      const schedule = async (over: object, hoursLate: number) => {
+        const id = await campaign(over);
+        await repo.update(id, {
+          status: CampaignStatus.SCHEDULED,
+          scheduledAt: new Date(Date.now() - hoursLate * HOUR),
+        });
+        return id;
+      };
+      for (let i = 0; i < 6; i++) await schedule({ sessionId: 'offline' }, 2);
+      const late = await schedule({}, 25);
+      const due = await schedule({}, 1);
+      await tick();
+      expect(await statusOf(late)).toBe(CampaignStatus.PAUSED);
+      await finished(due);
+      expect(sends).toHaveLength(3);
+    }, 20_000);
+  });
 });

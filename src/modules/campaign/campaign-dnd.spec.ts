@@ -33,7 +33,7 @@ describe('opted-out contacts are not messaged by campaigns or scheduled messages
       ds.getRepository(ContactConsent),
       { findOne: jest.fn().mockResolvedValue(null) } as never,
       { mayUseSession: () => Promise.resolve(true) } as never,
-      { get: () => ({ sendTextMessage }) } as never,
+      { get: () => ({ sendTextMessage }), keys: () => ['sess'] } as never,
       ds.getRepository(Conversation),
     );
 
@@ -105,7 +105,7 @@ describe('opted-out contacts are not messaged by campaigns or scheduled messages
         sessionId: 'sess',
         chatId,
         content: 'Reminder',
-        scheduledAt: new Date('2020-01-01T00:00:00Z'),
+        scheduledAt: new Date(Date.now() - 60_000),
       })),
     );
 
