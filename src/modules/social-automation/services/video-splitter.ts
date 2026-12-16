@@ -1,13 +1,21 @@
 import { spawn } from 'child_process';
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { limiter } from '../../../common/utils/limiter';
 import { splitArgs } from '../youtube-studio.helpers';
 
 const ffmpeg = () => process.env.FFMPEG_PATH || 'ffmpeg';
 const ffprobe = () => process.env.FFPROBE_PATH || 'ffprobe';
 
+// Video encoding takes every core it gets.
+const encoder = limiter(2, 20);
+
 /** Runs a binary with an argument array (never a shell); rejects with the tail of stderr on failure. */
 export function run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  return encoder(() => start(cmd, args, timeoutMs));
+}
+
+function start(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { windowsHide: true });
     let out = '';

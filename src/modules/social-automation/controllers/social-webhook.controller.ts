@@ -23,7 +23,7 @@ import { dashboardBaseFor } from '../../integrations/google/google.controller';
 import { NO_DASHBOARD, sendConnectResult } from '../../../common/utils/connect-result-page';
 import type { SocialPlatform } from '../entities/social-automation.entity';
 import { MetaGraphService } from '../services/meta-graph.service';
-import { AI_MEDIA_DIR, AI_MEDIA_FILE } from '../social-ai-media.service';
+import { AI_MEDIA_DIR, AI_MEDIA_FILE, SocialAiMediaService } from '../social-ai-media.service';
 import { IncomingComment, SocialAutomationService } from '../social-automation.service';
 import { IncomingMessage } from '../social-inbox.service';
 import { SocialEventQueueService } from '../social-event-queue.service';
@@ -153,6 +153,7 @@ export class SocialWebhookController {
     private readonly queue: SocialEventQueueService,
     config: ConfigService,
     private readonly approval: SocialApprovalService,
+    private readonly aiFiles: SocialAiMediaService,
   ) {
     this.appSecret = (config.get<string>('META_APP_SECRET') || config.get<string>('CLOUD_API_APP_SECRET') || '').trim();
     this.instagramSecret = (config.get<string>('INSTAGRAM_APP_SECRET') || '').trim();
@@ -232,8 +233,8 @@ export class SocialWebhookController {
   /** Free AI videos made in the post form; Meta and YouTube download them from here. Names are random UUIDs. */
   @Public()
   @Get('ai-media/:file')
-  aiMedia(@Param('file') file: string, @Res() res: express.Response): void {
-    if (!AI_MEDIA_FILE.test(file)) {
+  async aiMedia(@Param('file') file: string, @Res() res: express.Response): Promise<void> {
+    if (!AI_MEDIA_FILE.test(file) || !(await this.aiFiles.localFile(file))) {
       res.status(HttpStatus.NOT_FOUND).send('Not found');
       return;
     }

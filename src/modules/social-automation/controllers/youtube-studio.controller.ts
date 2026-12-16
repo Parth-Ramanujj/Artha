@@ -3,6 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import * as os from 'os';
 import * as path from 'path';
+import { AiDailyLimit } from '../../../common/utils/ai-daily-limit';
 import {
   CurrentApiKey,
   RequireRole,
@@ -20,9 +21,8 @@ import {
   SplitVideoDto,
 } from '../dto/youtube-studio.dto';
 import { sanitizeSettings } from '../youtube-studio.helpers';
-import { YoutubeStudioService } from '../youtube-studio.service';
-
-const MAX_SOURCE_BYTES = Number.parseInt(process.env.YOUTUBE_SPLIT_MAX_BYTES ?? '', 10) || 2 * 1024 ** 3;
+import { CleanUploadInterceptor } from '../services/clean-upload.interceptor';
+import { maxSourceBytes, YoutubeStudioService } from '../youtube-studio.service';
 
 @ApiTags('youtube-studio')
 @Controller('social-automation/youtube')
@@ -115,9 +115,10 @@ export class YoutubeStudioController {
   @Post('split')
   @RequireRole(ApiKeyRole.OPERATOR)
   @UseInterceptors(
+    CleanUploadInterceptor,
     FileInterceptor('file', {
       dest: path.join(os.tmpdir(), 'openwa-split-uploads'),
-      limits: { fileSize: MAX_SOURCE_BYTES },
+      limits: { fileSize: maxSourceBytes() },
     }),
   )
   @ApiConsumes('multipart/form-data')
@@ -138,6 +139,7 @@ export class YoutubeStudioController {
     return this.studio.job(await this.businessId(apiKey), id);
   }
 
+  @AiDailyLimit('text')
   @Post('ai-metadata')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'AI title, description and tags from notes about the video' })

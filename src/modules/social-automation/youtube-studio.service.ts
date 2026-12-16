@@ -42,7 +42,7 @@ const UPLOADS_CHECK_MS = 15 * 60_000;
 const COMPETITOR_CHECK_MS = 60 * 60_000;
 const REPORT_HOUR = 9;
 const BULK_MAX_VIDEOS = 200;
-const maxSourceBytes = () => Number.parseInt(process.env.YOUTUBE_SPLIT_MAX_BYTES ?? '', 10) || 2 * 1024 ** 3;
+export const maxSourceBytes = () => Number.parseInt(process.env.YOUTUBE_SPLIT_MAX_BYTES ?? '', 10) || 1024 ** 3;
 
 export interface SplitRequest {
   accountId: string;
@@ -146,6 +146,8 @@ export class YoutubeStudioService {
     await this.account(businessId, req.accountId);
     if (!uploadedFile && !req.sourceUrl) throw new BadRequestException('Upload a video or give its URL');
     if (req.startAt && Number.isNaN(Date.parse(req.startAt))) throw new BadRequestException('Invalid start time');
+    if (this.listJobs(businessId).some(j => j.status !== 'done' && j.status !== 'failed'))
+      throw new BadRequestException('A video is already being split. Wait until it is done.');
     const job: SplitJob = {
       id: randomUUID(),
       businessId,
@@ -190,7 +192,7 @@ export class YoutubeStudioService {
       for (const [i, file] of parts.entries()) {
         const n = i + 1;
         const key = `youtube-parts/${job.businessId}/${job.id}/part-${String(n).padStart(3, '0')}.mp4`;
-        await this.storage.putFile(key, await fs.readFile(file));
+        await this.storage.putFileFrom(key, file); // never the whole part in memory
         const options: YoutubePostOptions = {
           tags: req.tags,
           privacy: req.privacy,
@@ -228,7 +230,7 @@ export class YoutubeStudioService {
     }
   }
 
-  /** Streams a source video to disk through the SSRF guard, capped at YOUTUBE_SPLIT_MAX_BYTES (2 GB). */
+  /** Streams a source video to disk through the SSRF guard, capped at YOUTUBE_SPLIT_MAX_BYTES (1 GB). */
   private async download(url: string, dest: string) {
     const max = maxSourceBytes();
     await withSafeFetch(url, { signal: AbortSignal.timeout(30 * 60_000) }, async res => {

@@ -272,6 +272,35 @@ export class StorageService implements OnModuleDestroy {
     return this.putLocalFile(filePath, data);
   }
 
+  /** Stores a file that is already on this disk by streaming it, so its size does not matter for memory. */
+  async putFileFrom(filePath: string, source: string): Promise<void> {
+    if (!isSafeStorageKey(filePath)) {
+      throw new Error(`Refusing to store an unsafe storage key: ${filePath}`);
+    }
+    if (this.storageType === 's3' && this.s3Client && this.s3Available) {
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.s3Bucket,
+          Key: `media/${filePath}`,
+          Body: fs.createReadStream(source),
+          ContentLength: (await fs.promises.stat(source)).size,
+        }),
+      );
+      return;
+    }
+    if (!isPathWithin(this.localPath, filePath)) {
+      throw new Error(`Refusing to write outside storage root: ${filePath}`);
+    }
+    const fullPath = path.join(this.localPath, filePath);
+    await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.promises.copyFile(source, fullPath);
+  }
+
+  /** Whether files outlive this server's own disk. */
+  get isRemote(): boolean {
+    return this.storageType === 's3' && !!this.s3Client;
+  }
+
   /**
    * Delete a file previously written via `putFile`. Same unsafe-key guard as `getFile`/`putFile` (both
    * backends key off it, S3's has no host filesystem to check `isPathWithin` against). When S3 is

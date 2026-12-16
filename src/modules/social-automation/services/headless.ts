@@ -1,15 +1,27 @@
 import puppeteer, { type Page } from 'puppeteer';
+import { limiter } from '../../../common/utils/limiter';
+
+// Each Chrome takes a few hundred MB.
+const chrome = limiter(2, 20);
 
 /**
  * Opens our own HTML in headless Chrome with every network request blocked (images must be data: URLs),
  * runs `fn` on the page and closes Chrome.
  */
-export async function withHtmlPage<T>(
+export function withHtmlPage<T>(
   html: string,
   viewport: { width: number; height: number } | null,
   fn: (page: Page) => Promise<T>,
 ): Promise<T> {
-  // shortcut: starts Chrome for each render; fine for a few renders a day, share one browser if it grows.
+  return chrome(() => render(html, viewport, fn));
+}
+
+async function render<T>(
+  html: string,
+  viewport: { width: number; height: number } | null,
+  fn: (page: Page) => Promise<T>,
+): Promise<T> {
+  // shortcut: starts Chrome for each render, two at a time; share one browser if people have to wait.
   const browser = await puppeteer.launch({
     headless: true,
     executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,

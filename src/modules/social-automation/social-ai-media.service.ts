@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { StorageService } from '../../common/storage/storage.service';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { AiService } from '../ai/ai.service';
 import { fence, UNTRUSTED_RULE } from '../sales-agent/sales-rules';
@@ -20,6 +21,7 @@ import {
 /** Free AI videos and images from key-only providers live here and are served by SocialWebhookController (GET ai-media/:file). */
 export const AI_MEDIA_DIR = path.resolve(DEFAULT_DATA_DIR, 'media', 'social-ai');
 export const AI_MEDIA_FILE = /^[0-9a-f-]{36}\.(mp4|jpg|png|webp)$/;
+const AI_MEDIA_PREFIX = 'social-ai/';
 const AI_MEDIA_KEEP_MS = 30 * 24 * 3600_000; // long enough for posts scheduled weeks ahead
 const FREE_VIDEO_SECONDS = 6;
 const FREE_VIDEO_SIZE = { '9:16': [720, 1280], '16:9': [1280, 720], '1:1': [720, 720] } as const;
@@ -51,7 +53,31 @@ export class SocialAiMediaService {
   /** fal jobs we started, so a failed one can be remade free under the same id. */
   private readonly falJobs = new Map<string, { prompt: string; aspectRatio: AspectRatio; origin: string }>();
 
-  constructor(private readonly ai: AiService) {}
+  constructor(
+    private readonly ai: AiService,
+    @Optional() private readonly storage?: StorageService,
+  ) {}
+
+  /** The file on this disk, fetched back from S3 when a restart emptied it; null when there is none. */
+  async localFile(file: string): Promise<string | null> {
+    const full = path.join(AI_MEDIA_DIR, file);
+    if (await fs.stat(full).catch(() => null)) return full;
+    if (!this.storage?.isRemote) return null;
+    const data = await this.storage.getFile(`${AI_MEDIA_PREFIX}${file}`).catch(() => null);
+    if (!data) return null;
+    await fs.mkdir(AI_MEDIA_DIR, { recursive: true });
+    await fs.writeFile(full, data);
+    return full;
+  }
+
+  /**
+   * This disk is wiped by a redeploy on some hosts, and a post may be scheduled for next week.
+   * shortcut: copies in S3 are never deleted; set a lifecycle rule on media/social-ai/ if they add up.
+   */
+  private async keep(file: string): Promise<void> {
+    if (this.storage?.isRemote)
+      await this.storage.putFileFrom(`${AI_MEDIA_PREFIX}${file}`, path.join(AI_MEDIA_DIR, file));
+  }
 
   async caption(
     platform: SocialPlatform,
@@ -96,6 +122,7 @@ export class SocialAiMediaService {
     const ext = value.mimetype === 'image/png' ? 'png' : value.mimetype === 'image/webp' ? 'webp' : 'jpg';
     const file = `${randomUUID()}.${ext}`;
     await this.saveMedia(file, value.data);
+    await this.keep(file);
     return { url: this.mediaUrl(file, origin), provider };
   }
 
@@ -120,6 +147,7 @@ export class SocialAiMediaService {
   async hostImage(data: Buffer, ext: 'png' | 'jpg', origin = ''): Promise<string> {
     const file = `${randomUUID()}.${ext}`;
     await this.saveMedia(file, data);
+    await this.keep(file);
     return this.mediaUrl(file, origin);
   }
 
@@ -243,6 +271,7 @@ export class SocialAiMediaService {
     } finally {
       await fs.rm(image, { force: true });
     }
+    await this.keep(file);
     return file;
   }
 
