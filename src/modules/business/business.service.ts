@@ -8,6 +8,8 @@ import { UpdateBusinessDto } from './dto/update-business.dto';
 import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto';
 import { createLogger } from '../../common/services/logger.service';
 import { ApiKey } from '../auth/entities/api-key.entity';
+import { Session } from '../session/entities/session.entity';
+import { sessionScopeVisible } from '../../common/security/session-scope';
 
 @Injectable()
 export class BusinessService implements OnModuleInit {
@@ -20,6 +22,8 @@ export class BusinessService implements OnModuleInit {
     private readonly membershipRepo: Repository<BusinessMembership>,
     @InjectRepository(ApiKey, 'main')
     private readonly apiKeyRepo: Repository<ApiKey>,
+    @InjectRepository(Session, 'data')
+    private readonly sessionRepo: Repository<Session>,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -180,6 +184,41 @@ export class BusinessService implements OnModuleInit {
     const existing = await this.businessRepo.findOne({ where: { slug: 'default' } });
     if (existing) return existing;
     return this.create({ name: 'Default', slug: 'default' });
+  }
+
+  /**
+   * The API key guard only checks a session id in the URL. A route that takes one in the body calls this, so a
+   * customer cannot send from another customer's WhatsApp number. Super admin keys may use any number.
+   */
+  async assertSessionUsable(
+    apiKey: Pick<ApiKey, 'businessId' | 'allowedSessions'> | null | undefined,
+    sessionId: string,
+  ): Promise<void> {
+    if (
+      !sessionScopeVisible(apiKey?.allowedSessions, sessionId) ||
+      (apiKey?.businessId && !(await this.ownsSession(apiKey.businessId, sessionId)))
+    ) {
+      throw new ForbiddenException('That WhatsApp number is not available to you');
+    }
+  }
+
+  /**
+   * The same check for a saved job, where only the business is known. The default business belongs to the super
+   * admin, who may use any number.
+   */
+  async mayUseSession(businessId: string, sessionId: string): Promise<boolean> {
+    return (
+      (await this.ownsSession(businessId, sessionId)) || businessId === (await this.getOrCreateDefaultBusiness()).id
+    );
+  }
+
+  private async ownsSession(businessId: string, sessionId: string): Promise<boolean> {
+    const session = await this.sessionRepo.findOne({
+      where: { id: sessionId },
+      select: { id: true, businessId: true },
+    });
+    if (!session) return false;
+    return (session.businessId ?? (await this.getOrCreateDefaultBusiness()).id) === businessId;
   }
 
   private generateSlug(name: string): string {

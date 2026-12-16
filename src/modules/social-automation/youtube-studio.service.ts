@@ -10,6 +10,7 @@ import { In, Repository } from 'typeorm';
 import { withSafeFetch } from '../../common/security/ssrf-guard';
 import { StorageService } from '../../common/storage/storage.service';
 import { AiService } from '../ai/ai.service';
+import { BusinessService } from '../business/business.service';
 import { MessageService } from '../message/message.service';
 import { SocialAccount, SocialCommentLog, SocialPost } from './entities/social-automation.entity';
 import { SocialYoutubeService, YT_COST } from './services/social-youtube.service';
@@ -92,6 +93,7 @@ export class YoutubeStudioService {
     @InjectRepository(SocialCommentLog, 'data') private readonly logRepo: Repository<SocialCommentLog>,
     private readonly youtube: SocialYoutubeService,
     private readonly storage: StorageService,
+    private readonly businesses: BusinessService,
     @Optional() private readonly messages?: MessageService,
     @Optional() private readonly ai?: AiService,
   ) {}
@@ -309,7 +311,7 @@ export class YoutubeStudioService {
       const text = settings.alerts.announceTemplate
         .replace(/\{title\}/gi, v.title)
         .replace(/\{link\}/gi, `https://youtu.be/${v.id}`);
-      for (const chat of settings.alerts.announceChats) await this.send(settings, chat, text);
+      for (const chat of settings.alerts.announceChats) await this.send(account, settings, chat, text);
       state.seen.unshift(v.id);
     }
     state.seen = state.seen.slice(0, MAX_TRACKED);
@@ -326,6 +328,7 @@ export class YoutubeStudioService {
         if (seen) {
           for (const v of videos.filter(v => !seen.includes(v.id))) {
             await this.send(
+              account,
               settings,
               settings.alerts.ownerPhone,
               `📢 *${c.title}* posted a new video:\n${v.title}\nhttps://youtu.be/${v.id}`,
@@ -342,10 +345,16 @@ export class YoutubeStudioService {
     await this.saveState(account, state);
   }
 
-  private async send(settings: YoutubeSettings, to: string, text: string) {
+  private async send(account: SocialAccount, settings: YoutubeSettings, to: string, text: string) {
     const chatId = toChatId(to);
     if (!this.messages || !settings.alerts.sessionId || !chatId) {
       this.logger.warn('YouTube alert skipped: pick the WhatsApp number and recipients in YouTube settings');
+      return;
+    }
+    if (!(await this.businesses.mayUseSession(account.businessId, settings.alerts.sessionId))) {
+      this.logger.warn(
+        `YouTube alert skipped: the WhatsApp number does not belong to ${account.accountName}'s business`,
+      );
       return;
     }
     await this.messages
@@ -408,7 +417,7 @@ export class YoutubeStudioService {
     ]
       .filter(Boolean)
       .join('\n');
-    await this.send(settings, settings.alerts.ownerPhone, text);
+    await this.send(account, settings, settings.alerts.ownerPhone, text);
     const state = readYoutubeState((await this.account(businessId, accountId)).metadata);
     state.lastStats = {
       subscribers: channel.subscribers,

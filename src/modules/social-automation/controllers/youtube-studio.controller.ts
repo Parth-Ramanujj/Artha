@@ -19,6 +19,7 @@ import {
   ResolveChannelDto,
   SplitVideoDto,
 } from '../dto/youtube-studio.dto';
+import { sanitizeSettings } from '../youtube-studio.helpers';
 import { YoutubeStudioService } from '../youtube-studio.service';
 
 const MAX_SOURCE_BYTES = Number.parseInt(process.env.YOUTUBE_SPLIT_MAX_BYTES ?? '', 10) || 2 * 1024 ** 3;
@@ -54,7 +55,12 @@ export class YoutubeStudioController {
     @Body() body: Record<string, unknown>,
   ) {
     // Every field is type-checked and capped in sanitizeSettings.
-    return this.studio.saveSettings(await this.businessId(apiKey), accountId, body);
+    const businessId = await this.businessId(apiKey);
+    const { sessionId } = sanitizeSettings(body).alerts;
+    if (sessionId && sessionId !== (await this.studio.getSettings(businessId, accountId)).settings.alerts.sessionId) {
+      await this.businessService.assertSessionUsable(apiKey, sessionId);
+    }
+    return this.studio.saveSettings(businessId, accountId, body);
   }
 
   @Get(':accountId/stats')

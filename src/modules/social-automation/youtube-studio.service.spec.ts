@@ -1,5 +1,6 @@
 import type { Repository } from 'typeorm';
 import type { StorageService } from '../../common/storage/storage.service';
+import type { BusinessService } from '../business/business.service';
 import type { MessageService } from '../message/message.service';
 import type { SocialAccount, SocialCommentLog, SocialPost } from './entities/social-automation.entity';
 import type { SocialYoutubeService } from './services/social-youtube.service';
@@ -36,6 +37,7 @@ function setup(settings: Record<string, unknown>) {
     {} as Repository<SocialCommentLog>,
     { call, quota: () => ({ left: 10_000 }) } as unknown as SocialYoutubeService,
     {} as StorageService,
+    { mayUseSession: (_b: string, id: string) => Promise.resolve(id !== 'foreign') } as unknown as BusinessService,
     { sendText } as unknown as MessageService,
   );
   return { svc, account, call, sendText };
@@ -44,6 +46,15 @@ function setup(settings: Record<string, unknown>) {
 const alerts = { sessionId: 's1', announceNewVideos: true, announceChats: ['120363@g.us'] };
 
 describe('YoutubeStudioService', () => {
+  it("does not announce through another business's WhatsApp number", async () => {
+    const { svc, account, call, sendText } = setup({ alerts: { ...alerts, sessionId: 'foreign' } });
+    call.mockResolvedValueOnce(playlistPage([['old', 'public']]));
+    await svc.pollExtras(account, 1_000_000_000);
+    call.mockResolvedValueOnce(playlistPage([['new', 'public']]));
+    await svc.pollExtras(account, 1_000_000_000 + 16 * 60_000);
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
   it('announces only videos that went public after announcing was switched on', async () => {
     const { svc, account, call, sendText } = setup({ alerts });
     call.mockResolvedValueOnce(playlistPage([['old', 'public']]));

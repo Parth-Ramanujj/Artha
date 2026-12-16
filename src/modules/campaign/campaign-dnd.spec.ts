@@ -32,7 +32,7 @@ describe('opted-out contacts are not messaged by campaigns or scheduled messages
       ds.getRepository(CampaignRecipient),
       ds.getRepository(ContactConsent),
       { findOne: jest.fn().mockResolvedValue(null) } as never,
-      {} as never,
+      { mayUseSession: () => Promise.resolve(true) } as never,
       { get: () => ({ sendTextMessage }) } as never,
       ds.getRepository(Conversation),
     );

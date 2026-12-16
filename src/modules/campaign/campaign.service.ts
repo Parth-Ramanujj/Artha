@@ -32,6 +32,7 @@ import { MessageCostsService } from '../message-costs/message-costs.service';
 import { WalletService } from '../wallet/wallet.service';
 
 export const OPTED_OUT_REASON = 'Contact opted out (DND)';
+const NOT_YOUR_NUMBER = 'That WhatsApp number is not available to this business';
 
 const MAX_RECIPIENTS_PER_CAMPAIGN = 10_000;
 
@@ -112,6 +113,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
         if (!engine) {
           this.logger.warn(`Session ${msg.sessionId} not loaded for scheduled message ${msg.id}`);
           continue;
+        }
+
+        if (!(await this.businessService.mayUseSession(msg.businessId, msg.sessionId))) {
+          throw new Error(NOT_YOUR_NUMBER);
         }
 
         if (await this.isOptedOut(msg.businessId, msg.sessionId, msg.chatId)) {
@@ -252,6 +257,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
 
     const targetBusinessId = businessId || (await this.businessService.getOrCreateDefaultBusiness()).id;
+    if (dto.templateId) await this.assertTemplateUsable(targetBusinessId, dto.templateId);
 
     const campaign = this.campaignRepo.create({
       businessId: targetBusinessId,
@@ -267,6 +273,14 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       createdBy: apiKeyId ?? null,
     });
     return this.campaignRepo.save(campaign);
+  }
+
+  /** Templates belong to a WhatsApp number; without this a campaign could send another customer's text. */
+  private async assertTemplateUsable(businessId: string, templateId: string): Promise<void> {
+    const tpl = await this.templateRepo.findOne({ where: { id: templateId }, select: { id: true, sessionId: true } });
+    if (!tpl || !(await this.businessService.mayUseSession(businessId, tpl.sessionId))) {
+      throw new BadRequestException('Template not found');
+    }
   }
 
   async findCampaigns(
@@ -296,6 +310,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
 
     if (dto.name !== undefined) campaign.name = dto.name;
     if (dto.description !== undefined) campaign.description = dto.description ?? null;
+    if (dto.templateId) await this.assertTemplateUsable(campaign.businessId, dto.templateId);
     if (dto.templateId !== undefined) campaign.templateId = dto.templateId ?? null;
     if (dto.messageContent !== undefined) campaign.messageContent = dto.messageContent ?? null;
     if (dto.messageOptions !== undefined) campaign.messageOptions = dto.messageOptions ?? null;
@@ -375,6 +390,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
     if (campaign.status === CampaignStatus.CANCELLED) {
       throw new BadRequestException('Campaign has been cancelled');
+    }
+
+    if (!(await this.businessService.mayUseSession(campaign.businessId, campaign.sessionId))) {
+      throw new ForbiddenException(NOT_YOUR_NUMBER);
     }
 
     const totalRecipients = await this.recipientRepo.count({ where: { campaignId: id } });

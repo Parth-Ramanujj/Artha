@@ -9,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
+import { BusinessService } from '../business/business.service';
 import { MessageService } from '../message/message.service';
 import { IntegrationService } from '../integrations/integration.service';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
@@ -68,6 +69,7 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
     private readonly integrations: IntegrationService,
     private readonly ai: AiService,
     private readonly messages: MessageService,
+    private readonly businesses: BusinessService,
   ) {}
 
   onModuleInit() {
@@ -347,6 +349,9 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
       review.comment ? `"${review.comment.slice(0, 700)}"` : '(no text)',
       'Reply from the Google Business page in the dashboard.',
     ].join('\n');
+    if (!(await this.businesses.mayUseSession(config.businessId, config.alertSessionId))) {
+      throw new Error('the alert number does not belong to this business; pick it again in Settings');
+    }
     await this.messages.sendText(config.alertSessionId, { chatId: `${config.alertPhone}@c.us`, text });
     review.alertedAt = new Date();
     await this.reviews.save(review);

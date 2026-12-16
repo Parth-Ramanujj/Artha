@@ -45,7 +45,12 @@ export class GoogleBusinessController {
   @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update automation settings' })
   async updateConfig(@CurrentApiKey() apiKey: ApiKey, @Body() body: Record<string, unknown>) {
-    return this.gbp.updateConfig(await this.businessId(apiKey), body ?? {});
+    const businessId = await this.businessId(apiKey);
+    const sessionId = typeof body?.alertSessionId === 'string' ? body.alertSessionId.trim() : '';
+    if (sessionId && sessionId !== (await this.gbp.getConfig(businessId)).alertSessionId) {
+      await this.businessService.assertSessionUsable(apiKey, sessionId);
+    }
+    return this.gbp.updateConfig(businessId, body ?? {});
   }
 
   @Get('accounts')
@@ -161,6 +166,8 @@ export class GoogleBusinessController {
       contacts?: Array<{ name?: string; phone?: string }>;
     },
   ) {
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+    if (sessionId) await this.businessService.assertSessionUsable(apiKey, sessionId);
     return this.gbp.requestReviews(await this.businessId(apiKey), body ?? {});
   }
 

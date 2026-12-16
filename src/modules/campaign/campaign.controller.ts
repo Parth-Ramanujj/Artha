@@ -11,6 +11,7 @@ import {
 } from './dto/campaign.dto';
 import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
+import { BusinessService } from '../business/business.service';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { ScheduledMessageStatus } from './entities/scheduled-message.entity';
 import { CampaignStatus } from './entities/campaign.entity';
@@ -21,7 +22,10 @@ import { ConsentStatus } from './entities/contact-consent.entity';
 @Controller('scheduled-messages')
 @RequireActiveBusiness()
 export class ScheduledMessageController {
-  constructor(private readonly campaignService: CampaignService) {}
+  constructor(
+    private readonly campaignService: CampaignService,
+    private readonly businessService: BusinessService,
+  ) {}
 
   private getBusinessId(apiKey?: ApiKey): string | null {
     return apiKey?.businessId ?? null;
@@ -31,6 +35,7 @@ export class ScheduledMessageController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Schedule a message for future delivery' })
   async create(@Body() dto: CreateScheduledMessageDto, @CurrentApiKey() apiKey: ApiKey) {
+    await this.businessService.assertSessionUsable(apiKey, dto.sessionId);
     return this.campaignService.createScheduledMessage(this.getBusinessId(apiKey), dto, apiKey?.id);
   }
 
@@ -65,7 +70,10 @@ export class ScheduledMessageController {
 @Controller('campaigns')
 @RequireActiveBusiness()
 export class CampaignController {
-  constructor(private readonly campaignService: CampaignService) {}
+  constructor(
+    private readonly campaignService: CampaignService,
+    private readonly businessService: BusinessService,
+  ) {}
 
   private getBusinessId(apiKey?: ApiKey): string | null {
     return apiKey?.businessId ?? null;
@@ -75,6 +83,7 @@ export class CampaignController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Create a campaign' })
   async create(@Body() dto: CreateCampaignDto, @CurrentApiKey() apiKey: ApiKey) {
+    await this.businessService.assertSessionUsable(apiKey, dto.sessionId);
     return this.campaignService.createCampaign(this.getBusinessId(apiKey), dto, apiKey?.id);
   }
 
