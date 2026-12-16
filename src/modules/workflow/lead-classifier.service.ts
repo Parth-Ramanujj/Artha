@@ -130,7 +130,7 @@ const WARM_KEYWORDS = [
 ];
 
 const GREETING_ONLY =
-  /^(hi+|hey+|hello+|helo|hlo|hii+|namaste|namaskar|jai shree krishna|jay shree krishna|kem cho|good (morning|afternoon|evening)|नमस्ते|નમસ્તે|કેમ છો|ok|okay|thanks|thank you|[\s\p{P}\p{S}\p{Emoji_Presentation}])*$/iu;
+  /^(hi+|hey+|hello+|helo|hlo|namaste|namaskar|jai shree krishna|jay shree krishna|kem cho|good (morning|afternoon|evening)|नमस्ते|નમસ્તે|કેમ છો|ok|okay|thanks|thank you|[\s\p{P}\p{S}\p{Emoji_Presentation}])*$/iu;
 
 const hasAny = (text: string, words: string[]) => words.some(w => new RegExp(`(^|[^\\p{L}])${w}`, 'u').test(text));
 
