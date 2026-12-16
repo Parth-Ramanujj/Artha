@@ -82,7 +82,7 @@ describe('validateFormDefinition', () => {
 });
 
 describe('buildFlowJson', () => {
-  const flow = buildFlowJson(twoScreens) as {
+  const flow = buildFlowJson(twoScreens, 'form-1') as {
     version: string;
     routing_model: Record<string, string[]>;
     screens: Array<{
@@ -110,6 +110,7 @@ describe('buildFlowJson', () => {
       full_name: '${data.full_name}',
       plan: '${data.plan}',
       agree: '${form.agree}',
+      artha_form_id: 'form-1',
     });
     expect(flow.screens[1].data).toEqual({
       full_name: { type: 'string', __example__: 'example' },

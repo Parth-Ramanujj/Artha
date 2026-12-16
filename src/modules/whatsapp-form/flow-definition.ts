@@ -166,9 +166,10 @@ function toChild(c: FormComponent): Record<string, unknown> {
 /**
  * The Flow JSON Meta accepts. Each screen passes every answer collected so far forward: its footer
  * sends the earlier answers as `${data.x}` and its own as `${form.x}`, and declares the earlier ones
- * in `data` so Meta accepts them. The last screen completes the flow.
+ * in `data` so Meta accepts them. The last screen completes the flow and adds our form id, so answers
+ * find their form however it was opened (template buttons and Message Studio don't send our token).
  */
-export function buildFlowJson(definition: FormDefinition): Record<string, unknown> {
+export function buildFlowJson(definition: FormDefinition, formId: string): Record<string, unknown> {
   const screens = definition.screens;
   const earlierFields: FieldComponent[] = [];
 
@@ -179,6 +180,8 @@ export function buildFlowJson(definition: FormDefinition): Record<string, unknow
     const payload: Record<string, string> = {};
     for (const f of earlierFields) payload[f.name] = `\${data.${f.name}}`;
     for (const f of ownFields) payload[f.name] = `\${form.${f.name}}`;
+
+    if (isLast) payload.artha_form_id = formId; // read back by parseFlowResponse in the Cloud API adapter
 
     const data: Record<string, unknown> = {};
     for (const f of earlierFields) data[f.name] = dataSchemaFor(f.type);

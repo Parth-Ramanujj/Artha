@@ -160,7 +160,7 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
     if (!form.publishedAt) await this.forms.save(form);
 
     const errors = await this.fromMeta('check the form', () =>
-      engine.uploadFlowJson!(metaFlowId, buildFlowJson(form.definition)),
+      engine.uploadFlowJson!(metaFlowId, buildFlowJson(form.definition, form.id)),
     );
     if (errors.length) {
       form.status = 'draft';
@@ -214,13 +214,16 @@ export class WhatsAppFormService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Stores a customer's answers. Ignores a token from another app and a submission that arrived on a
-   * number of a different business (a flow token is not a secret, so it alone must not pick the form).
+   * number of a different business (neither id is a secret, so they alone must not pick the form).
    */
   async recordSubmission(sessionId: string, msg: IncomingMessage): Promise<WhatsAppFormSubmission | null> {
     const reply = msg.flowReply;
     if (!reply || msg.fromMe) return null;
-    const formId = formIdFromToken(reply.flowToken);
-    if (!formId) return null;
+    const formId = formIdFromToken(reply.formId ?? reply.flowToken);
+    if (!formId) {
+      this.logger.warn('Form answers not stored: they name no form of ours', { sessionId, messageId: msg.id });
+      return null;
+    }
 
     const form = await this.forms.findOne({ where: { id: formId } });
     if (!form) return null;

@@ -135,6 +135,31 @@ describe('WhatsAppFormService', () => {
     });
   });
 
+  it('stores answers sent without our token when they carry the form id', async () => {
+    const { service, submissions } = setup();
+    const form = await service.create('biz', {
+      name: 'Lead',
+      definition: definition as unknown as Record<string, unknown>,
+    });
+    const msg = submission('unused');
+    msg.flowReply!.formId = form.id;
+
+    expect(await service.recordSubmission('sess', msg)).toMatchObject({ formId: form.id, answers: { name: 'Asha' } });
+    expect(await service.recordSubmission('sess', submission('unused', 'wamid.2'))).toBeNull();
+    expect(submissions.rows.size).toBe(1);
+  });
+
+  it('does not store answers on a form of another business, even with its form id', async () => {
+    const { service } = setup({ sessionBusiness: 'other' });
+    const form = await service.create('biz', {
+      name: 'Lead',
+      definition: definition as unknown as Record<string, unknown>,
+    });
+    const msg = submission('unused');
+    msg.flowReply!.formId = form.id;
+    expect(await service.recordSubmission('sess', msg)).toBeNull();
+  });
+
   it('keeps the form as a draft when Meta rejects the flow JSON', async () => {
     const { service, engine } = setup({ reject: ['Missing footer'] });
     const form = await service.create('biz', {

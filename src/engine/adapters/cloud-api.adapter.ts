@@ -69,18 +69,20 @@ const GRAPH_API_VERSION = 'v21.0';
  */
 export function parseFlowResponse(reply: Record<string, unknown> | undefined): {
   body: string;
-  flowReply?: { flowToken: string; answers: Record<string, unknown> };
+  flowReply?: { flowToken: string; formId?: string; answers: Record<string, unknown> };
 } {
   const fallback = typeof reply?.body === 'string' ? reply.body : '';
   try {
     const raw = typeof reply?.response_json === 'string' ? reply.response_json : '';
-    const { flow_token: flowToken, ...answers } = JSON.parse(raw) as Record<string, unknown>;
+    const { flow_token, artha_form_id, ...answers } = JSON.parse(raw) as Record<string, unknown>;
+    const flowToken = typeof flow_token === 'string' ? flow_token : '';
+    const formId = typeof artha_form_id === 'string' ? artha_form_id : undefined;
     const lines = Object.entries(answers).map(
       ([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`,
     );
     return {
       body: lines.length ? lines.join('\n') : fallback,
-      ...(typeof flowToken === 'string' ? { flowReply: { flowToken, answers } } : {}),
+      ...(flowToken || formId ? { flowReply: { flowToken, ...(formId ? { formId } : {}), answers } } : {}),
     };
   } catch {
     return { body: fallback };

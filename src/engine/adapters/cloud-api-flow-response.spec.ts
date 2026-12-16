@@ -10,6 +10,19 @@ describe('parseFlowResponse (WhatsApp Form submissions)', () => {
     expect(parsed.flowReply).toEqual({ flowToken: 'form.nonce', answers: { name: 'Asha', picks: ['a', 'b'] } });
   });
 
+  it('reads the form id our forms send with the answers, and keeps it out of the inbox text', () => {
+    const answers = { name: 'Asha', artha_form_id: 'form-1' };
+    expect(parseFlowResponse({ response_json: JSON.stringify({ flow_token: 'unused', ...answers }) })).toEqual({
+      body: 'name: Asha',
+      flowReply: { flowToken: 'unused', formId: 'form-1', answers: { name: 'Asha' } },
+    });
+    expect(parseFlowResponse({ response_json: JSON.stringify(answers) }).flowReply).toEqual({
+      flowToken: '',
+      formId: 'form-1',
+      answers: { name: 'Asha' },
+    });
+  });
+
   it("falls back to Meta's own text when the JSON cannot be read", () => {
     expect(parseFlowResponse({ body: 'Sent', response_json: 'not json' })).toEqual({ body: 'Sent' });
     expect(parseFlowResponse(undefined)).toEqual({ body: '' });
