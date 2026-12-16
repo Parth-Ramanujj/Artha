@@ -533,7 +533,8 @@ export class ScraperFetchService implements OnModuleDestroy {
         executablePath: process.env.SCRAPER_EXECUTABLE_PATH || process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
         args: [...args, ...extra],
       });
-    if (!this.noSandbox) {
+    let sandboxRefused = this.noSandbox;
+    if (!sandboxRefused) {
       let browser: Browser | undefined;
       try {
         browser = await open([]);
@@ -541,14 +542,17 @@ export class ScraperFetchService implements OnModuleDestroy {
         return browser;
       } catch (err) {
         await browser?.close().catch(() => undefined);
+        const reason = err instanceof Error ? err.message : String(err);
+        // A timeout or a full memory says nothing about the host: the next start tries the sandbox again.
+        sandboxRefused = /sandbox|namespace|zygote/i.test(reason);
         this.logger.warn(
-          'Chrome cannot use its sandbox on this host, so scraped websites open without it; a separate browser ' +
-            `(SCRAPER_BROWSER_WS) is safer: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`,
+          'Chrome did not start with its sandbox, so scraped websites open without it; a separate browser ' +
+            `(SCRAPER_BROWSER_WS) is safer: ${reason.slice(0, 300)}`,
         );
       }
     }
     const browser = await open(SANDBOX_OFF);
-    this.noSandbox = true;
+    this.noSandbox = sandboxRefused;
     return browser;
   }
 

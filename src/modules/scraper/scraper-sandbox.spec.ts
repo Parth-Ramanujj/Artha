@@ -24,14 +24,21 @@ describe('the scraper Chrome and its sandbox', () => {
     expect(t.sandboxed()).toEqual([true]);
   });
 
-  it.each([
-    ['does not start', () => Promise.reject(new Error('No usable sandbox!'))],
-    ['starts but loses its tabs', () => Promise.resolve(browser(() => Promise.reject(new Error('Target closed'))))],
-  ])('is left out, once and for all, on a host where Chrome %s with it', async (_name, broken) => {
-    const t = setup(o => (o.args!.includes('--no-sandbox') ? Promise.resolve(good()) : broken()));
+  it('is left out for good on a host that refuses it', async () => {
+    const t = setup(o =>
+      o.args!.includes('--no-sandbox') ? Promise.resolve(good()) : Promise.reject(new Error('No usable sandbox!')),
+    );
     await t.open();
     await t.open();
     expect(t.sandboxed()).toEqual([true, false, false]);
+  });
+
+  it('is left out only this once when a tab would not open for another reason', async () => {
+    const lost = () => Promise.resolve(browser(() => Promise.reject(new Error('Target closed'))));
+    const t = setup(o => (o.args!.includes('--no-sandbox') ? Promise.resolve(good()) : lost()));
+    await t.open();
+    await t.open();
+    expect(t.sandboxed()).toEqual([true, false, true, false]);
   });
 
   it('is tried again when Chrome did not start for another reason', async () => {
