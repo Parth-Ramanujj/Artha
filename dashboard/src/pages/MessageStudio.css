@@ -2095,3 +2095,13 @@
   align-items: flex-end;
   gap: 0.35rem;
 }
+
+/* Groups fields so a view-only key gets them disabled; adds no box of its own. */
+.message-studio-page .ms-fieldset {
+  display: contents;
+}
+
+.message-studio-page .btn-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

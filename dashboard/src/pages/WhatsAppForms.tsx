@@ -6,6 +6,7 @@ import type { WhatsAppForm } from '../types/whatsappForm';
 import { FLOW_CATEGORY_OPTIONS } from '../types/whatsappForm';
 import { useSessionsQuery } from '../hooks/queries';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useRole } from '../hooks/useRole';
 import { PageHeader } from '../components/PageHeader';
 import { DeleteFormModal } from '../components/whatsapp-forms/DeleteFormModal';
 import { SendFormModal } from '../components/whatsapp-forms/SendFormModal';
@@ -18,6 +19,7 @@ const categoryLabel = (value: string) => FLOW_CATEGORY_OPTIONS.find(o => o.value
 export function WhatsAppForms() {
   useDocumentTitle('WhatsApp Forms');
   const navigate = useNavigate();
+  const { canWrite } = useRole();
   const sessionsQuery = useSessionsQuery();
   const cloudSessions = (sessionsQuery.data ?? []).filter(s => s.engineType === 'cloud-api');
 
@@ -34,7 +36,19 @@ export function WhatsAppForms() {
       .catch((err: Error) => setError(err.message));
   };
 
-  useEffect(load, []);
+  useEffect(() => {
+    if (canWrite) load();
+  }, [canWrite]);
+
+  // The server gives forms, and the answers customers sent, only to operators and admins.
+  if (!canWrite) {
+    return (
+      <div className="wf-page">
+        <PageHeader title="WhatsApp Forms" badge="View only" />
+        <p className="wf-help">Your access is view-only. Ask an admin for operator access to see and edit forms.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="wf-page">

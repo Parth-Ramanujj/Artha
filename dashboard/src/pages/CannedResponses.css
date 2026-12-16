@@ -251,6 +251,12 @@
   border-color: rgba(239, 68, 68, 0.3);
 }
 
+.cr-container .cr-btn-icon:disabled{
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .cr-container /* WhatsApp Message Bubble Simulation */
 .cr-bubble-wrap{
   margin: 12px 0 16px;

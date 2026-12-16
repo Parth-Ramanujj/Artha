@@ -35,10 +35,13 @@ export interface CardActions {
 export function MetaTemplateCard({
   template: t,
   test,
+  canWrite,
   actions,
 }: {
   template: StudioTemplate;
   test?: TemplateAutoTest;
+  /** False for a view-only key: the server would refuse every action here. */
+  canWrite: boolean;
   actions: CardActions;
 }) {
   const status = STATUS[t.status] ?? { label: t.status, className: '' };
@@ -57,7 +60,7 @@ export function MetaTemplateCard({
           <span className={`wt-status ${status.className}`}>{status.label}</span>
           {/* Meta allows editing approved, rejected and paused templates; not one still in review. */}
           {t.id && t.status !== 'PENDING' && t.status !== 'DISABLED' && (
-            <button className="btn-link" onClick={actions.onEdit} aria-label={`Edit ${t.name}`}>
+            <button className="btn-link" onClick={actions.onEdit} disabled={!canWrite} aria-label={`Edit ${t.name}`}>
               <PencilLine size={14} /> Edit
             </button>
           )}
@@ -79,18 +82,18 @@ export function MetaTemplateCard({
         <div className="wt-next">
           <span className="wt-next-title">Ready! What do you want to do?</span>
           <div className="wt-actions">
-            <button className="btn btn-primary" onClick={actions.onCampaign}>
+            <button className="btn btn-primary" onClick={actions.onCampaign} disabled={!canWrite}>
               <Megaphone size={15} /> Send to many people
             </button>
-            <button className="btn btn-secondary" onClick={actions.onSend}>
+            <button className="btn btn-secondary" onClick={actions.onSend} disabled={!canWrite}>
               <Send size={15} /> Send to one number
             </button>
             {t.buttons.some(b => b.type === 'QUICK_REPLY') && (
-              <button className="btn btn-secondary" onClick={actions.onButtonAutomations}>
+              <button className="btn btn-secondary" onClick={actions.onButtonAutomations} disabled={!canWrite}>
                 <Zap size={15} /> Button automations
               </button>
             )}
-            <button className="btn btn-secondary" onClick={actions.onAutomation}>
+            <button className="btn btn-secondary" onClick={actions.onAutomation} disabled={!canWrite}>
               <Workflow size={15} /> Send from a workflow
             </button>
           </div>
@@ -121,11 +124,11 @@ export function MetaTemplateCard({
           </span>
           <div className="wt-actions">
             {t.id && t.status !== 'DISABLED' && (
-              <button className="btn btn-primary" onClick={actions.onEdit}>
+              <button className="btn btn-primary" onClick={actions.onEdit} disabled={!canWrite}>
                 <PencilLine size={15} /> Edit and resubmit
               </button>
             )}
-            <button className="btn btn-secondary" onClick={actions.onFix}>
+            <button className="btn btn-secondary" onClick={actions.onFix} disabled={!canWrite}>
               <PencilLine size={15} /> Make a new copy
             </button>
           </div>
@@ -137,7 +140,7 @@ export function MetaTemplateCard({
           📱 Test to {test.phone}:{' '}
           {test.state === 'waiting' ? 'will be sent when approved (only if free).' : test.note}{' '}
           {test.state === 'not_sent' && (
-            <button className="btn-link" disabled={actions.retrying} onClick={() => actions.onRetryTest(test)}>
+            <button className="btn-link" disabled={!canWrite || actions.retrying} onClick={() => actions.onRetryTest(test)}>
               {actions.retrying ? 'Checking…' : 'Try again'}
             </button>
           )}

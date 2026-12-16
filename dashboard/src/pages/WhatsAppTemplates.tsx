@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, FileText, Megaphone, PencilLine, Plus, RefreshCw, Search, Send } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { useRole } from '../hooks/useRole';
 import { useToast } from '../components/Toast';
 import { messageStudioApi, sessionApi } from '../services/api';
 import type { StudioTemplate, TemplateAutoTest } from '../types/messageStudio';
@@ -33,6 +34,7 @@ const STEPS = [
 export function WhatsAppTemplates() {
   const navigate = useNavigate();
   const toast = useToast();
+  const { canWrite } = useRole();
   const [sessionId, setSessionId] = useState('');
   const [tab, setTab] = useState<Tab>('ALL');
   const [creating, setCreating] = useState<StudioTemplate | 'new' | null>(null);
@@ -94,9 +96,10 @@ export function WhatsAppTemplates() {
         title="WhatsApp Templates"
         subtitle="Approved messages you can send to anyone — even people who have not messaged you."
         icon={<FileText size={24} />}
+        badge={canWrite ? undefined : 'View only'}
         actions={
           activeId ? (
-            <button className="btn btn-primary" onClick={() => setCreating('new')}>
+            <button className="btn btn-primary" onClick={() => setCreating('new')} disabled={!canWrite}>
               <Plus size={16} /> New template
             </button>
           ) : undefined
@@ -193,7 +196,7 @@ export function WhatsAppTemplates() {
               <CheckCircle2 size={40} aria-hidden="true" />
               <h2>Create your first template</h2>
               <p className="mt-help">It takes 2 minutes. Meta usually approves it within minutes.</p>
-              <button className="btn btn-primary" onClick={() => setCreating('new')}>
+              <button className="btn btn-primary" onClick={() => setCreating('new')} disabled={!canWrite}>
                 <Plus size={16} /> New template
               </button>
             </div>
@@ -208,6 +211,7 @@ export function WhatsAppTemplates() {
                   test={tests.data?.autoTests.find(
                     a => a.sessionId === activeId && a.name === t.name && a.language === t.language,
                   )}
+                  canWrite={canWrite}
                   actions={{
                     onSend: () => setSending(t),
                     onCampaign: () => navigate(`/campaigns?template=${keyOf(t)}&session=${encodeURIComponent(activeId)}`),

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { cannedResponseApi, type CannedResponse } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
+import { useRole } from '../hooks/useRole';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import './CannedResponses.css';
@@ -26,6 +27,7 @@ const CANNED_RESPONSE_LIMIT = 500;
 export function CannedResponses() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { canWrite } = useRole();
   const [items, setItems] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -163,7 +165,8 @@ export function CannedResponses() {
         title={t('cannedResponses.title', 'Canned Responses & Quick Replies')}
         subtitle={t('cannedResponses.subtitle', 'Fast reply shortcuts (/command) for live WhatsApp agents and workflows')}
         icon={<MessageSquare size={24} />}
-        action={{ label: 'New Quick Reply', onClick: () => openCreate(), icon: <Plus size={16} /> }}
+        badge={canWrite ? undefined : 'View only'}
+        action={canWrite ? { label: 'New Quick Reply', onClick: () => openCreate(), icon: <Plus size={16} /> } : undefined}
       />
 
       {/* Top Stats Overview */}
@@ -273,7 +276,7 @@ export function CannedResponses() {
           <p style={{ color: 'var(--text-secondary)', fontSize: 14, maxWidth: 460, margin: '0 auto 20px', lineHeight: 1.5 }}>
             Create reusable response templates with shortcuts like <code>/welcome</code> or <code>/claim</code> for fast customer replies.
           </p>
-          <button className="btn btn-primary" onClick={() => openCreate()}>
+          <button className="btn btn-primary" onClick={() => openCreate()} disabled={!canWrite}>
             <Plus size={16} /> Create Quick Reply
           </button>
         </div>
@@ -309,6 +312,7 @@ export function CannedResponses() {
                       <button
                         className="cr-btn-icon"
                         onClick={() => openEdit(item)}
+                        disabled={!canWrite}
                         title="Edit Template"
                       >
                         <Edit2 size={14} />
@@ -316,6 +320,7 @@ export function CannedResponses() {
                       <button
                         className="cr-btn-icon delete"
                         onClick={() => handleDelete(item.id, item.title)}
+                        disabled={!canWrite}
                         title="Delete Template"
                       >
                         <Trash2 size={14} />

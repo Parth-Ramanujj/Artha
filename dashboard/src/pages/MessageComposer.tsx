@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast';
 import { messageStudioApi } from '../services/api';
 import type { StudioContent, StudioKind, StudioMessage, ValidationResult } from '../types/messageStudio';
 import { KIND_LABEL, defaultContent, hasSampleText, type KindCard, type Preset } from '../utils/messageStudio';
+import { useRole } from '../hooks/useRole';
 import { useUnsavedWarning } from '../hooks/useUnsavedWarning';
 import { useStudioSession } from '../components/message-studio/useStudioSession';
 import { SessionSelect } from '../components/message-studio/SessionSelect';
@@ -60,6 +61,7 @@ export function MessageComposer() {
   const isNew = id === 'new';
   const navigate = useNavigate();
   const toast = useToast();
+  const { canWrite } = useRole();
   const queryClient = useQueryClient();
   const studio = useStudioSession();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -255,6 +257,7 @@ export function MessageComposer() {
             className="ms-name-input"
             value={draft.name}
             maxLength={120}
+            readOnly={!canWrite}
             onChange={e => {
               setDraft({ ...draft, name: e.target.value });
               setDirty(true);
@@ -267,6 +270,7 @@ export function MessageComposer() {
           {status === 'ready' ? 'Published' : status === 'draft' ? 'Draft' : 'Archived'}
         </span>
         {dirty && <span className="ms-muted">Unsaved changes</span>}
+        {!canWrite && <span className="ms-muted">View only</span>}
         <div className="ms-composer-actions">
           <SessionSelect
             sessions={studio.sessions}
@@ -277,14 +281,14 @@ export function MessageComposer() {
           <button
             className="btn btn-secondary"
             onClick={() => void saveDraft()}
-            disabled={save.isPending || (!dirty && !isNew)}
+            disabled={!canWrite || save.isPending || (!dirty && !isNew)}
           >
             <Save size={16} /> {save.isPending ? 'Saving…' : 'Save'}
           </button>
           <button
             className="btn btn-secondary"
             onClick={() => void openTest()}
-            disabled={!ready || sampleText || !session || session.status !== 'ready'}
+            disabled={!canWrite || !ready || sampleText || !session || session.status !== 'ready'}
             title={
               !session
                 ? 'Connect a WhatsApp number first'
@@ -298,14 +302,14 @@ export function MessageComposer() {
             <Send size={16} /> Send test
           </button>
           {status === 'ready' ? (
-            <button className="btn btn-secondary" onClick={() => unpublish.mutate()} disabled={unpublish.isPending}>
+            <button className="btn btn-secondary" onClick={() => unpublish.mutate()} disabled={!canWrite || unpublish.isPending}>
               <Undo2 size={16} /> Unpublish
             </button>
           ) : (
             <button
               className="btn btn-primary"
               onClick={() => publish.mutate()}
-              disabled={!ready || sampleText || !studio.sessionId || publish.isPending}
+              disabled={!canWrite || !ready || sampleText || !studio.sessionId || publish.isPending}
               title={!ready ? 'Fix the items listed first' : 'Make it available to automations'}
             >
               <Check size={16} /> Publish
@@ -332,14 +336,16 @@ export function MessageComposer() {
       <div className={`ms-workspace ms-show-${pane}`}>
         <section className="ms-panel ms-panel-edit" aria-label="Content">
           <h2 className="ms-panel-title">Content</h2>
-          <ContentEditor
-            kind={draft.kind}
-            content={draft.content}
-            onChange={patch}
-            issues={issues}
-            sessionId={studio.sessionId}
-            cloudApi={Boolean(studio.capabilities?.cloudApi)}
-          />
+          <fieldset className="ms-fieldset" disabled={!canWrite}>
+            <ContentEditor
+              kind={draft.kind}
+              content={draft.content}
+              onChange={patch}
+              issues={issues}
+              sessionId={studio.sessionId}
+              cloudApi={Boolean(studio.capabilities?.cloudApi)}
+            />
+          </fieldset>
         </section>
 
         <section className="ms-panel ms-panel-structure" aria-label="Buttons and items">
@@ -350,25 +356,27 @@ export function MessageComposer() {
             checking={checking}
             sampleText={sampleText}
           />
-          {draft.kind === 'list' && draft.content.list && (
-            <ListBuilder list={draft.content.list} onChange={list => patch({ list })} issues={issues} />
-          )}
-          {draft.kind === 'products' && (
-            <ProductSelector
-              content={draft.content}
-              onChange={patch}
+          <fieldset className="ms-fieldset" disabled={!canWrite}>
+            {draft.kind === 'list' && draft.content.list && (
+              <ListBuilder list={draft.content.list} onChange={list => patch({ list })} issues={issues} />
+            )}
+            {draft.kind === 'products' && (
+              <ProductSelector
+                content={draft.content}
+                onChange={patch}
+                issues={issues}
+                resolved={result?.products ?? []}
+                capabilities={studio.capabilities}
+              />
+            )}
+            <ButtonBuilder
+              kind={draft.kind}
+              buttons={draft.content.buttons ?? []}
+              onChange={buttons => patch({ buttons })}
               issues={issues}
-              resolved={result?.products ?? []}
-              capabilities={studio.capabilities}
+              products={productsForButtons.data?.items ?? []}
             />
-          )}
-          <ButtonBuilder
-            kind={draft.kind}
-            buttons={draft.content.buttons ?? []}
-            onChange={buttons => patch({ buttons })}
-            issues={issues}
-            products={productsForButtons.data?.items ?? []}
-          />
+          </fieldset>
           {status === 'ready' && (
             <p className="ms-hint">This message is published: saved changes reach automations straight away.</p>
           )}

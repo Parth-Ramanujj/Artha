@@ -15,6 +15,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { useRole } from '../hooks/useRole';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { ProductCatalogModal } from '../components/message-studio/ProductCatalogModal';
@@ -43,6 +44,7 @@ function preview(m: StudioMessage): string {
 export function MessageStudio() {
   const navigate = useNavigate();
   const toast = useToast();
+  const { canWrite } = useRole();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('active');
@@ -99,6 +101,7 @@ export function MessageStudio() {
         title="Message Studio"
         subtitle="Build WhatsApp messages once, preview them, test them, and reuse them in your automations."
         icon={<Palette size={24} />}
+        badge={canWrite ? undefined : 'View only'}
         actions={
           <>
             <button className="btn btn-secondary" onClick={() => navigate('/whatsapp-templates')}>
@@ -107,7 +110,7 @@ export function MessageStudio() {
             <button className="btn btn-secondary" onClick={() => setShowCatalog(true)}>
               <ShoppingBag size={16} /> Product Catalog
             </button>
-            <button className="btn btn-primary" onClick={() => navigate('/message-studio/new')}>
+            <button className="btn btn-primary" onClick={() => navigate('/message-studio/new')} disabled={!canWrite}>
               <Plus size={16} /> New Message
             </button>
           </>
@@ -165,7 +168,7 @@ export function MessageStudio() {
             <p>Pick a message type or start from a ready-made preset like “Welcome Message”.</p>
           )}
           {filter === 'active' && (
-            <button className="btn btn-primary" onClick={() => navigate('/message-studio/new')}>
+            <button className="btn btn-primary" onClick={() => navigate('/message-studio/new')} disabled={!canWrite}>
               <Plus size={16} /> New Message
             </button>
           )}
@@ -194,14 +197,15 @@ export function MessageStudio() {
                   <button
                     className="ms-icon-btn"
                     onClick={() => navigate(`/message-studio/${m.id}`)}
-                    aria-label={`Edit ${m.name}`}
-                    title="Edit"
+                    aria-label={`${canWrite ? 'Edit' : 'Open'} ${m.name}`}
+                    title={canWrite ? 'Edit' : 'Open'}
                   >
                     <Pencil size={15} />
                   </button>
                   <button
                     className="ms-icon-btn"
                     onClick={() => duplicate.mutate(m.id)}
+                    disabled={!canWrite}
                     aria-label={`Duplicate ${m.name}`}
                     title="Duplicate"
                   >
@@ -211,6 +215,7 @@ export function MessageStudio() {
                     <button
                       className="ms-icon-btn"
                       onClick={() => restore.mutate(m.id)}
+                      disabled={!canWrite}
                       aria-label={`Restore ${m.name}`}
                       title="Restore"
                     >
@@ -220,6 +225,7 @@ export function MessageStudio() {
                     <button
                       className="ms-icon-btn"
                       onClick={() => setArchiving(m)}
+                      disabled={!canWrite}
                       aria-label={`Archive ${m.name}`}
                       title="Archive"
                     >

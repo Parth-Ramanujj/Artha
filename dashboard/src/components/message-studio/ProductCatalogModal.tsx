@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Archive, RotateCcw, Package } from 'lucide-react';
 import { Modal } from '../Modal';
 import { useToast } from '../Toast';
+import { useRole } from '../../hooks/useRole';
 import { messageStudioApi } from '../../services/api';
 import type { StudioProduct } from '../../types/messageStudio';
 import { formatPrice, safeHttpsUrl } from '../../utils/messageStudio';
@@ -11,6 +12,7 @@ import { ProductForm } from './ProductForm';
 /** Manage the products that product messages are built from, and the Meta catalog id. */
 export function ProductCatalogModal({ onClose }: { onClose: () => void }) {
   const toast = useToast();
+  const { canWrite, isAdmin } = useRole();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [showArchived, setShowArchived] = useState(false);
@@ -77,7 +79,7 @@ export function ProductCatalogModal({ onClose }: { onClose: () => void }) {
           <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} /> Show
           archived
         </label>
-        <button className="btn btn-primary" onClick={() => setEditing('new')}>
+        <button className="btn btn-primary" onClick={() => setEditing('new')} disabled={!canWrite}>
           <Plus size={16} /> Add product
         </button>
       </div>
@@ -116,6 +118,7 @@ export function ProductCatalogModal({ onClose }: { onClose: () => void }) {
                 <button
                   className="ms-icon-btn"
                   onClick={() => setEditing(p)}
+                  disabled={!canWrite}
                   aria-label={`Edit ${p.name}`}
                   title="Edit"
                 >
@@ -124,6 +127,7 @@ export function ProductCatalogModal({ onClose }: { onClose: () => void }) {
                 <button
                   className="ms-icon-btn"
                   onClick={() => toggleArchived.mutate(p)}
+                  disabled={!canWrite}
                   aria-label={`${p.archived ? 'Restore' : 'Archive'} ${p.name}`}
                   title={p.archived ? 'Restore' : 'Archive'}
                 >
@@ -151,6 +155,8 @@ export function ProductCatalogModal({ onClose }: { onClose: () => void }) {
             aria-label="Meta catalog id"
             value={catalogValue}
             onChange={e => setCatalogDraft(e.target.value)}
+            disabled={!isAdmin}
+            title={isAdmin ? undefined : 'Only an admin can change this'}
           />
           <button
             className="btn btn-secondary"
