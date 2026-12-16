@@ -5,6 +5,9 @@ import { BusinessService } from '../business/business.service';
 import { CannedResponse } from './entities/canned-response.entity';
 import { CreateCannedResponseDto, UpdateCannedResponseDto } from './dto/canned-response.dto';
 
+/** The page says so when it gets this many (CANNED_RESPONSE_LIMIT in the dashboard). */
+const MAX_LISTED = 500;
+
 @Injectable()
 export class CannedResponseService {
   constructor(
@@ -33,8 +36,9 @@ export class CannedResponseService {
     }
 
     qb.orderBy('cr.title', 'ASC');
-    qb.take(opts.limit ?? 50);
-    if (opts.offset) qb.skip(opts.offset);
+    const { limit, offset } = opts;
+    qb.take(limit && limit > 0 ? Math.min(limit, MAX_LISTED) : MAX_LISTED);
+    if (offset && offset > 0) qb.skip(offset);
 
     return qb.getMany();
   }

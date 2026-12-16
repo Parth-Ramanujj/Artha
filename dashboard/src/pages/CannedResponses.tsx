@@ -20,6 +20,9 @@ import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import './CannedResponses.css';
 
+/** The API returns at most this many (MAX_LISTED in canned-response.service.ts). */
+const CANNED_RESPONSE_LIMIT = 500;
+
 export function CannedResponses() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -276,6 +279,11 @@ export function CannedResponses() {
         </div>
       ) : (
         <div className="cr-grid">
+          {items.length >= CANNED_RESPONSE_LIMIT && (
+            <p role="status" style={{ gridColumn: '1 / -1', margin: 0, color: 'var(--text-secondary)' }}>
+              Showing the first {CANNED_RESPONSE_LIMIT} quick replies. Search to find the others.
+            </p>
+          )}
           {filteredItems.map(item => {
             const isPreviewing = previewBubbleId === item.id;
 
