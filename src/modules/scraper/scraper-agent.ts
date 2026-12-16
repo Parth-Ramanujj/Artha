@@ -1,6 +1,6 @@
 import type { Page } from 'puppeteer';
 import { parseJson } from '../sales-agent/sales-rules';
-import { parsePage } from './scraper-html';
+import { pageParser } from './scraper-parse';
 import { normalizeUrl } from './scraper-urls';
 
 /**
@@ -113,11 +113,7 @@ function listControls(max: number): { lines: string[]; scrolled: number; more: b
 /** What the model is shown: where it is, what it can act on, what the page says. */
 export async function pageState(page: Page): Promise<string> {
   const controls = await page.evaluate(listControls, MAX_ELEMENTS);
-  const text = parsePage(await page.content(), page.url())
-    // Link targets and pictures cost tokens and add nothing the numbered list does not give.
-    .markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .slice(0, PAGE_TEXT_CHARS);
+  const text = await pageParser.run('pageText', await page.content(), page.url(), PAGE_TEXT_CHARS);
   return [
     `Address: ${page.url()}`,
     `Title: ${await page.title().catch(() => '')}`,

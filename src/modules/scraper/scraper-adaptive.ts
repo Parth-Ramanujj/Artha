@@ -19,6 +19,8 @@ export interface Fingerprint {
 }
 
 const TEXT_CAP = 120;
+/** Neighbours compared per element: comparing two lists costs length × length, for every candidate. */
+const LIST_CAP = 50;
 /** Below this the "closest" element is a guess, not the same element. */
 export const RELOCATE_MIN_SCORE = 0.55;
 
@@ -40,18 +42,15 @@ function pathOf(el: Element): string[] {
 
 export function fingerprint(el: Element): Fingerprint {
   const parent = el.parent && isTag(el.parent) ? el.parent : null;
+  const names = (els: Element[]) => els.slice(0, LIST_CAP).map(k => k.name);
   return {
     tag: el.name,
     text: ownText(el),
     attrs: { ...el.attribs },
     path: pathOf(el),
     parent: parent ? { tag: parent.name, attrs: { ...parent.attribs }, text: ownText(parent) } : null,
-    siblings: parent
-      ? kids(parent)
-          .filter(k => k !== el)
-          .map(k => k.name)
-      : [],
-    children: kids(el).map(k => k.name),
+    siblings: parent ? names(kids(parent).filter(k => k !== el)) : [],
+    children: names(kids(el)),
   };
 }
 
@@ -80,12 +79,13 @@ function attrsRatio(a: Record<string, string>, b: Record<string, string>): numbe
 
 /** 0..1: the mean of every comparison both elements can answer, so a missing id does not count against a match. */
 export function similarity(a: Fingerprint, b: Fingerprint): number {
+  const list = (names: string[]) => names.slice(0, LIST_CAP); // saved fingerprints may hold longer lists
   const scores = [
     a.tag === b.tag ? 1 : 0,
     attrsRatio(a.attrs, b.attrs),
-    ratio(a.path, b.path),
-    ratio(a.siblings, b.siblings),
-    ratio(a.children, b.children),
+    ratio(list(a.path), list(b.path)),
+    ratio(list(a.siblings), list(b.siblings)),
+    ratio(list(a.children), list(b.children)),
   ];
   if (a.text) scores.push(ratio(a.text, b.text));
   // The attributes people actually select by weigh in on their own, on top of the whole-attribute score.

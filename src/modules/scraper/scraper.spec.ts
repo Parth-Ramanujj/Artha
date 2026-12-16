@@ -8,7 +8,16 @@ import { decodeHtml, parseProxies, ScraperFetchService } from './scraper-fetch.s
 import { docKind, docxToMarkdown } from './scraper-docs';
 import { changeSince, pageProblem, parseMarkdownPage, parsePage } from './scraper-html';
 import { csvCell, ScraperService } from './scraper.service';
+import { ParserName, parsers } from './scraper-parsers';
 import { matchesPath, normalizeUrl, parseRobots, parseSitemap, sameSite, toUrl, urlKey } from './scraper-urls';
+
+// The worker thread has its own spec; here the same parsers run in line.
+jest.mock('./scraper-parse', () => ({
+  pageParser: {
+    run: (name: ParserName, ...args: unknown[]) =>
+      Promise.resolve().then(() => (parsers[name] as (...a: unknown[]) => unknown)(...args)),
+  },
+}));
 
 describe('scraper urls', () => {
   it('gives one form per page', () => {

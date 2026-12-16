@@ -25,18 +25,9 @@ import type { Fingerprint } from './scraper-adaptive';
 import { runAgent } from './scraper-agent';
 import type { Page } from 'puppeteer';
 import { PageAction, ScraperFetchService } from './scraper-fetch.service';
-import { changeSince, PageLink, PageProblem, parseMarkdownPage, parsePage, ScrapedPage } from './scraper-html';
-import {
-  isPageUrl,
-  matchesPath,
-  normalizeUrl,
-  parseRobots,
-  parseSitemap,
-  Robots,
-  sameSite,
-  toUrl,
-  urlKey,
-} from './scraper-urls';
+import { changeSince, PageLink, PageProblem, ScrapedPage } from './scraper-html';
+import { pageParser } from './scraper-parse';
+import { isPageUrl, matchesPath, normalizeUrl, parseRobots, Robots, sameSite, toUrl, urlKey } from './scraper-urls';
 
 const MAX_MARKDOWN_CHARS = 200_000;
 const MAX_SAVED_LINKS = 300;
@@ -190,10 +181,10 @@ export class ScraperService implements OnModuleInit {
       const host = new URL(fetched.url).hostname;
       let page: ScrapedPage;
       if (fetched.markdown !== undefined) {
-        page = parseMarkdownPage(fetched.markdown, fetched.url, fetched.title);
+        page = await pageParser.run('parseMarkdownPage', fetched.markdown, fetched.url, fetched.title);
       } else {
         const fingerprints = o.fields?.length ? await this.loadPrints(job.businessId, host, o.fields) : undefined;
-        page = parsePage(fetched.html, fetched.url, { ...o, fingerprints });
+        page = await pageParser.run('parsePage', fetched.html, fetched.url, { ...o, fingerprints });
         if (page.fingerprints) await this.savePrints(job.businessId, host, page.fingerprints);
       }
       links = page.links;
@@ -693,7 +684,7 @@ export class ScraperService implements OnModuleInit {
       try {
         const res = await this.fetcher.http(todo.shift()!, { signal });
         if (res.status !== 200) continue;
-        const found = parseSitemap(res.html);
+        const found = await pageParser.run('parseSitemap', res.html);
         for (const s of found.sitemaps) if (!todo.includes(s)) todo.push(s);
         for (const u of found.urls) {
           const url = normalizeUrl(u);
@@ -720,7 +711,7 @@ export class ScraperService implements OnModuleInit {
         this.sitemapUrls(origin, robots.sitemaps, signal, 20_000),
         this.fetcher.fetch(seed, { signal }).catch(() => null),
       ]);
-      const linked = home?.html ? parsePage(home.html, home.url).links.map(l => l.url) : [];
+      const linked = home?.html ? (await pageParser.run('parsePage', home.html, home.url)).links.map(l => l.url) : [];
       const found = new Map<string, string>();
       for (const url of [seed, ...linked, ...listed]) {
         if (isPageUrl(url) && sameSite(url, seed, dto.allowSubdomains) && !found.has(urlKey(url))) {

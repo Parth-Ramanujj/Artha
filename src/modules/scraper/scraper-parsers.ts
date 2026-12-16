@@ -1,0 +1,15 @@
+import { docxToMarkdown, pdfToMarkdown } from './scraper-docs';
+import { pageText, parseMarkdownPage, parsePage } from './scraper-html';
+import { parseSitemap } from './scraper-urls';
+
+/** Everything that reads a stranger's file or page whole; only the parse worker should call these on such input. */
+export const parsers = {
+  parsePage,
+  pageText,
+  parseMarkdownPage,
+  parseSitemap,
+  pdfToMarkdown,
+  // Bytes cross the thread boundary as a plain Uint8Array.
+  docxToMarkdown: (bytes: Uint8Array) => docxToMarkdown(Buffer.from(bytes)),
+};
+export type ParserName = keyof typeof parsers;

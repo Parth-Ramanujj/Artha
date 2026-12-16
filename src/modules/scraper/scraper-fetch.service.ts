@@ -8,8 +8,9 @@ import {
   SsrfBlockedError,
   withSafeFetch,
 } from '../../common/security/ssrf-guard';
-import { docKind, docxToMarkdown, pdfToMarkdown } from './scraper-docs';
+import { docKind } from './scraper-docs';
 import { pageProblem, PageProblem, visibleTextLength } from './scraper-html';
+import { pageParser } from './scraper-parse';
 
 export type Engine = 'http' | 'browser' | 'reader';
 export type EngineChoice = 'auto' | Engine;
@@ -130,6 +131,7 @@ export class ScraperFetchService implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     await this.closeBrowser();
+    await pageParser.close();
   }
 
   get hasProxy(): boolean {
@@ -231,7 +233,7 @@ export class ScraperFetchService implements OnModuleDestroy {
       if (doc) {
         try {
           const file = await bytes(res, MAX_DOC_BYTES);
-          const text = doc === 'pdf' ? await pdfToMarkdown(new Uint8Array(file)) : docxToMarkdown(file);
+          const text = await pageParser.run(doc === 'pdf' ? 'pdfToMarkdown' : 'docxToMarkdown', new Uint8Array(file));
           const name = decodeURIComponent(new URL(at).pathname.split('/').pop() ?? '');
           return { url: at, status: 200, html: '', title: name, markdown: text.slice(0, MAX_HTML_BYTES) };
         } catch (err) {

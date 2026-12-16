@@ -156,8 +156,13 @@ export function parseRobots(text: string, agent = 'openwa'): Robots {
 
 /** The <loc> entries of a sitemap, and whether they are pages or more sitemaps (a sitemap index). */
 export function parseSitemap(xml: string): { urls: string[]; sitemaps: string[] } {
-  const locs = [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/gi)].map(m =>
-    m[1].replace(/&amp;/g, '&'),
-  );
+  const locs = [...xml.matchAll(/<loc>((?:[^<]|<!\[CDATA\[)+)<\/loc>/gi)]
+    .map(m =>
+      m[1]
+        .replace(/<!\[CDATA\[|\]\]>/gi, '')
+        .trim()
+        .replace(/&amp;/g, '&'),
+    )
+    .filter(Boolean);
   return /<sitemapindex[\s>]/i.test(xml) ? { urls: [], sitemaps: locs } : { urls: locs, sitemaps: [] };
 }

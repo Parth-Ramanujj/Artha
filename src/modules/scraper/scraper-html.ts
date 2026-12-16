@@ -135,10 +135,31 @@ const SOCIAL_HOSTS =
   /^(?:www\.|m\.)?(facebook\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|youtube\.com|youtu\.be|t\.me|wa\.me|api\.whatsapp\.com|tiktok\.com|pinterest\.com|threads\.net)$/i;
 const SHARE_LINK = /sharer|\/share|intent\/|shareArticle|\/dialog\/|pin\/create|[?&](u|url|text)=/i;
 
+/** The page without its closed script, style… blocks. One pass, so a page of unclosed tags stays cheap. */
+function dropHidden(html: string): string {
+  const tags = [...html.matchAll(/<(\/?)(script|style|noscript|template|svg)(?:>|\b)/gi)];
+  const closes = (m: RegExpExecArray) => m[1] === '/' && m[0].endsWith('>');
+  const lastClose = new Map(tags.filter(closes).map(m => [m[2].toLowerCase(), m.index]));
+  let out = '';
+  let from = 0;
+  let inside = '';
+  for (const m of tags) {
+    const tag = m[2].toLowerCase();
+    if (inside) {
+      if (tag !== inside || !closes(m)) continue;
+      inside = '';
+      from = m.index + m[0].length;
+    } else if (!m[1] && (lastClose.get(tag) ?? -1) > m.index) {
+      out += html.slice(from, m.index) + ' ';
+      inside = tag;
+    }
+  }
+  return out + html.slice(from);
+}
+
 export function visibleTextLength(html: string): number {
-  return html
-    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
+  return dropHidden(html)
+    .replace(/<[^<>]+>/g, ' ')
     .replace(/&\w+;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim().length;
@@ -252,18 +273,20 @@ export function toMarkdown($: CheerioAPI, root: AnyNode[], base: string): string
         return `\n${depth ? '' : '\n'}${lines.join('\n')}\n${depth ? '' : '\n'}`;
       }
       case 'blockquote':
-        return `\n\n${clean(inner()) && tidy(inner()).replace(/^/gm, '> ')}\n\n`;
+        return `\n\n${tidy(inner()).replace(/^(?=[\s\S])/gm, '> ')}\n\n`;
       case 'table': {
-        const rows = $(el)
-          .find('tr')
+        const cells = $(el)
+          .find('> tr, > thead > tr, > tbody > tr, > tfoot > tr')
           .toArray()
-          .map(tr =>
-            $(tr)
-              .children('th, td')
-              .toArray()
-              .map(cell => inline(cell.children)),
-          )
-          .filter(r => r.length);
+          .map(tr => $(tr).children('th, td').toArray());
+        // A table holding tables is page layout: its cells are blocks, not one grid.
+        if ($(el).find('table').length) {
+          return cells
+            .flat()
+            .map(cell => `\n\n${cell.children.map(c => walk(c, depth)).join('')}\n\n`)
+            .join('');
+        }
+        const rows = cells.map(r => r.map(cell => inline(cell.children))).filter(r => r.length);
         if (!rows.length) return '';
         const width = Math.max(...rows.map(r => r.length));
         const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? '').join(' | ')} |`;
@@ -454,6 +477,14 @@ export function parsePage(html: string, url: string, opts: ParseOptions = {}): S
     structured: data,
     ...picked,
   };
+}
+
+/** A page's words for the AI browser: link targets and pictures cost tokens and add nothing its numbered list does not give. */
+export function pageText(html: string, url: string, max: number): string {
+  return parsePage(html, url)
+    .markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .slice(0, max);
 }
 
 /** A page the reader engine already turned into markdown: links and contacts come from the text itself. */
