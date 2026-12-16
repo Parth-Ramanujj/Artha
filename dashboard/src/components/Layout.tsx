@@ -38,7 +38,6 @@ import {
   Users,
   UserCheck,
   Timer,
-  FlaskConical,
   Plug,
   BarChart3,
   Activity,
@@ -105,7 +104,6 @@ const allNavItems = [
   { to: '/contact-segments', icon: Users, key: 'contactSegments' as const, adminOnly: false },
   { to: '/assignment-rules', icon: UserCheck, key: 'assignmentRules' as const, adminOnly: false },
   { to: '/sla', icon: Timer, key: 'sla' as const, adminOnly: false },
-  { to: '/ab-testing', icon: FlaskConical, key: 'abTesting' as const, adminOnly: false },
   { to: '/integrations', icon: Plug, key: 'integrations' as const, adminOnly: true },
   { to: '/chatbot-training', icon: Bot, key: 'chatbotTraining' as const, adminOnly: false },
   { to: '/campaign-analytics', icon: BarChart3, key: 'campaignAnalytics' as const, adminOnly: false },
@@ -191,7 +189,7 @@ const navSections: { id: string; paths: string[] }[] = [
   // Reaching people in bulk and on other channels.
   {
     id: 'marketing',
-    paths: ['/campaigns', '/growth', '/library', '/social-automation', '/meta-ads', '/google-business', '/ab-testing'],
+    paths: ['/campaigns', '/growth', '/library', '/social-automation', '/meta-ads', '/google-business'],
   },
   // Rules that run by themselves.
   { id: 'automation', paths: ['/workflows', '/followup', '/assignment-rules'] },

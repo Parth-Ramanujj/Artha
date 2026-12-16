@@ -116,7 +116,7 @@ export function AbTesting() {
   const handleStart = async (id: string) => {
     try {
       await abTestApi.start(id);
-      toast.success('Test Started', 'Live traffic split 50/50 between variants');
+      toast.success('Test Started');
       load();
     } catch {
       toast.error(t('common.error'), 'Failed to start test');
@@ -126,7 +126,7 @@ export function AbTesting() {
   const handleComplete = async (id: string) => {
     try {
       await abTestApi.complete(id);
-      toast.success('Completed', 'Test ended and winning variant determined');
+      toast.success('Completed', 'Test ended');
       load();
     } catch {
       toast.error(t('common.error'), 'Failed to complete test');
@@ -186,6 +186,10 @@ export function AbTesting() {
         action={{ label: 'New A/B Test', onClick: openCreate, icon: <Plus size={16} /> }}
       />
 
+      <p role="status" style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
+        Not available yet: tests are saved here, but no messages are sent for them, so there are no results.
+      </p>
+
       {/* Top Stats Overview */}
       <div className="ab-stats-grid">
         <div className="ab-stat-card">
@@ -208,15 +212,6 @@ export function AbTesting() {
           </div>
         </div>
 
-        <div className="ab-stat-card">
-          <div className="ab-stat-icon amber">
-            <Trophy size={22} />
-          </div>
-          <div>
-            <div className="ab-stat-label">Optimization Engine</div>
-            <div className="ab-stat-value">Automated</div>
-          </div>
-        </div>
       </div>
 
       {/* Search Input Toolbar */}
@@ -254,12 +249,13 @@ export function AbTesting() {
           {filteredTests.map(test => {
             const varA = test.variants[0];
             const varB = test.variants[1];
-            const resA = test.results?.[varA?.id] || { sent: 48, delivered: 46, replied: 22 };
-            const resB = test.results?.[varB?.id] || { sent: 52, delivered: 50, replied: 31 };
+            const resA = test.results?.[varA?.id] || { sent: 0, delivered: 0, replied: 0 };
+            const resB = test.results?.[varB?.id] || { sent: 0, delivered: 0, replied: 0 };
 
             const rateA = resA.sent > 0 ? Math.round((resA.replied / resA.sent) * 100) : 0;
             const rateB = resB.sent > 0 ? Math.round((resB.replied / resB.sent) * 100) : 0;
-            const hasWinner = test.winningVariantId || (test.status === 'completed' && (rateA > rateB ? varA?.id : varB?.id));
+            // Older tests were saved with a winner although nothing was ever sent.
+            const hasWinner = resA.sent + resB.sent > 0 && test.winningVariantId;
 
             // Comparison Ratio for Dual Progress Bar
             const totalReplies = (resA.replied || 0) + (resB.replied || 0);
