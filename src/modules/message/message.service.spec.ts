@@ -381,6 +381,44 @@ describe('MessageService', () => {
       expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('test@c.us', 'Hi Alice {{unknown}}');
     });
 
+    describe('on an engine with native Meta templates', () => {
+      const sendTemplateMessage = jest.fn();
+      beforeEach(() => {
+        sendTemplateMessage.mockReset().mockResolvedValue({ id: 'wamid.t', timestamp: 1 });
+        Object.assign(mockEngine, { sendTemplateMessage });
+      });
+      afterEach(() => {
+        delete (mockEngine as { sendTemplateMessage?: unknown }).sendTemplateMessage;
+      });
+
+      it('sends a saved message as its own text', async () => {
+        (templateService.resolve as jest.Mock).mockResolvedValue(mockTemplate());
+        await service.sendTemplate('sess-1', {
+          chatId: 'test@c.us',
+          templateId: 'tpl-1',
+          vars: { orderId: '42', customer: 'Ravi' },
+        });
+        expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('test@c.us', 'Hi Ravi, your order 42 shipped.');
+        expect(sendTemplateMessage).not.toHaveBeenCalled();
+      });
+
+      it('sends the Meta template when the caller gives a language, even if a saved message has that name', async () => {
+        (templateService.resolve as jest.Mock).mockResolvedValue(mockTemplate());
+        await service.sendTemplate('sess-1', {
+          chatId: 'test@c.us',
+          templateName: 'order-confirmation',
+          language: 'en',
+        });
+        expect(sendTemplateMessage).toHaveBeenCalledWith('test@c.us', 'order-confirmation', 'en', undefined);
+      });
+
+      it('sends the Meta template when no saved message has that name', async () => {
+        (templateService.resolve as jest.Mock).mockRejectedValue(new NotFoundException('Template not found'));
+        await service.sendTemplate('sess-1', { chatId: 'test@c.us', templateName: 'promo' });
+        expect(sendTemplateMessage).toHaveBeenCalledWith('test@c.us', 'promo', 'en_US', undefined);
+      });
+    });
+
     it('should propagate NotFoundException when the template cannot be resolved', async () => {
       (templateService.resolve as jest.Mock).mockRejectedValue(new NotFoundException('Template not found'));
 

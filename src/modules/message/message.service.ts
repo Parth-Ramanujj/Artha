@@ -209,17 +209,21 @@ export class MessageService {
     dto.chatId = ensureNeutralJid(dto.chatId);
     const engine = this.getEngine(sessionId);
 
-    // If engine natively supports template messages (e.g. Meta WhatsApp Cloud API), send natively!
+    // Meta templates (Cloud API): when the caller names a language or components, or when the name is
+    // not a saved message. A saved message always goes out as its own text, below.
     if (typeof engine.sendTemplateMessage === 'function') {
       const template = await this.templateService
         .resolve(sessionId, {
           templateId: dto.templateId,
           templateName: dto.templateName,
         })
-        .catch(() => null);
+        .catch((err: unknown) => {
+          if (err instanceof NotFoundException) return null;
+          throw err;
+        });
 
       const templateName = template?.name || dto.templateName || '';
-      if (templateName) {
+      if (templateName && (!template || dto.language || dto.components)) {
         const languageCode = dto.language || 'en_US';
         const vars = dto.vars ?? dto.variables ?? {};
         const components =
