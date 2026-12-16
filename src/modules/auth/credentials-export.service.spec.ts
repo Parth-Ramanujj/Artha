@@ -1,4 +1,5 @@
 import { CredentialsExportService } from './credentials-export.service';
+import { encryptSecret } from '../integrations/google/google-token-crypto';
 import type { Repository, DataSource } from 'typeorm';
 import type { ApiKey } from './entities/api-key.entity';
 
@@ -21,6 +22,7 @@ describe('CredentialsExportService', () => {
       GEMINI_API_KEY: 'test_gemini_key',
       RAZORPAY_KEY_ID: 'test_rzp_key',
       RAZORPAY_KEY_SECRET: 'test_rzp_sec',
+      GOOGLE_TOKEN_ENCRYPTION_KEY: 'test-only-key',
     };
 
     mockApiKeyRepo = {
@@ -76,6 +78,7 @@ describe('CredentialsExportService', () => {
               config: JSON.stringify({
                 accountEmail: 'crm@example.com',
                 refreshToken: 'plain-refresh-token',
+                password: encryptSecret('mailbox-pass'),
               }),
             },
           ]);
@@ -133,10 +136,7 @@ describe('CredentialsExportService', () => {
       }),
     };
 
-    service = new CredentialsExportService(
-      mockApiKeyRepo as Repository<ApiKey>,
-      mockDataDataSource as DataSource,
-    );
+    service = new CredentialsExportService(mockApiKeyRepo as Repository<ApiKey>, mockDataDataSource as DataSource);
   });
 
   afterEach(() => {
@@ -172,6 +172,12 @@ describe('CredentialsExportService', () => {
     expect(result.aiAndCalling.llm.groqKeyPool).toContain('test_groq_1');
     expect(result.aiAndCalling.llm.groqKeyPool).toContain('test_groq_2');
     expect(result.aiAndCalling.llm.geminiApiKey).toBe('test_gemini_key');
+
+    // Integrations: stored encrypted, exported readable so a server with another key can use the file
+    expect(result.integrations[0].config).toMatchObject({
+      refreshToken: 'plain-refresh-token',
+      password: 'mailbox-pass',
+    });
 
     // Social accounts
     const xAcc = result.socialAccounts.find(a => a.platform === 'x');

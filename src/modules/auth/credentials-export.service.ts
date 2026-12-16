@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { ApiKey } from './entities/api-key.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { isMissingTableError } from '../../common/utils/db-errors';
+import { STORED_ENCRYPTED } from '../integrations/config-secrets';
 import { decryptSecret } from '../integrations/google/google-token-crypto';
 import { readBootstrapKey } from './bootstrap-key-file';
 import { SECRET_ENV, SECRET_NAMES, SecretName } from '../ai-calling/provider-settings';
@@ -321,9 +322,10 @@ export class CredentialsExportService {
       const rawConfig = this.parseJson(intg.config);
       const config = { ...rawConfig };
 
-      // Decrypt any encrypted tokens in config (e.g. Google refresh tokens)
-      if (typeof config.refreshToken === 'string' && config.refreshToken.startsWith('v1.')) {
-        config.refreshToken = this.safeDecrypt(config.refreshToken);
+      // This raw query skips the entity's decryption, and the file must also work on a server with another key.
+      for (const key of ['refreshToken', ...STORED_ENCRYPTED]) {
+        const value = config[key];
+        if (typeof value === 'string' && value.startsWith('v1.')) config[key] = this.safeDecrypt(value);
       }
 
       return {

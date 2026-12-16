@@ -9,7 +9,7 @@ export const SECRET_MASK = '••••••••';
 
 const SECRET_NAME = /(password|secret|token|api_?key)$/i;
 /** Encrypted here. The Google refresh token is not listed: its own service encrypts and decrypts it. */
-const STORED_ENCRYPTED = ['password', 'apiKey'];
+export const STORED_ENCRYPTED = ['password', 'apiKey'];
 
 const mapConfig = (config: unknown, change: (key: string, value: unknown) => unknown): unknown =>
   config && typeof config === 'object'
