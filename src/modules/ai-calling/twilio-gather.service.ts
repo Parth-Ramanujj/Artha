@@ -541,7 +541,8 @@ export class TwilioGatherService implements OnModuleDestroy {
         channel: 'phone',
       },
     );
-    await this.outcome
+    // Not awaited: the summary takes seconds, and Twilio drops the goodbye after 15.
+    void this.outcome
       .process(state.callId, state.customerSpoke)
       .catch(err => this.logger.warn(`Could not process outcome for Gather call ${state.callId}: ${String(err)}`));
   }

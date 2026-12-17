@@ -188,6 +188,8 @@ describe('TwilioGatherService & Gather TwiML', () => {
       // Agent says goodbye with [[END_CALL]] -> finishes and hangs up
       // eslint-disable-next-line @typescript-eslint/require-await
       streamComplete.mockImplementationOnce(async function* () {
+        // A slow summary must not hold back the goodbye: Twilio waits 15 s for an answer.
+        outcomeProcess.mockImplementationOnce(() => new Promise(() => undefined));
         yield '[[TONE:cheerful]] આભાર પાર્થ, અમારા એડવાઇઝર તમને કોલ કરશે. [[END_CALL]]';
       });
       const turn2 = await gather.handleTurn(
