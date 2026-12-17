@@ -4,6 +4,7 @@ import { growthApi } from '../../services/api';
 import { escapeCsvCell } from '../../utils/csv';
 import type { ComplianceReport, GrowthSettings } from '../../types/growth';
 import type { SaveSettings } from '../../pages/Growth';
+import { LoadError } from '../LoadError';
 import { useSaver } from './useSaver';
 
 const LEVEL = { good: 'Healthy', watch: 'Needs care', risk: 'At risk' } as const;
@@ -13,12 +14,24 @@ const when = (d: string | null) => (d ? new Date(d).toLocaleString() : '');
 export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings | null; onSave: SaveSettings }) {
   const [days, setDays] = useState(30);
   const [report, setReport] = useState<ComplianceReport | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { busy, run, messages } = useSaver();
 
   useEffect(() => {
-    void run(async () => setReport(await growthApi.compliance(days)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days]);
+    let stale = false;
+    growthApi
+      .compliance(days)
+      .then(r => {
+        if (stale) return;
+        setReport(r);
+        setLoadError(null);
+      })
+      .catch((err: Error) => !stale && setLoadError(`Could not load the report: ${err.message}`));
+    return () => {
+      stale = true;
+    };
+  }, [days, attempt]);
 
   const exportCsv = () => {
     if (!report) return;
@@ -43,7 +56,17 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
       <div className="sa-toolbar">
         <label className="sa-grow">
           Period{' '}
-          <select className="input" value={days} onChange={e => setDays(Number(e.target.value))} style={{ width: 140 }}>
+          <select
+            className="input"
+            value={days}
+            onChange={e => {
+              // Numbers of another period must not stand under this one.
+              setReport(null);
+              setLoadError(null);
+              setDays(Number(e.target.value));
+            }}
+            style={{ width: 140 }}
+          >
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
             <option value={90}>Last 90 days</option>
@@ -67,6 +90,8 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
         )}
       </div>
 
+      {loadError && <LoadError message={loadError} onRetry={() => setAttempt(n => n + 1)} />}
+      {!r && !loadError && <p className="sa-help">Loading…</p>}
       {r && (
         <>
           <section className="sa-stats" aria-label="Sender health">

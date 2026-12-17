@@ -1,0 +1,16 @@
+import { RefreshCw } from 'lucide-react';
+
+/** A load failed: says so, with a way to retry, instead of looking like "nothing here". */
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', margin: '0.75rem 0' }}
+    >
+      <span style={{ color: 'var(--error)' }}>{message}</span>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+        <RefreshCw size={14} /> Try again
+      </button>
+    </div>
+  );
+}

@@ -3,7 +3,8 @@ import { Pause, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react';
 import { libraryApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { LibraryAutomation, LibraryItem } from '../../types/library';
-import { describeSchedule, runSummary } from './format';
+import { LoadError } from '../LoadError';
+import { describeSchedule, describeTarget, isFinished, runSummary } from './format';
 
 interface Props {
   automations: LibraryAutomation[];
@@ -15,7 +16,7 @@ interface Props {
 
 /** Scheduled posting: pause/resume, run now, edit, delete. */
 export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: Props) {
-  const sessions = useSessionsQuery().data ?? [];
+  const { data: sessions, isError: sessionsFailed, refetch: reloadSessions } = useSessionsQuery();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,29 +57,31 @@ export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: 
           {notice}
         </p>
       )}
+      {sessionsFailed && !sessions && (
+        <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void reloadSessions()} />
+      )}
       {!automations.length ? (
         <p className="sa-help">
-          {items.length ? 'No automations yet.' : 'Create a post in the Posts tab first, then schedule it here.'}
+          {items.length ? 'No automations yet.' : 'Create a post in the My posts tab first, then schedule it here.'}
         </p>
       ) : (
         <ul className="sa-list">
           {automations.map(a => {
             const next = a.itemIds[a.cursor % Math.max(1, a.itemIds.length)];
-            const session = sessions.find(s => s.id === a.sessionId);
-            const where = [
-              a.postToStatus ? 'Status' : '',
-              a.chatIds.length ? `${a.chatIds.length} chat(s)` : '',
-            ].filter(Boolean);
+            const session = sessions?.find(s => s.id === a.sessionId);
+            const where = describeTarget(a.postToStatus, a.chatIds.length);
             return (
               <li key={a.id} className={a.lastError ? 'sa-card attention' : 'sa-card'}>
                 <div className="sa-card-head">
                   <strong>{a.name}</strong>
-                  <span className={a.enabled ? 'sa-chip whatsapp' : 'sa-chip'}>{a.enabled ? 'Active' : 'Paused'}</span>
+                  <span className={a.enabled ? 'sa-chip whatsapp' : 'sa-chip'}>
+                    {a.enabled ? 'Active' : isFinished(a) ? 'Finished' : 'Paused'}
+                  </span>
                   <span className="sa-chip">{describeSchedule(a.schedule)}</span>
                 </div>
                 <p className="sa-help">
-                  {where.join(' + ')} from {session?.name ?? 'a removed number'} · {a.itemIds.length} post(s), next:{' '}
-                  <em>{titleOf(next)}</em>
+                  To {where} from {session?.name ?? (sessions ? 'a removed number' : 'your number')} ·{' '}
+                  {a.itemIds.length} post(s), next: <em>{titleOf(next)}</em>
                 </p>
                 <p className="sa-muted">
                   {a.nextRunAt ? `Next run ${new Date(a.nextRunAt).toLocaleString()}` : 'No upcoming run'}
@@ -98,7 +101,11 @@ export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: 
                   <button
                     className="btn btn-secondary btn-sm"
                     disabled={busyId === a.id}
-                    onClick={() => void act(a.id, () => libraryApi.runAutomation(a.id).then(runSummary))}
+                    onClick={() => {
+                      if (window.confirm(`Post "${titleOf(next)}" to ${where} now?`)) {
+                        void act(a.id, () => libraryApi.runAutomation(a.id).then(runSummary));
+                      }
+                    }}
                   >
                     <Zap size={14} /> {busyId === a.id ? 'Running…' : 'Run now'}
                   </button>

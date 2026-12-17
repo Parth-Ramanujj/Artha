@@ -3,6 +3,8 @@ import { libraryApi } from '../services/api';
 import type { LibraryAutomation, LibraryItem, LibraryOverview, LibraryRun } from '../types/library';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
+import { LoadError } from '../components/LoadError';
+import { PageTabs } from '../components/growth/PageTabs';
 import { PostsTab } from '../components/library/PostsTab';
 import { AutomationsTab } from '../components/library/AutomationsTab';
 import { HistoryTab } from '../components/library/HistoryTab';
@@ -69,11 +71,7 @@ export function Library() {
         title="Library"
         subtitle="Keep your posts in one place, post them to WhatsApp Status or chats, and schedule them to go out automatically"
       />
-      {error && (
-        <p className="sa-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <LoadError message={`Could not load your library: ${error}`} onRetry={refresh} />}
 
       {o && (
         <section className="sa-stats" aria-label="Library stats">
@@ -86,22 +84,11 @@ export function Library() {
         </section>
       )}
 
-      <div className="sa-tabs" role="tablist">
-        {TABS.map(t => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? 'sa-tab active' : 'sa-tab'}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Library" />
 
-      <div role="tabpanel">
-        {tab === 'posts' && (
+      <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
+        {!o && !error && tab !== 'ready' && <p className="sa-help">Loading…</p>}
+        {o && tab === 'posts' && (
           <PostsTab
             items={items}
             onNew={() => setDialog({ kind: 'post', item: null })}
@@ -111,7 +98,7 @@ export function Library() {
             onChange={refresh}
           />
         )}
-        {tab === 'automations' && (
+        {o && tab === 'automations' && (
           <AutomationsTab
             automations={automations}
             items={items}
@@ -121,7 +108,7 @@ export function Library() {
           />
         )}
         {tab === 'ready' && <ReadyMadeTab onUse={draft => setDialog({ kind: 'post', item: null, draft })} />}
-        {tab === 'history' && <HistoryTab runs={runs} automations={automations} />}
+        {o && tab === 'history' && <HistoryTab runs={runs} automations={automations} />}
       </div>
 
       {dialog?.kind === 'post' && (

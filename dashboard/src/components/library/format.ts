@@ -1,4 +1,4 @@
-import type { LibraryRun, LibrarySchedule } from '../../types/library';
+import type { LibraryAutomation, LibraryRun, LibrarySchedule } from '../../types/library';
 
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -6,6 +6,20 @@ export function describeSchedule(s: LibrarySchedule): string {
   if (s.kind === 'once') return `Once, ${s.at ? new Date(s.at).toLocaleString() : '?'}`;
   if (s.kind === 'daily') return `Every day at ${s.time}`;
   return `${(s.days ?? []).map(d => DAYS[d]).join(', ')} at ${s.time}`;
+}
+
+/**
+ * Off because its one time has run, not because a person paused it. A pause leaves no run at or after the
+ * planned time.
+ */
+export function isFinished(a: Pick<LibraryAutomation, 'enabled' | 'schedule' | 'lastRunAt'>): boolean {
+  const { kind, at } = a.schedule;
+  return !a.enabled && kind === 'once' && !!at && !!a.lastRunAt && new Date(a.lastRunAt) >= new Date(at);
+}
+
+/** "your Status and 3 chat(s)" */
+export function describeTarget(postToStatus: boolean, chats: number): string {
+  return [postToStatus ? 'your Status' : '', chats ? `${chats} chat(s)` : ''].filter(Boolean).join(' and ');
 }
 
 export function runSummary(run: LibraryRun): string {

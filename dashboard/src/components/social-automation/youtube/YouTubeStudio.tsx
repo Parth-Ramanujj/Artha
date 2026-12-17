@@ -70,12 +70,13 @@ export function YouTubeStudio({ accounts, onPostsChanged, onConnect }: YouTubeSt
           </select>
         )}
       </div>
+      {/* The keys start each tab afresh per channel, so nothing of one channel shows or saves on another. */}
       <div style={{ marginTop: '1rem' }}>
-        {section === 'series' && <SplitTab accountId={current.id} onCreated={onPostsChanged} />}
+        {section === 'series' && <SplitTab key={current.id} accountId={current.id} onCreated={onPostsChanged} />}
         {section === 'comments' && <CommentsTab />}
-        {section === 'insights' && <InsightsTab accountId={current.id} />}
-        {section === 'tools' && <ToolsTab accountId={current.id} />}
-        {section === 'settings' && <SettingsTab accountId={current.id} />}
+        {section === 'insights' && <InsightsTab key={current.id} accountId={current.id} />}
+        {section === 'tools' && <ToolsTab key={current.id} accountId={current.id} />}
+        {section === 'settings' && <SettingsTab key={current.id} accountId={current.id} />}
       </div>
     </div>
   );

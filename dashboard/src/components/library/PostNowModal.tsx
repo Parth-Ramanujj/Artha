@@ -4,7 +4,7 @@ import { Modal } from '../Modal';
 import { libraryApi } from '../../services/api';
 import type { LibraryItem, LibraryRun, LibraryTarget } from '../../types/library';
 import { TargetFields } from './TargetFields';
-import { parseChats, runSummary } from './format';
+import { describeTarget, parseChats, runSummary } from './format';
 
 /** Sends one post right away to Status and/or chats. */
 export function PostNowModal({
@@ -53,6 +53,7 @@ export function PostNowModal({
   }, [run?.id, run?.running]);
 
   const send = async () => {
+    if (!window.confirm(`Post "${item.title}" to ${describeTarget(target.postToStatus, chatIds.length)} now?`)) return;
     setBusy(true);
     setError(null);
     try {

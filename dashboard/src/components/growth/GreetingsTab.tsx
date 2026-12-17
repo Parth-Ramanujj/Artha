@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { growthApi } from '../../services/api';
 import type { GreetingLogEntry, GrowthSettings } from '../../types/growth';
 import type { SaveSettings } from '../../pages/Growth';
 import { SessionPicker } from './SessionPicker';
 import { ContactDates } from './ContactDates';
+import { LoadError } from '../LoadError';
 import { useSaver } from './useSaver';
 
 const KIND = { birthday: 'Birthday', anniversary: 'Anniversary', winback: 'Win-back' } as const;
@@ -12,16 +13,21 @@ const KIND = { birthday: 'Birthday', anniversary: 'Anniversary', winback: 'Win-b
 /** Birthday, anniversary and win-back messages, sent once a day at a set time. */
 export function GreetingsTab({ settings, onSave }: { settings: GrowthSettings; onSave: SaveSettings }) {
   const [draft, setDraft] = useState(settings);
-  const [log, setLog] = useState<GreetingLogEntry[]>([]);
+  const [log, setLog] = useState<GreetingLogEntry[] | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
   const { busy, run, messages } = useSaver();
   const set = (patch: Partial<GrowthSettings>) => setDraft({ ...draft, ...patch });
 
-  useEffect(() => {
+  const loadLog = useCallback(() => {
     growthApi
       .greetings()
-      .then(setLog)
-      .catch(() => setLog([]));
+      .then(list => {
+        setLog(list);
+        setLogError(null);
+      })
+      .catch((err: Error) => setLogError(`Could not load the sent greetings: ${err.message}`));
   }, []);
+  useEffect(loadLog, [loadLog]);
 
   const save = () =>
     run(async () => {
@@ -141,7 +147,10 @@ export function GreetingsTab({ settings, onSave }: { settings: GrowthSettings; o
 
       <fieldset>
         <legend>Recently sent</legend>
-        {!log.length ? (
+        {logError && <LoadError message={logError} onRetry={loadLog} />}
+        {!log ? (
+          !logError && <p className="sa-help">Loading…</p>
+        ) : !log.length ? (
           <p className="sa-help">Nothing sent yet.</p>
         ) : (
           <ul className="sa-list">

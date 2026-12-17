@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Copy, Send } from 'lucide-react';
 import { googleBusinessApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { GbpLocation } from '../../types/googleBusiness';
+import { LoadError } from '../LoadError';
 
 /** Sent a few at a time: each call stays short, and the list always shows who is still left. */
 const BATCH = 5;
@@ -23,7 +24,8 @@ function parseContacts(raw: string): Array<{ name: string; phone: string; line: 
 
 /** Sends customers the Google "write a review" link over WhatsApp. */
 export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
-  const sessions = (useSessionsQuery().data ?? []).filter(s => s.status === 'ready');
+  const { data: allSessions, isError: sessionsFailed, refetch: reloadSessions } = useSessionsQuery();
+  const sessions = (allSessions ?? []).filter(s => s.status === 'ready');
   const [sessionId, setSessionId] = useState('');
   const [locationName, setLocationName] = useState('');
   const [message, setMessage] = useState('');
@@ -32,17 +34,30 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadMessage = useCallback(() => {
     googleBusinessApi
       .getConfig()
-      .then(res => setMessage(m => m || res.config.reviewRequestTemplate))
-      .catch(() => undefined);
-  }, []);
+      .then(res => {
+        setMessage(m => m || res.config.reviewRequestTemplate);
+        setLoadError(null);
+      })
+      .catch((err: Error) => setLoadError(`Could not load your saved message: ${err.message}`));
+  }, [setMessage]);
+  useEffect(loadMessage, [loadMessage]);
 
   const location = locations.find(l => l.name === locationName) ?? locations[0];
   const contacts = parseContacts(list);
 
   const send = async () => {
+    const from = sessions.find(s => s.id === sessionId)?.name;
+    if (
+      !window.confirm(
+        `Ask ${contacts.length} customer(s) on WhatsApp for a Google review of ${location?.title}, from ${from}?`,
+      )
+    )
+      return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -126,6 +141,10 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
           </label>
         )}
       </div>
+      {sessionsFailed && !allSessions && (
+        <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void reloadSessions()} />
+      )}
+      {loadError && <LoadError message={loadError} onRetry={loadMessage} />}
       <label>
         Message ({'{name}'} and {'{link}'} are filled in)
         <textarea className="input" rows={3} value={message} onChange={e => setMessage(e.target.value)} />

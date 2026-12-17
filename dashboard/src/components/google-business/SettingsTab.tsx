@@ -1,31 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Save } from 'lucide-react';
 import { googleApi, googleBusinessApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { GbpConfig } from '../../types/googleBusiness';
+import { LoadError } from '../LoadError';
 import { LocationPicker } from './LocationPicker';
 
 export function SettingsTab({ onChange }: { onChange: () => void }) {
-  const sessions = useSessionsQuery().data ?? [];
+  const { data: sessions = [], isError: sessionsFailed, refetch: reloadSessions } = useSessionsQuery();
   const [cfg, setCfg] = useState<GbpConfig | null>(null);
   const [connections, setConnections] = useState<Array<{ id: string; name: string; status: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     googleBusinessApi
       .getConfig()
       .then(res => {
+        setLoadError(null);
         setConnections(res.connections);
         // One connection and none chosen yet: pick it, so the account list loads straight away.
         const only = res.connections.length === 1 ? res.connections[0].id : '';
         setCfg({ ...res.config, integrationId: res.config.integrationId || only });
       })
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => setLoadError(`Could not load the settings: ${err.message}`));
   }, []);
+  useEffect(load, [load]);
 
-  if (!cfg) return <p className="sa-help">{error ?? 'Loading settings…'}</p>;
+  if (!cfg)
+    return loadError ? <LoadError message={loadError} onRetry={load} /> : <p className="sa-help">Loading settings…</p>;
   const set = (patch: Partial<GbpConfig>) => setCfg({ ...cfg, ...patch });
 
   const connect = async () => {
@@ -102,6 +107,7 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
             min={10}
             max={1440}
             style={{ width: 80 }}
+            aria-label="Minutes between checks"
             value={cfg.syncMinutes}
             onChange={e => set({ syncMinutes: Number(e.target.value) })}
           />
@@ -168,6 +174,9 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
 
       <fieldset>
         <legend>WhatsApp alert for low ratings</legend>
+        {sessionsFailed && !sessions.length && (
+          <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void reloadSessions()} />
+        )}
         <div className="sa-grid">
           <label>
             Send from

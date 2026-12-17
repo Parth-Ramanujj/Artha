@@ -119,6 +119,34 @@ describe('YoutubeStudioService', () => {
     expect(sendText).toHaveBeenCalledTimes(2); // the scheduled video is announced once it goes public
   });
 
+  it('says the report was sent only when WhatsApp took it', async () => {
+    const owner = { sessionId: 's1', ownerPhone: '919876543210', weeklyReport: true };
+    const ok = setup({ alerts: owner });
+    ok.call.mockResolvedValue({});
+    await expect(ok.svc.sendReport('biz', 'acc')).resolves.toHaveProperty('text');
+    expect(ok.sendText).toHaveBeenCalledWith('s1', expect.objectContaining({ chatId: '919876543210@c.us' }));
+
+    for (const bad of [{ ownerPhone: '' }, { sessionId: '' }, { sessionId: 'foreign' }, { ownerPhone: '123' }]) {
+      const { svc, call, sendText, accountRepo } = setup({ alerts: { ...owner, ...bad } });
+      call.mockResolvedValue({});
+      await expect(svc.sendReport('biz', 'acc')).rejects.toThrow('YouTube settings');
+      expect(sendText).not.toHaveBeenCalled();
+      expect(accountRepo.update).not.toHaveBeenCalled();
+    }
+
+    const offline = setup({ alerts: owner });
+    offline.call.mockResolvedValue({});
+    offline.sendText.mockRejectedValue(new Error('Session is not active'));
+    await expect(offline.svc.sendReport('biz', 'acc')).rejects.toThrow('The report was not sent');
+    expect(offline.accountRepo.update).not.toHaveBeenCalled(); // the next report still compares with the last sent one
+
+    // The weekly run only logs a failed send and does not try again the same day.
+    const monday = new Date(2026, 10, 2, 10).getTime();
+    await offline.svc.pollExtras(offline.account, monday);
+    expect(offline.sendText).toHaveBeenCalledTimes(2);
+    expect(offline.accountRepo.update).toHaveBeenCalledTimes(1);
+  });
+
   it('hides spam comments only when moderation is on', async () => {
     const off = setup({});
     const comment = { platform: 'youtube', commentId: 'c1', commentText: 'visit www.scam.xyz' } as never;

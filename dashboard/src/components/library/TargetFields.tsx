@@ -1,5 +1,6 @@
 import { useSessionsQuery } from '../../hooks/queries';
 import type { LibraryTarget } from '../../types/library';
+import { LoadError } from '../LoadError';
 import { parseChats } from './format';
 
 interface Props {
@@ -11,7 +12,7 @@ interface Props {
 
 /** Where a post goes: which number sends it, WhatsApp Status, and which chats. */
 export function TargetFields({ value, chatsText, onChange, onChatsText }: Props) {
-  const sessions = useSessionsQuery().data ?? [];
+  const { data: sessions = [], isError, refetch } = useSessionsQuery();
   const count = parseChats(chatsText).length;
   return (
     <fieldset>
@@ -32,6 +33,9 @@ export function TargetFields({ value, chatsText, onChange, onChatsText }: Props)
           ))}
         </select>
       </label>
+      {isError && !sessions.length && (
+        <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void refetch()} />
+      )}
       <label className="sa-check">
         <input
           type="checkbox"

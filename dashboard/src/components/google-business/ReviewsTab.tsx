@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCheck } from 'lucide-react';
 import { googleBusinessApi } from '../../services/api';
 import type { GbpLocation, GbpReview } from '../../types/googleBusiness';
+import { LoadError } from '../LoadError';
 import { ReviewCard } from './ReviewCard';
 
 const FILTERS = [
@@ -23,19 +24,40 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
   const [notice, setNotice] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // The filters the rows on screen belong to.
+  const [rowsFor, setRowsFor] = useState('');
+  const filters = JSON.stringify([status, stars, location, search]);
+  const wanted = useRef(filters);
+
   const load = useCallback(() => {
+    wanted.current = filters;
     googleBusinessApi
       .reviews({ status: status || undefined, stars: stars || undefined, location: location || undefined, search })
-      .then(setRows)
-      .catch((err: Error) => setError(err.message));
-  }, [status, stars, location, search]);
-  useEffect(load, [load]);
+      .then(list => {
+        if (wanted.current !== filters) return;
+        setRows(list);
+        setRowsFor(filters);
+        setLoadError(null);
+      })
+      .catch((err: Error) => wanted.current === filters && setLoadError(`Could not load the reviews: ${err.message}`));
+  }, [status, stars, location, search, filters]);
+  // An action that ends after the filters changed reloads the list on screen, not the one it started from.
+  const latestLoad = useRef(load);
+  useEffect(() => {
+    latestLoad.current = load;
+    load();
+  }, [load]);
+
+  const current = rowsFor === filters;
+  // After a failed load, old rows stay only when they match the filters.
+  const shown = current || !loadError ? rows : null;
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
       await fn();
-      load();
+      latestLoad.current();
       onChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
@@ -108,7 +130,7 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
-        {status === 'pending_review' && !!rows?.length && (
+        {status === 'pending_review' && current && !!rows?.length && (
           <button className="btn btn-primary" disabled={publishing} onClick={() => void publishShown()}>
             <CheckCheck size={14} /> {publishing ? 'Publishing…' : `Publish these ${Math.min(rows.length, 100)}`}
           </button>
@@ -120,9 +142,11 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
           {error}
         </p>
       )}
-      {rows?.length === 0 && <p className="sa-help">No reviews here.</p>}
+      {loadError && <LoadError message={loadError} onRetry={load} />}
+      {!rows && !loadError && <p className="sa-help">Loading…</p>}
+      {shown?.length === 0 && <p className="sa-help">No reviews here.</p>}
       <ul className="sa-list">
-        {rows?.map(r => (
+        {shown?.map(r => (
           <ReviewCard key={r.id} review={r} run={run} />
         ))}
       </ul>

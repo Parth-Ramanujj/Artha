@@ -4,6 +4,8 @@ import { googleBusinessApi } from '../services/api';
 import type { GbpOverview } from '../types/googleBusiness';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
+import { LoadError } from '../components/LoadError';
+import { PageTabs } from '../components/growth/PageTabs';
 import { ReviewsTab } from '../components/google-business/ReviewsTab';
 import { RequestReviewsTab } from '../components/google-business/RequestReviewsTab';
 import { PostsTab } from '../components/google-business/PostsTab';
@@ -23,6 +25,7 @@ export function GoogleBusiness() {
   const [tab, setTab] = useState<TabId>('reviews');
   const [overview, setOverview] = useState<GbpOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
@@ -32,9 +35,10 @@ export function GoogleBusiness() {
       .overview()
       .then(o => {
         setOverview(o);
+        setLoadError(null);
         if (!o.connected || !o.locations.length) setTab(t => (t === 'reviews' ? 'settings' : t));
       })
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => setLoadError(`Could not load your Google Business overview: ${err.message}`));
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -70,6 +74,7 @@ export function GoogleBusiness() {
         }
       />
 
+      {loadError && <LoadError message={loadError} onRetry={refresh} />}
       {error && (
         <p className="sa-error" role="alert">
           {error}
@@ -107,24 +112,13 @@ export function GoogleBusiness() {
         </p>
       )}
 
-      <div className="sa-tabs" role="tablist">
-        {TABS.map(t => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? 'sa-tab active' : 'sa-tab'}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Google Business" />
 
-      <div role="tabpanel">
+      <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'reviews' && <ReviewsTab key={version} locations={o?.locations ?? []} onChange={refresh} />}
-        {tab === 'requests' && <RequestReviewsTab locations={o?.locations ?? []} />}
-        {tab === 'posts' && <PostsTab locations={o?.locations ?? []} />}
+        {!o && !loadError && (tab === 'requests' || tab === 'posts') && <p className="sa-help">Loading…</p>}
+        {o && tab === 'requests' && <RequestReviewsTab locations={o.locations} />}
+        {o && tab === 'posts' && <PostsTab locations={o.locations} />}
         {tab === 'settings' && <SettingsTab onChange={refresh} />}
       </div>
     </div>

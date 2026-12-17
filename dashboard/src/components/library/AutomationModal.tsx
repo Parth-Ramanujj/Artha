@@ -3,7 +3,7 @@ import { Modal } from '../Modal';
 import { libraryApi } from '../../services/api';
 import type { LibraryAutomation, LibraryItem, LibrarySchedule, LibraryTarget } from '../../types/library';
 import { TargetFields } from './TargetFields';
-import { DAYS, parseChats } from './format';
+import { DAYS, isFinished, parseChats } from './format';
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
@@ -41,11 +41,15 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
   const [timezone] = useState(a?.schedule.timezone ?? browserZone());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A finished one-time automation starts again with its new time; one paused on purpose stays paused.
+  const enabled = !a || a.enabled || isFinished(a);
 
   const toggleItem = (id: string) => setItemIds(ids => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]));
   const toggleDay = (d: number) => setDays(ds => (ds.includes(d) ? ds.filter(x => x !== d) : [...ds, d]));
 
   const save = async () => {
+    // "not after now" also catches an empty or half-typed date
+    if (kind === 'once' && !(new Date(at) > new Date())) return setError('Pick a date and time in the future.');
     setBusy(true);
     setError(null);
     const schedule: LibrarySchedule =
@@ -54,7 +58,7 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
         : { kind, time, timezone, ...(kind === 'weekly' ? { days } : {}) };
     try {
       await libraryApi.saveAutomation(
-        { name, itemIds, ...target, chatIds: parseChats(chats), schedule, enabled: a?.enabled ?? true },
+        { name, itemIds, ...target, chatIds: parseChats(chats), schedule, enabled },
         a?.id,
       );
       onSaved();
@@ -157,6 +161,9 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
             </div>
           )}
           <p className="sa-help">Times are in {timezone}.</p>
+          {!enabled && (
+            <p className="sa-help">This automation is paused and stays paused. Press Resume in the list to start it.</p>
+          )}
         </fieldset>
 
         {error && (

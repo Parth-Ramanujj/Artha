@@ -12,9 +12,16 @@ export function ToolsTab({ accountId }: { accountId: string }) {
   const [ai, setAi] = useState<{ title: string; description: string; tags: string[] } | null>(null);
   const [busy, setBusy] = useState<'preview' | 'apply' | 'ai' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Locked while checking or updating, so the preview on screen is always for the text in the boxes.
+  const locked = busy === 'preview' || busy === 'apply';
 
   const run = async (dryRun: boolean) => {
-    if (!dryRun && !window.confirm(`Change the description of ${result?.matches?.length ?? 0} videos on YouTube?`))
+    if (
+      !dryRun &&
+      !window.confirm(
+        `Replace "${find}" with "${replace}" in the descriptions of ${result?.matches?.length ?? 0} videos on YouTube?`,
+      )
+    )
       return;
     setBusy(dryRun ? 'preview' : 'apply');
     setError(null);
@@ -48,8 +55,10 @@ export function ToolsTab({ accountId }: { accountId: string }) {
       </p>
       <div className="social-form-row">
         <div className="social-form-group">
-          <label>Find</label>
+          <label htmlFor="yt-find">Find</label>
           <input
+            id="yt-find"
+            disabled={locked}
             className="input"
             value={find}
             onChange={e => {
@@ -59,8 +68,17 @@ export function ToolsTab({ accountId }: { accountId: string }) {
           />
         </div>
         <div className="social-form-group">
-          <label>Replace with</label>
-          <input className="input" value={replace} onChange={e => setReplace(e.target.value)} />
+          <label htmlFor="yt-replace">Replace with</label>
+          <input
+            id="yt-replace"
+            disabled={locked}
+            className="input"
+            value={replace}
+            onChange={e => {
+              setReplace(e.target.value);
+              setResult(null);
+            }}
+          />
         </div>
       </div>
       <div className="sa-actions">
@@ -91,13 +109,14 @@ export function ToolsTab({ accountId }: { accountId: string }) {
 
       <h4 style={{ marginTop: '1.5rem' }}>AI title, description & tags</h4>
       <div className="social-form-group">
-        <label>What is the video about? (key points, offer, timestamps for chapters)</label>
-        <textarea className="input" rows={4} value={notes} onChange={e => setNotes(e.target.value)} />
+        <label htmlFor="yt-notes">What is the video about? (key points, offer, timestamps for chapters)</label>
+        <textarea id="yt-notes" className="input" rows={4} value={notes} onChange={e => setNotes(e.target.value)} />
       </div>
       <div className="sa-actions">
         <select
           className="input"
           style={{ maxWidth: 180 }}
+          aria-label="Language"
           value={language}
           onChange={e => setLanguage(e.target.value)}
         >
@@ -111,15 +130,19 @@ export function ToolsTab({ accountId }: { accountId: string }) {
       </div>
       {ai && (
         <div className="social-form-group">
-          <label>Title</label>
-          <input className="input" readOnly value={ai.title} />
-          <label>Description</label>
-          <textarea className="input" rows={8} readOnly value={ai.description} />
-          <label>Tags</label>
-          <input className="input" readOnly value={ai.tags.join(', ')} />
+          <label htmlFor="yt-ai-title">Title</label>
+          <input id="yt-ai-title" className="input" readOnly value={ai.title} />
+          <label htmlFor="yt-ai-description">Description</label>
+          <textarea id="yt-ai-description" className="input" rows={8} readOnly value={ai.description} />
+          <label htmlFor="yt-ai-tags">Tags</label>
+          <input id="yt-ai-tags" className="input" readOnly value={ai.tags.join(', ')} />
         </div>
       )}
-      {error && <div className="sa-error">{error}</div>}
+      {error && (
+        <div className="sa-error" role="alert">
+          {error}
+        </div>
+      )}
     </div>
   );
 }

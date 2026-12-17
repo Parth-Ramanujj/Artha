@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
 import { youtubeStudioApi } from '../../../services/api';
 import type { YoutubeStats } from '../../../types/youtubeStudio';
+import { LoadError } from '../../LoadError';
 
 const n = (v: number) => v.toLocaleString('en-IN');
 
@@ -10,13 +11,18 @@ export function InsightsTab({ accountId }: { accountId: string }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [sending, setSending] = useState(false);
 
-  useEffect(() => {
-    setStats(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
     youtubeStudioApi
       .stats(accountId)
-      .then(setStats)
-      .catch(e => setMessage({ ok: false, text: e instanceof Error ? e.message : 'Could not load stats' }));
+      .then(s => {
+        setStats(s);
+        setLoadError(null);
+      })
+      .catch((e: Error) => setLoadError(`Could not load the channel numbers: ${e.message}`));
   }, [accountId]);
+  useEffect(load, [load]);
 
   const sendReport = async () => {
     setSending(true);
@@ -31,7 +37,8 @@ export function InsightsTab({ accountId }: { accountId: string }) {
     }
   };
 
-  if (!stats) return <p className={message ? 'sa-error' : 'sa-muted'}>{message?.text ?? 'Loading…'}</p>;
+  if (!stats)
+    return loadError ? <LoadError message={loadError} onRetry={load} /> : <p className="sa-muted">Loading…</p>;
   const { channel, recent, quota } = stats;
   const pct = Math.min(100, Math.round((quota.used / quota.limit) * 100));
 
@@ -51,10 +58,10 @@ export function InsightsTab({ accountId }: { accountId: string }) {
       </div>
 
       <div className="social-form-group" style={{ marginTop: '1rem' }}>
-        <label>
+        <label htmlFor="yt-quota">
           YouTube quota today: {n(quota.used)} / {n(quota.limit)} units (counted by this server)
         </label>
-        <progress max={100} value={pct} style={{ width: '100%' }} aria-label="Quota used" />
+        <progress id="yt-quota" max={100} value={pct} style={{ width: '100%' }} />
         <span className="sa-help">
           One upload ≈ 1,600 units, a reply or moderation 50, a read 1. It resets at midnight Pacific time.
         </span>
@@ -86,7 +93,11 @@ export function InsightsTab({ accountId }: { accountId: string }) {
         </tbody>
       </table>
 
-      {message && <div className={message.ok ? 'sa-help' : 'sa-error'}>{message.text}</div>}
+      {message && (
+        <div className={message.ok ? 'sa-help' : 'sa-error'} role={message.ok ? 'status' : 'alert'}>
+          {message.text}
+        </div>
+      )}
       <div className="sa-actions">
         <button className="btn btn-secondary" disabled={sending} onClick={sendReport}>
           <Send size={14} /> {sending ? 'Sending…' : 'Send weekly report now'}

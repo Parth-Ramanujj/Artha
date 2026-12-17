@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Scissors, Sparkles } from 'lucide-react';
 import { youtubeStudioApi } from '../../../services/api';
 import type { SplitJob, YoutubePrivacy } from '../../../types/youtubeStudio';
+import { LoadError } from '../../LoadError';
 
 const LENGTHS = [
   { seconds: 60, label: '60 sec (Shorts)' },
@@ -12,6 +13,9 @@ const LENGTHS = [
 ];
 const SHORTS_MAX = 180;
 const ACTIVE = ['downloading', 'splitting', 'saving'];
+
+const everyLabel = (h: number) =>
+  h < 24 ? `${h} hour${h > 1 ? 's' : ''}` : h === 168 ? '1 week' : `${h / 24} day${h > 24 ? 's' : ''}`;
 
 /** "2026-12-01T18:00" for a datetime-local input, defaulting to tomorrow 6 pm. */
 function tomorrowEvening(): string {
@@ -29,13 +33,19 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
   const [tags, setTags] = useState('');
   const [partSeconds, setPartSeconds] = useState(60);
   const [vertical, setVertical] = useState(true);
-  const [privacy, setPrivacy] = useState<YoutubePrivacy>('public');
+  // What the person picked, else the channel's default, else private: never public by accident.
+  const [pickedPrivacy, setPickedPrivacy] = useState<YoutubePrivacy | null>(null);
+  const [defaultPrivacy, setDefaultPrivacy] = useState<YoutubePrivacy | null>(null);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const privacy = pickedPrivacy ?? defaultPrivacy ?? 'private';
   const [playlistId, setPlaylistId] = useState('');
   const [schedule, setSchedule] = useState(true);
   const [startAt, setStartAt] = useState(tomorrowEvening);
   const [everyHours, setEveryHours] = useState(24);
   const [playlists, setPlaylists] = useState<Array<{ id: string; title: string }>>([]);
+  const [playlistError, setPlaylistError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<SplitJob[]>([]);
+  const [jobsError, setJobsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,28 +54,54 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
     () =>
       youtubeStudioApi
         .jobs()
-        .then(setJobs)
-        .catch(() => undefined),
+        .then(list => {
+          setJobs(list);
+          setJobsError(null);
+        })
+        .catch((e: Error) => setJobsError(`Could not load your split videos: ${e.message}`)),
     [],
   );
+  const loadPlaylists = useCallback(() => {
+    youtubeStudioApi
+      .playlists(accountId)
+      .then(list => {
+        setPlaylists(list);
+        setPlaylistError(null);
+      })
+      .catch((e: Error) => setPlaylistError(`Could not load your playlists: ${e.message}`));
+  }, [accountId]);
+  const loadDefaults = useCallback(() => {
+    youtubeStudioApi
+      .settings(accountId)
+      .then(r => {
+        setDefaultPrivacy(r.settings.defaults.privacy);
+        setPrivacyError(null);
+      })
+      .catch((e: Error) =>
+        setPrivacyError(
+          `Could not load your default privacy, so Private is used unless you pick another: ${e.message}`,
+        ),
+      );
+  }, [accountId]);
 
   useEffect(() => {
     void loadJobs();
-    youtubeStudioApi
-      .playlists(accountId)
-      .then(setPlaylists)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not reach YouTube'));
-  }, [accountId, loadJobs]);
+    loadPlaylists();
+    loadDefaults();
+  }, [loadJobs, loadPlaylists, loadDefaults]);
 
   // Poll while a job runs; tell the page to reload posts when one finishes.
   const running = jobs.some(j => ACTIVE.includes(j.status));
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => {
-      void youtubeStudioApi.jobs().then(next => {
-        if (next.some(j => j.status === 'done' && jobs.find(o => o.id === j.id)?.status !== 'done')) onCreated();
-        setJobs(next);
-      });
+      youtubeStudioApi
+        .jobs()
+        .then(next => {
+          if (next.some(j => j.status === 'done' && jobs.find(o => o.id === j.id)?.status !== 'done')) onCreated();
+          setJobs(next);
+        })
+        .catch(() => undefined); // asked again in a moment
     }, 3000);
     return () => clearInterval(timer);
   }, [running, jobs, onCreated]);
@@ -94,6 +130,15 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
     setError(null);
     if (!file && !sourceUrl.trim()) return setError('Choose a video file or paste a direct video link');
     if (!title.trim()) return setError('Give the series a title');
+    if (schedule && !startAt) return setError('Pick when the first part goes live');
+    if (
+      schedule &&
+      privacy === 'public' &&
+      !window.confirm(
+        `Every part of "${title.trim()}" will go public on YouTube: the first on ${new Date(startAt).toLocaleString()}, then one every ${everyLabel(everyHours)}. Schedule them?`,
+      )
+    )
+      return;
     const form = new FormData();
     form.set('accountId', accountId);
     if (file) form.set('file', file);
@@ -132,13 +177,20 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
 
       <div className="social-form-row">
         <div className="social-form-group">
-          <label>Video file</label>
-          <input className="input" type="file" accept="video/*" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+          <label htmlFor="yt-file">Video file</label>
+          <input
+            id="yt-file"
+            className="input"
+            type="file"
+            accept="video/*"
+            onChange={e => setFile(e.target.files?.[0] ?? null)}
+          />
           <span className="sa-help">Big files upload slowly; for videos over ~500 MB a direct link is safer.</span>
         </div>
         <div className="social-form-group">
-          <label>…or direct video link</label>
+          <label htmlFor="yt-link">…or direct video link</label>
           <input
+            id="yt-link"
             className="input"
             placeholder="https://…/video.mp4"
             value={sourceUrl}
@@ -151,12 +203,23 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
 
       <div className="social-form-row">
         <div className="social-form-group">
-          <label>Series title</label>
-          <input className="input" maxLength={100} value={title} onChange={e => setTitle(e.target.value)} />
+          <label htmlFor="yt-title">Series title</label>
+          <input
+            id="yt-title"
+            className="input"
+            maxLength={100}
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+          />
         </div>
         <div className="social-form-group">
-          <label>Title of each part</label>
-          <input className="input" value={titleTemplate} onChange={e => setTitleTemplate(e.target.value)} />
+          <label htmlFor="yt-part-title">Title of each part</label>
+          <input
+            id="yt-part-title"
+            className="input"
+            value={titleTemplate}
+            onChange={e => setTitleTemplate(e.target.value)}
+          />
           <span className="sa-help">
             {'{title}'}, {'{part}'} and {'{total}'} are filled in.
           </span>
@@ -164,8 +227,8 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
       </div>
 
       <div className="social-form-group">
-        <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          Description
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label htmlFor="yt-description">Description</label>
           <button
             className="btn btn-secondary btn-sm"
             type="button"
@@ -174,19 +237,25 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
           >
             <Sparkles size={13} /> {aiBusy ? 'Writing…' : 'Write title, description & tags with AI'}
           </button>
-        </label>
-        <textarea className="input" rows={4} value={description} onChange={e => setDescription(e.target.value)} />
+        </div>
+        <textarea
+          id="yt-description"
+          className="input"
+          rows={4}
+          value={description}
+          onChange={e => setDescription(e.target.value)}
+        />
         <span className="sa-help">The channel footer from Settings is added below it automatically.</span>
       </div>
 
       <div className="social-form-row">
         <div className="social-form-group">
-          <label>Tags (comma separated)</label>
-          <input className="input" value={tags} onChange={e => setTags(e.target.value)} />
+          <label htmlFor="yt-split-tags">Tags (comma separated)</label>
+          <input id="yt-split-tags" className="input" value={tags} onChange={e => setTags(e.target.value)} />
         </div>
         <div className="social-form-group">
-          <label>Add to playlist</label>
-          <select className="input" value={playlistId} onChange={e => setPlaylistId(e.target.value)}>
+          <label htmlFor="yt-playlist">Add to playlist</label>
+          <select id="yt-playlist" className="input" value={playlistId} onChange={e => setPlaylistId(e.target.value)}>
             <option value="">No playlist</option>
             {playlists.map(p => (
               <option key={p.id} value={p.id}>
@@ -194,13 +263,19 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
               </option>
             ))}
           </select>
+          {playlistError && <LoadError message={playlistError} onRetry={loadPlaylists} />}
         </div>
       </div>
 
       <div className="social-form-row">
         <div className="social-form-group">
-          <label>Length of each part</label>
-          <select className="input" value={partSeconds} onChange={e => choosePart(Number(e.target.value))}>
+          <label htmlFor="yt-length">Length of each part</label>
+          <select
+            id="yt-length"
+            className="input"
+            value={partSeconds}
+            onChange={e => choosePart(Number(e.target.value))}
+          >
             {LENGTHS.map(l => (
               <option key={l.seconds} value={l.seconds}>
                 {l.label}
@@ -209,12 +284,21 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
           </select>
         </div>
         <div className="social-form-group">
-          <label>Privacy</label>
-          <select className="input" value={privacy} onChange={e => setPrivacy(e.target.value as YoutubePrivacy)}>
+          <label htmlFor="yt-split-privacy">Privacy</label>
+          <select
+            id="yt-split-privacy"
+            className="input"
+            value={privacy}
+            onChange={e => setPickedPrivacy(e.target.value as YoutubePrivacy)}
+          >
             <option value="public">Public</option>
             <option value="unlisted">Unlisted</option>
             <option value="private">Private</option>
           </select>
+          {privacyError && <LoadError message={privacyError} onRetry={loadDefaults} />}
+          {!privacyError && !defaultPrivacy && !pickedPrivacy && (
+            <span className="sa-help">Private until your default from Settings has loaded.</span>
+          )}
         </div>
       </div>
 
@@ -230,15 +314,26 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
       {schedule && (
         <div className="social-form-row">
           <div className="social-form-group">
-            <label>First part goes live</label>
-            <input className="input" type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} />
+            <label htmlFor="yt-start">First part goes live</label>
+            <input
+              id="yt-start"
+              className="input"
+              type="datetime-local"
+              value={startAt}
+              onChange={e => setStartAt(e.target.value)}
+            />
           </div>
           <div className="social-form-group">
-            <label>Then one part every</label>
-            <select className="input" value={everyHours} onChange={e => setEveryHours(Number(e.target.value))}>
+            <label htmlFor="yt-every">Then one part every</label>
+            <select
+              id="yt-every"
+              className="input"
+              value={everyHours}
+              onChange={e => setEveryHours(Number(e.target.value))}
+            >
               {[1, 3, 6, 12, 24, 48, 72, 168].map(h => (
                 <option key={h} value={h}>
-                  {h < 24 ? `${h} hour${h > 1 ? 's' : ''}` : h === 168 ? '1 week' : `${h / 24} day${h > 24 ? 's' : ''}`}
+                  {everyLabel(h)}
                 </option>
               ))}
             </select>
@@ -246,13 +341,18 @@ export function SplitTab({ accountId, onCreated }: { accountId: string; onCreate
         </div>
       )}
 
-      {error && <div className="sa-error">{error}</div>}
+      {error && (
+        <div className="sa-error" role="alert">
+          {error}
+        </div>
+      )}
       <div className="sa-actions">
         <button className="btn btn-primary" disabled={busy} onClick={submit}>
           <Scissors size={14} /> {busy ? 'Uploading…' : 'Split & schedule'}
         </button>
       </div>
 
+      {jobsError && <LoadError message={jobsError} onRetry={() => void loadJobs()} />}
       {jobs.length > 0 && (
         <table className="social-table" style={{ marginTop: '1rem' }}>
           <thead>

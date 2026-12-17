@@ -289,7 +289,7 @@ export class YoutubeStudioService {
     const today = date.toISOString().slice(0, 10);
     if (alerts.weeklyReport && date.getDay() === 1 && date.getHours() >= REPORT_HOUR) {
       if (readYoutubeState(account.metadata).lastReportDay !== today)
-        await this.sendReport(account.businessId, account.id);
+        await this.sendReport(account.businessId, account.id, false);
     }
   }
 
@@ -354,21 +354,31 @@ export class YoutubeStudioService {
     await this.saveState(account, state);
   }
 
-  private async send(account: SocialAccount, settings: YoutubeSettings, to: string, text: string) {
+  /** Sends one WhatsApp alert; returns why it did not go out, or null when it did. */
+  private async send(
+    account: SocialAccount,
+    settings: YoutubeSettings,
+    to: string,
+    text: string,
+  ): Promise<string | null> {
     const chatId = toChatId(to);
     if (!this.messages || !settings.alerts.sessionId || !chatId) {
       this.logger.warn('YouTube alert skipped: pick the WhatsApp number and recipients in YouTube settings');
-      return;
+      return 'Check the WhatsApp number and the owner phone in YouTube settings.';
     }
     if (!(await this.businesses.mayUseSession(account.businessId, settings.alerts.sessionId))) {
       this.logger.warn(
         `YouTube alert skipped: the WhatsApp number does not belong to ${account.accountName}'s business`,
       );
-      return;
+      return 'The WhatsApp number in YouTube settings is not yours to use. Pick another one.';
     }
-    await this.messages
-      .sendText(settings.alerts.sessionId, { chatId, text })
-      .catch(err => this.logger.warn(`YouTube alert to ${chatId} failed: ${errMsg(err)}`));
+    try {
+      await this.messages.sendText(settings.alerts.sessionId, { chatId, text });
+      return null;
+    } catch (err) {
+      this.logger.warn(`YouTube alert to ${chatId} failed: ${errMsg(err)}`);
+      return `Check that the WhatsApp number in YouTube settings is connected, then try again. (${errMsg(err)})`;
+    }
   }
 
   // ── Stats and the weekly report ──
@@ -406,7 +416,8 @@ export class YoutubeStudioService {
     };
   }
 
-  async sendReport(businessId: string, accountId: string): Promise<{ text: string }> {
+  /** `mustSend` (a person pressed the button) fails when WhatsApp did not take it; the weekly run only logs that. */
+  async sendReport(businessId: string, accountId: string, mustSend = true): Promise<{ text: string }> {
     const account = await this.account(businessId, accountId);
     const settings = readYoutubeSettings(account.metadata);
     if (!settings.alerts.sessionId || !settings.alerts.ownerPhone) {
@@ -426,7 +437,8 @@ export class YoutubeStudioService {
     ]
       .filter(Boolean)
       .join('\n');
-    await this.send(account, settings, settings.alerts.ownerPhone, text);
+    const problem = await this.send(account, settings, settings.alerts.ownerPhone, text);
+    if (problem && mustSend) throw new BadRequestException(`The report was not sent. ${problem}`);
     const state = readYoutubeState((await this.account(businessId, accountId)).metadata);
     state.lastStats = {
       subscribers: channel.subscribers,

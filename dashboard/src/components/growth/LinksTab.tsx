@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, Download, Plus, Trash2 } from 'lucide-react';
 import { growthApi } from '../../services/api';
 import type { GrowthLink } from '../../types/growth';
+import { LoadError } from '../LoadError';
 import { useSaver } from './useSaver';
 
 const origin = window.location.origin;
@@ -10,21 +11,29 @@ const snippet = (l: GrowthLink) => `<script src="${origin}/api/g/${l.ref}/widget
 
 /** Trackable click-to-chat links: one per poster, shop counter or website, each with a QR and a widget snippet. */
 export function LinksTab() {
-  const [links, setLinks] = useState<GrowthLink[]>([]);
+  const [links, setLinks] = useState<GrowthLink[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', phone: '', prefillText: '' });
   const { busy, run, messages } = useSaver();
 
-  const refresh = useCallback(() => {
-    void run(async () => setLinks(await growthApi.links()));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(refresh, [refresh]);
+  const refresh = useCallback(
+    () =>
+      growthApi
+        .links()
+        .then(list => {
+          setLinks(list);
+          setLoadError(null);
+        })
+        .catch((err: Error) => setLoadError(`Could not load your links: ${err.message}`)),
+    [],
+  );
+  useEffect(() => void refresh(), [refresh]);
 
   const create = () =>
     run(async () => {
       await growthApi.saveLink(form);
       setForm({ name: '', phone: '', prefillText: '' });
-      setLinks(await growthApi.links());
+      await refresh();
       return 'Link created.';
     });
 
@@ -48,7 +57,7 @@ export function LinksTab() {
     if (!window.confirm(`Delete "${l.name}"? Its QR code and widget will stop working.`)) return;
     void run(async () => {
       await growthApi.deleteLink(l.id);
-      setLinks(await growthApi.links());
+      await refresh();
     });
   };
 
@@ -105,7 +114,10 @@ export function LinksTab() {
         </button>
       </form>
 
-      {!links.length ? (
+      {loadError && <LoadError message={loadError} onRetry={() => void refresh()} />}
+      {!links ? (
+        !loadError && <p className="sa-help">Loading…</p>
+      ) : !links.length ? (
         <p className="sa-help">No links yet.</p>
       ) : (
         <div className="sa-table-wrap">

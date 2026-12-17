@@ -3,6 +3,8 @@ import { growthApi } from '../services/api';
 import type { GrowthSettings, GrowthSettingsInput } from '../types/growth';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
+import { LoadError } from '../components/LoadError';
+import { PageTabs } from '../components/growth/PageTabs';
 import { LinksTab } from '../components/growth/LinksTab';
 import { GreetingsTab } from '../components/growth/GreetingsTab';
 import { SummaryTab } from '../components/growth/SummaryTab';
@@ -27,12 +29,16 @@ export function Growth() {
   const [settings, setSettings] = useState<GrowthSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     growthApi
       .settings()
-      .then(setSettings)
+      .then(s => {
+        setSettings(s);
+        setError(null);
+      })
       .catch((err: Error) => setError(err.message));
   }, []);
+  useEffect(load, [load]);
 
   // Tabs show their own error/notice; this just keeps the shared settings row current.
   const save = useCallback<SaveSettings>(async patch => setSettings(await growthApi.saveSettings(patch)), []);
@@ -43,27 +49,11 @@ export function Growth() {
         title="Growth"
         subtitle="Bring in new chats, keep customers coming back, and stay safe from WhatsApp bans"
       />
-      {error && (
-        <p className="sa-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <LoadError message={`Could not load your settings: ${error}`} onRetry={load} />}
 
-      <div className="sa-tabs" role="tablist">
-        {TABS.map(t => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? 'sa-tab active' : 'sa-tab'}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Growth" />
 
-      <div role="tabpanel">
+      <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'links' && <LinksTab />}
         {tab === 'compliance' && <ComplianceTab settings={settings} onSave={save} />}
         {settings && tab === 'greetings' && <GreetingsTab settings={settings} onSave={save} />}
