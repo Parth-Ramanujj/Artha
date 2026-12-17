@@ -30,6 +30,13 @@ const EXPORTS = {
   md: { type: 'text/markdown; charset=utf-8', ext: 'md' },
 } as const;
 
+/** Aborts when the caller goes away before the answer, so nobody's read keeps a tab. */
+function closed(res: Response): AbortSignal {
+  const abort = new AbortController();
+  res.once('close', () => res.writableFinished || abort.abort());
+  return abort.signal;
+}
+
 /** Web scraping: business-wide (not tied to one WhatsApp number), so session-restricted keys are fenced out. */
 @ApiTags('scraper')
 @Controller('scraper')
@@ -51,16 +58,18 @@ export class ScraperController {
   @ApiOperation({
     summary: 'Read one page: clean markdown, links, contacts, structured data, picked fields, AI extract',
   })
-  async scrape(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ScrapeDto) {
-    return this.scraper.scrape(await this.businessId(apiKey), dto);
+  async scrape(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ScrapeDto, @Res({ passthrough: true }) res: Response) {
+    const signal = closed(res);
+    return this.scraper.scrape(await this.businessId(apiKey), dto, signal);
   }
 
   @Post('map')
   @HttpCode(HttpStatus.OK)
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: "List a site's page addresses from its sitemaps and start page, without reading them" })
-  async map(@CurrentApiKey() apiKey: ApiKey, @Body() dto: MapDto) {
-    return this.scraper.map(await this.businessId(apiKey), dto);
+  async map(@CurrentApiKey() apiKey: ApiKey, @Body() dto: MapDto, @Res({ passthrough: true }) res: Response) {
+    const signal = closed(res);
+    return this.scraper.map(await this.businessId(apiKey), dto, signal);
   }
 
   @Post('crawl')

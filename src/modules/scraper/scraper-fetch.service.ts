@@ -64,6 +64,10 @@ const MAX_DOC_BYTES = 20_000_000;
 const MAX_SHOT_HEIGHT = 6000;
 const NAV_TIMEOUT_MS = 30_000;
 const BROWSER_IDLE_MS = 60_000;
+/** The few tabs are shared by every customer: how many may wait for one, how long, and how long a page may hold it. */
+const MAX_WAITING = 20;
+const TAB_WAIT_MS = 60_000;
+const TAB_MS = 120_000;
 const SANDBOX_OFF = ['--no-sandbox', '--disable-setuid-sandbox'];
 const ENGINE_MEMORY_MS = 15 * 60_000;
 const CHROME_UA =
@@ -398,22 +402,21 @@ export class ScraperFetchService implements OnModuleDestroy {
    * Runs `fn` in a private window of the one shared Chrome (a few at most, next to the WhatsApp sessions'
    * browsers): cookies and logins start empty and are gone with it, as are the pop-ups it opened. Images, media and fonts are not downloaded (`pictures` keeps images and fonts,
    * for an AI that looks at the page); requests to internal addresses are refused like everywhere else.
-   * With `proxy` the window goes out through that proxy.
+   * With `proxy` the window goes out through that proxy. It is closed after `maxMs`, whatever it is doing.
    */
   async withPage<T>(
     signal: AbortSignal | undefined,
     fn: (page: Page) => Promise<T>,
-    o: { proxy?: string; pictures?: boolean } = {},
+    o: { proxy?: string; pictures?: boolean; maxMs?: number } = {},
   ): Promise<T> {
-    if (this.slots === 0) await new Promise<void>(resolve => this.waiting.push(resolve));
-    else this.slots--;
+    await this.takeTab(signal);
+    this.openPages++;
+    let deadline: NodeJS.Timeout | undefined;
     let page: Page | null = null;
     let context: BrowserContext | null = null;
     const onAbort = () => void page?.close().catch(() => undefined);
     try {
-      if (signal?.aborted) throw new Error('Stopped');
       if (this.idleTimer) clearTimeout(this.idleTimer);
-      this.openPages++;
       const browser = await this.launch();
       const p = o.proxy ? new URL(o.proxy) : null;
       // A browser elsewhere (SCRAPER_BROWSER_WS) cannot reach this machine's own way out; its tabs are still
@@ -425,6 +428,8 @@ export class ScraperFetchService implements OnModuleDestroy {
         proxyServer ? { proxyServer, proxyBypassList: ['<-loopback>'] } : {},
       );
       page = await context.newPage();
+      // An open alert() freezes its page until someone answers; "leave this page?" is answered with yes.
+      page.on('dialog', d => void (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => undefined));
       if (p?.username) {
         await page.authenticate({
           username: decodeURIComponent(p.username),
@@ -449,8 +454,15 @@ export class ScraperFetchService implements OnModuleDestroy {
       });
       await page.setViewport({ width: 1366, height: 900 });
       await this.guardRequests(page, o.pictures ? ['media'] : ['image', 'media', 'font']);
-      return await fn(page);
+      const tooLong = new Promise<never>((_, reject) => {
+        deadline = setTimeout(
+          () => reject(new Error('This page took too long in the browser and was closed')),
+          o.maxMs ?? TAB_MS,
+        );
+      });
+      return await Promise.race([fn(page), tooLong]);
     } finally {
+      clearTimeout(deadline);
       signal?.removeEventListener('abort', onAbort);
       await page?.close().catch(() => undefined);
       await context?.close().catch(() => undefined);
@@ -463,6 +475,33 @@ export class ScraperFetchService implements OnModuleDestroy {
       if (next) next();
       else this.slots++;
     }
+  }
+
+  /** Waits for a free tab, not forever: a stopped job leaves the line at once. */
+  private async takeTab(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) throw new Error('Stopped');
+    if (this.slots > 0) {
+      this.slots--;
+      return;
+    }
+    const busy = () => new Error('The browser is busy with other scrapes. Try again in a few minutes.');
+    if (this.waiting.length >= MAX_WAITING) throw busy();
+    await new Promise<void>((resolve, reject) => {
+      const settle = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const turn = () => (settle(), resolve());
+      const leave = (err: Error) => {
+        settle();
+        this.waiting.splice(this.waiting.indexOf(turn), 1);
+        reject(err);
+      };
+      const onAbort = () => leave(new Error('Stopped'));
+      const timer = setTimeout(() => leave(busy()), TAB_WAIT_MS);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.waiting.push(turn);
+    });
   }
 
   private async guardRequests(page: Page, skip: string[]): Promise<void> {
@@ -499,16 +538,22 @@ export class ScraperFetchService implements OnModuleDestroy {
   private launch(): Promise<Browser> {
     // SCRAPER_BROWSER_WS: a browser run elsewhere (a browser service), so Chrome's memory is not this server's.
     const remote = process.env.SCRAPER_BROWSER_WS;
-    this.chrome ??= (remote ? puppeteer.connect({ browserWSEndpoint: remote }) : this.launchHere())
+    if (this.chrome) return this.chrome;
+    // A Chrome that closes late must not make us forget the one started after it.
+    const forget = () => {
+      if (this.chrome === started) this.chrome = null;
+    };
+    const started: Promise<Browser> = (remote ? puppeteer.connect({ browserWSEndpoint: remote }) : this.launchHere())
       .then(browser => {
-        browser.once('disconnected', () => (this.chrome = null));
+        browser.once('disconnected', forget);
         return browser;
       })
       .catch(err => {
-        this.chrome = null;
+        forget();
         throw err;
       });
-    return this.chrome;
+    this.chrome = started;
+    return started;
   }
 
   /**

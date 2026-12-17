@@ -408,6 +408,27 @@ describe('scraper service', () => {
     expect(fetched).toEqual(['/a', '/a']);
   });
 
+  it('reads two pages at a time for a business and refuses the third, then goes on', async () => {
+    const { svc } = makeService();
+    const read = (business: string) => svc.scrape(business, { url: 'https://site.test/a' });
+    const two = [read('b1'), read('b1')];
+    await expect(read('b1')).rejects.toMatchObject({ status: 429 });
+    await expect(svc.map('b1', { url: 'https://site.test/' })).rejects.toMatchObject({ status: 429 });
+    await Promise.all([...two, read('b2')]);
+    expect((await read('b1')).error).toBeNull();
+  });
+
+  it('closes a read as stopped when the caller is gone', async () => {
+    const { svc, jobs, fetcher } = makeService();
+    const abort = new AbortController();
+    jest.spyOn(fetcher, 'fetch').mockImplementation(() => {
+      abort.abort();
+      return Promise.reject(new Error('This operation was aborted'));
+    });
+    await svc.scrape('b1', { url: 'https://site.test/a' }, abort.signal);
+    expect(jobs[0]).toMatchObject({ status: 'stopped', error: 'Stopped' });
+  });
+
   it('rejects what is not a web address', async () => {
     const { svc } = makeService();
     await expect(svc.scrape('b1', { url: 'javascript:alert(1)' })).rejects.toThrow(/web address/);

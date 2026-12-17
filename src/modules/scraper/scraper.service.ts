@@ -1,4 +1,12 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'crypto';
 import { existsSync } from 'fs';
@@ -34,6 +42,11 @@ const MAX_MARKDOWN_CHARS = 200_000;
 const MAX_SAVED_LINKS = 300;
 const MAX_LIVE_JOBS = Math.max(1, Number(process.env.SCRAPER_MAX_JOBS) || 3);
 const JOB_TIMEOUT_MS = 45 * 60_000;
+/** An AI browser task holds one of the few shared tabs. */
+const AGENT_TAB_MS = 20 * 60_000;
+/** One-page reads and site maps at the same time: for one business, and for all together. */
+const MAX_DIRECT = 2;
+const MAX_DIRECT_TOTAL = 8;
 const KEEP_JOBS = 100;
 const MAX_SITEMAP_FILES = 25;
 const EXTRACT_CHARS = 24_000;
@@ -98,6 +111,8 @@ export class ScraperService implements OnModuleInit {
   private readonly live = new Map<string, { job: ScrapeJob; abort: AbortController }>();
   /** Businesses with a background job starting or running: one at a time each. */
   private readonly busy = new Set<string>();
+  /** One-page reads and site maps running now, by business. */
+  private readonly direct: string[] = [];
 
   constructor(
     @InjectRepository(ScrapeJob, 'data') private readonly jobs: Repository<ScrapeJob>,
@@ -116,14 +131,34 @@ export class ScraperService implements OnModuleInit {
 
   // ---- one page -------------------------------------------------------------------------------
 
-  async scrape(businessId: string, dto: ScrapeDto): Promise<Record<string, unknown>> {
+  /** Runs a request that answers directly, unless too many already do. */
+  private async directly<T>(businessId: string, run: () => Promise<T>): Promise<T> {
+    if (this.direct.filter(b => b === businessId).length >= MAX_DIRECT || this.direct.length >= MAX_DIRECT_TOTAL) {
+      throw new HttpException(
+        'Too many pages are being read at once. Wait for one to finish, or use a URL list for many pages.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    this.direct.push(businessId);
+    try {
+      return await run();
+    } finally {
+      this.direct.splice(this.direct.indexOf(businessId), 1);
+    }
+  }
+
+  scrape(businessId: string, dto: ScrapeDto, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.directly(businessId, () => this.scrapeOne(businessId, dto, signal));
+  }
+
+  private async scrapeOne(businessId: string, dto: ScrapeDto, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const { url: raw, ...options } = dto;
     const url = this.url(raw);
     const job = await this.newJob(businessId, 'scrape', url, { ...dto, url });
-    const { row } = await this.readAndSave(job, url, options);
+    const { row } = await this.readAndSave(job, url, options, signal);
     const failed = !!row.error && !row.markdown;
     Object.assign(job, { found: 1, done: failed ? 0 : 1, failed: failed ? 1 : 0 });
-    await this.finish(job, failed ? 'failed' : 'done', row.error ?? undefined);
+    await this.finish(job, signal?.aborted ? 'stopped' : failed ? 'failed' : 'done', row.error ?? undefined);
     return pageView(row);
   }
 
@@ -370,6 +405,7 @@ export class ScraperService implements OnModuleInit {
       // Pictures are fetched only when the AI is going to look at them.
       job.result = await this.fetcher.withPage(signal, run, {
         pictures: dto.vision,
+        maxMs: AGENT_TAB_MS,
         proxy: dto.proxy ? this.fetcher.nextProxy() : undefined,
       });
     });
@@ -714,10 +750,18 @@ export class ScraperService implements OnModuleInit {
   // ---- map ------------------------------------------------------------------------------------
 
   /** Every page address of a site that can be found without reading the pages: sitemaps plus the start page's links. */
-  async map(businessId: string, dto: MapDto): Promise<{ jobId: string; total: number; urls: string[] }> {
+  map(
+    businessId: string,
+    dto: MapDto,
+    closed?: AbortSignal,
+  ): Promise<{ jobId: string; total: number; urls: string[] }> {
+    return this.directly(businessId, () => this.mapSite(businessId, dto, closed));
+  }
+
+  private async mapSite(businessId: string, dto: MapDto, closed?: AbortSignal) {
     const seed = this.url(dto.url);
     const job = await this.newJob(businessId, 'map', seed, { ...dto, url: seed });
-    const signal = AbortSignal.timeout(90_000);
+    const signal = AbortSignal.any([AbortSignal.timeout(90_000), ...(closed ? [closed] : [])]);
     try {
       const origin = new URL(seed).origin;
       const robots = await this.robots(origin, signal);
