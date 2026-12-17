@@ -325,8 +325,8 @@ export class TwilioGatherService implements OnModuleDestroy {
     state: GatherSessionState,
     resolved: ResolvedProviders | null,
   ): Promise<{ replyText: string; shouldEnd: boolean }> {
-    const turns = state.transcript.slice(-MAX_HISTORY_TURNS).map(t => ({
-      role: (t.role === 'agent' ? 'assistant' : 'user') as 'assistant' | 'user',
+    const turns = state.transcript.slice(-MAX_HISTORY_TURNS).map((t): ChatMessage => ({
+      role: t.role === 'agent' ? 'assistant' : 'user',
       content: (t.tone ? `[[TONE:${t.tone}]] ` : '') + t.text,
     }));
     const messages = [
@@ -423,7 +423,7 @@ export class TwilioGatherService implements OnModuleDestroy {
     const speaker = state.language === 'hi-IN' ? state.agent.hindiVoice : state.agent.gujaratiVoice;
     const style = voiceStyle(state.tone, state.agent.pace);
 
-    let mulaw: Buffer | null = null;
+    let mulaw: Buffer | null;
     try {
       const speech =
         resolved && isOverride

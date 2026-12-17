@@ -1,11 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Loader2, Save } from 'lucide-react';
-import {
-  aiCallingApi,
-  type AiProviderConfig,
-  type AiProvidersState,
-  type AiSecretName,
-} from '../../services/api';
+import { aiCallingApi, type AiProviderConfig, type AiProvidersState, type AiSecretName } from '../../services/api';
 import { useToast } from '../Toast';
 import { errorText, panel } from './callMeta';
 
@@ -114,8 +109,8 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
       <div>
         <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>Engines and API keys</h3>
         <p style={help}>
-          Change an engine here and the next call uses it: no redeploy. Keep Sarvam for Gujarati unless you have
-          tested the alternative on a real call. Keys are stored encrypted and never shown again.
+          Change an engine here and the next call uses it: no redeploy. Keep Sarvam for Gujarati unless you have tested
+          the alternative on a real call. Keys are stored encrypted and never shown again.
         </p>
       </div>
 
@@ -136,11 +131,19 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
         {ttsRow('ttsEnglish', 'English')}
         <div>
           <label style={label}>ElevenLabs voice id</label>
-          <input style={field} value={draft.elevenVoiceId} onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })} />
+          <input
+            style={field}
+            value={draft.elevenVoiceId}
+            onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })}
+          />
         </div>
         <div>
           <label style={label}>ElevenLabs model</label>
-          <input style={field} value={draft.elevenModel} onChange={e => setDraft({ ...draft, elevenModel: e.target.value })} />
+          <input
+            style={field}
+            value={draft.elevenModel}
+            onChange={e => setDraft({ ...draft, elevenModel: e.target.value })}
+          />
           <p style={help}>Gujarati is only in the v3/v4 family; multilingual_v2 covers Hindi.</p>
         </div>
         <div>
@@ -167,7 +170,11 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
             </div>
             <div>
               <label style={label}>LLM model</label>
-              <input style={field} value={draft.llmModel} onChange={e => setDraft({ ...draft, llmModel: e.target.value })} />
+              <input
+                style={field}
+                value={draft.llmModel}
+                onChange={e => setDraft({ ...draft, llmModel: e.target.value })}
+              />
             </div>
           </>
         )}
@@ -203,7 +210,11 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
                 Save key
               </button>
               {state.secrets[k.name] === 'saved' && (
-                <button className="btn btn-secondary" disabled={busy === k.name} onClick={() => void saveKey(k.name, null)}>
+                <button
+                  className="btn btn-secondary"
+                  disabled={busy === k.name}
+                  onClick={() => void saveKey(k.name, null)}
+                >
                   Remove
                 </button>
               )}

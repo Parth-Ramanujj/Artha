@@ -6,11 +6,20 @@ import { PlivoClient, parsePlivoStatus, plivoStreamXml } from './plivo.client';
 import { ExotelClient, parseExotelStatus } from './exotel.client';
 import { TelephonyApiError } from './telephony-types';
 
+/** What the tests look at in a message to the phone company. */
+interface SentMessage {
+  event: string;
+  name?: string;
+  stream_sid?: string;
+  streamId?: string;
+  media: { payload: string };
+}
+
 class FakeSocket extends EventEmitter {
   readyState: number = WebSocket.OPEN;
-  sent: Array<Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  sent: SentMessage[] = [];
   send(data: string): void {
-    this.sent.push(JSON.parse(data) as Record<string, unknown>);
+    this.sent.push(JSON.parse(data) as SentMessage);
   }
   close(): void {
     this.readyState = WebSocket.CLOSED;
@@ -102,7 +111,7 @@ describe('Plivo', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ hangup_cause_name: 'Busy Line', call_duration: 0 })));
     const client = new PlivoClient({ authId: 'MA1', authToken: 't', fromNumber: '91800' });
     expect(await client.getCall('u1')).toEqual({ status: 'busy', duration: 0 });
-    expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.plivo.com/v1/Account/MA1/Call/u1/?status=live');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.plivo.com/v1/Account/MA1/Call/u1/?status=live');
     fetchMock.mockRestore();
   });
 

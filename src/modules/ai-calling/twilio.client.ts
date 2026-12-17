@@ -273,7 +273,12 @@ function parseNotifications(raw: unknown): TwilioNotification[] {
     .map(item => {
       const row = item as Record<string, unknown>;
       return {
-        errorCode: typeof row.error_code === 'string' ? row.error_code : String(row.error_code ?? ''),
+        errorCode:
+          typeof row.error_code === 'string'
+            ? row.error_code
+            : typeof row.error_code === 'number'
+              ? String(row.error_code)
+              : '',
         messageText: typeof row.message_text === 'string' ? row.message_text.trim() : '',
         logLevel: typeof row.log === 'string' ? row.log : '',
         dateCreated: typeof row.date_created === 'string' ? row.date_created : '',

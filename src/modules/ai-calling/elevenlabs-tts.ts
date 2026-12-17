@@ -92,11 +92,15 @@ export class ElevenTts extends EventEmitter implements TtsStream {
       const processError = (bodyText: string) => {
         if (handled) return;
         handled = true;
-        let detailMessage = '';
+        let detailMessage: string;
         try {
-          const parsed = JSON.parse(bodyText);
-          detailMessage = parsed?.detail?.message || parsed?.detail?.status || parsed?.message || parsed?.error || '';
-          if (typeof detailMessage !== 'string') detailMessage = JSON.stringify(detailMessage);
+          const parsed = JSON.parse(bodyText) as {
+            detail?: { message?: unknown; status?: unknown };
+            message?: unknown;
+            error?: unknown;
+          } | null;
+          const detail = parsed?.detail?.message || parsed?.detail?.status || parsed?.message || parsed?.error || '';
+          detailMessage = typeof detail === 'string' ? detail : JSON.stringify(detail);
         } catch {
           detailMessage = bodyText.slice(0, 300).trim();
         }
@@ -118,7 +122,12 @@ export class ElevenTts extends EventEmitter implements TtsStream {
           }
         }
         aiCallingLog.error('tts', errMsg, {
-          details: { statusCode: res.statusCode, voiceId: this.options.voiceId, model: this.options.model, responseBody: bodyText },
+          details: {
+            statusCode: res.statusCode,
+            voiceId: this.options.voiceId,
+            model: this.options.model,
+            responseBody: bodyText,
+          },
         });
         this.emitError(new Error(errMsg));
       };
