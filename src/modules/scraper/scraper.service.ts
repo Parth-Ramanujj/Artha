@@ -62,6 +62,10 @@ const MAX_DIRECT_TOTAL = 8;
 /** Runs kept for a business: this many one-page reads, and as many of all other kinds. */
 const KEEP_JOBS = 100;
 const DAY_MS = 24 * 60 * 60_000;
+/** Pages saved at the same moment also need a fixed order, or one is repeated and one left out between two reads. */
+const PAGE_ORDER = { createdAt: 'ASC', id: 'ASC' } as const;
+/** Results table rows kept in memory. */
+const MAX_SUMMARIES = 1000;
 const MAX_SITEMAP_FILES = 25;
 const EXTRACT_CHARS = 24_000;
 const RESEARCH_SOURCE_CHARS = 2000;
@@ -110,6 +114,21 @@ export function pageView(row: ScrapePage): Record<string, unknown> {
   return { ...rest, ...data };
 }
 
+/** A saved page as a row of the results table. */
+const pageSummary = (r: ScrapePage) => ({
+  id: r.id,
+  url: r.url,
+  status: r.status,
+  engine: r.engine,
+  title: r.title,
+  error: r.error,
+  chars: r.markdown.length,
+  contacts: r.data.contacts ?? { emails: [], phones: [], socials: [] },
+  change: (r.data.change as { status?: string } | undefined)?.status,
+  fields: r.data.fields,
+  extract: r.data.extract,
+});
+
 /** One CSV cell; a value starting like a formula is defused so a spreadsheet does not run it. */
 export function csvCell(value: unknown): string {
   let s = value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
@@ -131,6 +150,7 @@ export class ScraperService implements OnModuleInit {
   private readonly busy = new Set<string>();
   /** One-page reads and site maps running now, by business. */
   private readonly direct: string[] = [];
+  private readonly summaries = new Map<string, ReturnType<typeof pageSummary>>();
 
   constructor(
     @InjectRepository(ScrapeJob, 'data') private readonly jobs: Repository<ScrapeJob>,
@@ -572,7 +592,7 @@ export class ScraperService implements OnModuleInit {
       const rows = await this.pages.find({
         where: { jobId: id, businessId },
         select: { id: true, url: true, data: true },
-        order: { createdAt: 'ASC' },
+        order: PAGE_ORDER,
         skip,
         take: 200,
       });
@@ -893,30 +913,32 @@ export class ScraperService implements OnModuleInit {
     return job;
   }
 
-  /** A job's pages without their text, newest last, with what a results table needs. */
+  /**
+   * A job's pages without their text, newest last, with what a results table needs. The dashboard asks every two
+   * seconds, so a page's text and data are read once; a saved page does not change.
+   */
   async listPages(businessId: string, jobId: string, offset = 0, take = 50) {
-    const [rows, total] = await this.pages.findAndCount({
+    const [ids, total] = await this.pages.findAndCount({
       where: { jobId, businessId },
-      order: { createdAt: 'ASC' },
+      order: PAGE_ORDER,
       skip: Math.max(0, offset),
       take: Math.min(Math.max(1, take), 200),
+      select: { id: true },
     });
-    return {
-      total,
-      pages: rows.map(r => ({
-        id: r.id,
-        url: r.url,
-        status: r.status,
-        engine: r.engine,
-        title: r.title,
-        error: r.error,
-        chars: r.markdown.length,
-        contacts: r.data.contacts ?? { emails: [], phones: [], socials: [] },
-        change: (r.data.change as { status?: string } | undefined)?.status,
-        fields: r.data.fields,
-        extract: r.data.extract,
-      })),
-    };
+    const listed = new Map(ids.map(({ id }) => [id, this.summaries.get(id)]));
+    const missing = [...listed].filter(([, summary]) => !summary).map(([id]) => id);
+    if (missing.length) {
+      for (const row of await this.pages.find({ where: { id: In(missing) } })) {
+        const summary = pageSummary(row);
+        listed.set(row.id, summary);
+        this.summaries.set(row.id, summary);
+      }
+      for (const id of this.summaries.keys()) {
+        if (this.summaries.size <= MAX_SUMMARIES) break;
+        this.summaries.delete(id);
+      }
+    }
+    return { total, pages: [...listed.values()].filter(s => !!s) };
   }
 
   async getPage(businessId: string, id: string): Promise<Record<string, unknown>> {
@@ -958,7 +980,7 @@ export class ScraperService implements OnModuleInit {
     for (let skip = 0; ; skip += 50) {
       const rows = await this.pages.find({
         where: { jobId: id, businessId },
-        order: { createdAt: 'ASC' },
+        order: PAGE_ORDER,
         skip,
         take: 50,
       });
