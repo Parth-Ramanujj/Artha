@@ -47,7 +47,7 @@ export function Growth() {
   ];
 
   return (
-    <div className="sa-page">
+    <div className="sa-page marketing-page">
       <PageHeader
         title={mt('Growth')}
         subtitle={mt('Bring in new chats, keep customers coming back, and stay safe from WhatsApp bans')}

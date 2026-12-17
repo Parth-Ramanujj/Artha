@@ -468,7 +468,7 @@ export function SocialAutomation() {
   };
 
   return (
-    <div className="sa-page social-page">
+    <div className="sa-page marketing-page social-page">
       <PageHeader
         title={mt('Social Automation')}
         subtitle={mt('Publish and schedule posts, and answer comments and messages automatically')}

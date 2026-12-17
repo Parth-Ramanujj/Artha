@@ -81,7 +81,7 @@ export function GoogleBusiness() {
   const stars = (o?.byStars ?? []).map((n, i) => `${i + 1}★ ${n}`).join(' · ');
   const ready = !!o?.connected && !!o.locations.length;
   return (
-    <div className="sa-page">
+    <div className="sa-page marketing-page">
       <PageHeader
         title="Google Business"
         subtitle={mt(

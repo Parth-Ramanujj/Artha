@@ -68,7 +68,7 @@ export function Library() {
   ];
   const o = overview;
   return (
-    <div className="sa-page">
+    <div className="sa-page marketing-page">
       <PageHeader
         title={mt('Library')}
         subtitle={mt(

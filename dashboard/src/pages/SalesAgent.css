@@ -7,6 +7,17 @@
   min-width: 0;
 }
 
+/* Space around the Marketing pages, as on the Campaigns page. */
+.sa-page.marketing-page {
+  padding: 2rem;
+}
+
+@media (max-width: 767px) {
+  .sa-page.marketing-page {
+    padding: 1rem;
+  }
+}
+
 .sa-page .sa-actions,
 .sa-page .sa-toolbar,
 .sa-page .sa-row-actions {

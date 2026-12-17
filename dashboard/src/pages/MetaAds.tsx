@@ -46,7 +46,7 @@ export function MetaAds() {
   const needsLogin = !connected && (tab === 'campaigns' || tab === 'create');
 
   return (
-    <div className="sa-page">
+    <div className="sa-page marketing-page">
       <PageHeader
         title={mt('Meta Ads')}
         subtitle={mt('Create, start, pause and track ads on Facebook, Instagram and WhatsApp')}
