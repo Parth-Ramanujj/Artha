@@ -164,7 +164,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
 
   // Collapsed by default if everything is ready for phone calls; open if setup is needed
   const [open, setOpen] = useState(!setup.readyForPhoneCalls);
-  const [activeTab, setActiveTab] = useState<'engines' | 'keys' | 'tunnel'>('engines');
+  const [activeTab, setActiveTab] = useState<'engines' | 'keys' | 'tunnel'>(isAdmin ? 'engines' : 'tunnel');
 
   // Providers & Config state
   const [providers, setProviders] = useState<AiProvidersState | null>(null);
@@ -214,9 +214,11 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
     }
   };
 
+  // Engines and keys are server-wide and admin-only: other keys would only get 403s.
   useEffect(() => {
-    void loadProviders();
-  }, []);
+    if (isAdmin) void loadProviders();
+    else setActiveTab('tunnel');
+  }, [isAdmin]);
 
   const saveEngines = async () => {
     if (!draft) return;
@@ -504,6 +506,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
           flexWrap: 'wrap',
         }}
       >
+        {isAdmin && (
+          <>
         <button
           onClick={() => setActiveTab('engines')}
           style={{
@@ -541,6 +545,8 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
         >
           <Key size={14} /> API Keys & Credentials
         </button>
+          </>
+        )}
 
         <button
           onClick={() => setActiveTab('tunnel')}
@@ -563,7 +569,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       </div>
 
       {/* ── TAB 1: Voice & Speech Engines ── */}
-      {activeTab === 'engines' && draft && (
+      {isAdmin && activeTab === 'engines' && draft && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* Master Toggle: Global Engine Override vs Agent Defaults */}
           <div
@@ -1313,7 +1319,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       )}
 
       {/* ── TAB 2: API Keys & Credentials (Unified, Clean) ── */}
-      {activeTab === 'keys' && providers && (
+      {isAdmin && activeTab === 'keys' && providers && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div
             style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}
