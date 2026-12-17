@@ -478,7 +478,8 @@ export class TwilioGatherService implements OnModuleDestroy {
 
         tts.on('audio', (chunk: Buffer) => chunks.push(chunk));
         tts.once('spoken', () => finish(chunks.length > 0 ? Buffer.concat(chunks) : null));
-        tts.once('error', err => {
+        // `on`, not `once`: an engine can report several errors, and one without a listener stops the server.
+        tts.on('error', err => {
           this.logger.warn(`Gather TTS fallback to <Say> for ${state.callId}: ${err.message}`);
           finish(null);
         });
