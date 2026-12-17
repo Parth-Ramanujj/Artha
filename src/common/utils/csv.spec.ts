@@ -28,3 +28,7 @@ it('parseCsv keeps commas, quotes and line breaks inside quotes, and a lone quot
     ['5" pipe', 'x'],
   ]);
 });
+
+it('parseCsv refuses a quote that is never closed instead of merging the rows after it', () => {
+  expect(() => parseCsv('phone,name\n911,"Ravi\n912,Asha\n913,Meena')).toThrow('never closed');
+});

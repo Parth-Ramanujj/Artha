@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 /** A value a spreadsheet would run as a formula. Plain phone numbers ("+91 98…") start the same way but are safe. */
 const isFormula = (v: string) => /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s()-]+$/.test(v);
 
@@ -49,6 +51,7 @@ export function parseCsv(text: string): string[][] {
       field += c;
     }
   }
+  if (quoted) throw new BadRequestException(`Row ${rows.length + 1}: a quote (") is opened but never closed`);
   if (field || row.length) {
     row.push(field);
     rows.push(row);

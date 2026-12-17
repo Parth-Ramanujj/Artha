@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { DataSource } from 'typeorm';
@@ -157,6 +158,10 @@ describe('ConversationService (real queries)', () => {
     expect(result).toMatchObject({ imported: 1, skipped: 0 });
     expect(result.errors).toEqual([expect.stringMatching(/^Row 2: name must be shorter/)]);
     await expect(service.importContactsCsv('C', `phone\n${'911\n'.repeat(10_001)}`)).rejects.toThrow('10000');
+    await expect(service.importContactsCsv('D', 'phone,name\n911,"Ravi\n912,Asha')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(await service.findAllContacts('D')).toEqual([]);
   });
 
   it('needs a csv text in the request', () => {
