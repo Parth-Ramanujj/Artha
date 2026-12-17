@@ -102,6 +102,32 @@ describe('public assistant', () => {
     assistant.onModuleDestroy();
   });
 
+  it('tells the assistant nothing a stranger with the link should not learn, and the link lasts a day', async () => {
+    await ds.getRepository(AssistantLink).save({
+      token: 't-private',
+      businessId: 'b',
+      sessionId: 's',
+      chatId: '919876543210@c.us',
+      phone: '+919876543210',
+      transcript: [],
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    tags = ['vip', 'unpaid'];
+    await service().chat('t-private', 'what do you know about me?');
+    const prompt = (ai.complete.mock.calls[0] as [Array<{ content: string }>])[0][0].content;
+    expect(prompt).not.toMatch(/9876543210|vip|unpaid/);
+
+    const assistant = service();
+    assistant.onModuleInit();
+    await assistant.refresh();
+    const data = { id: 'x', chatId: '919876543299@c.us', from: 'x', body: 'hi', type: 'text', kind: 'individual' };
+    await onMessage({ sessionId: 's', data: { ...data, fromMe: false, timestamp: Date.now() / 1000 } });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const offered = await ds.getRepository(AssistantLink).findOneByOrFail({ chatId: '919876543299@c.us' });
+    expect(offered.expiresAt!.getTime() - Date.now()).toBeLessThanOrEqual(24 * 60 * 60_000);
+    assistant.onModuleDestroy();
+  });
+
   it('closes the link of a deactivated business, and opens it again after reactivation', async () => {
     await link('b-off');
     const assistant = service();

@@ -34,7 +34,8 @@ import { CustomerCareService, fillCare, senderE164 } from './customer-care.servi
 import { CallRunnerService } from '../ai-calling/call-runner.service';
 import { BROWSER_STREAM_PATH } from '../ai-calling/media-gateway.service';
 
-const LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// Whoever has the link can chat as the customer, so it lives one day.
+const LINK_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_TURNS = 60;
 const MAX_MESSAGE_CHARS = 1000;
 const MAX_VOICE_CALLS = 5;
@@ -308,9 +309,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     ]);
 
     const facts: string[] = [];
-    if (link.phone) facts.push(`Their phone / WhatsApp number: ${link.phone}`);
     if (conversation?.chatName) facts.push(`Name on WhatsApp: ${conversation.chatName}`);
-    if (conversation?.tags?.length) facts.push(`Tags: ${conversation.tags.join(', ')}`);
     if (lead) {
       const l = lead;
       facts.push(
@@ -320,17 +319,15 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
           l.selectedService && `need ${l.selectedService}`,
           l.subProduct && `product ${l.subProduct}`,
           l.insuranceCompany && `insurer ${l.insuranceCompany}`,
-          l.issueDescription && `issue: ${l.issueDescription}`,
           l.city && `city ${l.city}`,
           l.pincode && `pincode ${l.pincode}`,
-          l.status && `status ${l.status}`,
         ]
           .filter(Boolean)
           .join('; ')}`,
       );
     }
-    if (lastCall?.summary)
-      facts.push(`Last phone call with us (${lastCall.createdAt.toISOString().slice(0, 10)}): ${lastCall.summary}`);
+    // Only that a call took place: its summary is our own note about the person.
+    if (lastCall) facts.push(`We last spoke by phone on ${lastCall.createdAt.toISOString().slice(0, 10)}.`);
 
     const chat = recent
       .reverse()
