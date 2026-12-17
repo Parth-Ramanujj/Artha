@@ -252,7 +252,13 @@ export class AiCallingService {
   }
 
   private cleanAgentInput(input: AgentInput): AgentInput {
-    const out: AgentInput = { ...input };
+    // Fields that were not sent arrive as undefined; kept, they would overwrite the saved ones.
+    const out = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as AgentInput;
+    for (const [field, value] of Object.entries(out)) {
+      if (field === 'whatsappMessage' || field === 'whatsappSessionId') continue;
+      if (value === null || (typeof value === 'string' && !value.trim()))
+        throw new BadRequestException(`${field} cannot be empty`);
+    }
     const time = /^([01]\d|2[0-3]):[0-5]\d$/;
     if (out.callingStart !== undefined && !time.test(out.callingStart))
       throw new BadRequestException('callingStart must be HH:MM');

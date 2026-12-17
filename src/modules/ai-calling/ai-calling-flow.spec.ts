@@ -21,6 +21,7 @@ import { DialerService } from './dialer.service';
 import { MediaGatewayService, BROWSER_STREAM_PATH } from './media-gateway.service';
 import { SpeechFactory, SttStream, TtsStream, wsText } from './sarvam';
 import { twilioSignature } from './twilio.client';
+import { VoiceAgentDto } from './dto/ai-calling.dto';
 import { STOCK_PHRASES } from './call-brain';
 
 class FakeStt extends EventEmitter implements SttStream {
@@ -758,6 +759,23 @@ describe('AI calling flow (SQLite)', () => {
       await dialer.stopBatch(BIZ, batch.id);
       expect((await calls()).map(c => c.status)).toEqual([AiCallStatus.CANCELED, AiCallStatus.CANCELED]);
       expect(hangups()).toHaveLength(1);
+    });
+  });
+
+  it('saves only the agent fields that were sent, and refuses empty ones', async () => {
+    const agent = await calling.getDefaultAgent(BIZ);
+    const dto = Object.assign(new VoiceAgentDto(), { name: 'Asha' }); // a class instance carries every other field as undefined
+    const saved = await calling.updateAgent(BIZ, agent.id, { ...dto, greeting: undefined, callingStart: undefined });
+    expect(saved).toMatchObject({ name: 'Asha', greeting: agent.greeting, callingStart: '09:00' });
+    for (const bad of [{ name: null }, { greeting: '' }, { script: '  ' }, { model: null }, { maxCallSeconds: null }]) {
+      await expect(calling.updateAgent(BIZ, agent.id, bad as never)).rejects.toThrow(/cannot be empty/);
+    }
+    await expect(calling.updateAgent(BIZ, agent.id, { whatsappMessage: null })).resolves.toMatchObject({
+      whatsappMessage: null,
+    });
+    await expect(calling.createAgent(BIZ, { name: 'Second', script: undefined })).resolves.toMatchObject({
+      name: 'Second',
+      callingEnd: '21:00',
     });
   });
 
