@@ -361,7 +361,7 @@ export class AiCallingTwilioController {
   ): Promise<string> {
     // The URL carries a key only we can make for this call; Twilio's signature is the fallback.
     if (!this.runner.tokens.isCallKey(callId, key)) await this.assertFromTwilio(body, req, 'TwiML');
-    return this.dialer.answerXml('twilio', callId);
+    return this.dialer.answerXml('twilio', callId, body?.CallSid);
   }
 
   /** Speech Recognition turn webhook for Twilio Free Trial / Gather calls. */

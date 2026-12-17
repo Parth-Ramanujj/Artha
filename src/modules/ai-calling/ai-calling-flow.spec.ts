@@ -571,6 +571,34 @@ describe('AI calling flow (SQLite)', () => {
     expect([await count(AiCallStatus.FAILED), await count(AiCallStatus.QUEUED)]).toEqual([5, 4]);
   });
 
+  it('does not call twice when the reply to the dial request is lost', async () => {
+    fetchMock.mockImplementationOnce(() => Promise.reject(new DOMException('timed out', 'TimeoutError')));
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await dialer.tick(NOON_IST);
+    await dialer.tick(new Date(NOON_IST.getTime() + 64_000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Twilio did place it: its callback names the number, and from then on it is an ordinary call.
+    await dialer.onTwilioStatus({ CallSid: 'CA77', CallStatus: 'ringing', To: '+919876543210' });
+    expect((await calls())[0]).toMatchObject({ status: AiCallStatus.RINGING, providerCallSid: 'CA77', attempts: 1 });
+  });
+
+  it('retries after a lost reply only as often as the agent allows', async () => {
+    fetchMock.mockImplementation(() => Promise.reject(new DOMException('timed out', 'TimeoutError')));
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    for (let m = 0; m < 180; m += 5) await dialer.tick(new Date(NOON_IST.getTime() + m * 60_000));
+    expect(fetchMock).toHaveBeenCalledTimes(2); // maxAttempts of the default agent
+    expect((await calls())[0]).toMatchObject({ status: AiCallStatus.FAILED, attempts: 2 });
+  });
+
+  it('keeps retrying when the phone company could not be reached at all', async () => {
+    const unreachable = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    fetchMock.mockImplementationOnce(() => Promise.reject(unreachable));
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await dialer.tick(NOON_IST);
+    expect((await calls())[0]).toMatchObject({ status: AiCallStatus.QUEUED, attempts: 0 });
+  });
+
   it('retries a call Twilio could not take right now instead of failing it', async () => {
     fetchMock.mockImplementationOnce(() =>
       Promise.resolve(new Response(JSON.stringify({ message: 'Too many requests', code: 20429 }), { status: 429 })),

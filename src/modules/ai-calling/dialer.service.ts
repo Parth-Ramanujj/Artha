@@ -1,5 +1,5 @@
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { AiCall, AiCallStatus, ACTIVE_CALL_STATUSES } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
@@ -30,6 +30,8 @@ const QUEUE_SCAN = 200;
 const RECONCILE_AFTER_MS = 90 * 1000;
 // Twilio overloaded or unreachable: try the same call again shortly instead of failing it.
 const TRANSIENT_RETRY_MS = 60 * 1000;
+// The reply to a dial request got lost: the call may well be ringing, so wait this long to hear about it.
+const UNCONFIRMED_MS = 2 * 60 * 1000;
 // Twilio refused the account itself (expired trial, wrong token): hold the queue and ask again this often.
 const ACCOUNT_RETRY_MS = 5 * 60 * 1000;
 // This many calls of one agent refused in a row with the same words: probably not the numbers. Slow down.
@@ -80,6 +82,15 @@ const FINAL_STATUS: Record<string, AiCallStatus> = {
 
 const LABEL: Record<TelephonyName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel' };
 const HANGUP_XML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
+
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+
+/** The request may have reached the phone company although no answer came back (timeout, dropped connection). */
+function mayHaveDialled(err: unknown): boolean {
+  if (err instanceof TelephonyApiError) return err.status === 502 || err.status === 504;
+  const cause = err instanceof Error ? (err.cause as { code?: string } | undefined) : undefined;
+  return !NEVER_SENT.has(cause?.code ?? '');
+}
 
 /** Places queued calls through the active phone company and keeps their status in step with its callbacks. */
 @Injectable()
@@ -156,6 +167,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.recoverStale(now);
       await this.reconcileWithProviders(now);
+      await this.releaseUnconfirmed(now);
       return await this.dialDue(now);
     } catch (err) {
       this.logger.warn(`Dialer tick failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -277,7 +289,14 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       // Claim the row first so a second tick (or instance) cannot dial the same call.
       const claim = await this.callRepo.update(
         { id: call.id, status: AiCallStatus.QUEUED },
-        { status: AiCallStatus.DIALING, attempts: call.attempts + 1, startedAt: now, error: null },
+        {
+          status: AiCallStatus.DIALING,
+          attempts: call.attempts + 1,
+          startedAt: now,
+          error: null,
+          providerCallSid: null,
+          telephonyProvider: null,
+        },
       );
       if (!claim.affected) continue;
       active.set(agent.id, (active.get(agent.id) ?? 0) + 1);
@@ -299,6 +318,15 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        if (mayHaveDialled(err)) {
+          // Dialling again now could ring the same person twice. A provider set without a call id marks the
+          // doubt: the call's callbacks settle it, or releaseUnconfirmed() does.
+          const note = `${label} did not confirm the call (${message}); waiting to see whether it was placed`;
+          await this.callRepo.update(call.id, { telephonyProvider: client.name, error: note });
+          this.logger.warn(`Call ${call.id}: ${note}`);
+          aiCallingLog.warn('dialer', note, { callId: call.id, channel: 'phone' });
+          continue;
+        }
         active.set(agent.id, (active.get(agent.id) ?? 1) - 1);
         // Rate limits, provider outages and network timeouts pass; a rejected number does not.
         const transient = !(err instanceof TelephonyApiError) || err.status === 429 || err.status >= 500;
@@ -385,6 +413,30 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
           `Could not check call ${call.id} with ${LABEL[client.name]}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+    }
+  }
+
+  /** Dial requests whose reply was lost and that nothing was heard of since: try again, as often as the agent allows. */
+  private async releaseUnconfirmed(now: Date): Promise<void> {
+    const silent = await this.callRepo.find({
+      where: {
+        status: AiCallStatus.DIALING,
+        channel: 'phone',
+        providerCallSid: IsNull(),
+        telephonyProvider: Not(IsNull()),
+        startedAt: LessThanOrEqual(new Date(now.getTime() - UNCONFIRMED_MS)),
+      },
+    });
+    for (const call of silent) {
+      if (this.runner.isLive(call.id)) continue;
+      const agent = await this.agentRepo.findOne({ where: { id: call.agentId } });
+      const again = agent && call.attempts < agent.maxAttempts;
+      await this.callRepo.update(
+        { id: call.id, status: AiCallStatus.DIALING, providerCallSid: IsNull() },
+        again
+          ? { status: AiCallStatus.QUEUED, nextAttemptAt: now, error: 'The phone company never confirmed the call' }
+          : { status: AiCallStatus.FAILED, endedAt: now, error: 'The phone company never confirmed the call' },
+      );
     }
   }
 
@@ -483,7 +535,24 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   async onTwilioStatus(params: Record<string, string>): Promise<void> {
     const update = parseTwilioStatus(params);
     if (!update.sid) return;
-    const call = await this.callRepo.findOne({ where: { providerCallSid: update.sid } });
+    let call = await this.callRepo.findOne({ where: { providerCallSid: update.sid } });
+    if (!call && params.To) {
+      // The reply to this dial request was lost, so its id is news to us; the number says which call it is.
+      call = await this.callRepo.findOne({
+        where: {
+          phone: params.To,
+          status: AiCallStatus.DIALING,
+          providerCallSid: IsNull(),
+          telephonyProvider: 'twilio',
+        },
+        order: { startedAt: 'DESC' },
+      });
+      if (call) {
+        await this.callRepo.update(call.id, { providerCallSid: update.sid, error: null });
+        call.providerCallSid = update.sid;
+        call.error = null;
+      }
+    }
     if (call) await this.applyStatus(call, update);
   }
 
