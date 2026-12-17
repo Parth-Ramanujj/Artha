@@ -162,7 +162,14 @@ describe('SocialGrowthService', () => {
 });
 
 describe('deleting a lead on request', () => {
-  it('removes the lead and that Instagram chat (DM details and messages), nothing else', async () => {
+  it.each([
+    ['ig', 'instagram'],
+    ['fb', 'facebook'],
+    ['tg', 'telegram'],
+    ['yt', 'youtube'],
+    ['x', 'x'],
+    ['li', 'linkedin'],
+  ] as const)('removes the lead and that %s chat (DM details and messages), nothing else', async (prefix, platform) => {
     const ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
@@ -177,20 +184,20 @@ describe('deleting a lead on request', () => {
     const { lead } = await service.captureInboundLead({
       businessId: 'b',
       sessionId: 'acc1',
-      chatId: 'ig:cust',
-      source: 'instagram',
+      chatId: `${prefix}:cust`,
+      source: platform,
     });
     const { lead: other } = await service.captureInboundLead({
       businessId: 'b',
       sessionId: 'acc1',
-      chatId: 'ig:cust2',
-      source: 'instagram',
+      chatId: `${prefix}:cust2`,
+      source: platform,
     });
     for (const threadId of ['cust', 'cust2']) {
       await msgs.save({
         businessId: 'b',
         accountId: 'acc1',
-        platform: 'instagram',
+        platform,
         threadId,
         direction: 'in',
         text: 'hi',

@@ -405,13 +405,14 @@ export class LeadService {
   }
 
   /**
-   * Deletes a lead when the customer asks. For an Instagram/Facebook chat (chatId ig:/fb:) the DM agent's
+   * Deletes a lead when the customer asks. For a social chat (chatId ig:, fb:, tg:, yt:, x:, li:) the DM agent's
    * collected details and the stored chat messages go too; the account row (sessionId) scopes them.
+   * A WhatsApp chat, the contact and call records stay.
    */
   async deleteLead(id: string, businessId?: string): Promise<{ deleted: true }> {
     const lead = await this.leadRepo.findOne({ where: { id, ...(businessId ? { businessId } : {}) } });
     if (!lead) throw new NotFoundException('Lead not found');
-    const social = /^(ig|fb):(.+)$/.exec(lead.chatId);
+    const social = /^(ig|fb|tg|yt|x|li):(.+)$/.exec(lead.chatId);
     await this.leadRepo.manager.transaction(async m => {
       await m.delete(Lead, { id: lead.id });
       if (!social || !lead.sessionId) return;

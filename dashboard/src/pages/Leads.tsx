@@ -234,10 +234,14 @@ export function Leads() {
     }
   };
 
-  // Deletes the lead on the customer's request; Instagram/Facebook chat details and messages go with it.
+  // Deletes the lead on the customer's request; the messages of a social chat go with it, a WhatsApp chat stays.
   const remove = async (lead: Lead) => {
     const who = lead.customerName || lead.customerPhone || lead.leadNumber;
-    if (!window.confirm(`Delete ${who} and their chat data? This cannot be undone.`)) return;
+    const deletesChat = !!lead.sessionId && /^(ig|fb|tg|yt|x|li):/.test(lead.chatId);
+    const question = deletesChat
+      ? `Delete the lead ${who} and their chat messages? Their contact is kept. This cannot be undone.`
+      : `Delete the lead ${who}? Only the lead is deleted: their chat, contact and call records are kept. This cannot be undone.`;
+    if (!window.confirm(question)) return;
     setSavingId(lead.id);
     try {
       await leadApi.remove(lead.id);

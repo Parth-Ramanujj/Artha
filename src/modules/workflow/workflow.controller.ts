@@ -143,7 +143,9 @@ export class WorkflowController {
   @Delete('leads/:id')
   @RequireRole(ApiKeyRole.ADMIN)
   @OwnBusinessAdmin()
-  @ApiOperation({ summary: 'Delete a lead on the customer request (with its Instagram/Facebook chat data)' })
+  @ApiOperation({
+    summary: 'Delete a lead on the customer request (with its stored messages for a social chat; WhatsApp chats stay)',
+  })
   @ApiParam({ name: 'id', description: 'Lead ID' })
   async deleteLead(@CurrentApiKey() apiKey: ApiKey, @Param('id') id: string) {
     if (!this.leadService) throw new BadRequestException('Leads are not available');
