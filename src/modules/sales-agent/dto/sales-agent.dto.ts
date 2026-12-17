@@ -20,7 +20,7 @@ import {
   IsNumber,
   IsUUID,
 } from 'class-validator';
-import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
+import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 /** Partial config update; nested objects are merged key by key and sanitised in the service. */
 export class UpdateSalesAgentConfigDto {
@@ -43,9 +43,9 @@ export class PauseSendingDto {
 
 export class DiscoverPlaceDto {
   @ApiProperty() @IsString() @MaxLength(200) name: string;
-  @ApiProperty() @IsNumber() @Min(-90) @Max(90) lat: number;
-  @ApiProperty() @IsNumber() @Min(-180) @Max(180) lng: number;
-  @ApiProperty() @IsNumber() @Min(0.1) @Max(5000) radiusKm: number;
+  @ApiProperty() @ToStrictNumber() @IsNumber() @Min(-90) @Max(90) lat: number;
+  @ApiProperty() @ToStrictNumber() @IsNumber() @Min(-180) @Max(180) lng: number;
+  @ApiProperty() @ToStrictNumber() @IsNumber() @Min(0.1) @Max(5000) radiusKm: number;
 }
 
 export class LookupDto {
@@ -59,6 +59,7 @@ export class LookupDto {
   pincode: string;
   @ApiPropertyOptional({ default: 5, description: 'How many businesses (up to 50)' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(1)
   @Max(50)
@@ -82,6 +83,7 @@ export class DiscoverDto {
   location?: string;
   @ApiPropertyOptional({ default: 10, description: 'Up to 5000; big ones are slower' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(1)
   @Max(5000)
@@ -92,25 +94,30 @@ export class DiscoverDto {
   source?: DiscoverChoice;
   @ApiPropertyOptional({ default: 300, description: 'Stop after this many new businesses' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(1)
   @Max(100_000)
   limit?: number;
   @ApiPropertyOptional({ description: 'Split the radius into cells and search each' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   grid?: boolean;
   @ApiPropertyOptional({ default: 5, description: 'Radius of one grid cell (km)' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(1)
   cellKm?: number;
   @ApiPropertyOptional({ description: 'Also search other words for the same kind of business' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   expand?: boolean;
   @ApiPropertyOptional({ description: 'Keep only businesses with a phone number; each one becomes a lead' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   phoneOnly?: boolean;
   @ApiPropertyOptional({ type: [String], description: 'Areas or pincodes to sweep; then the query needs no place' })
@@ -214,7 +221,7 @@ export class WebSearchDto {
   @IsOptional()
   @IsIn(WEB_PLATFORMS)
   platform?: WebPlatform;
-  @ApiPropertyOptional({ default: 40 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+  @ApiPropertyOptional({ default: 40 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(100) limit?: number;
   @ApiPropertyOptional({
     example: 'Bopal, Ahmedabad',
     description: 'Only hits that name this place (India only either way)',

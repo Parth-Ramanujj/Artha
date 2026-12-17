@@ -15,7 +15,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
+import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 export const ENGINE_CHOICES = ['auto', 'http', 'browser', 'reader'] as const;
 export const PROXY_CHOICES = ['auto', 'always', 'never'] as const;
@@ -29,9 +29,14 @@ export class FieldDto {
   @IsString()
   @MaxLength(60)
   attr?: string;
-  @ApiPropertyOptional({ description: 'Every match instead of the first' }) @IsOptional() @IsBoolean() all?: boolean;
+  @ApiPropertyOptional({ description: 'Every match instead of the first' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  all?: boolean;
   @ApiPropertyOptional({ description: 'The selector is one example: return every element built like it' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   similar?: boolean;
 }
@@ -41,13 +46,14 @@ export class PageActionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) selector?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) text?: string;
   @ApiPropertyOptional({ example: 'Enter' }) @IsOptional() @IsString() @MaxLength(30) key?: string;
-  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(15_000) ms?: number;
+  @ApiPropertyOptional() @IsOptional() @ToStrictNumber() @IsInt() @Min(0) @Max(15_000) ms?: number;
 }
 
 /** How each page is fetched and what is read from it. */
 export class PageOptionsDto {
   @ApiPropertyOptional({ default: true, description: 'Drop menus, footers, sidebars, pop-ups and ads' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   onlyMainContent?: boolean;
   @ApiPropertyOptional({ enum: ENGINE_CHOICES, default: 'auto', description: 'auto: HTTP, then browser, then reader' })
@@ -64,12 +70,14 @@ export class PageOptionsDto {
   proxy?: (typeof PROXY_CHOICES)[number];
   @ApiPropertyOptional({ description: 'Extra wait in the browser for late content (ms)' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(0)
   @Max(15_000)
   waitMs?: number;
   @ApiPropertyOptional({ description: 'Scroll to the bottom until nothing new loads (uses the browser)' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   scroll?: boolean;
   @ApiPropertyOptional({ type: [PageActionDto], description: 'Clicks and typing before the page is read' })
@@ -95,6 +103,7 @@ export class PageOptionsDto {
   excludeTags?: string[];
   @ApiPropertyOptional({ description: 'Also return the cleaned HTML' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   includeHtml?: boolean;
   @ApiPropertyOptional({ type: [FieldDto], description: 'Values to pick with CSS selectors (adaptive)' })
@@ -111,14 +120,17 @@ export class PageOptionsDto {
   extractPrompt?: string;
   @ApiPropertyOptional({ description: 'A picture of the whole page (uses the browser)' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   screenshot?: boolean;
   @ApiPropertyOptional({ description: 'Compare with the last read of this page: new, same or changed, with the lines' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   trackChanges?: boolean;
   @ApiPropertyOptional({ description: 'Reuse a copy read with the same options at most this many minutes ago' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(0)
   @Max(10_080)
@@ -158,9 +170,10 @@ const PATHS: ApiPropertyOptions = {
 
 export class CrawlDto extends WithPageOptions {
   @ApiProperty({ example: 'https://example.com' }) @IsString() @IsNotEmpty() @MaxLength(2000) url: string;
-  @ApiPropertyOptional({ default: 50 }) @IsOptional() @IsInt() @Min(1) @Max(1000) limit?: number;
+  @ApiPropertyOptional({ default: 50 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(1000) limit?: number;
   @ApiPropertyOptional({ default: 3, description: 'Link hops from the start page' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(0)
   @Max(10)
@@ -181,19 +194,23 @@ export class CrawlDto extends WithPageOptions {
   excludePaths?: string[];
   @ApiPropertyOptional({ description: 'Leave the start URL’s folder and crawl the whole site' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   entireSite?: boolean;
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowSubdomains?: boolean;
+  @ApiPropertyOptional() @IsOptional() @ToStrictBoolean() @IsBoolean() allowSubdomains?: boolean;
   @ApiPropertyOptional({ default: true, description: 'Start from the sitemap as well as from links' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   useSitemap?: boolean;
   @ApiPropertyOptional({ description: 'Read pages robots.txt asks crawlers to skip (your own site)' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   ignoreRobots?: boolean;
   @ApiPropertyOptional({ default: 300, description: 'Pause between pages of the site (ms)' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(0)
   @Max(10_000)
@@ -214,6 +231,7 @@ export class SearchScrapeDto extends WithPageOptions {
   @ApiProperty({ example: 'best crm for real estate agents' }) @IsString() @IsNotEmpty() @MaxLength(300) query: string;
   @ApiPropertyOptional({ default: 5, description: 'How many results to read' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(1)
   @Max(20)
@@ -227,8 +245,8 @@ export class MapDto {
   @IsString()
   @MaxLength(100)
   search?: string;
-  @ApiPropertyOptional({ default: 1000 }) @IsOptional() @IsInt() @Min(1) @Max(5000) limit?: number;
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowSubdomains?: boolean;
+  @ApiPropertyOptional({ default: 1000 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(5000) limit?: number;
+  @ApiPropertyOptional() @IsOptional() @ToStrictBoolean() @IsBoolean() allowSubdomains?: boolean;
 }
 
 export class ResearchDto extends JobDto {
@@ -239,6 +257,7 @@ export class ResearchDto extends JobDto {
   question: string;
   @ApiPropertyOptional({ default: 8, description: 'Pages to read at most' })
   @IsOptional()
+  @ToStrictNumber()
   @IsInt()
   @Min(3)
   @Max(15)
@@ -252,9 +271,10 @@ export class AgentDto extends JobDto {
   @IsNotEmpty()
   @MaxLength(2000)
   goal: string;
-  @ApiPropertyOptional({ default: 12 }) @IsOptional() @IsInt() @Min(1) @Max(25) maxSteps?: number;
+  @ApiPropertyOptional({ default: 12 }) @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(25) maxSteps?: number;
   @ApiPropertyOptional({ description: 'Also show the AI a screenshot each step (pictures, charts, maps, canvases)' })
   @IsOptional()
+  @ToStrictBoolean()
   @IsBoolean()
   vision?: boolean;
   @ApiPropertyOptional({ description: 'Let it open and type on sites other than the start site and those in the goal' })
@@ -269,5 +289,9 @@ export class AgentDto extends JobDto {
   @ToStrictBoolean()
   @IsBoolean()
   allowActions?: boolean;
-  @ApiPropertyOptional({ description: 'Browse through the server’s proxy' }) @IsOptional() @IsBoolean() proxy?: boolean;
+  @ApiPropertyOptional({ description: 'Browse through the server’s proxy' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  proxy?: boolean;
 }
