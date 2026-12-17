@@ -170,7 +170,10 @@ export class SalesCompany {
   createdAt: Date;
 }
 
-/** found: a business a search turned up, waiting for the owner to pick it; new: picked or added, Arjun writes to it. */
+/**
+ * found: waiting for the owner to pick it (a search turned it up, or the owner rejected its first message);
+ * new: picked or added, Arjun writes to it; write_failed: the first message could not be written or sent.
+ */
 export type ProspectStatus =
   'found' | 'new' | 'queued' | 'contacted' | 'replied' | 'lost' | 'opted_out' | 'write_failed';
 

@@ -9,18 +9,25 @@ import {
 } from './entities/sales-agent.entity';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
 import { inQuietHours, phoneToChatId } from './sales-rules';
+import { SalesSenderService } from './sender.service';
+import type { SalesChannel } from './channels/sales-channel';
 
 /** The service on a real database: what the in-memory fakes of sales-flow.spec cannot show. */
 describe('SalesAgentService on SQLite', () => {
   let ds: DataSource;
   let service: SalesAgentService;
+  let sender: SalesSenderService;
 
   beforeEach(async () => {
     const entities = [SalesAgentConfig, SalesCompany, SalesProspect, SalesOutboxItem, SalesConversation, SalesActivity];
     ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities, synchronize: true });
     await ds.initialize();
     await ds.getRepository(SalesAgentConfig).save(defaultConfig('biz'));
-    const args: unknown[] = [[], null, null, null, null, null, ...entities.map(e => ds.getRepository(e))];
+    const repos = [SalesOutboxItem, SalesProspect, SalesConversation, SalesActivity].map(e => ds.getRepository(e));
+    const campaigns = { isOptedOut: () => Promise.resolve(false) };
+    sender = new (SalesSenderService as unknown as new (...a: unknown[]) => SalesSenderService)(...repos, campaigns);
+    sender.pause = () => Promise.resolve();
+    const args: unknown[] = [[], null, null, null, sender, null, ...entities.map(e => ds.getRepository(e))];
     service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
   });
   afterEach(() => ds.destroy());
@@ -88,6 +95,45 @@ describe('SalesAgentService on SQLite', () => {
     const next = await message(other, { step: 2, status: 'approved' });
     await service.reject('biz', first.id);
     expect(await Promise.all([first, next].map(status))).toEqual(['rejected', 'cancelled']);
+    // Back in the owner's hands, not stuck as queued.
+    expect((await ds.getRepository(SalesProspect).findOneByOrFail({ id: other.id })).status).toBe('found');
+  });
+
+  it('takes back an approved message, but not one that is being sent', async () => {
+    const p = await prospect({ status: 'queued' });
+    const row = await message(p, { status: 'approved' });
+    await service.reject('biz', row.id);
+    await ds.getRepository(SalesOutboxItem).update(row.id, { status: 'sending' });
+    await expect(service.reject('biz', row.id)).rejects.toThrow('This message is sending');
+  });
+
+  it('a lead whose first message failed can be started again and then gets every step', async () => {
+    const p = await prospect({ status: 'queued' });
+    const soon = { approvedBy: 'you' as const, status: 'approved' as const };
+    await message(p, { ...soon, step: 1, createdAt: new Date(Date.now() - 60_000) });
+    const old2 = await message(p, { ...soon, step: 2, createdAt: new Date(Date.now() - 60_000) });
+    const send = jest.fn().mockRejectedValueOnce(new Error('not on WhatsApp')).mockResolvedValue({ messageId: 'm' });
+    const channel = {
+      name: 'whatsapp',
+      isReady: () => true,
+      recipientFor: () => 'x',
+      dailyCap: () => 9,
+      footer: () => '',
+      send,
+    } as unknown as SalesChannel;
+    const config = await service.getConfig('biz');
+    const prospects = ds.getRepository(SalesProspect);
+    const now = new Date(Date.now() + 1000);
+    expect(await sender.drain(config, [channel], now)).toBe(0);
+    expect((await prospects.findOneByOrFail({ id: p.id })).status).toBe('write_failed');
+    expect((await ds.getRepository(SalesOutboxItem).findOneByOrFail({ id: old2.id })).status).toBe('cancelled');
+
+    await expect(service.startOutreach('biz', [p.id])).resolves.toEqual({ started: 1 });
+    await prospects.update(p.id, { status: 'queued' }); // written again
+    await message(p, { ...soon, step: 1 });
+    await message(p, { ...soon, step: 2 });
+    expect(await sender.drain(config, [channel], now)).toBe(1);
+    expect(await sender.drain(config, [channel], new Date(now.getTime() + 2 * 86_400_000))).toBe(1);
   });
 
   it('deletes a prospect with their chat and texts, and refuses them from then on if they said stop', async () => {

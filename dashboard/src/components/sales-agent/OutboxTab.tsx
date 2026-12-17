@@ -91,23 +91,28 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
               <p className="sa-muted">The text was deleted with the prospect.</p>
             )}
             {r.error && <p className="sa-warn">{r.error}</p>}
-            {r.status === 'pending_review' && (
+            {(r.status === 'pending_review' || r.status === 'approved') && (
               <div className="sa-row-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => run(() => salesAgentApi.approve(r.id))}>
-                  <Check size={14} /> Approve
-                </button>
-                <button className="btn btn-secondary btn-sm" onClick={() => setEditing(r)}>
-                  <Pencil size={14} /> Edit
-                </button>
+                {r.status === 'pending_review' && (
+                  <>
+                    <button className="btn btn-primary btn-sm" onClick={() => run(() => salesAgentApi.approve(r.id))}>
+                      <Check size={14} /> Approve
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => setEditing(r)}>
+                      <Pencil size={14} /> Edit
+                    </button>
+                  </>
+                )}
                 <button
                   className="btn btn-danger btn-sm"
                   onClick={() => {
+                    const stop = r.status === 'approved' ? 'Cancel' : 'Reject';
                     const later = r.kind === 'sequence' ? ' Later steps to this lead are cancelled too.' : '';
-                    if (window.confirm(`Reject this message? It will not be sent.${later}`))
+                    if (window.confirm(`${stop} this message? It will not be sent.${later}`))
                       void run(() => salesAgentApi.reject(r.id));
                   }}
                 >
-                  <X size={14} /> Reject
+                  <X size={14} /> {r.status === 'approved' ? 'Cancel message' : 'Reject'}
                 </button>
               </div>
             )}

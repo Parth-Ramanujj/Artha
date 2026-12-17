@@ -12,7 +12,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import ExcelJS from 'exceljs';
 import type { Writable } from 'stream';
-import { In, MoreThan, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { HookManager } from '../../core/hooks';
 import type { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
@@ -625,9 +625,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     return { searches: removed, companies, prospects };
   }
 
-  /** The owner picks which found businesses Arjun writes to; only those join the outreach. */
+  /** The owner picks which found businesses Arjun writes to (or tries again); only those join the outreach. */
   async startOutreach(businessId: string, ids: string[]) {
-    const res = await this.prospects.update({ businessId, id: In(ids), status: 'found' }, { status: 'new' });
+    const res = await this.prospects.update(
+      { businessId, id: In(ids), status: In(['found', 'write_failed']) },
+      { status: 'new', writeAttempts: 0 },
+    );
     return { started: res.affected ?? 0 };
   }
 
@@ -827,15 +830,15 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     await this.log(prospect.businessId, 'opt_out', { prospectId: prospect.id, by });
   }
 
-  private async pendingRow(businessId: string, id: string) {
+  private async waitingRow(businessId: string, id: string, statuses: OutboxStatus[] = ['pending_review']) {
     const row = await this.outbox.findOne({ where: { businessId, id } });
     if (!row) throw new NotFoundException('Outbox message not found');
-    if (row.status !== 'pending_review') throw new BadRequestException(`This message is ${row.status}`);
+    if (!statuses.includes(row.status)) throw new BadRequestException(`This message is ${row.status}`);
     return row;
   }
 
   async approve(businessId: string, id: string) {
-    const row = await this.pendingRow(businessId, id);
+    const row = await this.waitingRow(businessId, id);
     await this.outbox.update(row.id, { status: 'approved', approvedBy: 'you', error: '' });
     return { approved: 1 };
   }
@@ -853,27 +856,19 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     return { approved: toApprove.length, held: rows.length - toApprove.length };
   }
 
+  /** Also takes back a message that was approved, until the moment it is being sent. */
   async reject(businessId: string, id: string) {
-    const row = await this.pendingRow(businessId, id);
-    await this.outbox.update(row.id, { status: 'rejected' });
-    // The steps after a rejected one do not go out either; an earlier one the owner approved still does.
-    if (row.kind === 'sequence') {
-      await this.outbox.update(
-        {
-          prospectId: row.prospectId,
-          kind: 'sequence',
-          channel: row.channel,
-          step: MoreThan(row.step),
-          status: In(['pending_review', 'approved']),
-        },
-        { status: 'cancelled', error: 'an earlier step was rejected' },
-      );
-    }
+    const waiting: OutboxStatus[] = ['pending_review', 'approved'];
+    const row = await this.waitingRow(businessId, id, waiting);
+    const { affected } = await this.outbox.update({ id: row.id, status: In(waiting) }, { status: 'rejected' });
+    if (!affected) throw new BadRequestException('This message is already being sent');
+    // An earlier step the owner approved still goes out.
+    await this.sender.endSequence(row, 'found', 'an earlier step was rejected');
     return { rejected: 1 };
   }
 
   async edit(businessId: string, id: string, input: { subject?: string; body: string }) {
-    const row = await this.pendingRow(businessId, id);
+    const row = await this.waitingRow(businessId, id);
     await this.outbox.update(row.id, { body: input.body.trim(), subject: input.subject?.trim() ?? row.subject });
     return this.outbox.findOne({ where: { id: row.id } });
   }

@@ -38,6 +38,8 @@ function matches(row: Row, where: Row | Row[]): boolean {
           return (val as unknown[]).includes(v);
         case 'not':
           return !matches({ v }, { v: val });
+        case 'moreThan':
+          return (v as number) > (val as number);
         case 'lessThan':
           return (v as Date) < (val as Date);
         case 'lessThanOrEqual':

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { In, LessThan, LessThanOrEqual, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
 import {
   SalesActivity,
   SalesAgentConfig,
@@ -49,14 +49,14 @@ export class SalesSenderService {
     paused: () => Promise<boolean> = () => Promise.resolve(config.sendingPaused),
   ): Promise<number> {
     // A row left in `sending` may or may not have gone out; never retry it blind.
-    await this.outbox.update(
-      {
+    const stuck = await this.outbox.find({
+      where: {
         businessId: config.businessId,
         status: 'sending',
         updatedAt: LessThan(new Date(now.getTime() - STUCK_SENDING_MS)),
       },
-      { status: 'failed', error: 'may have gone out: the send never finished' },
-    );
+    });
+    for (const row of stuck) await this.close(row, 'failed', 'may have gone out: the send never finished');
     if (await paused()) return 0;
 
     let sent = 0;
@@ -125,6 +125,8 @@ export class SalesSenderService {
         const prev = await this.outbox.findOne({
           // Same channel: a lead that moved from WhatsApp to email has a step 1 on each.
           where: { prospectId: row.prospectId, kind: 'sequence', step: row.step - 1, channel: row.channel },
+          // The newest: a lead that was started again has the steps of the first try too.
+          order: { createdAt: 'DESC' },
         });
         if (!prev || ['rejected', 'cancelled', 'failed'].includes(prev.status)) {
           return this.close(row, 'cancelled', 'the earlier message was never sent');
@@ -225,8 +227,7 @@ export class SalesSenderService {
         });
         return false;
       }
-      await this.outbox.update(row.id, { status: 'failed', error: `may have gone out: ${reason}`.slice(0, 1000) });
-      return false;
+      return this.close(row, 'failed', `may have gone out: ${reason}`.slice(0, 1000));
     }
 
     if (prospect.status === 'new' || prospect.status === 'queued') {
@@ -255,6 +256,29 @@ export class SalesSenderService {
 
   private async close(row: SalesOutboxItem, status: 'cancelled' | 'failed', error: string): Promise<false> {
     await this.outbox.update(row.id, { status, error });
+    if (status === 'failed') await this.endSequence(row, 'write_failed', 'the earlier message was never sent');
     return false;
+  }
+
+  /**
+   * This step does not go out, so the later ones do not either. When it was the first one, the lead leaves
+   * 'queued' for a status the owner can start again from, unless they were reached before on another channel.
+   */
+  async endSequence(row: SalesOutboxItem, leadStatus: 'found' | 'write_failed', error: string) {
+    if (row.kind !== 'sequence') return;
+    const { prospectId, channel } = row;
+    await this.outbox.update(
+      {
+        prospectId,
+        kind: 'sequence',
+        channel,
+        step: MoreThan(row.step),
+        status: In(['pending_review', 'approved']),
+      },
+      { status: 'cancelled', error },
+    );
+    if (row.step !== 1) return;
+    const reached = await this.outbox.count({ where: { prospectId, status: 'sent' } });
+    await this.prospects.update({ id: prospectId, status: 'queued' }, { status: reached ? 'contacted' : leadStatus });
   }
 }

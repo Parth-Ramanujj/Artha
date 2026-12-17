@@ -13,8 +13,10 @@ const STATUSES = [
   { value: 'replied', label: 'Replied' },
   { value: 'lost', label: 'Lost' },
   { value: 'opted_out', label: 'Opted out' },
-  { value: 'write_failed', label: 'Could not write' },
+  { value: 'write_failed', label: 'Could not write or send' },
 ];
+/** Outreach starts, or starts again, from these. */
+const STARTABLE = ['found', 'write_failed'];
 
 /** One prospect per line: name, business, phone, email (comma separated; phone or email required). */
 function parseLines(text: string): NewProspect[] {
@@ -112,7 +114,7 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
   const shown = q
     ? rows?.filter(p => [p.name, p.companyName, p.phone, p.email].some(v => v?.toLowerCase().includes(q)))
     : rows;
-  const startable = (shown ?? []).filter(p => p.status === 'found');
+  const startable = (shown ?? []).filter(p => STARTABLE.includes(p.status));
   const chosen = startable.filter(p => picked.has(p.id)).map(p => p.id);
   const pick = (ids: string[], on: boolean) =>
     setPicked(prev => new Set(on ? [...prev, ...ids] : [...prev].filter(id => !ids.includes(id))));
@@ -170,12 +172,12 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
                 )
               }
             />
-            Select all {startable.length} found
+            Select all {startable.length} you can start
           </label>
           <button className="btn btn-primary" disabled={!chosen.length || starting} onClick={() => void start(chosen)}>
             <Send size={14} /> {starting ? 'Starting…' : `Start outreach${chosen.length ? ` (${chosen.length})` : ''}`}
           </button>
-          <span className="sa-muted">Found businesses get no message until you start them.</span>
+          <span className="sa-muted">They get no message until you start them.</span>
         </div>
       )}
       <div className="sa-table-wrap">
@@ -195,7 +197,7 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
             {shown?.map(p => (
               <tr key={p.id}>
                 <td>
-                  {p.status === 'found' && (
+                  {STARTABLE.includes(p.status) && (
                     <input
                       type="checkbox"
                       aria-label={`Select ${p.name || p.companyName || p.phone || p.email}`}
@@ -211,7 +213,7 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
                 <td>{p.phone ? `+${p.phone}` : ''}</td>
                 <td>{p.email}</td>
                 <td>
-                  <span className="sa-chip">{p.status.replace('_', ' ')}</span>
+                  <span className="sa-chip">{STATUSES.find(s => s.value === p.status)?.label ?? p.status}</span>
                   {p.channel && <span className={`sa-chip ${p.channel}`}>{p.channel}</span>}
                 </td>
                 <td className="sa-muted">{sourceLabel(p.source)}</td>
