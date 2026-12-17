@@ -239,6 +239,8 @@ const ALLOWLIST = new Map<string, string>([
   ['ai-calling.controller.ts :: listCalls', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: getCall', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: cancelCall', 'business-scoped via businessId(apiKey) — AiCallingController'],
+  ['ai-calling.controller.ts :: deleteCall', 'business-scoped via businessId(apiKey); another business gets 404'],
+  ['ai-calling.controller.ts :: deleteNumber', 'business-scoped via businessId(apiKey)'],
   ['ai-calling.controller.ts :: sendWhatsapp', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: createBatch', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: listBatches', 'business-scoped via businessId(apiKey) — AiCallingController'],
