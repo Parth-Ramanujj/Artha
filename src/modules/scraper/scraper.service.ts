@@ -78,6 +78,10 @@ const optionsKey = (o: PageOptionsDto) =>
         o.fields ?? [],
         o.extractPrompt ?? '',
         o.extractSchema ?? '',
+        o.engine ?? 'auto',
+        o.waitMs ?? 0,
+        !!o.scroll,
+        (o.actions ?? []).map(a => ({ ...a, text: undefined })), // it may be a password, and the key is saved
       ]),
     )
     .digest('hex')
@@ -208,18 +212,20 @@ export class ScraperService implements OnModuleInit {
     let shot: Buffer | undefined;
     const key = optionsKey(o);
     try {
-      if (o.maxAgeMinutes && !o.screenshot) {
+      if (o.maxAgeMinutes && !o.screenshot && !o.actions?.some(a => a.text)) {
+        const since = new Date(Date.now() - o.maxAgeMinutes * 60_000);
         // shortcut: no index on (businessId, url); fine for the 100 jobs of history kept per business, add one if that grows.
         const hit = await this.pages.findOne({
           where: {
             businessId: job.businessId,
             url,
             error: IsNull(),
-            createdAt: MoreThan(new Date(Date.now() - o.maxAgeMinutes * 60_000)),
+            createdAt: MoreThan(since),
           },
           order: { createdAt: 'DESC' },
         });
-        if (hit?.data.optionsKey === key) {
+        // A copy is saved again with today's date: its age is that of the read it came from.
+        if (hit?.data.optionsKey === key && new Date(hit.data.readAt as string) > since) {
           const { id: _id, createdAt: _at, ...copy } = hit;
           const data = { ...hit.data, cached: true, change: undefined, screenshot: undefined };
           return {
@@ -269,6 +275,7 @@ export class ScraperService implements OnModuleInit {
           images: images.slice(0, 100),
           tried: fetched.tried,
           optionsKey: key,
+          readAt: new Date().toISOString(),
           // Where a redirect started: continuing a crawl must know this address was already read.
           ...(finalUrl !== url ? { requested: url } : {}),
           ...(change ? { change } : {}),

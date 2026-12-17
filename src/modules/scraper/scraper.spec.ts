@@ -438,6 +438,30 @@ describe('scraper service', () => {
     expect(fetched).toEqual(['/a', '/a']);
   });
 
+  it('does not answer a read with steps, scrolling or another engine from a copy read without them', async () => {
+    const { svc, fetched } = makeService();
+    const url = 'https://site.test/a';
+    const click = { actions: [{ type: 'click' as const, selector: '#more' }] };
+    const typing = { actions: [{ type: 'type' as const, selector: '#q', text: 'chairs' }] };
+    await svc.scrape('b1', { url });
+    for (const how of [click, typing, typing, { scroll: true }, { waitMs: 500 }, { engine: 'browser' as const }]) {
+      await svc.scrape('b1', { url, ...how, maxAgeMinutes: 60 });
+    }
+    expect(fetched).toHaveLength(7); // typed text is never part of what is saved, so it cannot be compared
+    expect((await svc.scrape('b1', { url, engine: 'browser', maxAgeMinutes: 60 })).cached).toBe(true);
+  });
+
+  it('counts the age of a copy from when the page was really read', async () => {
+    const { svc, fetched, saved } = makeService();
+    const url = 'https://site.test/a';
+    await svc.scrape('b1', { url });
+    const data = saved[0].data as { readAt: string };
+    data.readAt = new Date(Date.now() - 50 * 60_000).toISOString();
+    expect(await svc.scrape('b1', { url, maxAgeMinutes: 60 })).toMatchObject({ cached: true, readAt: data.readAt });
+    await svc.scrape('b1', { url, maxAgeMinutes: 40 }); // the copy was saved just now, its page was not
+    expect(fetched).toHaveLength(2);
+  });
+
   it('reads two pages at a time for a business and refuses the third, then goes on', async () => {
     const { svc } = makeService();
     const read = (business: string) => svc.scrape(business, { url: 'https://site.test/a' });
