@@ -35,4 +35,27 @@ describe('ContactSegmentService tag segments', () => {
     const people = await svc.getContacts(seg.id, 'b1');
     expect(people.map(c => c.waContactId).sort()).toEqual(['1', '2']);
   });
+
+  it('shows how many people a segment holds now, not when it was saved', async () => {
+    const contacts = ds.getRepository(Contact);
+    const add = (waContactId: string, businessId = 'b3') =>
+      contacts.save(contacts.create({ businessId, waContactId, name: waContactId, tags: ['new'] }));
+    const [first, second, theirs] = [await add('b'), await add('a'), await add('c', 'b2')];
+    const tagged = await svc.create('b3', { name: 'Tagged', filters: { tags: ['new'] } });
+    const list = await svc.create('b3', {
+      name: 'Hand-picked',
+      type: 'static',
+      staticContactIds: [first.id, second.id, theirs.id],
+    });
+    const noRule = await svc.create('b3', { name: 'No rule' });
+    const counts = async () => Object.fromEntries((await svc.findAll('b3')).map(s => [s.name, s.contactCount]));
+
+    expect(await counts()).toEqual({ Tagged: 2, 'Hand-picked': 2, 'No rule': 0 });
+    expect((await svc.getContacts(list.id, 'b3')).map(c => c.name)).toEqual(['a', 'b']);
+    expect(await svc.getContacts(noRule.id, 'b3')).toEqual([]);
+
+    await contacts.delete(first.id);
+    expect(await counts()).toEqual({ Tagged: 1, 'Hand-picked': 1, 'No rule': 0 });
+    expect((await svc.findOne(tagged.id, 'b3')).contactCount).toBe(1);
+  });
 });

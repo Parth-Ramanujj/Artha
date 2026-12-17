@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 import { ContactSegment } from './entities/contact-segment.entity';
 import { Contact } from './entities/contact.entity';
 import { CreateContactSegmentDto, UpdateContactSegmentDto } from './dto/contact-segment.dto';
@@ -20,10 +20,14 @@ export class ContactSegmentService {
     qb.orderBy('s.name', 'ASC');
     qb.take(opts.limit ?? 50);
     if (opts.offset) qb.skip(opts.offset);
-    return qb.getMany();
+    return Promise.all((await qb.getMany()).map(seg => this.withCount(seg)));
   }
 
   async findOne(id: string, businessId: string): Promise<ContactSegment> {
+    return this.withCount(await this.findOwn(id, businessId));
+  }
+
+  private async findOwn(id: string, businessId: string): Promise<ContactSegment> {
     const seg = await this.segmentRepo.findOne({ where: { id } });
     if (!seg) throw new NotFoundException('Segment not found');
     if (seg.businessId !== businessId) throw new ForbiddenException('Not authorized');
@@ -38,20 +42,18 @@ export class ContactSegmentService {
       createdBy: createdBy ?? null,
     });
     const saved = await this.segmentRepo.save(seg);
-    await this.refreshCount(saved.id, businessId);
     return this.findOne(saved.id, businessId);
   }
 
   async update(id: string, businessId: string, dto: UpdateContactSegmentDto): Promise<ContactSegment> {
-    const seg = await this.findOne(id, businessId);
+    const seg = await this.findOwn(id, businessId);
     Object.assign(seg, dto);
     const saved = await this.segmentRepo.save(seg);
-    await this.refreshCount(saved.id, businessId);
     return this.findOne(saved.id, businessId);
   }
 
   async remove(id: string, businessId: string): Promise<void> {
-    const seg = await this.findOne(id, businessId);
+    const seg = await this.findOwn(id, businessId);
     await this.segmentRepo.remove(seg);
   }
 
@@ -60,31 +62,31 @@ export class ContactSegmentService {
     businessId: string,
     opts: { limit?: number; offset?: number } = {},
   ): Promise<Contact[]> {
-    const seg = await this.findOne(id, businessId);
-
-    if (seg.type === 'static' && seg.staticContactIds?.length) {
-      const qb = this.contactRepo
-        .createQueryBuilder('c')
-        .where('c.businessId = :businessId', { businessId })
-        .andWhere('c.id IN (:...ids)', { ids: seg.staticContactIds });
-      qb.take(opts.limit ?? 50);
-      if (opts.offset) qb.skip(opts.offset);
-      return qb.getMany();
-    }
-
-    if (seg.type === 'dynamic' && seg.filters) {
-      return this.queryByFilters(businessId, seg.filters, opts);
-    }
-
-    return [];
+    const qb = this.membersOf(await this.findOwn(id, businessId));
+    if (!qb) return [];
+    // The id settles equal names, so a person never shows on two pages or on none.
+    qb.orderBy('c.name', 'ASC').addOrderBy('c.id', 'ASC');
+    qb.take(opts.limit ?? 50);
+    if (opts.offset) qb.skip(opts.offset);
+    return qb.getMany();
   }
 
-  private async queryByFilters(
-    businessId: string,
-    filters: Record<string, unknown>,
-    opts: { limit?: number; offset?: number } = {},
-  ): Promise<Contact[]> {
-    const qb = this.contactRepo.createQueryBuilder('c').where('c.businessId = :businessId', { businessId });
+  /** Counted on every read: the number saved with the segment goes stale as soon as a contact changes. */
+  private async withCount(seg: ContactSegment): Promise<ContactSegment> {
+    seg.contactCount = (await this.membersOf(seg)?.getCount()) ?? 0;
+    return seg;
+  }
+
+  /** The people in a segment, or null when it has no rule or no list, which means nobody. */
+  private membersOf(seg: ContactSegment): SelectQueryBuilder<Contact> | null {
+    const qb = this.contactRepo
+      .createQueryBuilder('c')
+      .where('c.businessId = :businessId', { businessId: seg.businessId });
+    if (seg.type === 'static') {
+      return seg.staticContactIds?.length ? qb.andWhere('c.id IN (:...ids)', { ids: seg.staticContactIds }) : null;
+    }
+    const filters = seg.filters;
+    if (!filters) return null;
 
     const tags = Array.isArray(filters['tags'])
       ? (filters['tags'] as unknown[]).map(t => scalarToString(t).trim().toLowerCase()).filter(Boolean)
@@ -106,24 +108,6 @@ export class ContactSegmentService {
       qb.andWhere('c.name LIKE :name', { name: `%${scalarToString(filters['nameContains'])}%` });
     }
 
-    qb.take(opts.limit ?? 50);
-    if (opts.offset) qb.skip(opts.offset);
-    return qb.getMany();
-  }
-
-  private async refreshCount(id: string, businessId: string): Promise<void> {
-    const seg = await this.segmentRepo.findOne({ where: { id } });
-    if (!seg) return;
-
-    let count = 0;
-    if (seg.type === 'static') {
-      count = seg.staticContactIds?.length ?? 0;
-    } else if (seg.filters) {
-      const contacts = await this.queryByFilters(businessId, seg.filters, { limit: 10000 });
-      count = contacts.length;
-    }
-
-    seg.contactCount = count;
-    await this.segmentRepo.save(seg);
+    return qb;
   }
 }

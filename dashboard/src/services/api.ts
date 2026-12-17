@@ -2796,7 +2796,7 @@ export const contactSegmentApi = {
     if (opts?.limit) params.set('limit', String(opts.limit));
     if (opts?.offset) params.set('offset', String(opts.offset));
     const qs = params.toString();
-    return request<Contact[]>(`/contact-segments/${id}/contacts${qs ? `?${qs}` : ''}`);
+    return request<CrmContact[]>(`/contact-segments/${id}/contacts${qs ? `?${qs}` : ''}`);
   },
   create: (data: {
     name: string;
@@ -2807,7 +2807,12 @@ export const contactSegmentApi = {
   }) => request<ContactSegment>('/contact-segments', { method: 'POST', body: JSON.stringify(data) }),
   update: (
     id: string,
-    data: Partial<{ name: string; description: string; filters: Record<string, unknown>; staticContactIds: string[] }>,
+    data: Partial<{
+      name: string;
+      description: string;
+      filters: Record<string, unknown> | null;
+      staticContactIds: string[];
+    }>,
   ) => request<ContactSegment>(`/contact-segments/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: string) => request<void>(`/contact-segments/${id}`, { method: 'DELETE' }),
 };
