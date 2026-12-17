@@ -70,6 +70,16 @@ describe('CustomerCareService missed calls', () => {
     expect(row.callDueAt!.getTime() - row.messagedAt!.getTime()).toBe(10 * 60_000);
   });
 
+  it('sends one message when the same missed call is reported twice at once', async () => {
+    const { service, messages } = setup();
+    const report = () => service.report('b', { phone: '9876543210' });
+    const rows = await Promise.all([report(), report()]);
+    expect(messages.sendText).toHaveBeenCalledTimes(1);
+    expect(rows.map(r => r.status).sort()).toEqual(['messaged', 'skipped']);
+    await report(); // the claim ends with the first report; from then on the saved row decides
+    expect(messages.sendText).toHaveBeenCalledTimes(2);
+  });
+
   it('skips when turned off or the contact opted out', async () => {
     expect((await setup({ enabled: false }).service.report('b', { phone: '9876543210' })).status).toBe('skipped');
     expect((await setup({ dnd: true }).service.report('b', { phone: '9876543210' })).status).toBe('skipped');

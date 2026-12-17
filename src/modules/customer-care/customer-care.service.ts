@@ -92,6 +92,8 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
   private hookId?: string;
   /** Businesses with the missed-call follow-up on, so the inbound hook costs nothing otherwise. */
   private activeBusinesses = new Set<string>();
+  /** Numbers being followed up right now. shortcut: one server only, use a unique key once there are more. */
+  private readonly claimed = new Set<string>();
   /** E.164 numbers waiting for a reply; refreshed every tick. */
   private awaitingReply = new Set<string>();
 
@@ -210,6 +212,25 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
     if (!settings.missedCall.enabled) {
       return this.missedRepo.save({ ...row, status: 'skipped', error: 'Missed-call follow-up is turned off' });
     }
+    // The same call can be reported twice at once (phone app and WhatsApp): the first report takes the number.
+    const claim = `${businessId}:${phone}`;
+    if (this.claimed.has(claim)) {
+      return this.missedRepo.save({ ...row, status: 'skipped', error: 'Already followed up recently' });
+    }
+    this.claimed.add(claim);
+    try {
+      return await this.followUp(row, settings, input.sessionId);
+    } finally {
+      this.claimed.delete(claim);
+    }
+  }
+
+  private async followUp(
+    row: MissedCall,
+    settings: CustomerCareSetting,
+    reportedSessionId?: string | null,
+  ): Promise<MissedCall> {
+    const { businessId, phone } = row;
     const recent = await this.missedRepo.findOne({
       where: {
         businessId,
@@ -223,7 +244,7 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
       return this.missedRepo.save({ ...row, status: 'skipped', error: 'Contact opted out (DND)' });
     }
 
-    const sessionId = await this.sendingSession(businessId, input.sessionId || settings.missedCall.sessionId);
+    const sessionId = await this.sendingSession(businessId, reportedSessionId || settings.missedCall.sessionId);
     if (!sessionId) return this.missedRepo.save({ ...row, status: 'failed', error: 'No connected WhatsApp number' });
     const text = fillCare(settings.missedCall.message, { name: row.name, owner: settings.ownerName || 'અમારા' });
     try {
