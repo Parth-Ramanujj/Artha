@@ -15,7 +15,8 @@ import {
 } from './call-brain';
 import { AiCallOutcome } from './entities/ai-call.entity';
 import { isValidTwilioSignature, streamTwiml, twilioSignature } from './twilio.client';
-import { contactsFromRows, parseContactsFile, parseCsv, toE164 } from './contacts';
+import { parseCsv } from '../../common/utils/csv';
+import { contactsFromRows, parseContactsFile, toE164 } from './contacts';
 import { CallTokens } from './transports';
 import { permittedCallTime, withinCallingHours } from './dialer.service';
 

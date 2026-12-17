@@ -2,7 +2,7 @@ import { Controller, Get, Post, Put, Delete, Param, Body, Query, HttpCode, HttpS
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ConversationService } from './conversation.service';
-import { UpdateConversationDto, CreateContactDto, UpdateContactDto } from './dto/conversation.dto';
+import { UpdateConversationDto, CreateContactDto, ImportContactsDto, UpdateContactDto } from './dto/conversation.dto';
 import { ConversationStatus } from './entities/conversation.entity';
 import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
@@ -142,7 +142,7 @@ export class ContactController {
   @ApiOperation({ summary: 'Import contacts from CSV data' })
   @ApiResponse({ status: 200, description: 'Import results' })
   @HttpCode(HttpStatus.OK)
-  async importContacts(@Body() body: { csv: string }, @CurrentApiKey() apiKey: ApiKey) {
+  async importContacts(@Body() body: ImportContactsDto, @CurrentApiKey() apiKey: ApiKey) {
     return this.conversationService.importContactsCsv(this.getBusinessId(apiKey), body.csv);
   }
 

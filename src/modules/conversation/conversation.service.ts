@@ -1,5 +1,7 @@
-import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { MoreThan, Repository } from 'typeorm';
 import { Conversation, ConversationStatus } from './entities/conversation.entity';
 import { Contact } from './entities/contact.entity';
@@ -8,7 +10,7 @@ import { BusinessService } from '../business/business.service';
 import { AdvisorAlertService } from './advisor-alert.service';
 import { FeedbackService } from './feedback.service';
 import { resolveSessionScope, sessionScopeVisible } from '../../common/security/session-scope';
-import { csvCell, readCsvCell } from '../../common/utils/csv';
+import { csvCell, parseCsv, readCsvCell } from '../../common/utils/csv';
 
 /** Conversations of one business, optionally only those on certain numbers (`numbers`: the key's limit). */
 interface ConversationScope {
@@ -17,6 +19,8 @@ interface ConversationScope {
 }
 
 const DAY_MS = 86_400_000;
+/** As many as one export holds, so an exported file always fits. */
+const MAX_IMPORT_ROWS = 10_000;
 /** A customer is asked to rate a chat at most once in this many days, however often it is closed. */
 const ASK_RATING_EVERY_DAYS = 30;
 
@@ -325,19 +329,13 @@ export class ConversationService {
     csv: string,
   ): Promise<{ imported: number; skipped: number; errors: string[] }> {
     const targetBusinessId = businessId || (await this.businessService.getOrCreateDefaultBusiness()).id;
-    const lines = csv
-      .split('\n')
-      .map(l => l.trim())
-      .filter(Boolean);
+    const lines = parseCsv(csv);
+    if (lines.length > MAX_IMPORT_ROWS + 1)
+      throw new BadRequestException(`A file can hold at most ${MAX_IMPORT_ROWS} contacts; split it into smaller files`);
     if (lines.length < 2)
       return { imported: 0, skipped: 0, errors: ['CSV must have a header row and at least one data row'] };
 
-    const header = lines[0].split(',').map(h =>
-      h
-        .trim()
-        .toLowerCase()
-        .replace(/^"(.*)"$/, '$1'),
-    );
+    const header = lines[0].map(h => h.trim().toLowerCase());
     const waIdIdx = header.indexOf('wacontactid') !== -1 ? header.indexOf('wacontactid') : header.indexOf('phone');
     if (waIdIdx === -1) return { imported: 0, skipped: 0, errors: ['CSV must have a "waContactId" or "phone" column'] };
 
@@ -346,15 +344,20 @@ export class ConversationService {
     const errors: string[] = [];
 
     for (let i = 1; i < lines.length; i++) {
-      const values = this.parseCsvLine(lines[i]);
       const row: Record<string, string> = {};
       header.forEach((h, idx) => {
-        row[h] = readCsvCell(values[idx] ?? '');
+        row[h] = readCsvCell((lines[i][idx] ?? '').trim());
       });
 
       const waContactId = row['wacontactid'] || row['phone'];
       if (!waContactId) {
         skipped++;
+        continue;
+      }
+      const { phone, name, email, notes } = row;
+      const problems = validateSync(plainToInstance(CreateContactDto, { waContactId, phone, name, email, notes }));
+      if (problems.length) {
+        errors.push(`Row ${i + 1}: ${problems.flatMap(p => Object.values(p.constraints ?? {})).join(', ')}`);
         continue;
       }
 
@@ -390,35 +393,16 @@ export class ConversationService {
         }
         imported++;
       } catch (err) {
-        errors.push(`Row ${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+        this.logger.warn(`Contact import row ${i + 1} failed: ${err instanceof Error ? err.message : String(err)}`);
+        errors.push(`Row ${i + 1}: the contact could not be saved`);
       }
     }
 
     return { imported, skipped, errors };
   }
 
-  private parseCsvLine(line: string): string[] {
-    const result: string[] = [];
-    let current = '';
-    let inQuotes = false;
-    for (const char of line) {
-      if (char === '"') {
-        inQuotes = !inQuotes;
-        continue;
-      }
-      if (char === ',' && !inQuotes) {
-        result.push(current.trim());
-        current = '';
-        continue;
-      }
-      current += char;
-    }
-    result.push(current.trim());
-    return result;
-  }
-
   async exportContactsCsv(businessId: string | null): Promise<string> {
-    const contacts = await this.findAllContacts(businessId, { limit: 10000 });
+    const contacts = await this.findAllContacts(businessId, { limit: MAX_IMPORT_ROWS });
     const header = 'waContactId,phone,name,email,notes,tags';
     const rows = contacts.map(c =>
       [c.waContactId, c.phone, c.name, c.email, c.notes, c.tags?.join(';')].map(csvCell).join(','),

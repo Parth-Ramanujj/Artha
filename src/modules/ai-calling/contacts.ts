@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { promisify } from 'util';
 import { inflateRaw } from 'zlib';
 import { limiter } from '../../common/utils/limiter';
+import { parseCsv } from '../../common/utils/csv';
 import { validateAnswer } from '../workflow/workflow-executor.service';
 
 export interface CallContact {
@@ -59,47 +60,6 @@ function cellText(value: ExcelJS.CellValue): string {
     return '';
   }
   return typeof value === 'string' ? value : String(value);
-}
-
-/** Splits CSV text into rows, honouring quoted fields with commas, quotes and line breaks. */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let quoted = false;
-  const delimiter =
-    (text.split('\n')[0].match(/;/g)?.length ?? 0) > (text.split('\n')[0].match(/,/g)?.length ?? 0) ? ';' : ',';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (c === '"') {
-        quoted = false;
-      } else {
-        field += c;
-      }
-    } else if (c === '"') {
-      quoted = true;
-    } else if (c === delimiter) {
-      row.push(field);
-      field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-    } else {
-      field += c;
-    }
-  }
-  if (field || row.length) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter(r => r.some(cell => cell.trim()));
 }
 
 /** Picks the phone and name columns from a header row, or by looking at the values when there is none. */

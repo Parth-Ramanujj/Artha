@@ -1,4 +1,4 @@
-import { csvCell, plainCell, readCsvCell } from './csv';
+import { csvCell, parseCsv, plainCell, readCsvCell } from './csv';
 
 describe('csvCell', () => {
   it.each(['=HYPERLINK("http://x","Click")', '+1+cmd|calc', '-2+3+A1', '@SUM(A1)', '\t=1'])('disarms %s', v => {
@@ -20,4 +20,11 @@ describe('csvCell', () => {
 it('plainCell stops a formula but leaves phone numbers alone', () => {
   expect(plainCell('=IMPORTXML("https://evil.example")')).toBe('\'=IMPORTXML("https://evil.example")');
   expect(plainCell('+91 98765 43210')).toBe('+91 98765 43210');
+});
+
+it('parseCsv keeps commas, quotes and line breaks inside quotes, and a lone quote as text', () => {
+  expect(parseCsv('a,"b ""q"", c\r\nd"\r\n5" pipe,x')).toEqual([
+    ['a', 'b "q", c\r\nd'],
+    ['5" pipe', 'x'],
+  ]);
 });

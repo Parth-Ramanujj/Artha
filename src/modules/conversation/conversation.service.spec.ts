@@ -1,4 +1,7 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { DataSource } from 'typeorm';
+import { ImportContactsDto } from './dto/conversation.dto';
 import { Conversation, ConversationStatus } from './entities/conversation.entity';
 import { Contact } from './entities/contact.entity';
 import { ConversationService } from './conversation.service';
@@ -127,5 +130,37 @@ describe('ConversationService (real queries)', () => {
     expect(csv).toContain(`"+914","'=cmd()"`);
     await service.importContactsCsv('A', csv);
     expect((await service.findAllContacts('A'))[0]).toMatchObject({ phone: '+914', name: '=cmd()' });
+  });
+
+  it('exported contacts with quotes, commas and line breaks import back identical', async () => {
+    const contacts = [
+      { waContactId: '1@c.us', phone: '+911', name: 'Ravi "RK" Shah', email: 'r@x.in', notes: 'Line 1\nLine 2, "ok"' },
+      { waContactId: '2@c.us', phone: null, name: '5" pipe, black', email: null, notes: null, tags: ['vip', 'new'] },
+    ];
+    for (const c of contacts) await ds.getRepository(Contact).save({ businessId: 'A', tags: null, ...c });
+    const result = await service.importContactsCsv('C', await service.exportContactsCsv('A'));
+    expect(result).toEqual({ imported: 2, skipped: 0, errors: [] });
+    const copied = await service.findAllContacts('C');
+    expect(copied).toHaveLength(2);
+    for (const c of contacts) expect(copied.find(x => x.waContactId === c.waContactId)).toMatchObject(c);
+  });
+
+  it('a lone quote inside a value does not swallow the next contacts', async () => {
+    const csv = 'phone,name\r\n911,5" pipe\r\n912,Ravi\r\n';
+    expect((await service.importContactsCsv('C', csv)).imported).toBe(2);
+    expect((await service.findAllContacts('C')).map(c => c.name).sort()).toEqual(['5" pipe', 'Ravi']);
+  });
+
+  it('refuses a value that is too long, on its own row, and a file with too many rows', async () => {
+    const csv = `waContactId,name\n1@c.us,${'x'.repeat(201)}\n2@c.us,Ravi`;
+    const result = await service.importContactsCsv('C', csv);
+    expect(result).toMatchObject({ imported: 1, skipped: 0 });
+    expect(result.errors).toEqual([expect.stringMatching(/^Row 2: name must be shorter/)]);
+    await expect(service.importContactsCsv('C', `phone\n${'911\n'.repeat(10_001)}`)).rejects.toThrow('10000');
+  });
+
+  it('needs a csv text in the request', () => {
+    const problems = (body: object) => validateSync(plainToInstance(ImportContactsDto, body)).length;
+    expect([problems({}), problems({ csv: 5 }), problems({ csv: 'phone\n911' })]).toEqual([1, 1, 0]);
   });
 });
