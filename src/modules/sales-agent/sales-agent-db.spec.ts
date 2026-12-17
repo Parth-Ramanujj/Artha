@@ -8,6 +8,7 @@ import {
   SalesProspect,
 } from './entities/sales-agent.entity';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
+import { phoneToChatId } from './sales-rules';
 
 /** The service on a real database: what the in-memory fakes of sales-flow.spec cannot show. */
 describe('SalesAgentService on SQLite', () => {
@@ -36,6 +37,31 @@ describe('SalesAgentService on SQLite', () => {
       sendAt: new Date(),
       ...over,
     } as SalesOutboxItem);
+
+  it('writes to leads it can reach although older ones cannot be, and takes no new unreachable ones', async () => {
+    const channel = {
+      name: 'whatsapp',
+      isReady: () => true,
+      recipientFor: (p: SalesProspect) => phoneToChatId(p.phone),
+    };
+    const write = jest.fn(() => Promise.resolve(true));
+    Object.assign(service, { channels: [channel], writer: { write } });
+    const old = new Date(Date.now() - 60_000);
+    for (let i = 0; i < 20; i++) await prospect({ phone: `12${i}`, status: 'new', createdAt: old });
+    await prospect({ phone: '', email: 'a@b.co', status: 'new', createdAt: old });
+    await prospect({ status: 'new' });
+    const config = await service.getConfig('biz');
+    const cycle = () =>
+      (service as unknown as { writePending(c: SalesAgentConfig): Promise<number> }).writePending(config);
+    await cycle();
+    await cycle();
+    expect(write).toHaveBeenCalledWith(config, expect.objectContaining({ phone: '919876543210' }), 'whatsapp');
+    // The lead with only an email waits for email to be switched on.
+    expect(await ds.getRepository(SalesProspect).countBy({ status: 'new' })).toBe(2);
+
+    const rows = [{ phone: '12' }, { email: 'not an email' }, { phone: '98765 43211', email: 'nope' }];
+    await expect(service.addProspects('biz', rows)).resolves.toEqual({ added: 1, skipped: 2, invalid: 2 });
+  });
 
   it('deletes a prospect with their chat and texts, and refuses them from then on if they said stop', async () => {
     const company = await ds

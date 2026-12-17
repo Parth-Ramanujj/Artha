@@ -541,9 +541,13 @@ describe('people who asked not to be messaged', () => {
     await service.removeProspect('biz', (p as Row).id as string);
     expect(t.prospects.rows.size).toBe(0);
     const again = [{ phone: '98765 43210' }, { email: 'A@b.co' }, { phone: '9876500000' }];
-    await expect(service.addProspects('biz', again as never)).resolves.toEqual({ added: 1, skipped: 2 });
+    await expect(service.addProspects('biz', again)).resolves.toEqual({ added: 1, skipped: 2, invalid: 0 });
     // The same phone in another business is that business's own matter.
-    await expect(service.addProspects('other', [again[0]] as never)).resolves.toEqual({ added: 1, skipped: 0 });
+    await expect(service.addProspects('other', [again[0]] as never)).resolves.toEqual({
+      added: 1,
+      skipped: 0,
+      invalid: 0,
+    });
   });
 
   it('get a message the owner sends once, also when the request is repeated, and never after a stop', async () => {
@@ -791,7 +795,7 @@ describe('saying no to emails', () => {
     await service.removeProspect('biz', id);
     const again = [{ email: 'a@b.co' }] as never;
     await service.unsubscribe(id);
-    await expect(service.addProspects('biz', again)).resolves.toEqual({ added: 0, skipped: 1 });
+    await expect(service.addProspects('biz', again)).resolves.toEqual({ added: 0, skipped: 1, invalid: 0 });
   });
 
   it('wins over a sequence the AI was still writing', async () => {

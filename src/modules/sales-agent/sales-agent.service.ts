@@ -48,7 +48,7 @@ import { SalesReplyHandlerService } from './reply-handler.service';
 import { addToThread, inOrder } from './thread';
 import { countBySlot, LEADS_DELETED } from './deleted-leads';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
-import { digitsOnly, inQuietHours, normalizePhone } from './sales-rules';
+import { digitsOnly, EMAIL_RE, inQuietHours, normalizePhone, phoneToChatId } from './sales-rules';
 import type { DiscoverDto, LookupDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
 
 const TICK_MS = 60_000;
@@ -276,7 +276,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       if (written >= WRITES_PER_CYCLE) break;
       // Order of `channels` is the preference: WhatsApp first, then email.
       const channel = ready.find(c => c.recipientFor(prospect));
-      if (channel && (await this.writer.write(config, prospect, channel.name))) written++;
+      if (!channel) {
+        // A phone or email nobody can be reached on; left 'new' it would be read again in every cycle.
+        await this.prospects.update({ id: prospect.id, status: 'new' }, { status: 'write_failed' });
+        continue;
+      }
+      if (await this.writer.write(config, prospect, channel.name)) written++;
     }
     return written;
   }
@@ -712,12 +717,20 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const doNotContact = await loadDoNotContact(this.prospects, this.activity, businessId);
     let added = 0;
     let skipped = 0;
+    // Of the skipped ones: those without a phone or email that can be written to.
+    let invalid = 0;
     for (const p of input) {
-      const phone = normalizePhone(p.phone ?? '', config.whatsapp.defaultCountryCode || '91').slice(0, 20);
-      const email = (p.email ?? '').trim().toLowerCase();
-      const dupe =
-        (phone || email) && (await this.prospects.findOne({ where: samePerson({ businessId, phone, email }) }));
-      if ((!phone && !email) || dupe || doNotContact({ phone, email })) {
+      let phone = normalizePhone(p.phone ?? '', config.whatsapp.defaultCountryCode || '91');
+      if (!phoneToChatId(phone)) phone = '';
+      let email = (p.email ?? '').trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) email = '';
+      if (!phone && !email) {
+        skipped++;
+        invalid++;
+        continue;
+      }
+      const dupe = await this.prospects.findOne({ where: samePerson({ businessId, phone, email }) });
+      if (dupe || doNotContact({ phone, email })) {
         skipped++;
         continue;
       }
@@ -736,7 +749,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       );
       added++;
     }
-    return { added, skipped };
+    return { added, skipped, invalid };
   }
 
   /** Erases the person: the prospect, the chat, every message text and their number on the business that was found. */

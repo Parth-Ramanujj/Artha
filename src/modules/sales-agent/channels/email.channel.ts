@@ -5,10 +5,9 @@ import { IntegrationService, readSmtpConfig } from '../../integrations/integrati
 import { GoogleWorkspaceService } from '../../integrations/google/google-workspace.service';
 import { IntegrationType } from '../../integrations/entities/integration.entity';
 import type { SalesAgentConfig, SalesProspect } from '../entities/sales-agent.entity';
-import { stripQuotedReply } from '../sales-rules';
+import { EMAIL_RE, stripQuotedReply } from '../sales-rules';
 import type { InboundReply, OutgoingMessage, SalesChannel } from './sales-channel';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const MAX_REPLIES_PER_POLL = 50;
 
 /**

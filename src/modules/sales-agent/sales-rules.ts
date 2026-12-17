@@ -219,6 +219,8 @@ export function inQuietHours(schedule: SalesSchedule, now = new Date()): boolean
   return start < end ? cur >= start && cur <= end : cur >= start || cur <= end;
 }
 
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+
 export function digitsOnly(phone: string): string {
   return (phone || '').replace(/\D/g, '');
 }

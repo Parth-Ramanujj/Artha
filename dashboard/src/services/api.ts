@@ -3707,7 +3707,7 @@ export const salesAgentApi = {
   stopDiscover: () => request<DiscoverJob | null>('/sales-agent/discover/stop', { method: 'POST' }),
   prospects: (status?: string) => request<SalesProspect[]>(`/sales-agent/prospects${statusQuery(status)}`),
   addProspects: (prospects: NewProspect[]) =>
-    request<{ added: number; skipped: number }>('/sales-agent/prospects', {
+    request<{ added: number; skipped: number; invalid: number }>('/sales-agent/prospects', {
       method: 'POST',
       body: JSON.stringify({ prospects }),
     }),

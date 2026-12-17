@@ -53,7 +53,9 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
     setError(null);
     try {
       const res = await salesAgentApi.addProspects(parseLines(text));
-      setNotice(`Added ${res.added}, skipped ${res.skipped} (duplicates or no phone/email).`);
+      setNotice(
+        `Added ${res.added}, skipped ${res.skipped - res.invalid} already listed or opted out, ${res.invalid} without a working phone or email.`,
+      );
       setText('');
       load();
       onChange();
