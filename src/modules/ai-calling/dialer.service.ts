@@ -17,6 +17,7 @@ import { callLinks, telephonyClient } from './telephony';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
+import { BusinessService } from '../business/business.service';
 
 // 15s keeps an idle free-tier instance quiet; queued calls start at most 15s late.
 const TICK_MS = 15_000;
@@ -91,6 +92,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly providers?: ProviderSettingsService,
     @Optional() private readonly gather?: TwilioGatherService,
     @Optional() private readonly limits?: WorkforceLimitsService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit(): void {
@@ -162,9 +164,11 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
 
   private async dialDue(now: Date): Promise<number> {
     // Each agent is scanned on its own, so one agent's backlog never hides another's calls.
-    const agentIds = (
-      await this.queued().select('c.agentId', 'agentId').distinct(true).getRawMany<{ agentId: string }>()
-    ).map(r => r.agentId);
+    const queued = this.queued().select('c.agentId', 'agentId').distinct(true);
+    // A deactivated business's calls stay queued; they go out once it is active again.
+    const suspended = (await this.businesses?.suspendedIds()) ?? [];
+    if (suspended.length) queued.andWhere('c.businessId NOT IN (:...suspended)', { suspended });
+    const agentIds = (await queued.getRawMany<{ agentId: string }>()).map(r => r.agentId);
     if (agentIds.length === 0) {
       await this.completeFinishedBatches();
       return 0;

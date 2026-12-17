@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThan, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
@@ -14,6 +21,8 @@ import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { AiService } from '../ai/ai.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { MessageService } from '../message/message.service';
+import { BusinessService } from '../business/business.service';
+import { notSuspended } from '../business/suspended';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
 import { AssistantLink, AssistantTurn, CustomerCareSetting } from './entities/customer-care.entity';
 import { CustomerCareService, fillCare, senderE164 } from './customer-care.service';
@@ -55,6 +64,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     private readonly messages: MessageService,
     private readonly care: CustomerCareService,
     private readonly runner: CallRunnerService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit() {
@@ -88,7 +98,10 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   }
 
   async refresh(): Promise<void> {
-    const rows = await this.settingsRepo.find({ select: { businessId: true, assistant: true } });
+    const rows = await this.settingsRepo.find({
+      where: await notSuspended(this.businesses),
+      select: { businessId: true, assistant: true },
+    });
     this.enabled = new Map(rows.filter(r => r.assistant?.enabled).map(r => [r.businessId, r.assistant]));
   }
 
@@ -144,7 +157,11 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   private async open(token: string): Promise<AssistantLink> {
     const link =
       typeof token === 'string' && token.length <= 64 ? await this.linkRepo.findOne({ where: { token } }) : null;
-    if (!link || (link.expiresAt && link.expiresAt.getTime() < Date.now())) {
+    const closed =
+      !link ||
+      (link.expiresAt && link.expiresAt.getTime() < Date.now()) ||
+      (await this.businesses?.suspendedIds())?.includes(link.businessId);
+    if (closed) {
       throw new NotFoundException('This link has expired. Send us a message on WhatsApp for a new one.');
     }
     return link;

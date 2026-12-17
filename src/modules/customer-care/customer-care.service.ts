@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { HookManager } from '../../core/hooks';
@@ -9,6 +9,8 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { MessageService } from '../message/message.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
+import { BusinessService } from '../business/business.service';
+import { notSuspended } from '../business/suspended';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
 import {
@@ -102,6 +104,7 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
     private readonly engines: EngineRegistry,
     private readonly messages: MessageService,
     private readonly calling: AiCallingService,
+    @Optional() private readonly businesses?: BusinessService,
   ) {}
 
   onModuleInit() {
@@ -251,7 +254,12 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
   async tick(now = new Date()): Promise<void> {
     try {
       const due = await this.missedRepo.find({
-        where: { status: 'messaged', callDueAt: LessThanOrEqual(now), aiCallId: IsNull() },
+        where: {
+          ...(await notSuspended(this.businesses)),
+          status: 'messaged',
+          callDueAt: LessThanOrEqual(now),
+          aiCallId: IsNull(),
+        },
         take: 20,
       });
       for (const row of due) {
@@ -360,7 +368,10 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async refresh(): Promise<void> {
-    const rows = await this.settingsRepo.find({ select: { businessId: true, missedCall: true } });
+    const rows = await this.settingsRepo.find({
+      where: await notSuspended(this.businesses),
+      select: { businessId: true, missedCall: true },
+    });
     this.activeBusinesses = new Set(rows.filter(r => r.missedCall?.enabled).map(r => r.businessId));
     const waiting = await this.missedRepo.find({
       where: { status: 'messaged', aiCallId: IsNull() },

@@ -483,6 +483,29 @@ describe('AI calling flow (SQLite)', () => {
     expect(await held.tick(NOON_IST)).toBe(1);
   });
 
+  it('does not dial for a deactivated business, and carries on once it is active again', async () => {
+    const off = ['biz-1'];
+    const guarded = new DialerService(
+      ds.getRepository(AiCall),
+      ds.getRepository(AiCallBatch),
+      ds.getRepository(VoiceAgent),
+      calling,
+      runner,
+      outcome,
+      undefined,
+      undefined,
+      undefined,
+      { suspendedIds: () => Promise.resolve(off) } as never,
+    );
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await calling.queueCall('biz-2', { phone: '9876543211' });
+    expect(await guarded.tick(NOON_IST)).toBe(1);
+    const byBusiness = async () => Object.fromEntries((await calls()).map(c => [c.businessId, c.status]));
+    expect(await byBusiness()).toEqual({ 'biz-1': AiCallStatus.QUEUED, 'biz-2': AiCallStatus.DIALING });
+    off.length = 0;
+    expect(await guarded.tick(NOON_IST)).toBe(1);
+  });
+
   it('holds the whole queue when Twilio refuses the account, instead of failing every call', async () => {
     const expired = () =>
       Promise.resolve(
