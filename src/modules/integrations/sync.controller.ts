@@ -1,12 +1,13 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { SyncService } from './sync.service';
 import { CreateSyncConfigDto, UpdateSyncConfigDto } from './dto/sync-config.dto';
 
 @ApiTags('sync')
+@RequireUnscopedKey()
 @Controller('sync')
 @RequireActiveBusiness()
 export class SyncController {

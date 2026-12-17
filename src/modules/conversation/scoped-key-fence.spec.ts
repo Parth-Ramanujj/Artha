@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { UNSCOPED_KEY } from '../auth/decorators/auth.decorators';
+import { SyncController } from '../integrations/sync.controller';
 import { WorkflowController } from '../workflow/workflow.controller';
 import { ContactSegmentController } from './contact-segment.controller';
 import { ContactController, ExportController } from './conversation.controller';
@@ -14,6 +15,10 @@ describe('customer list routes refuse a key limited to some numbers', () => {
   it('contacts and segments, on the whole controller', () => {
     expect(marked(ContactController)).toBe(true);
     expect(marked(ContactSegmentController)).toBe(true);
+  });
+
+  it('the data sync, which exports and sends all contacts or chats of the business', () => {
+    expect(marked(SyncController)).toBe(true);
   });
 
   it('the contact export, while the conversation export stays open (it is limited to the numbers of the key)', () => {
