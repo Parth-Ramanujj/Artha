@@ -147,6 +147,7 @@ export class TwilioClient implements TelephonyProvider {
   async createCall(input: {
     to: string;
     links: Pick<CallLinks, 'answerUrl' | 'statusUrl'>;
+    maxSeconds?: number;
   }): Promise<TwilioCallResult> {
     const json = await this.post('/Calls.json', {
       To: input.to,
@@ -154,6 +155,7 @@ export class TwilioClient implements TelephonyProvider {
       Url: input.links.answerUrl,
       StatusCallback: input.links.statusUrl,
       StatusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
+      ...(input.maxSeconds ? { TimeLimit: String(input.maxSeconds) } : {}),
     });
     return { sid: String(json.sid), status: String(json.status) };
   }

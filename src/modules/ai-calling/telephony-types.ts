@@ -25,7 +25,8 @@ export interface ProviderCallState {
 /** What the dialer needs from a phone provider. */
 export interface TelephonyProvider {
   readonly name: TelephonyName;
-  createCall(input: { to: string; links: CallLinks }): Promise<{ sid: string; status: string }>;
+  /** `maxSeconds`: the phone company ends the call by then, even if this server is gone. */
+  createCall(input: { to: string; links: CallLinks; maxSeconds?: number }): Promise<{ sid: string; status: string }>;
   getCall(callSid: string): Promise<ProviderCallState>;
   hangup(callSid: string): Promise<void>;
   /** Throws a TelephonyApiError when the account cannot place calls (wrong keys, suspended, no balance). */

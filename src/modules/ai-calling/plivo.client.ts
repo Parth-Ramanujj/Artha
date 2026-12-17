@@ -94,7 +94,11 @@ export class PlivoClient implements TelephonyProvider {
    * Plivo answers with a request id only; the call's real CallUUID arrives with the ring/answer/hangup
    * callbacks, and the dialer stores it then.
    */
-  async createCall(input: { to: string; links: CallLinks }): Promise<{ sid: string; status: string }> {
+  async createCall(input: {
+    to: string;
+    links: CallLinks;
+    maxSeconds?: number;
+  }): Promise<{ sid: string; status: string }> {
     const json = await this.request('POST', '/Call/', {
       from: this.config.fromNumber.replace(/^\+/, ''),
       to: input.to.replace(/^\+/, ''),
@@ -105,6 +109,7 @@ export class PlivoClient implements TelephonyProvider {
       hangup_url: input.links.statusUrl,
       hangup_method: 'POST',
       ring_timeout: 45,
+      ...(input.maxSeconds ? { time_limit: input.maxSeconds } : {}),
     });
     return { sid: String(json.request_uuid), status: 'queued' };
   }

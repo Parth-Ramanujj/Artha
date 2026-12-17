@@ -179,6 +179,8 @@ describe('AI calling flow (SQLite)', () => {
     const body = (fetchMock.mock.calls[0] as [string, RequestInit & { body: URLSearchParams }])[1].body;
     expect(body.get('To')).toBe('+919876543210');
     expect(body.get('From')).toBe('+15550001111');
+    // The phone company ends the call itself should this server ever fail to: 300 s limit plus a minute.
+    expect(body.get('TimeLimit')).toBe('360');
     // Trial accounts reject inline TwiML, so the call points Twilio at our TwiML URL instead.
     expect(body.get('Twiml')).toBeNull();
     const twimlUrl = new URL((body.get('Url') as string | null) ?? '');

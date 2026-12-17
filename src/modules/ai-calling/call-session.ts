@@ -56,6 +56,8 @@ export interface CallSessionConfig {
    * The reply is generated meanwhile, so this rarely adds delay.
    */
   turnGraceMs?: number;
+  /** Time for the goodbye once the call reaches its limit; then the line is closed whatever happens. */
+  limitGraceMs?: number;
 }
 
 export type CallEndReason = 'agent_ended' | 'customer_hung_up' | 'silence' | 'time_limit' | 'error';
@@ -76,6 +78,8 @@ const TONE_TAG = /^\[\[TONE:([A-Za-z]+)\]\]\s*/;
 const END_OF_SPEECH_MS = 700;
 // A held reply plays after this long even if the speech detector never reports the end of the customer's speech.
 const MAX_HOLD_MS = 4000;
+// The goodbye at the time limit takes a few seconds to say.
+const LIMIT_GRACE_MS = 15_000;
 // After a spoken "hmm..." filler, the reply's own opening filler would stack a second one.
 const LEADING_FILLER = /^\s*(?:હમ્મ+|હં|અચ્છા|हम्म+|हं|अच्छा)(?:\s*[,.…!]+\s*|\s+)(?=\S)/u;
 
@@ -100,6 +104,7 @@ export class CallSession extends EventEmitter {
   private endReason?: CallEndReason;
   private silenceTimer?: NodeJS.Timeout;
   private limitTimer?: NodeJS.Timeout;
+  private hardStopTimer?: NodeJS.Timeout;
   private silentPrompts = 0;
   private bargeTimer?: NodeJS.Timeout;
   private tone: VoiceTone = 'warm';
@@ -154,6 +159,12 @@ export class CallSession extends EventEmitter {
 
     this.limitTimer = setTimeout(() => this.timeUp(), this.config.agent.maxCallSeconds * 1000);
     this.limitTimer.unref?.();
+    // The goodbye waits for proof it was heard; a voice or a line that never confirms must not keep the call open.
+    this.hardStopTimer = setTimeout(
+      () => this.finish('time_limit'),
+      this.config.agent.maxCallSeconds * 1000 + (this.config.limitGraceMs ?? LIMIT_GRACE_MS),
+    );
+    this.hardStopTimer.unref?.();
 
     const { personaName, companyName } = this.config.agent;
     const greeting = this.config.greeting || this.config.agent.greeting;
@@ -610,6 +621,7 @@ export class CallSession extends EventEmitter {
     this.clearBarge();
     this.clearHold();
     if (this.limitTimer) clearTimeout(this.limitTimer);
+    if (this.hardStopTimer) clearTimeout(this.hardStopTimer);
     this.generation?.abort();
     this.stt?.close();
     for (const stream of this.tts.values()) stream.close();

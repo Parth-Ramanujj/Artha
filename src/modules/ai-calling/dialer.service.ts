@@ -267,6 +267,9 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     now: Date,
   ): Promise<number> {
     let dialled = 0;
+    // A backstop a minute after our own limit. Trial accounts refuse extra dial settings, so they go without.
+    const trial = client.name === 'twilio' && (await this.resolveTwilioMode()) === 'gather';
+    const maxSeconds = trial ? undefined : agent.maxCallSeconds + 60;
     for (const call of due) {
       if (this.accountBlocked && this.accountBlocked.until > now.getTime()) {
         await this.noteWaiting(call, this.accountBlocked.reason);
@@ -306,6 +309,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         const result = await client.createCall({
           to: call.phone,
           links: callLinks(client.name, publicUrl, call.id, this.runner.tokens),
+          maxSeconds,
         });
         await this.callRepo.update(call.id, { providerCallSid: result.sid, telephonyProvider: client.name });
         dialled++;

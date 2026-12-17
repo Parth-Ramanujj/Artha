@@ -287,6 +287,21 @@ describe('CallSession', () => {
     session.finish('error');
   });
 
+  it.each(['playback is never confirmed', 'the voice engine stays silent'])(
+    'ends at the time limit even when %s',
+    async why => {
+      const { transport, voices, ended } = setup(() => tokens(), 60_000, {
+        agent: { ...DEFAULT_AGENT, maxCallSeconds: 0.15 },
+        limitGraceMs: 100,
+      });
+      if (why.startsWith('playback')) transport.autoPlay = false;
+      else voices[0].say = () => undefined;
+      const result = await Promise.race([ended, flush(1500).then(() => null)]);
+      expect(result).toMatchObject({ reason: 'time_limit' });
+      expect(transport.hungUp).toBe(true);
+    },
+  );
+
   it('reports the customer hanging up once, and closes the speech streams', async () => {
     const { stt, voices, transport, ended } = setup(() => tokens());
     await flush();
