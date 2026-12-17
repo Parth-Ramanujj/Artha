@@ -33,6 +33,8 @@ export interface InboundReply {
   text: string;
   subject?: string;
   ref: string;
+  /** A person has to answer this one: it is recorded and stops the sequence, but the agent drafts nothing. */
+  forPerson?: boolean;
 }
 
 /**

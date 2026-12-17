@@ -722,6 +722,34 @@ describe('people who asked not to be messaged', () => {
   });
 });
 
+describe('an answer without words', () => {
+  it.each([
+    ['voice', 'needs_human'],
+    ['unknown', null], // a reaction or system message is no answer
+  ])('%s: stops the sequence and asks for a person when it is one', async (type, status) => {
+    const t = setup();
+    const p = await seedProspect(t.prospects);
+    await t.outbox.save({ businessId: 'biz', prospectId: p.id, kind: 'sequence', step: 2, status: 'approved' });
+    const hooks = new HookManager();
+    const whatsapp = new WhatsAppSalesChannel(null as never, null as never, null as never, null as never);
+    const configs = { find: () => Promise.resolve([config()]) };
+    const args: unknown[] = [[whatsapp], hooks, null, null, t.sender, t.handler, configs, null];
+    args.push(t.prospects, t.outbox, t.conversations, t.activity);
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    service.onModuleInit();
+    const msg = { id: 'v1', chatId: '919876543210@c.us', body: '', type, kind: 'individual', fromMe: false };
+    await hooks.execute('message:received', msg, { sessionId: 's1', source: 'test' });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    service.onModuleDestroy();
+
+    const conv = [...t.conversations.rows.values()][0];
+    expect(conv?.status ?? null).toBe(status);
+    expect([...t.outbox.rows.values()][0].status).toBe(status ? 'cancelled' : 'approved');
+    if (status) expect((conv.thread as Row[])[0].text).toBe('[voice message]');
+    expect(t.ai.complete).not.toHaveBeenCalled();
+  });
+});
+
 describe('saying no to emails', () => {
   const env = { BASE_URL: process.env.BASE_URL, RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL };
   afterEach(() => {

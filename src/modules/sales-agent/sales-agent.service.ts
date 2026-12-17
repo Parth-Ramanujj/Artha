@@ -14,7 +14,7 @@ import ExcelJS from 'exceljs';
 import type { Writable } from 'stream';
 import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { HookManager } from '../../core/hooks';
-import type { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
+import type { IncomingMessage, MessageType } from '../../engine/interfaces/whatsapp-engine.interface';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
 import {
   OutboxStatus,
@@ -64,6 +64,17 @@ const WRITES_PER_CYCLE = 5;
 const PROFILES_PER_CYCLE = 10;
 const EXPORT_PAGE = 1000;
 const DAY_MS = 86_400_000;
+/** How a message without words shows in the chat. Calls, deleted and withheld messages are not answers. */
+const MEDIA_LABEL: Partial<Record<MessageType, string>> = {
+  voice: '[voice message]',
+  audio: '[audio]',
+  image: '[photo]',
+  video: '[video]',
+  document: '[document]',
+  sticker: '[sticker]',
+  location: '[location]',
+  contact: '[contact]',
+};
 /** The same reply by hand within this time is a double click, not a second message. */
 const SAME_REPLY_MS = 10 * 60_000;
 
@@ -193,7 +204,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       'message:received',
       ctx => {
         const msg = ctx.data as IncomingMessage;
-        if (ctx.sessionId && isFreshPersonalMessage(msg, LEAD_MAX_MESSAGE_AGE_MS) && msg.body?.trim()) {
+        const readable = msg.body?.trim() || MEDIA_LABEL[msg.type];
+        if (ctx.sessionId && isFreshPersonalMessage(msg, LEAD_MAX_MESSAGE_AGE_MS) && readable) {
           void this.onWhatsAppMessage(ctx.sessionId, msg).catch(err =>
             this.logger.warn(`Sales reply handling failed: ${err instanceof Error ? err.message : String(err)}`),
           );
@@ -346,9 +358,10 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       const prospect =
         known.find(p => p.id === last?.prospectId) ?? known.find(p => !p.channel || p.channel === 'whatsapp');
       if (!prospect) continue;
-      await this.handler.handle(config, prospect, 'whatsapp', { from: phone, text: msg.body, ref: msg.id }, () =>
-        whatsapp.onOptOut(config, msg.chatId),
-      );
+      const text = msg.body?.trim() ? msg.body : MEDIA_LABEL[msg.type]!;
+      // A voice note or photo without words is an answer too, one only a person can read.
+      const reply = { from: phone, text, ref: msg.id, forPerson: !msg.body?.trim() };
+      await this.handler.handle(config, prospect, 'whatsapp', reply, () => whatsapp.onOptOut(config, msg.chatId));
     }
   }
 

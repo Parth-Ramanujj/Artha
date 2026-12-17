@@ -126,7 +126,7 @@ export class SalesReplyHandlerService {
 
     // With a person until the steps below finish, so a failure or restart half-way never leaves it unseen.
     await this.conversations.update(conv.id, { channel, status: 'needs_human' });
-    if (handedOver) return 'needs_human';
+    if (handedOver || reply.forPerson) return 'needs_human';
 
     const intent = await this.classify(reply.text);
     conv.intent = intent;
