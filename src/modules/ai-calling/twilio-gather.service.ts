@@ -21,6 +21,7 @@ import {
   withNotice,
   voiceStyle,
 } from './call-brain';
+import type { ChatMessage } from './call-session';
 import { llmEndpointOf, openAiCompatibleStream, speechFactoryFor } from './speech-router';
 import { gatherTwiml } from './twilio.client';
 import { aiCallingLog } from './ai-calling-log.service';
