@@ -1,9 +1,20 @@
+import { createHash } from 'crypto';
 import { FindOptionsWhere, In, Not, Repository } from 'typeorm';
 import type { SalesActivity, SalesOutboxItem, SalesProspect } from './entities/sales-agent.entity';
 import { digitsOnly } from './sales-rules';
 
-/** Activity entry that keeps an opted-out person's phone and email after their prospect is deleted. */
+/**
+ * Activity entry that keeps the "stop" of a person whose prospect was deleted. It holds only fingerprints of their
+ * phone and email (`keys`), since the owner may have deleted them on request; older entries hold both in plain.
+ */
 export const KEPT_OPT_OUT = 'do_not_contact';
+
+type Reachable = Partial<Pick<SalesProspect, 'phone' | 'email'>>;
+
+const contactsOf = (p: Reachable) => [digitsOnly(p.phone ?? ''), (p.email ?? '').trim().toLowerCase()].filter(Boolean);
+const fingerprint = (businessId: string, contact: string) =>
+  createHash('sha256').update(`${businessId}:${contact}`).digest('hex');
+export const fingerprintsOf = (businessId: string, p: Reachable) => contactsOf(p).map(c => fingerprint(businessId, c));
 
 /** Finds every prospect of the business that is this person: the same phone or the same email. */
 export function samePerson(
@@ -38,13 +49,16 @@ export async function clearDoNotContact(
 ): Promise<void> {
   await prospects.update({ businessId, phone, status: 'opted_out' }, { status: 'replied' });
   const kept = await activity.find({ where: { businessId, type: KEPT_OPT_OUT } });
-  for (const a of kept.filter(k => (k.details as Reachable).phone === phone)) await activity.delete({ id: a.id });
+  const key = fingerprint(businessId, phone);
+  for (const { id, details } of kept) {
+    if (details.phone === phone || keysIn(details).includes(key)) await activity.delete({ id });
+  }
 }
 
 /** Activity entry for a deleted prospect whose emails carry an unsubscribe link that must keep working. */
 export const EMAILED_AND_DELETED = 'emailed_and_deleted';
 
-type Reachable = Partial<Pick<SalesProspect, 'phone' | 'email'>>;
+const keysIn = (details: Record<string, unknown>) => (details.keys as string[] | undefined) ?? [];
 
 /** Tells whether someone asked this business not to message them: as any of its prospects, or as a deleted one. */
 export async function loadDoNotContact(
@@ -56,7 +70,9 @@ export async function loadDoNotContact(
     prospects.find({ where: { businessId, status: 'opted_out' } }),
     activity.find({ where: { businessId, type: KEPT_OPT_OUT } }),
   ]);
-  const keys = (p: Reachable) => [digitsOnly(p.phone ?? ''), (p.email ?? '').trim().toLowerCase()].filter(Boolean);
-  const listed = new Set([...optedOut, ...kept.map(a => a.details as Reachable)].flatMap(keys));
-  return person => keys(person).some(k => listed.has(k));
+  const listed = new Set([
+    ...[...optedOut, ...kept.map(a => a.details as Reachable)].flatMap(p => fingerprintsOf(businessId, p)),
+    ...kept.flatMap(a => keysIn(a.details)),
+  ]);
+  return person => fingerprintsOf(businessId, person).some(k => listed.has(k));
 }

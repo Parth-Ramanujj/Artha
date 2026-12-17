@@ -95,7 +95,8 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
   };
 
   const remove = async (p: SalesProspect) => {
-    if (!window.confirm(`Delete ${p.name || p.companyName || 'this prospect'}? This cannot be undone.`)) return;
+    const name = p.name || p.companyName || 'this prospect';
+    if (!window.confirm(`Delete ${name} with all messages and replies? This cannot be undone.`)) return;
     try {
       await salesAgentApi.removeProspect(p.id);
       load();
@@ -131,21 +132,21 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
           <Plus size={14} aria-hidden /> Add prospects by hand
         </summary>
         <div className="sa-form">
-        <label>
-          Add prospects, one per line: name, business, phone with country code, email
-          <textarea
-            className="input"
-            rows={3}
-            placeholder="Asha Shah, Smile Dental, +91 98765 43210, asha@smiledental.in"
-            value={text}
-            onChange={e => setText(e.target.value)}
-          />
-        </label>
-        <div>
-          <button className="btn btn-primary" disabled={!text.trim()} onClick={add}>
-            <Plus size={14} /> Add
-          </button>
-        </div>
+          <label>
+            Add prospects, one per line: name, business, phone with country code, email
+            <textarea
+              className="input"
+              rows={3}
+              placeholder="Asha Shah, Smile Dental, +91 98765 43210, asha@smiledental.in"
+              value={text}
+              onChange={e => setText(e.target.value)}
+            />
+          </label>
+          <div>
+            <button className="btn btn-primary" disabled={!text.trim()} onClick={add}>
+              <Plus size={14} /> Add
+            </button>
+          </div>
         </div>
       </details>
       {notice && <p className="sa-notice">{notice}</p>}
@@ -160,7 +161,12 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
             <input
               type="checkbox"
               checked={chosen.length === startable.length}
-              onChange={e => pick(startable.map(p => p.id), e.target.checked)}
+              onChange={e =>
+                pick(
+                  startable.map(p => p.id),
+                  e.target.checked,
+                )
+              }
             />
             Select all {startable.length} found
           </label>
@@ -218,7 +224,11 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
                       <Ban size={14} />
                     </button>
                   )}
-                  <button className="btn btn-icon btn-ghost btn-danger" aria-label="Delete prospect" onClick={() => remove(p)}>
+                  <button
+                    className="btn btn-icon btn-ghost btn-danger"
+                    aria-label="Delete prospect"
+                    onClick={() => remove(p)}
+                  >
                     <Trash2 size={14} />
                   </button>
                 </td>

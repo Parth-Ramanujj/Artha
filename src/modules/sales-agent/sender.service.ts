@@ -233,7 +233,10 @@ export class SalesSenderService {
       // Only from these two: they may have unsubscribed while the message went out.
       await this.prospects.update({ id: prospect.id, status: In(['new', 'queued']) }, { status: 'contacted' });
     }
-    await this.appendToThread(config, prospect, channel, body);
+    // Deleted while the message went out: their chat stays deleted.
+    if (await this.prospects.count({ where: { id: prospect.id } })) {
+      await this.appendToThread(config, prospect, channel, body);
+    }
     return true;
   }
 

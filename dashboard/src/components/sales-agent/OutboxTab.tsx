@@ -15,7 +15,8 @@ const FILTERS = [
 ];
 
 const EMPTY: Record<string, string> = {
-  pending_review: 'Nothing to approve. New messages appear here after the agent writes them (use Run now to write them sooner).',
+  pending_review:
+    'Nothing to approve. New messages appear here after the agent writes them (use Run now to write them sooner).',
   approved: 'Nothing scheduled to send.',
   sent: 'Nothing sent yet.',
   failed: 'No failed messages.',
@@ -78,11 +79,17 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
               <span className={`sa-chip ${r.channel}`}>{r.channel}</span>
               <span className="sa-chip">{r.kind === 'reply' ? 'reply' : `step ${r.step}`}</span>
               <span className="sa-muted">
-                {r.status === 'sent' && r.sentAt ? `sent ${new Date(r.sentAt).toLocaleString()}` : `due ${new Date(r.sendAt).toLocaleString()}`}
+                {r.status === 'sent' && r.sentAt
+                  ? `sent ${new Date(r.sentAt).toLocaleString()}`
+                  : `due ${new Date(r.sendAt).toLocaleString()}`}
               </span>
             </div>
             {r.subject && <p className="sa-subject">{r.subject}</p>}
-            <p className="sa-body">{r.body}</p>
+            {r.body ? (
+              <p className="sa-body">{r.body}</p>
+            ) : (
+              <p className="sa-muted">The text was deleted with the prospect.</p>
+            )}
             {r.error && <p className="sa-warn">{r.error}</p>}
             {r.status === 'pending_review' && (
               <div className="sa-row-actions">
@@ -95,7 +102,8 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
                 <button
                   className="btn btn-danger btn-sm"
                   onClick={() => {
-                    if (window.confirm('Reject this message? It will not be sent.')) void run(() => salesAgentApi.reject(r.id));
+                    if (window.confirm('Reject this message? It will not be sent.'))
+                      void run(() => salesAgentApi.reject(r.id));
                   }}
                 >
                   <X size={14} /> Reject

@@ -9,7 +9,14 @@ import { SalesUnsubscribeController } from './unsubscribe.controller';
 import { REQUIRED_ROLE_KEY } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
-import type { SalesAgentConfig } from './entities/sales-agent.entity';
+import {
+  SalesActivity,
+  SalesCompany,
+  SalesConversation,
+  SalesOutboxItem,
+  SalesProspect,
+  type SalesAgentConfig,
+} from './entities/sales-agent.entity';
 import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
 import { HookManager } from '../../core/hooks';
 import { GrowthInboundService } from '../growth/growth-inbound.service';
@@ -94,6 +101,17 @@ function setup(aiAnswers: string[] = []) {
   const conversations = fakeRepo();
   const outbox = fakeRepo();
   const activity = fakeRepo();
+  const companies = fakeRepo();
+  // `removeProspect` works in one transaction.
+  const tables = new Map<unknown, unknown>([
+    [SalesProspect, prospects],
+    [SalesConversation, conversations],
+    [SalesOutboxItem, outbox],
+    [SalesActivity, activity],
+    [SalesCompany, companies],
+  ]);
+  const db = { getRepository: (entity: unknown) => tables.get(entity) };
+  Object.assign(prospects, { manager: { transaction: (work: (m: unknown) => Promise<void>) => work(db) } });
   const ai = { complete: jest.fn(() => Promise.resolve({ content: aiAnswers.shift() ?? '' })) };
   const optedOutChats = new Set<string>();
   const writer = { systemPrompt: () => 'system' };
@@ -125,7 +143,7 @@ function setup(aiAnswers: string[] = []) {
       return Promise.resolve({ messageId: `m${sent.length}` });
     },
   };
-  return { prospects, conversations, outbox, activity, ai, handler, sender, channel, sent, optedOutChats };
+  return { prospects, conversations, outbox, activity, companies, ai, handler, sender, channel, sent, optedOutChats };
 }
 
 async function seedProspect(repo: ReturnType<typeof fakeRepo>, status = 'contacted') {
@@ -555,6 +573,38 @@ describe('people who asked not to be messaged', () => {
     expect(t.prospects.rows.size).toBe(1);
     await add({ ...found, id: 'c2', phone: '919876500000' });
     expect(t.prospects.rows.size).toBe(2);
+  });
+
+  it('leave no number, email or words behind when their prospect is deleted, only a stop', async () => {
+    const t = setup();
+    const company = (await t.companies.save({ businessId: 'biz', name: 'Asha Dental', phone: '919876543210' })) as Row;
+    const p = (await t.prospects.save({
+      businessId: 'biz',
+      phone: '919876543210',
+      email: 'asha@b.co',
+      status: 'contacted',
+      companyId: company.id,
+    })) as Row;
+    const other = await seedProspect(t.prospects);
+    await t.outbox.save([
+      approved(p.id as string, { status: 'sent', body: 'Hi Asha' }),
+      approved(p.id as string, { status: 'failed', body: 'Hi Asha' }),
+      approved(p.id as string, { body: 'Hi Asha' }),
+      approved(other.id, { body: 'Hi Asha' }),
+    ]);
+    const service = serviceOf(t);
+    const stop = { from: 'x', text: 'STOP, I am Asha', ref: 'r' };
+    await t.prospects.update(p.id as string, { status: 'opted_out' });
+    await t.conversations.save({ businessId: 'biz', prospectId: p.id, thread: [stop], status: 'closed' });
+    await t.activity.save({ businessId: 'biz', type: 'opt_out', details: { prospectId: p.id, message: stop.text } });
+    await service.removeProspect('biz', p.id as string);
+
+    await t.prospects.delete({ id: other.id });
+    await t.outbox.delete({ prospectId: other.id });
+    const left = [t.prospects, t.conversations, t.outbox, t.activity, t.companies].map(r => [...r.rows.values()]);
+    expect(left.map(rows => rows.length)).toEqual([0, 0, 1, 1, 1]); // the sent one still counts for the daily limit
+    expect(JSON.stringify(left)).not.toMatch(/919876543210|asha@b\.co|Hi Asha|I am Asha/);
+    await expect(service.addProspects('biz', [{ email: 'asha@b.co' }] as never)).resolves.toMatchObject({ added: 0 });
   });
 
   it('get nothing as a second prospect with the same number, nor when another part of the app knows', async () => {
