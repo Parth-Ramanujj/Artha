@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThan, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { VoiceAgent } from './entities/voice-agent.entity';
-import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES } from './entities/ai-call.entity';
+import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES, DELETED_CHANNEL } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
@@ -15,6 +15,7 @@ import { telephonyClient, type TelephonyCredentials } from './telephony';
 import type { TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
 import { agentOverrides } from './provider-settings';
+import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
@@ -508,7 +509,10 @@ export class AiCallingService {
     if (filters.search?.trim()) {
       qb.andWhere('(c.phone LIKE :q OR c.contactName LIKE :q)', { q: `%${filters.search.trim()}%` });
     }
+    // Conversations are long and the list never shows them; getCall() has them.
+    const columns = this.callRepo.metadata.columns.map(c => c.propertyName).filter(name => name !== 'transcript');
     const [items, total] = await qb
+      .select(columns.map(name => `c.${name}`))
       .orderBy('c.createdAt', 'DESC')
       .take(Math.min(200, Math.max(1, Number.isFinite(filters.limit) ? filters.limit! : 50)))
       .skip(Math.max(0, Number.isFinite(filters.offset) ? filters.offset! : 0))
@@ -517,9 +521,72 @@ export class AiCallingService {
   }
 
   async getCall(businessId: string, id: string): Promise<AiCall> {
-    const call = await this.callRepo.findOne({ where: { id, businessId } });
+    const call = await this.callRepo.findOne({ where: { id, businessId, channel: Not(DELETED_CHANNEL) } });
     if (!call) throw new NotFoundException('Call not found');
     return call;
+  }
+
+  // ── deleting ──
+
+  async deleteCall(businessId: string, id: string): Promise<void> {
+    await this.eraseCalls([await this.getCall(businessId, id)]);
+  }
+
+  /** Everything known from calls with one number; returns how many calls that were. An opt-out is kept. */
+  async deleteCallsOfNumber(businessId: string, number: string): Promise<number> {
+    const phone = toE164(number);
+    if (!phone) throw new BadRequestException('Enter a valid mobile number, e.g. 98765 43210');
+    return this.eraseCalls(await this.callRepo.find({ where: { businessId, phone } }));
+  }
+
+  /** Deletes calls older than AI_CALLING_RETENTION_DAYS; without that setting calls are kept. */
+  async deleteOldCalls(): Promise<number> {
+    const days = Number(process.env.AI_CALLING_RETENTION_DAYS);
+    if (!(days > 0)) return 0;
+    return this.eraseCalls(
+      await this.callRepo.find({
+        where: {
+          channel: Not(DELETED_CHANNEL),
+          status: Not(In([AiCallStatus.QUEUED, ...ACTIVE_CALL_STATUSES])),
+          createdAt: LessThan(new Date(Date.now() - days * 24 * 60 * 60_000)),
+        },
+        take: 200,
+      }),
+    );
+  }
+
+  private async eraseCalls(calls: AiCall[]): Promise<number> {
+    if (calls.some(c => ACTIVE_CALL_STATUSES.includes(c.status))) {
+      throw new BadRequestException('End this call first, then delete it');
+    }
+    const id = In(calls.map(c => c.id));
+    await this.callRepo.update(
+      { id, status: AiCallStatus.QUEUED },
+      { status: AiCallStatus.CANCELED, endedAt: new Date() },
+    );
+    for (const c of calls) {
+      // "Do not call me" may be known from this call only, and must outlive it.
+      if (c.outcome === AiCallOutcome.DO_NOT_CALL && c.channel === 'phone')
+        await this.markOptedOut(c.businessId, c.phone);
+    }
+    const erased = await this.callRepo.update(
+      { id, status: Not(In(ACTIVE_CALL_STATUSES)) },
+      {
+        channel: DELETED_CHANNEL,
+        phone: '',
+        contactName: null,
+        leadId: null,
+        greeting: null,
+        briefing: null,
+        transcript: null,
+        summary: null,
+        extracted: null,
+        error: null,
+        providerCallSid: null,
+      },
+    );
+    aiCallingLog.clear(new Set(calls.map(c => c.id)));
+    return erased.affected ?? 0;
   }
 
   async cancelCall(businessId: string, id: string): Promise<AiCall> {

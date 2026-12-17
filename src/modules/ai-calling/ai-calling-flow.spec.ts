@@ -796,6 +796,76 @@ describe('AI calling flow (SQLite)', () => {
     });
   });
 
+  it('lists calls without their conversation, which the call itself still has', async () => {
+    const call = await calling.queueCall(BIZ, { phone: '9876543210', name: 'Asha' });
+    const transcript = [{ role: 'customer' as const, text: 'hello', at: new Date().toISOString() }];
+    await ds.getRepository(AiCall).update(call.id, { transcript });
+    const { items, total } = await calling.listCalls(BIZ, {});
+    expect(total).toBe(1);
+    expect(items[0]).toMatchObject({ id: call.id, contactName: 'Asha', status: AiCallStatus.QUEUED });
+    expect(items[0].transcript).toBeUndefined();
+    expect((await calling.getCall(BIZ, call.id)).transcript).toEqual(transcript);
+  });
+
+  describe('deleting call data', () => {
+    const spoken = { contactName: 'Asha', summary: 'Wants cover', transcript: [], durationSeconds: 90 };
+    const done = async (phone: string, extra: object = {}) => {
+      const { id } = await calling.queueCall(BIZ, { phone });
+      await ds.getRepository(AiCall).update(id, { status: AiCallStatus.COMPLETED, ...spoken, ...extra });
+      return id;
+    };
+
+    it('removes what is known about the person, keeps the minutes and the opt-out', async () => {
+      const id = await done('9876543210', { outcome: AiCallOutcome.DO_NOT_CALL });
+      await expect(calling.deleteCall('biz-other', id)).rejects.toThrow(/not found/);
+      await calling.deleteCall(BIZ, id);
+      await expect(calling.getCall(BIZ, id)).rejects.toThrow(/not found/);
+      expect((await calling.listCalls(BIZ, {})).total).toBe(0);
+      expect((await calls())[0]).toMatchObject({ phone: '', contactName: null, summary: null, transcript: null });
+      expect((await calls())[0].durationSeconds).toBe(90); // the plan's minutes were used
+      expect(await calling.isDoNotCall(BIZ, '+919876543210')).toBe(true);
+    });
+
+    it("removes every call with a number, cancels its queued one, and leaves others' alone", async () => {
+      await done('9876543210');
+      await calling.queueCall(BIZ, { phone: '9876543210' });
+      await calling.queueCall('biz-other', { phone: '9876543210' });
+      await done('9876543211');
+      expect(await calling.deleteCallsOfNumber(BIZ, '98765 43210')).toBe(2);
+      expect((await calling.listCalls(BIZ, {})).items.map(c => c.phone)).toEqual(['+919876543211']);
+      expect((await calling.listCalls('biz-other', {})).total).toBe(1);
+      expect(await dialer.tick(NOON_IST)).toBe(1); // only the other business's
+    });
+
+    it('stays deleted when its summary arrives later', async () => {
+      const id = await done('9876543210');
+      ai.complete.mockImplementationOnce(async () => {
+        await calling.deleteCall(BIZ, id);
+        return { content: '{"summary":"Wants cover","outcome":"interested","extracted":{"name":"Asha"}}' };
+      });
+      await outcome.process(id, true);
+      expect((await calls())[0]).toMatchObject({ phone: '', contactName: null, summary: null });
+    });
+
+    it('does not delete a call that is going on', async () => {
+      const id = await done('9876543210', { status: AiCallStatus.IN_PROGRESS });
+      await expect(calling.deleteCall(BIZ, id)).rejects.toThrow(/End this call first/);
+      await expect(calling.deleteCallsOfNumber(BIZ, '9876543210')).rejects.toThrow(/End this call first/);
+      expect((await calling.getCall(BIZ, id)).contactName).toBe('Asha');
+    });
+
+    it('deletes old calls by itself only when a number of days is set', async () => {
+      const old = new Date(Date.now() - 200 * 24 * 60 * 60_000);
+      await done('9876543210', { createdAt: old, outcome: AiCallOutcome.DO_NOT_CALL });
+      await done('9876543211');
+      expect(await calling.deleteOldCalls()).toBe(0);
+      process.env.AI_CALLING_RETENTION_DAYS = '180';
+      expect(await calling.deleteOldCalls()).toBe(1);
+      expect((await calls()).map(c => c.phone)).toEqual(['', '+919876543211']);
+      expect(await calling.isDoNotCall(BIZ, '+919876543210')).toBe(true);
+    });
+  });
+
   it('saves only the agent fields that were sent, and refuses empty ones', async () => {
     const agent = await calling.getDefaultAgent(BIZ);
     const dto = Object.assign(new VoiceAgentDto(), { name: 'Asha' }); // a class instance carries every other field as undefined

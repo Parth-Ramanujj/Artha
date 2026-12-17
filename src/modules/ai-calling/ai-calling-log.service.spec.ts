@@ -9,6 +9,12 @@ describe('AiCallingLogService', () => {
     service.clear();
   });
 
+  it('hides phone numbers in log lines', () => {
+    const log = new AiCallingLogService();
+    const event = log.warn('dialer', 'Could not dial +919876543210: 9876543210 is not verified (CA0123456789abcdef)');
+    expect(event.message).toBe('Could not dial +91******3210: ******3210 is not verified (CA0123456789abcdef)');
+  });
+
   it('records events and retrieves them via query', () => {
     service.info('call', 'Test call started', { callId: 'call-1', channel: 'browser' });
     service.error('tts', 'ElevenLabs connection closed', {
@@ -49,7 +55,7 @@ describe('AiCallingLogService', () => {
 
     const searchPhone = service.query({ search: '9876543210' });
     expect(searchPhone.total).toBe(1);
-    expect(searchPhone.events[0].message).toContain('9876543210');
+    expect(searchPhone.events[0].message).toBe('Dialing +91******3210');
 
     const searchEleven = service.query({ search: 'elevenlabs' });
     expect(searchEleven.total).toBe(1);
@@ -180,7 +186,12 @@ describe('AiCallingLogService', () => {
         secrets: { DEEPGRAM_API_KEY: 'dg', ELEVENLABS_API_KEY: 'el' },
       }),
       twilio: jest.fn().mockResolvedValue({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' }),
-      telephony: jest.fn().mockResolvedValue({ twilio: { accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' }, plivo: null, exotel: null, active: 'twilio' }),
+      telephony: jest.fn().mockResolvedValue({
+        twilio: { accountSid: 'AC1', authToken: 'tok', fromNumber: '+15550001111' },
+        plivo: null,
+        exotel: null,
+        active: 'twilio',
+      }),
     };
 
     const svc = new AiCallingLogService(undefined, mockProviders as any);
@@ -211,7 +222,12 @@ describe('AiCallingLogService', () => {
         secrets: { SARVAM_API_KEY: 'test-key' },
       }),
       twilio: jest.fn().mockResolvedValue({ accountSid: 'AC1', authToken: 'tok', fromNumber: '+17372508034' }),
-      telephony: jest.fn().mockResolvedValue({ twilio: { accountSid: 'AC1', authToken: 'tok', fromNumber: '+17372508034' }, plivo: null, exotel: null, active: 'twilio' }),
+      telephony: jest.fn().mockResolvedValue({
+        twilio: { accountSid: 'AC1', authToken: 'tok', fromNumber: '+17372508034' },
+        plivo: null,
+        exotel: null,
+        active: 'twilio',
+      }),
     };
 
     const svc = new AiCallingLogService(undefined, mockProviders as any);

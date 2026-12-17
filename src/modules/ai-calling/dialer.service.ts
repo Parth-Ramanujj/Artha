@@ -2,6 +2,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { AiCall, AiCallStatus, ACTIVE_CALL_STATUSES } from './entities/ai-call.entity';
+import { maskPhones } from './contacts';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCallingService, PERMITTED_END, PERMITTED_START } from './ai-calling.service';
@@ -365,7 +366,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         await this.callRepo.update(call.id, { providerCallSid: result.sid, telephonyProvider: client.name });
         dialled++;
         this.refusals.delete(agent.id);
-        this.logger.log(`Dialling ${call.phone} through ${label} (call ${call.id})`);
+        this.logger.log(`Dialling ${maskPhones(call.phone)} through ${label} (call ${call.id})`);
         aiCallingLog.info('dialer', `${label} outbound call created for ${call.phone}`, {
           callId: call.id,
           channel: 'phone',
@@ -404,10 +405,10 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
           const until = count >= SAME_REFUSAL_LIMIT ? now.getTime() + ACCOUNT_RETRY_MS : 0;
           this.refusals.set(agent.id, { message, count, until });
         }
-        this.logger.warn(`Could not dial ${call.phone}: ${message}`);
+        this.logger.warn(maskPhones(`Could not dial ${call.phone}: ${message}`));
         aiCallingLog.warn('dialer', `Could not dial ${call.phone}: ${message}`, {
           callId: call.id,
-          details: { error: message, phone: call.phone },
+          details: { error: maskPhones(message) },
         });
       }
     }

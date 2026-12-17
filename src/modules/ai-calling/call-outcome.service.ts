@@ -59,10 +59,10 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(
-      () => void this.retryPending().catch(err => this.logger.warn(`Summary retry failed: ${String(err)}`)),
-      RETRY_TICK_MS,
-    );
+    this.timer = setInterval(() => {
+      void this.retryPending().catch(err => this.logger.warn(`Summary retry failed: ${String(err)}`));
+      void this.calling.deleteOldCalls().catch(err => this.logger.warn(`Deleting old calls failed: ${String(err)}`));
+    }, RETRY_TICK_MS);
     this.timer.unref();
   }
 
@@ -148,6 +148,8 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     call.isVerifiedLead = analysis.isVerifiedLead;
     call.leadTemperature = analysis.temperature;
     if (!call.contactName && analysis.extracted.name) call.contactName = analysis.extracted.name;
+    // Deleted while the AI was writing: saving now would bring the person's data back.
+    if (!(await this.callRepo.existsBy({ id: call.id, channel: call.channel }))) return;
     await this.callRepo.save(call);
     if (call.channel !== 'phone') return;
 

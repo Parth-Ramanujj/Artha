@@ -2067,7 +2067,8 @@ export interface AiCall {
   endedAt: string | null;
   durationSeconds: number;
   language: string | null;
-  transcript: AiCallTurn[] | null;
+  /** Left out of the call list; `call(id)` has it. */
+  transcript?: AiCallTurn[] | null;
   summary: string | null;
   sentiment: 'positive' | 'neutral' | 'negative' | null;
   outcome: AiCallOutcome | null;
@@ -2244,6 +2245,9 @@ export const aiCallingApi = {
   call: (id: string) => request<AiCall>(`/ai-calling/calls/${encodeURIComponent(id)}`),
   queueCall: (input: { phone: string; name?: string; agentId?: string; leadId?: string }) =>
     request<AiCall>('/ai-calling/calls', { method: 'POST', body: JSON.stringify(input) }),
+  deleteCall: (id: string) => request<void>(`/ai-calling/calls/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteCallsOfNumber: (phone: string) =>
+    request<{ deleted: number }>('/ai-calling/calls/delete-number', { method: 'POST', body: JSON.stringify({ phone }) }),
   cancelCall: (id: string) => request<AiCall>(`/ai-calling/calls/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   sendWhatsapp: (id: string) =>
     request<AiCall>(`/ai-calling/calls/${encodeURIComponent(id)}/whatsapp`, { method: 'POST' }),

@@ -51,6 +51,9 @@ export interface CallExtraction {
 }
 
 /** One AI phone call: queue entry, live state and, once over, the call log. */
+/** A call whose personal data was deleted. The row stays, because its minutes count for the plan. */
+export const DELETED_CHANNEL = 'deleted';
+
 @Entity('ai_calls')
 @Index(['businessId', 'createdAt'])
 @Index(['businessId', 'status'])
@@ -79,7 +82,7 @@ export class AiCall {
   @Column({ type: 'varchar', length: 120, nullable: true })
   contactName: string | null;
 
-  /** 'phone' (Twilio) or 'browser' (dashboard test call). */
+  /** 'phone' (Twilio), 'browser' (dashboard test call) or DELETED_CHANNEL. */
   @Column({ type: 'varchar', length: 10, default: 'phone' })
   channel: string;
 

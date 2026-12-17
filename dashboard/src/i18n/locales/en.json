@@ -1372,7 +1372,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "Loading the conversation",
+      "loadFailed": "Could not load the conversation",
+      "delete": "Delete this call",
+      "deleteNumber": "Delete all calls with this number",
+      "confirmDelete": "Delete this call for good? The number, name, conversation and summary are removed. This cannot be undone.",
+      "confirmDeleteNumber": "Delete every call with {{phone}} for good? Queued calls are cancelled. This cannot be undone.",
+      "deleted": "Deleted",
+      "deleteFailed": "Could not delete"
     },
     "test": {
       "startFailed": "Could not start the test call",

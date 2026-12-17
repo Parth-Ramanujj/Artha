@@ -17,6 +17,8 @@ import {
 } from './callMeta';
 
 const PAGE = 50;
+/** The server returns no more rows than this at once. */
+const MAX_REFRESH = 200;
 
 /** The call log; with `verifiedOnly` it is the list of verified leads. */
 export function CallsTab({
@@ -67,10 +69,17 @@ export function CallsTab({
         shown.current = PAGE;
       }
       aiCallingApi
-        .calls({ ...filters(), limit: Math.max(PAGE, shown.current) })
+        .calls({ ...filters(), limit: Math.min(MAX_REFRESH, shown.current) })
         .then(res => {
-          setCalls(res.items);
-          shown.current = Math.max(PAGE, res.items.length);
+          // Past what one request returns, the rows already loaded stay.
+          const fresh = new Set(res.items.map(c => c.id));
+          const refreshed = shown.current;
+          setCalls(prev =>
+            refreshed > MAX_REFRESH
+              ? [...res.items, ...prev.slice(MAX_REFRESH).filter(c => !fresh.has(c.id))]
+              : res.items,
+          );
+          shown.current = Math.max(PAGE, refreshed > MAX_REFRESH ? refreshed : res.items.length);
           setTotal(res.total);
           if (quiet) onActivity?.();
           setOpen(prev => (prev ? (res.items.find(c => c.id === prev.id) ?? prev) : prev));
@@ -331,6 +340,10 @@ export function CallsTab({
         <CallDrawer
           call={open}
           onClose={() => setOpen(null)}
+          onDeleted={() => {
+            setOpen(null);
+            load();
+          }}
           onChanged={updated => {
             setOpen(updated);
             setCalls(prev => prev.map(c => (c.id === updated.id ? updated : c)));

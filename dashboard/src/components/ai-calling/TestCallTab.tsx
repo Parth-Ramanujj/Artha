@@ -174,7 +174,14 @@ export function TestCallTab({ agentId, setup }: { agentId?: string; setup?: AiCa
         )}
       </div>
 
-      {result && <CallDrawer call={result} onClose={() => setResult(null)} onChanged={setResult} />}
+      {result && (
+        <CallDrawer
+          call={result}
+          onClose={() => setResult(null)}
+          onChanged={setResult}
+          onDeleted={() => setResult(null)}
+        />
+      )}
     </div>
   );
 }

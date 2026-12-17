@@ -25,7 +25,6 @@ import {
   type AiCall,
   type AiCallingDiagnosticsResult,
   type AiCallingLogsResponse,
-  type AiCallingSetup,
 } from '../../services/api';
 import { useToast } from '../Toast';
 import { CallDrawer } from './CallDrawer';
@@ -61,11 +60,9 @@ const SUBSYSTEM_LABELS: Record<string, string> = {
 };
 
 export function LogsTab({
-  setup: _setup,
   refreshKey,
   onActivity,
 }: {
-  setup?: AiCallingSetup | null;
   refreshKey: number;
   onActivity?: () => void;
 }) {
@@ -336,11 +333,7 @@ export function LogsTab({
                     borderRadius: 10,
                     background: 'var(--bg-primary)',
                     border: `1px solid ${
-                      item.status === 'ok'
-                        ? '#22c55e44'
-                        : item.status === 'warning'
-                          ? '#f59e0b44'
-                          : '#ef444444'
+                      item.status === 'ok' ? '#22c55e44' : item.status === 'warning' ? '#f59e0b44' : '#ef444444'
                     }`,
                     display: 'flex',
                     flexDirection: 'column',
@@ -507,7 +500,7 @@ export function LogsTab({
               }}
             >
               {s !== 'all' && SUBSYSTEM_ICONS[s]}
-              {s === 'all' ? 'All Subsystems' : SUBSYSTEM_LABELS[s] ?? s}
+              {s === 'all' ? 'All Subsystems' : (SUBSYSTEM_LABELS[s] ?? s)}
             </button>
           ))}
         </div>
@@ -524,14 +517,9 @@ export function LogsTab({
                   borderRadius: 6,
                   fontSize: 11.5,
                   fontWeight: level === l ? 700 : 500,
-                  border: `1px solid ${
-                    level === l ? LEVEL_COLORS[l] ?? 'var(--primary)' : 'var(--border)'
-                  }`,
-                  background:
-                    level === l
-                      ? `${LEVEL_COLORS[l] ?? 'var(--primary)'}22`
-                      : 'var(--bg-secondary)',
-                  color: level === l ? LEVEL_COLORS[l] ?? 'var(--primary)' : 'var(--text-secondary)',
+                  border: `1px solid ${level === l ? (LEVEL_COLORS[l] ?? 'var(--primary)') : 'var(--border)'}`,
+                  background: level === l ? `${LEVEL_COLORS[l] ?? 'var(--primary)'}22` : 'var(--bg-secondary)',
+                  color: level === l ? (LEVEL_COLORS[l] ?? 'var(--primary)') : 'var(--text-secondary)',
                   cursor: 'pointer',
                 }}
               >
@@ -819,6 +807,10 @@ export function LogsTab({
           call={inspectCall}
           onClose={() => setInspectCall(null)}
           onChanged={c => setInspectCall(c)}
+          onDeleted={() => {
+            setInspectCall(null);
+            void fetchLogs();
+          }}
         />
       )}
     </div>

@@ -207,7 +207,7 @@ export function AiCalling() {
           </div>
         ))}
       {tab === 'test' && <TestCallTab agentId={agent?.id} setup={setup} />}
-      {tab === 'logs' && <LogsTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
+      {tab === 'logs' && <LogsTab refreshKey={refreshKey} onActivity={loadStats} />}
     </div>
   );
 }

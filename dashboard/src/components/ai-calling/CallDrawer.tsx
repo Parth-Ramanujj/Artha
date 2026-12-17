@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Loader2, MessageCircle, X } from 'lucide-react';
+import { BadgeCheck, Loader2, MessageCircle, Trash2, X } from 'lucide-react';
 import { aiCallingApi, type AiCall } from '../../services/api';
 import { useToast } from '../Toast';
 import { Pill, StatusPill } from './shared';
-import { errorText, formatDuration, formatWhen, SENTIMENT_META } from './callMeta';
+import { ACTIVE_STATUSES, errorText, formatDuration, formatWhen, SENTIMENT_META } from './callMeta';
 
 function Fact({ label, value }: { label: string; value?: string | null }) {
   if (!value) return null;
@@ -21,14 +22,64 @@ export function CallDrawer({
   call,
   onClose,
   onChanged,
+  onDeleted,
 }: {
   call: AiCall;
   onClose: () => void;
   onChanged: (c: AiCall) => void;
+  onDeleted: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  // A call from the list comes without its conversation; it is read again whenever the list brings news of the call.
+  const [loaded, setLoaded] = useState<AiCall['transcript']>();
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const turns = call.transcript === undefined ? loaded : call.transcript;
+  useEffect(() => {
+    if (call.transcript !== undefined) return;
+    let stale = false;
+    aiCallingApi
+      .call(call.id)
+      .then(full => {
+        if (stale) return;
+        setLoaded(full.transcript ?? null);
+        setLoadError(null);
+      })
+      .catch(err => {
+        if (!stale) setLoadError(errorText(err, t('aiCalling.drawer.loadFailed')));
+      });
+    return () => {
+      stale = true;
+    };
+  }, [call, t]);
+
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement;
+    closeRef.current?.focus();
+    return () => {
+      if (before instanceof HTMLElement) before.focus();
+    };
+  }, []);
+
+  const remove = async (all: boolean) => {
+    const question = all
+      ? t('aiCalling.drawer.confirmDeleteNumber', { phone: call.phone })
+      : t('aiCalling.drawer.confirmDelete');
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    try {
+      if (all) await aiCallingApi.deleteCallsOfNumber(call.phone);
+      else await aiCallingApi.deleteCall(call.id);
+      toast.success(t('aiCalling.drawer.deleted'));
+      onDeleted();
+    } catch (err) {
+      toast.error(errorText(err, t('aiCalling.drawer.deleteFailed')));
+      setBusy(false);
+    }
+  };
+
   const x = call.extracted ?? {};
   const sentiment = call.sentiment ? SENTIMENT_META[call.sentiment] : null;
 
@@ -52,9 +103,11 @@ export function CallDrawer({
     }
   };
 
-  return (
+  // On the body: the page's entry animation would otherwise make the panel scroll away with the page.
+  return createPortal(
     <div
       role="dialog"
+      aria-modal="true"
       aria-label={t('aiCalling.drawer.dialog')}
       style={{
         position: 'fixed',
@@ -85,7 +138,7 @@ export function CallDrawer({
               {formatWhen(call.answeredAt ?? call.createdAt)} · {formatDuration(call.durationSeconds)}
             </div>
           </div>
-          <button className="btn-secondary" onClick={onClose} aria-label={t('aiCalling.drawer.close')}>
+          <button ref={closeRef} className="btn-secondary" onClick={onClose} aria-label={t('aiCalling.drawer.close')}>
             <X size={16} />
           </button>
         </div>
@@ -150,11 +203,15 @@ export function CallDrawer({
         )}
 
         <div style={{ fontWeight: 600, fontSize: 13, margin: '4px 0 8px' }}>{t('aiCalling.drawer.conversation')}</div>
-        {!call.transcript?.length ? (
+        {turns === undefined ? (
+          <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            {loadError ?? <Loader2 size={16} className="animate-spin" aria-label={t('aiCalling.drawer.loading')} />}
+          </div>
+        ) : !turns?.length ? (
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t('aiCalling.drawer.noConversation')}</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {call.transcript.map((turn, i) => (
+            {turns.map((turn, i) => (
               <div key={i} style={{ alignSelf: turn.role === 'agent' ? 'flex-start' : 'flex-end', maxWidth: '85%' }}>
                 <div
                   style={{
@@ -188,7 +245,21 @@ export function CallDrawer({
             ))}
           </div>
         )}
+
+        {!ACTIVE_STATUSES.includes(call.status) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 24 }}>
+            <button className="btn-secondary" disabled={busy} onClick={() => void remove(false)}>
+              <Trash2 size={15} /> {t('aiCalling.drawer.delete')}
+            </button>
+            {call.channel === 'phone' && (
+              <button className="btn-secondary" disabled={busy} onClick={() => void remove(true)}>
+                <Trash2 size={15} /> {t('aiCalling.drawer.deleteNumber')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

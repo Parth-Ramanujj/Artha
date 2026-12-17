@@ -42,6 +42,7 @@ import { BROWSER_STREAM_PATH } from './media-gateway.service';
 import {
   BatchActionDto,
   CreateBatchDto,
+  DeleteNumberDto,
   PublicUrlDto,
   QueueCallDto,
   TestCallDto,
@@ -198,6 +199,22 @@ export class AiCallingController {
   @ApiOperation({ summary: 'Cancel a queued call, or end one that is ringing or in progress' })
   async cancelCall(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
     return this.dialer.endCall(await this.businessId(apiKey), id);
+  }
+
+  @Delete('calls/:id')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete what is known from a call: number, name, conversation and summary' })
+  async deleteCall(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
+    await this.calling.deleteCall(await this.businessId(apiKey), id);
+  }
+
+  // POST with a body: a phone number in the address would end up in access logs.
+  @Post('calls/delete-number')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Delete every call with one number; an opt-out of that number is kept' })
+  async deleteNumber(@Body() dto: DeleteNumberDto, @CurrentApiKey() apiKey: ApiKey) {
+    return { deleted: await this.calling.deleteCallsOfNumber(await this.businessId(apiKey), dto.phone) };
   }
 
   @Post('calls/:id/whatsapp')
@@ -396,11 +413,11 @@ export class AiCallingTwilioController {
   /** Serves pre-synthesized AI speech WAV clips to Twilio <Play>; protected by per-clip HMAC key. */
   @Public()
   @Get('audio/:clipId')
-  async audioClip(
+  audioClip(
     @Param('clipId') clipId: string,
     @Query('key') key: string | undefined,
     @Res() res: express.Response,
-  ): Promise<void> {
+  ): void {
     if (!this.runner.tokens.isCallKey(clipId, key)) {
       throw new ForbiddenException('Invalid audio clip key');
     }

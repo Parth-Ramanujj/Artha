@@ -2,7 +2,8 @@ import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import WebSocket from 'ws';
-import { AiCall, AiCallStatus } from './entities/ai-call.entity';
+import { AiCall, AiCallStatus, DELETED_CHANNEL } from './entities/ai-call.entity';
+import { maskPhones } from './contacts';
 import { ProviderSettingsService } from './provider-settings.service';
 import { TwilioClient } from './twilio.client';
 import { telephonyClient } from './telephony';
@@ -76,6 +77,10 @@ function getLogInstance(): AiCallingLogService {
   return aiCallingLogSingletonInstance;
 }
 
+function setLogInstance(instance: AiCallingLogService): void {
+  aiCallingLogSingletonInstance = instance;
+}
+
 @Injectable()
 export class AiCallingLogService {
   private readonly logger = createLogger('AiCallingLog');
@@ -86,7 +91,7 @@ export class AiCallingLogService {
     @Optional() @InjectRepository(AiCall, 'data') private readonly callRepo?: Repository<AiCall>,
     @Optional() private readonly providers?: ProviderSettingsService,
   ) {
-    aiCallingLogSingletonInstance = this;
+    setLogInstance(this);
   }
 
   record(
@@ -104,7 +109,7 @@ export class AiCallingLogService {
       timestamp: new Date().toISOString(),
       level,
       subsystem,
-      message,
+      message: maskPhones(message),
       callId: meta.callId ?? null,
       channel: meta.channel ?? null,
       details: meta.details ?? null,
@@ -173,7 +178,7 @@ export class AiCallingLogService {
       list = list.filter(e => e.callId === filters.callId);
     }
     if (filters.search?.trim()) {
-      const q = filters.search.trim().toLowerCase();
+      const q = maskPhones(filters.search.trim()).toLowerCase(); // numbers are stored masked
       list = list.filter(
         e =>
           e.message.toLowerCase().includes(q) ||
@@ -217,6 +222,7 @@ export class AiCallingLogService {
       const qb = this.callRepo.createQueryBuilder('c').where('(c.status IN (:...statuses) OR c.error IS NOT NULL)', {
         statuses: [AiCallStatus.FAILED, AiCallStatus.CANCELED],
       });
+      qb.andWhere('c.channel <> :deleted', { deleted: DELETED_CHANNEL });
       if (businessId) {
         qb.andWhere('c.businessId = :businessId', { businessId });
       }
@@ -600,9 +606,9 @@ export class AiCallingLogService {
   private async resolvePublicUrl(): Promise<string | null> {
     const fromEnv = process.env.AI_CALLING_PUBLIC_URL?.trim();
     try {
-      const rows = (await this.callRepo?.manager.query(
+      const rows: Array<{ value?: string }> | undefined = await this.callRepo?.manager.query(
         `SELECT value FROM ai_calling_settings WHERE key = 'publicUrl' LIMIT 1`,
-      )) as Array<{ value?: string }> | undefined;
+      );
       const fromDb = rows?.[0]?.value?.trim();
       return (fromDb || fromEnv || '').replace(/\/+$/, '') || null;
     } catch {
@@ -688,7 +694,7 @@ export const aiCallingLog = {
   error: (...args: Parameters<AiCallingLogService['error']>) => getLogInstance().error(...args),
   debug: (...args: Parameters<AiCallingLogService['debug']>) => getLogInstance().debug(...args),
   query: (...args: Parameters<AiCallingLogService['query']>) => getLogInstance().query(...args),
-  clear: () => getLogInstance().clear(),
+  clear: (...args: Parameters<AiCallingLogService['clear']>) => getLogInstance().clear(...args),
   getRecentFailedCalls: (bId?: string, limit?: number) => getLogInstance().getRecentFailedCalls(bId, limit),
   runDiagnostics: () => getLogInstance().runDiagnostics(),
 };

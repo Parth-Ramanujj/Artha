@@ -53,6 +53,13 @@ export class QueueCallDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() leadId?: string;
 }
 
+export class DeleteNumberDto {
+  @ApiProperty({ example: '+919876543210' })
+  @IsString()
+  @MaxLength(30)
+  phone: string;
+}
+
 export class BatchContactDto {
   @IsString() @MaxLength(30) phone: string;
   @IsOptional() @IsString() @MaxLength(120) name?: string | null;
