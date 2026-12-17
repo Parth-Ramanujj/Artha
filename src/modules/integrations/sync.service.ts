@@ -5,6 +5,7 @@ import { SyncConfig, SyncProvider, SyncStatus } from './entities/sync-config.ent
 import { CreateSyncConfigDto, UpdateSyncConfigDto } from './dto/sync-config.dto';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
+import { csvCell } from '../../common/utils/csv';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { phoneOfChat } from '../workflow/inbound-message-filter';
 import { readableBusinessIds } from './owner-scope';
@@ -276,11 +277,7 @@ export class SyncService {
         ];
         const csvRows = [headers.join(',')];
         for (const r of records) {
-          csvRows.push(
-            headers
-              .map(h => `"${scalarToString((r as Record<string, unknown>)[h] || '').replace(/"/g, '""')}"`)
-              .join(','),
-          );
+          csvRows.push(headers.map(h => csvCell(scalarToString((r as Record<string, unknown>)[h] || ''))).join(','));
         }
         return { data: csvRows.join('\n'), mimeType: 'text/csv', filename: `conversations-sync-${config.name}.csv` };
       }
@@ -325,11 +322,7 @@ export class SyncService {
       const headers = ['name', 'phone', 'email', 'notes', 'tags', 'city', 'createdAt'];
       const csvRows = [headers.join(',')];
       for (const r of records) {
-        csvRows.push(
-          headers
-            .map(h => `"${scalarToString((r as Record<string, unknown>)[h] || '').replace(/"/g, '""')}"`)
-            .join(','),
-        );
+        csvRows.push(headers.map(h => csvCell(scalarToString((r as Record<string, unknown>)[h] || ''))).join(','));
       }
       return { data: csvRows.join('\n'), mimeType: 'text/csv', filename: `contacts-sync-${config.name}.csv` };
     }

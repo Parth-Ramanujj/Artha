@@ -79,6 +79,19 @@ describe('CRM sync', () => {
     expect(await sync.findOne(id, 'biz')).toMatchObject({ syncedCount: 500, errorCount: 1, status: 'error' });
   });
 
+  it('exports a name that is a formula as text', async () => {
+    const formula = '=HYPERLINK("https://evil.test","x")';
+    await ds.getRepository(Contact).save({ businessId: 'biz', waContactId: '1@c.us', phone: '+911', name: formula });
+    await ds
+      .getRepository(Conversation)
+      .save({ businessId: 'biz', sessionId: 's', chatId: '1@c.us', chatName: formula });
+    for (const dataType of ['contacts', 'conversations']) {
+      const { id } = await sync.create('biz', { ...base, dataType });
+      const { data } = await sync.exportData(id, 'biz', 'csv');
+      expect(data).toContain(`"'=HYPERLINK(""https://evil.test"",""x"")"`);
+    }
+  });
+
   it('reports a sync without a destination as not sent', async () => {
     await addContacts(2);
     const { id } = await sync.create('biz', base);
