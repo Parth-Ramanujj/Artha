@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'zlib';
 import ExcelJS from 'exceljs';
 import {
   fillTemplate,
@@ -189,5 +190,32 @@ describe('contact lists', () => {
       { phone: '+919123456789', name: 'Sima' },
     ]);
     await expect(parseContactsFile('leads.pdf', buffer)).rejects.toThrow(/xlsx or \.csv/);
+  });
+
+  it('refuses a small workbook that unpacks to a huge one, whatever size it declares', async () => {
+    const part = deflateRawSync(Buffer.alloc(40 * 1024 * 1024, 'a'));
+    const name = Buffer.from('xl/worksheets/sheet1.xml');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(part.length, 18);
+    local.writeUInt32LE(100, 22); // a lie: it claims to unpack to 100 bytes
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(part.length, 20);
+    central.writeUInt32LE(100, 24);
+    central.writeUInt16LE(name.length, 28);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(1, 8);
+    end.writeUInt16LE(1, 10);
+    end.writeUInt32LE(central.length + name.length, 12);
+    end.writeUInt32LE(local.length + name.length + part.length, 16);
+    const bomb = Buffer.concat([local, name, part, central, name, end]);
+    expect(bomb.length).toBeLessThan(100_000);
+    await expect(parseContactsFile('bomb.xlsx', bomb)).rejects.toThrow(/too large/);
+    await expect(parseContactsFile('broken.xlsx', Buffer.from('not a zip'))).rejects.toThrow(/not a readable/);
   });
 });
