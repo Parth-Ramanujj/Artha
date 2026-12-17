@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { ConversationService } from './conversation.service';
 import { UpdateConversationDto, CreateContactDto, ImportContactsDto, UpdateContactDto } from './dto/conversation.dto';
 import { ConversationStatus } from './entities/conversation.entity';
-import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { numberLimit } from '../../common/security/session-scope';
@@ -79,6 +79,7 @@ export class ConversationController {
 }
 
 @ApiTags('contacts')
+@RequireUnscopedKey()
 @Controller('contacts')
 @RequireActiveBusiness()
 export class ContactController {
@@ -176,6 +177,7 @@ export class ExportController {
   }
 
   @Get('contacts')
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Export contacts as CSV' })
   async exportContacts(@CurrentApiKey() apiKey: ApiKey, @Res() res: Response) {
     const csv = await this.conversationService.exportContactsCsv(this.getBusinessId(apiKey));

@@ -30,7 +30,7 @@ import { UpdateLeadClassificationDto, UpdateLeadStatusDto } from './dto/lead.dto
 import { LeadStatus, LeadTemperature } from './entities/lead.entity';
 import { WorkflowStatus, TriggerType } from './entities/workflow-definition.entity';
 import { RunStatus } from './entities/workflow-run.entity';
-import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, OwnBusinessAdmin, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { INSURANCE_PRESET_NODES, INSURANCE_PRESET_EDGES } from './presets/insurance-workflow.preset';
@@ -84,6 +84,7 @@ export class WorkflowController {
   }
 
   @Get('leads/list')
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'List captured leads with their follow-up state' })
   @ApiQuery({ name: 'status', required: false, enum: LeadStatus })
   @ApiQuery({ name: 'temperature', required: false, enum: LeadTemperature })
@@ -118,6 +119,7 @@ export class WorkflowController {
   }
 
   @Get('leads/stats')
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Count all leads per status and temperature, new ones and those followed up' })
   @ApiQuery({
     name: 'since',
@@ -132,6 +134,7 @@ export class WorkflowController {
   }
 
   @Patch('leads/:id/status')
+  @RequireUnscopedKey()
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Change a lead status (e.g. new → contacted → closed)' })
   @ApiParam({ name: 'id', description: 'Lead ID' })
@@ -141,6 +144,7 @@ export class WorkflowController {
   }
 
   @Delete('leads/:id')
+  @RequireUnscopedKey()
   @RequireRole(ApiKeyRole.ADMIN)
   @OwnBusinessAdmin()
   @ApiOperation({
@@ -153,6 +157,7 @@ export class WorkflowController {
   }
 
   @Patch('leads/:id/classification')
+  @RequireUnscopedKey()
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Set a lead temperature (hot/warm/cold) and interest by hand' })
   @ApiParam({ name: 'id', description: 'Lead ID' })

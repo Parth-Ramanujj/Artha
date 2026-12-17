@@ -1,13 +1,14 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { ContactSegmentService } from './contact-segment.service';
 import { BusinessService } from '../business/business.service';
 import { CreateContactSegmentDto, UpdateContactSegmentDto } from './dto/contact-segment.dto';
 
 @ApiTags('contact-segments')
+@RequireUnscopedKey()
 @Controller('contact-segments')
 @RequireActiveBusiness()
 export class ContactSegmentController {
