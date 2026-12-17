@@ -18,7 +18,8 @@ import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { toE164 } from '../ai-calling/contacts';
 import { AiCall, AiCallStatus } from '../ai-calling/entities/ai-call.entity';
 import { DealService } from '../conversation/deal.service';
-import { DealPriority, DealStage } from '../conversation/entities/deal.entity';
+import { Deal, DealPriority, DealStage } from '../conversation/entities/deal.entity';
+import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
 import {
   SalesActivity,
   SalesAgentConfig,
@@ -31,7 +32,7 @@ import { optOutPerson } from '../sales-agent/do-not-contact';
 import type { DiscoverChoice } from '../sales-agent/discovery.service';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { Session, SessionStatus } from '../session/entities/session.entity';
-import { fence, inQuietHours, looksLikeMetaReply, preSendProblems } from '../sales-agent/sales-rules';
+import { fence, inQuietHours, looksLikeMetaReply, phoneToChatId, preSendProblems } from '../sales-agent/sales-rules';
 import { SalesWriterService } from '../sales-agent/writer.service';
 import { SocialPost } from '../social-automation/entities/social-automation.entity';
 import { MetaError } from '../../engine/adapters/cloud-api.adapter';
@@ -378,6 +379,15 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         return stopped;
       });
 
+      // A won or lost deal ends what was still waiting to go out. Answers to what they asked (inReplyTo) stay.
+      const closed = rows.filter(r => r.timing.dealClosed && r.timing.pending > 0).map(r => r.prospect.id);
+      if (closed.length) {
+        await this.repo(SalesOutboxItem).update(
+          { prospectId: In(closed), inReplyTo: '', status: In(['pending_review', 'approved']) },
+          { status: 'cancelled', error: 'stopped: the deal is won or lost' },
+        );
+      }
+
       const active = rows.filter(r => r.stage !== 'stopped');
       if (!quiet) {
         const calling = hired.has('calling') && on('calling') ? this.optional(AiCallingService) : null;
@@ -643,6 +653,22 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
         })),
       );
     }
+    const dealIds = prospects.map(p => p.dealId).filter((id): id is string => !!id);
+    const closedDeals = dealIds.length
+      ? await this.repo(Deal).find({
+          where: { businessId, id: In(dealIds), stage: In([DealStage.WON, DealStage.LOST]) },
+          select: { id: true },
+        })
+      : [];
+    const closedDealIds = new Set(closedDeals.map(d => d.id));
+    const nudges = await this.repo(FollowupAttempt).find({
+      where: { businessId },
+      select: { id: true, chatId: true, sentAt: true },
+      order: { sentAt: 'DESC' },
+      take: LEAD_CAP,
+    });
+    const nudgeByChat = new Map<string, Date>();
+    for (const n of nudges) if (!nudgeByChat.has(n.chatId)) nudgeByChat.set(n.chatId, n.sentAt);
     const [convs, outbox, calls] = await Promise.all([
       this.repo(SalesConversation).find({ where: { businessId }, order: { updatedAt: 'DESC' }, take: LEAD_CAP }),
       this.repo(SalesOutboxItem).find({
@@ -741,6 +767,8 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
           callOpen: !!call && OPEN_CALL.has(call.status),
           conversationStatus: conv?.status ?? 'open',
           thread,
+          dealClosed: !!p.dealId && closedDealIds.has(p.dealId),
+          lastRuleNudgeAt: nudgeByChat.get(phoneToChatId(p.phone) ?? '') ?? null,
         },
         signals,
         temperature: temperatureOf(signals),

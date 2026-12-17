@@ -41,6 +41,8 @@ const timing = (over: Partial<LeadTiming> = {}): LeadTiming => ({
   callOpen: false,
   conversationStatus: 'open',
   thread: [],
+  dealClosed: false,
+  lastRuleNudgeAt: null,
   ...over,
 });
 
@@ -185,6 +187,19 @@ describe('followUpAt', () => {
   const prospect = (at: Date) => ({ from: 'prospect' as const, text: 'tell me more', at: at.toISOString() });
   const replied = (thread: LeadTiming['thread'], over: Partial<LeadTiming> = {}) =>
     timing({ status: 'replied', thread, ...over });
+
+  it('waits after a nudge of a follow-up rule, and ends with a won or lost deal', () => {
+    const thread = [prospect(ago(5 * DAY)), agent(ago(4 * DAY))];
+    const nudged = ago(HOUR);
+    expect(followUpAt(replied(thread, { lastRuleNudgeAt: nudged }), 'hot', on)).toEqual(
+      new Date(nudged.getTime() + DAY),
+    );
+    expect(followUpAt(replied(thread, { dealClosed: true }), 'hot', on)).toBeNull();
+    expect(callAt(timing(), on)).not.toBeNull();
+    expect(callAt(timing({ dealClosed: true }), on)).toBeNull();
+    expect(emailAt(timing(), on)).not.toBeNull();
+    expect(emailAt(timing({ dealClosed: true }), on)).toBeNull();
+  });
 
   it('follows up a hot lead daily and a warm lead every three days after our last message', () => {
     const thread = [agent(ago(5 * DAY)), prospect(ago(3 * DAY)), agent(ago(2 * DAY))];

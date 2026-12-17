@@ -6,6 +6,8 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { AiCall, AiCallOutcome, AiCallStatus } from '../ai-calling/entities/ai-call.entity';
 import { DealService } from '../conversation/deal.service';
+import { Deal, DealStage } from '../conversation/entities/deal.entity';
+import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
 import {
   SalesActivity,
   SalesAgentConfig,
@@ -192,6 +194,8 @@ describe('WorkforcePipelineService', () => {
         AiCall,
         SocialPost,
         Session,
+        Deal,
+        FollowupAttempt,
       ],
       synchronize: true,
     });
@@ -519,6 +523,41 @@ describe('WorkforcePipelineService', () => {
   });
 
   describe('CRM', () => {
+    it('stops outreach to a lead whose deal the owner won, and lets a follow-up rule and us not nudge together', async () => {
+      const quiet = [said('prospect', ago(3 * DAY), 'send me the price'), said('agent', ago(2 * DAY))];
+      const deal = await ds.getRepository(Deal).save({
+        businessId: business,
+        title: 'Asha',
+        contactName: 'Asha',
+        contactPhone: '91',
+        stage: DealStage.QUALIFIED,
+      });
+      const p = await prospect({ status: 'replied', dealId: deal.id });
+      await conversation(p, quiet);
+      await ds.getRepository(FollowupAttempt).save({
+        businessId: business,
+        ruleId: randomUUID(),
+        conversationId: randomUUID(),
+        sessionId: 'main',
+        chatId: `${p.phone}@c.us`,
+        sentAt: ago(HOUR),
+      });
+      expect((await run()).followUps).toBe(0); // the rule wrote an hour ago
+      expect((await run({}, new Date(now.getTime() + DAY))).followUps).toBe(1);
+
+      const outbox = ds.getRepository(SalesOutboxItem);
+      const answer = await outbox.save({ ...(await pending(p)), inReplyTo: 'w1' });
+      await ds.getRepository(Deal).update(deal.id, { stage: DealStage.WON });
+      await run();
+      const rows = await outbox.find({ where: { prospectId: p.id } });
+      expect(rows.map(r => [r.id === answer.id, r.status]).sort()).toEqual([
+        [false, 'cancelled'],
+        [true, 'approved'],
+      ]);
+      await outbox.delete({ prospectId: p.id });
+      expect((await run({}, new Date(now.getTime() + 2 * DAY))).followUps).toBe(0);
+      expect((await reload(p)).status).toBe('replied'); // a customer, not a refusal
+    });
     it('opens one deal for a hot lead and closes it when the lead says no', async () => {
       const p = await prospect({ status: 'replied' });
       await conversation(p, [said('agent', ago(2 * DAY)), said('prospect', ago(DAY), 'yes, interested')]);

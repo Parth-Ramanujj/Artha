@@ -251,11 +251,22 @@ export interface LeadTiming {
   callOpen: boolean;
   conversationStatus: string;
   thread: ThreadEntry[];
+  /** The owner marked the linked deal won or lost: no outreach of ours fits any more. */
+  dealClosed: boolean;
+  /** When one of the owner's own follow-up rules last wrote to this chat. */
+  lastRuleNudgeAt: Date | null;
 }
 
 /** When the calling agent should ring: WhatsApp went out, nobody answered, and no call was made yet. */
 export function callAt(l: LeadTiming, settings: PipelineSettings): Date | null {
-  if (settings.callAfterHours <= 0 || l.status !== 'contacted' || !l.phone || l.hasCall || !l.firstWhatsAppAt) {
+  if (
+    settings.callAfterHours <= 0 ||
+    l.status !== 'contacted' ||
+    l.dealClosed ||
+    !l.phone ||
+    l.hasCall ||
+    !l.firstWhatsAppAt
+  ) {
     return null;
   }
   return new Date(l.firstWhatsAppAt.getTime() + settings.callAfterHours * HOUR_MS);
@@ -266,6 +277,7 @@ export function emailAt(l: LeadTiming, settings: PipelineSettings): Date | null 
   if (
     settings.emailAfterDays <= 0 ||
     l.status !== 'contacted' ||
+    l.dealClosed ||
     l.channel !== 'whatsapp' ||
     !l.email ||
     l.pendingWhatsApp > 0 ||
@@ -279,16 +291,18 @@ export function emailAt(l: LeadTiming, settings: PipelineSettings): Date | null 
 
 /**
  * When a lead that replied and went quiet gets its next follow-up. Only after our own last message:
- * while theirs is the last one, answering it is the reply handler's job.
+ * while theirs is the last one, answering it is the reply handler's job. A nudge from a follow-up rule counts
+ * as our last message too, so the lead does not get two reminders at once.
  */
 export function followUpAt(l: LeadTiming, temperature: Temperature, settings: PipelineSettings): Date | null {
   if (l.status !== 'replied' || l.conversationStatus !== 'open' || l.pending > 0 || temperature === 'cold') {
     return null;
   }
+  if (l.dealClosed) return null;
   let ours = 0;
   for (let i = l.thread.length - 1; i >= 0 && l.thread[i].from === 'agent'; i--) ours++;
   // The first of our trailing messages answered their reply; the rest were follow-ups.
   if (ours === 0 || ours - 1 >= settings.maxFollowUps) return null;
-  const last = Date.parse(l.thread[l.thread.length - 1].at);
+  const last = Math.max(Date.parse(l.thread[l.thread.length - 1].at), l.lastRuleNudgeAt?.getTime() ?? 0);
   return Number.isFinite(last) ? new Date(last + settings.followUpDays[temperature] * DAY_MS) : null;
 }
