@@ -37,6 +37,8 @@ const UNCONFIRMED_MS = 2 * 60 * 1000;
 const ACCOUNT_RETRY_MS = 5 * 60 * 1000;
 // This many calls of one agent refused in a row with the same words: probably not the numbers. Slow down.
 const SAME_REFUSAL_LIMIT = 3;
+// shortcut: low until a load test shows what one server can carry, then raise AI_CALLING_MAX_CALLS.
+const DEFAULT_MAX_CALLS = 5;
 
 /** Twilio codes for our own From number or addresses: wrong for every call, not for this one number. */
 const TWILIO_SETUP_CODES = new Set([21205, 21209, 21210, 21212, 21213]);
@@ -265,6 +267,9 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       active.set(row.agentId, (active.get(row.agentId) ?? 0) + 1);
     }
 
+    // The customer with the fewest calls going on is served first, so one long list cannot take every line.
+    agentIds.sort((a, b) => (active.get(a) ?? 0) - (active.get(b) ?? 0));
+
     const client = telephony;
     let dialled = 0;
     for (const agentId of agentIds) {
@@ -334,6 +339,11 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       }
       if ((active.get(agent.id) ?? 0) >= agent.concurrency) {
         await this.noteWaiting(call, `Waiting: the agent is already on ${agent.concurrency} call(s)`);
+        continue;
+      }
+      const maxCalls = Number(process.env.AI_CALLING_MAX_CALLS) || DEFAULT_MAX_CALLS;
+      if ([...active.values()].reduce((sum, n) => sum + n, 0) >= maxCalls) {
+        await this.noteWaiting(call, `Waiting: this server is already on ${maxCalls} call(s)`);
         continue;
       }
       if (await this.calling.isDoNotCall(call.businessId, call.phone)) {

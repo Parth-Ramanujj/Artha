@@ -807,6 +807,28 @@ describe('AI calling flow (SQLite)', () => {
     expect((await calling.getCall(BIZ, call.id)).transcript).toEqual(transcript);
   });
 
+  it('keeps to one total of calls for the whole server, shared between customers', async () => {
+    process.env.AI_CALLING_MAX_CALLS = '2';
+    const busy = await calling.getDefaultAgent(BIZ);
+    await calling.updateAgent(BIZ, busy.id, { concurrency: 10 });
+    for (const phone of ['9876543210', '9876543211', '9876543212']) await calling.queueCall(BIZ, { phone });
+    expect(await dialer.tick(NOON_IST)).toBe(2);
+    expect((await calls())[2]).toMatchObject({
+      status: AiCallStatus.QUEUED,
+      error: expect.stringContaining('2 call(s)') as unknown,
+    });
+    // The next free line goes to the customer with no call yet, not to the one with the long list.
+    await calling.queueCall('biz-other', { phone: '9876543299' });
+    await ds.getRepository(AiCall).update((await calls())[0].id, { status: AiCallStatus.COMPLETED });
+    expect(await dialer.tick(NOON_IST)).toBe(1);
+    expect((await calls()).map(c => c.status)).toEqual([
+      AiCallStatus.COMPLETED,
+      AiCallStatus.DIALING,
+      AiCallStatus.QUEUED,
+      AiCallStatus.DIALING,
+    ]);
+  });
+
   describe('deleting call data', () => {
     const spoken = { contactName: 'Asha', summary: 'Wants cover', transcript: [], durationSeconds: 90 };
     const done = async (phone: string, extra: object = {}) => {
