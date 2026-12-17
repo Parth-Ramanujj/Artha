@@ -92,6 +92,8 @@ export interface SalesOutboxItem {
   sentAt: string | null;
   error: string;
   approvedBy: string;
+  /** Set when WhatsApp allows only an approved template here: this one goes out instead of the text ('' = none chosen). */
+  template?: string;
   prospect: ProspectRef | null;
 }
 

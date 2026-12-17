@@ -10,7 +10,7 @@ import {
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
 import { inQuietHours, phoneToChatId } from './sales-rules';
 import { SalesSenderService } from './sender.service';
-import type { SalesChannel } from './channels/sales-channel';
+import { NotSentError, type SalesChannel } from './channels/sales-channel';
 
 /** The service on a real database: what the in-memory fakes of sales-flow.spec cannot show. */
 describe('SalesAgentService on SQLite', () => {
@@ -62,7 +62,7 @@ describe('SalesAgentService on SQLite', () => {
       (service as unknown as { writePending(c: SalesAgentConfig): Promise<number> }).writePending(config);
     await cycle();
     await cycle();
-    expect(write).toHaveBeenCalledWith(config, expect.objectContaining({ phone: '919876543210' }), 'whatsapp');
+    expect(write).toHaveBeenCalledWith(config, expect.objectContaining({ phone: '919876543210' }), 'whatsapp', false);
     // The lead with only an email waits for email to be switched on.
     expect(await ds.getRepository(SalesProspect).countBy({ status: 'new' })).toBe(2);
 
@@ -134,6 +134,46 @@ describe('SalesAgentService on SQLite', () => {
     await message(p, { ...soon, step: 2 });
     expect(await sender.drain(config, [channel], now)).toBe(1);
     expect(await sender.drain(config, [channel], new Date(now.getTime() + 2 * 86_400_000))).toBe(1);
+  });
+
+  it('on a number that needs a template, keeps what really went out and no impossible follow-up', async () => {
+    const channel = {
+      name: 'whatsapp',
+      isReady: () => true,
+      recipientFor: () => 'x',
+      dailyCap: () => 9,
+      footer: () => 'Reply STOP',
+      firstTemplate: () => 'intro',
+      send: (_c: unknown, msg: { first?: boolean }) =>
+        msg.first
+          ? Promise.resolve({ messageId: 'm', template: 'intro' })
+          : Promise.reject(new NotSentError('only an approved template now')),
+    } as unknown as SalesChannel;
+    const write = jest.fn(() => Promise.resolve(true));
+    Object.assign(service, { channels: [channel], writer: { write } });
+    const config = await service.getConfig('biz');
+    await prospect({ phone: '919876500003', status: 'new' });
+    await (service as unknown as { writePending(c: SalesAgentConfig): Promise<number> }).writePending(config);
+    expect(write).toHaveBeenCalledWith(config, expect.anything(), 'whatsapp', true);
+
+    const p = await prospect({ status: 'queued' });
+    const step1 = await message(p, { step: 1, status: 'approved', approvedBy: 'you' });
+    const step2 = await message(p, { step: 2, status: 'approved', approvedBy: 'you' }); // written before this fix
+    expect((await service.listOutbox('biz', 'approved')).map(r => ('template' in r ? r.template : null))).toEqual([
+      'intro',
+      null,
+    ]);
+    const now = new Date(Date.now() + 1000);
+    await sender.drain(config, [channel], now);
+    await sender.drain(config, [channel], new Date(now.getTime() + 2 * 86_400_000));
+    const rows = ds.getRepository(SalesOutboxItem);
+    expect(await rows.findOneByOrFail({ id: step1.id })).toMatchObject({ status: 'sent', body: 'Template: intro' });
+    expect(await rows.findOneByOrFail({ id: step2.id })).toMatchObject({
+      status: 'cancelled',
+      error: 'not sent: only an approved template now',
+    });
+    const [conv] = await ds.getRepository(SalesConversation).find();
+    expect(conv.thread.map(e => e.text)).toEqual(['Template: intro']);
   });
 
   it('deletes a prospect with their chat and texts, and refuses them from then on if they said stop', async () => {

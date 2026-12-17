@@ -4,7 +4,7 @@ import { ConversationService } from '../../conversation/conversation.service';
 import { DND_TAG } from '../../conversation/dnd';
 import type { SalesAgentConfig, SalesProspect } from '../entities/sales-agent.entity';
 import { digitsOnly, phoneToChatId, SALES_AGENT_TAG } from '../sales-rules';
-import { OptedOutError, type OutgoingMessage, type SalesChannel } from './sales-channel';
+import { NotSentError, OptedOutError, type OutgoingMessage, type SalesChannel } from './sales-channel';
 import { EngineRegistry } from '../../../engine/engine-registry.service';
 import { EngineStatus, type IncomingMessage } from '../../../engine/interfaces/whatsapp-engine.interface';
 import { CampaignService } from '../../campaign/campaign.service';
@@ -57,6 +57,12 @@ export class WhatsAppSalesChannel implements SalesChannel {
     return config.whatsapp?.optOutLine?.trim() ?? '';
   }
 
+  /** The template a first message goes out as; '' when none is chosen yet, null when the written text is sent. */
+  firstTemplate(config: SalesAgentConfig): string | null {
+    const engine = this.engines.get(config.whatsapp.sessionId) as { listMessageTemplates?: unknown } | undefined;
+    return typeof engine?.listMessageTemplates === 'function' ? (config.whatsapp.template?.name ?? '') : null;
+  }
+
   /** Approved templates of the number, or null when it sends free text (not on the official Cloud API). */
   templates(sessionId: string) {
     return this.messages.approvedTemplates(sessionId);
@@ -78,13 +84,13 @@ export class WhatsAppSalesChannel implements SalesChannel {
     const needsTemplate = approved !== null;
     let res: { messageId: string };
     if (!needsTemplate) {
-      if (!msg.body.trim()) throw new Error('This lead can get normal text: write a message');
+      if (!msg.body.trim()) throw new NotSentError('This lead can get normal text: write a message');
       res = await this.messages.sendText(sessionId, { chatId: msg.to, text: msg.body });
     } else {
       const t = config.whatsapp.template;
       // The template opens the chat once; repeating it as every follow-up would only spam the lead.
       if (!t || !msg.first) {
-        throw new Error(
+        throw new NotSentError(
           t
             ? 'This lead has not written in 24 hours: WhatsApp allows only an approved template now'
             : "Pick an approved template for first messages in the sales agent's WhatsApp settings: WhatsApp allows only those",
@@ -93,16 +99,16 @@ export class WhatsAppSalesChannel implements SalesChannel {
       // Filled from Meta's own copy of the template, so named variables and the header match what it expects.
       const tpl = approved.find(a => a.name === t.name && a.language === t.language);
       if (!tpl)
-        throw new Error(
+        throw new NotSentError(
           "The chosen template is no longer approved: pick another in the sales agent's WhatsApp settings",
         );
       if (tpl.headerFormat !== 'NONE' && tpl.headerFormat !== 'TEXT') {
-        throw new Error(
+        throw new NotSentError(
           `This template has a ${tpl.headerFormat.toLowerCase()} header, which first messages cannot fill: pick one without it in the sales agent's WhatsApp settings`,
         );
       }
       if (t.params.length < tpl.vars.length) {
-        throw new Error(
+        throw new NotSentError(
           "This template has more blanks than saved values: fill them in the sales agent's WhatsApp settings and save",
         );
       }

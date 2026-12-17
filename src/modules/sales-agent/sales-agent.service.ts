@@ -289,7 +289,9 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         await this.prospects.update({ id: prospect.id, status: 'new' }, { status: 'write_failed' });
         continue;
       }
-      if (await this.writer.write(config, prospect, channel.name)) written++;
+      // Where first messages go out as a template, WhatsApp refuses a follow-up until they write.
+      const firstOnly = (channel.firstTemplate?.(config) ?? null) !== null;
+      if (await this.writer.write(config, prospect, channel.name, firstOnly)) written++;
     }
     return written;
   }
@@ -652,7 +654,13 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       order: { sendAt: 'ASC' },
       take: 500,
     });
-    return this.withProspects(businessId, rows);
+    const config = await this.getConfig(businessId);
+    return (await this.withProspects(businessId, rows)).map(r => {
+      const cold = r.kind === 'sequence' && r.step === 1 && (r.status === 'pending_review' || r.status === 'approved');
+      const template = cold ? this.channel(r.channel)?.firstTemplate?.(config) : null;
+      // What goes out instead of `body`; '' while the owner has not chosen one.
+      return typeof template === 'string' ? { ...r, template } : r;
+    });
   }
 
   async listConversations(businessId: string) {

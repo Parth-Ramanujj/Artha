@@ -52,8 +52,13 @@ export class SalesWriterService {
     @InjectRepository(SalesOutboxItem, 'data') private readonly outbox: Repository<SalesOutboxItem>,
   ) {}
 
-  /** Drafts a personal sequence for one prospect into the outbox. Returns true when queued. */
-  async write(config: SalesAgentConfig, prospect: SalesProspect, channel: SalesChannelName): Promise<boolean> {
+  /** Drafts a personal sequence (or only its first message) for one prospect into the outbox. True when queued. */
+  async write(
+    config: SalesAgentConfig,
+    prospect: SalesProspect,
+    channel: SalesChannelName,
+    firstOnly = false,
+  ): Promise<boolean> {
     const company = prospect.companyId ? await this.companies.findOne({ where: { id: prospect.companyId } }) : null;
     let steps: DraftStep[];
     try {
@@ -65,7 +70,10 @@ export class SalesWriterService {
         { maxTokens: 1200, temperature: 0.7 },
       );
       const parsed = parseJson<{ messages?: DraftStep[] } | DraftStep[]>(content);
-      steps = (Array.isArray(parsed) ? parsed : (parsed?.messages ?? [])).slice(0, channel === 'whatsapp' ? 2 : 3);
+      steps = (Array.isArray(parsed) ? parsed : (parsed?.messages ?? [])).slice(
+        0,
+        firstOnly ? 1 : channel === 'whatsapp' ? 2 : 3,
+      );
     } catch (err) {
       // Provider outage: try again next cycle without counting it against the prospect.
       this.logger.warn(`Writer LLM call failed: ${err instanceof Error ? err.message : String(err)}`);

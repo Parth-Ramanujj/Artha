@@ -8,7 +8,7 @@ import {
   SalesOutboxItem,
   SalesProspect,
 } from './entities/sales-agent.entity';
-import { OptedOutError, type SalesChannel } from './channels/sales-channel';
+import { NotSentError, OptedOutError, type SalesChannel } from './channels/sales-channel';
 import { CampaignService } from '../campaign/campaign.service';
 import { loadDoNotContact, optOutPerson } from './do-not-contact';
 import { addToThread } from './thread';
@@ -191,7 +191,7 @@ export class SalesSenderService {
 
     const footer = await channel.footer(config, optOutUrl);
     const withFooter = row.kind === 'sequence' && footer && (channel.name === 'email' || row.step === 1);
-    const body = withFooter ? `${row.body}\n\n${footer}` : row.body;
+    let body = withFooter ? `${row.body}\n\n${footer}` : row.body;
     try {
       const res = await channel.send(config, {
         to,
@@ -202,7 +202,10 @@ export class SalesSenderService {
         name: prospect.name,
         first: row.kind === 'sequence' && row.step === 1,
       });
+      // Kept as what the person really got.
+      if (res.template) body = `Template: ${res.template}`;
       await this.outbox.update(row.id, {
+        ...(res.template ? { body } : {}),
         status: 'sent',
         sentAt: now,
         providerMessageId: res.messageId.slice(0, 300),
@@ -226,6 +229,10 @@ export class SalesSenderService {
           error: `retry ${tries + 1}: ${reason}`.slice(0, 1000),
         });
         return false;
+      }
+      if (err instanceof NotSentError) {
+        // A follow-up WhatsApp does not allow until they write is not a failure the owner can fix.
+        return this.close(row, row.step > 1 ? 'cancelled' : 'failed', `not sent: ${reason}`.slice(0, 1000));
       }
       return this.close(row, 'failed', `may have gone out: ${reason}`.slice(0, 1000));
     }

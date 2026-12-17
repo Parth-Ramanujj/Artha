@@ -24,6 +24,9 @@ export class OptedOutError extends BadRequestException {
   }
 }
 
+/** Refused before anything went out, so the message surely did not reach the person. */
+export class NotSentError extends Error {}
+
 export interface InboundReply {
   /** Phone digits / chat id (WhatsApp) or sender address (email). */
   from: string;
@@ -51,7 +54,10 @@ export interface SalesChannel {
   footer(config: SalesAgentConfig, unsubscribeUrl: string): string | Promise<string>;
   /** Whether an answer sent to this channel's address reaches the agent; left out when it always does. */
   readsReplies?(config: SalesAgentConfig): Promise<boolean>;
-  send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string }>;
+  /** `template`: what went out instead of the text. */
+  send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string; template?: string }>;
+  /** The template cold messages go out as instead of their text (WhatsApp's official API); null for the text. */
+  firstTemplate?(config: SalesAgentConfig): string | null;
   /**
    * Pull-based channels (email) fetch replies received since `since` from senders `wanted` accepts, each
    * cycle; push-based ones (WhatsApp) leave this out. Must not change the mailbox (no marking as read).

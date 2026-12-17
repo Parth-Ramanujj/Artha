@@ -90,6 +90,13 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
             ) : (
               <p className="sa-muted">The text was deleted with the prospect.</p>
             )}
+            {r.template !== undefined && (
+              <p className="sa-warn">
+                {r.template
+                  ? `This number may open a chat only with an approved template: "${r.template}" is sent instead of this text.`
+                  : 'This number may open a chat only with an approved template, and none is chosen. Choose one in the WhatsApp settings first.'}
+              </p>
+            )}
             {r.error && <p className="sa-warn">{r.error}</p>}
             {(r.status === 'pending_review' || r.status === 'approved') && (
               <div className="sa-row-actions">
