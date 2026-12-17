@@ -16,6 +16,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
+import { useRole } from '../hooks/useRole';
 import { dealsApi, crmContactApi, type CrmContact, type DealRecord } from '../services/api';
 import { useReminders } from '../components/sales-pipeline/useReminders';
 import { RemindersPanel } from '../components/sales-pipeline/RemindersPanel';
@@ -79,6 +80,7 @@ export function SalesPipeline() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { canWrite, isAdmin } = useRole();
 
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -131,7 +133,7 @@ export function SalesPipeline() {
   useEffect(() => {
     const contactParam = searchParams.get('newDealContact');
     const phoneParam = searchParams.get('phone');
-    if (contactParam || phoneParam) {
+    if (canWrite && (contactParam || phoneParam)) {
       setNewDeal({
         ...EMPTY_DEAL,
         title: `Deal with ${contactParam || 'Client'}`,
@@ -141,7 +143,7 @@ export function SalesPipeline() {
       setIsModalOpen(true);
       setSearchParams({}, { replace: true }); // used once: a reload must not open the form again
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, canWrite]);
 
   // Calculations
   const formatAmount = (amt: number) => `₹${amt.toLocaleString('en-IN')}`;
@@ -375,10 +377,12 @@ export function SalesPipeline() {
             <Download size={15} />
             Export CSV
           </button>
-          <button className="btn-primary" onClick={openCreate}>
-            <Plus size={16} />
-            Create Deal
-          </button>
+          {canWrite && (
+            <button className="btn-primary" onClick={openCreate}>
+              <Plus size={16} />
+              Create Deal
+            </button>
+          )}
         </div>
       </div>
 
@@ -394,6 +398,7 @@ export function SalesPipeline() {
       <RemindersPanel
         state={reminderState}
         deals={deals}
+        canWrite={canWrite}
         onAdd={() => setReminderDealId('')}
         onOpenChat={phone => navigate(`/chats?phone=${encodeURIComponent(phone)}`)}
       />
@@ -459,6 +464,7 @@ export function SalesPipeline() {
                         <select
                           className="deal-move-select"
                           value={deal.stage}
+                          disabled={!canWrite}
                           onChange={e => handleMoveStage(deal.id, e.target.value as Deal['stage'])}
                         >
                           {STAGES.map(s => (
@@ -467,7 +473,7 @@ export function SalesPipeline() {
                             </option>
                           ))}
                         </select>
-                        {isServerDealId(deal.id) && (
+                        {canWrite && isServerDealId(deal.id) && (
                           <button
                             type="button"
                             className={`deal-remind-btn${openRemindersByDeal.has(deal.id) ? ' has-open' : ''}`}
@@ -483,23 +489,28 @@ export function SalesPipeline() {
                             {openRemindersByDeal.get(deal.id) ?? ''}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="deal-delete-btn"
-                          onClick={() => openEdit(deal)}
-                          aria-label={`Edit ${deal.title}`}
-                          title="Edit Deal"
-                        >
-                          <Pencil size={13} aria-hidden />
-                        </button>
-                        <button
-                          type="button"
-                          className="deal-delete-btn"
-                          onClick={() => handleDeleteDeal(deal.id)}
-                          title="Delete Deal"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            className="deal-delete-btn deal-edit-btn"
+                            onClick={() => openEdit(deal)}
+                            aria-label={`Edit ${deal.title}`}
+                            title="Edit Deal"
+                          >
+                            <Pencil size={13} aria-hidden />
+                          </button>
+                        )}
+                        {/* The server lets only the platform admin delete a deal. */}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="deal-delete-btn"
+                            onClick={() => handleDeleteDeal(deal.id)}
+                            title="Delete Deal"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}

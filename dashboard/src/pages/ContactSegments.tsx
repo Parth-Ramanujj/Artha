@@ -1,25 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Loader2,
-  Plus,
-  Edit2,
-  Trash2,
-  Users,
-  Search,
-  Sparkles,
-  Tag,
-  Layers,
-  Eye,
-} from 'lucide-react';
+import { Loader2, Plus, Edit2, Trash2, Users, Search, Sparkles, Tag, Layers, Eye } from 'lucide-react';
 import { contactSegmentApi, type ContactSegment } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { useRole } from '../hooks/useRole';
 
 export function ContactSegments() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { canWrite, isAdmin } = useRole();
   const [segments, setSegments] = useState<ContactSegment[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -135,9 +126,12 @@ export function ContactSegments() {
     <div style={{ padding: '24px 32px', maxWidth: 1140, margin: '0 auto' }}>
       <PageHeader
         title={t('segments.title', 'Audience & Contact Segments')}
-        subtitle={t('segments.subtitle', 'Smart dynamic grouping of WhatsApp contacts for targeted campaigns and automations')}
+        subtitle={t(
+          'segments.subtitle',
+          'Smart dynamic grouping of WhatsApp contacts for targeted campaigns and automations',
+        )}
         icon={<Users size={24} />}
-        action={{ label: 'New Segment', onClick: () => openCreate(), icon: <Plus size={16} /> }}
+        action={canWrite ? { label: 'New Segment', onClick: () => openCreate(), icon: <Plus size={16} /> } : undefined}
       />
 
       {/* Top Stats Overview */}
@@ -247,28 +241,30 @@ export function ContactSegments() {
       </div>
 
       {/* Quick Preset Segment Templates */}
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
-          Recommended Segment Presets:
+      {canWrite && (
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+            Recommended Segment Presets:
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {[
+              { name: 'Insurance Inquiries', tags: 'insurance, term_plan, mediclaim' },
+              { name: 'Mutual Fund SIP Investors', tags: 'mutual_fund, sip, investment' },
+              { name: 'High Priority VIP Leads', tags: 'vip, high_value, urgent' },
+              { name: 'Recent Inbound WhatsApp', tags: 'whatsapp, inbound' },
+            ].map(preset => (
+              <button
+                key={preset.name}
+                className="btn btn-secondary btn-sm"
+                onClick={() => openCreate(preset.name, preset.tags)}
+                style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <Plus size={12} /> {preset.name}
+              </button>
+            ))}
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[
-            { name: 'Insurance Inquiries', tags: 'insurance, term_plan, mediclaim' },
-            { name: 'Mutual Fund SIP Investors', tags: 'mutual_fund, sip, investment' },
-            { name: 'High Priority VIP Leads', tags: 'vip, high_value, urgent' },
-            { name: 'Recent Inbound WhatsApp', tags: 'whatsapp, inbound' },
-          ].map(preset => (
-            <button
-              key={preset.name}
-              className="btn btn-secondary btn-sm"
-              onClick={() => openCreate(preset.name, preset.tags)}
-              style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <Plus size={12} /> {preset.name}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div
@@ -336,11 +332,14 @@ export function ContactSegments() {
           <Users size={40} style={{ color: 'var(--text-secondary)', margin: '0 auto 12px' }} />
           <h4 style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No contact segments found</h4>
           <p style={{ color: 'var(--text-secondary)', fontSize: 14, maxWidth: 460, margin: '0 auto 16px' }}>
-            Organize your WhatsApp contacts into target segments based on tags, conversation status, or customer interests.
+            Organize your WhatsApp contacts into target segments based on tags, conversation status, or customer
+            interests.
           </p>
-          <button className="btn btn-primary" onClick={() => openCreate()}>
-            <Plus size={16} /> Create First Segment
-          </button>
+          {canWrite && (
+            <button className="btn btn-primary" onClick={() => openCreate()}>
+              <Plus size={16} /> Create First Segment
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: 16 }}>
@@ -362,7 +361,14 @@ export function ContactSegments() {
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      marginBottom: 8,
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div
                         style={{
@@ -387,22 +393,27 @@ export function ContactSegments() {
                     </div>
 
                     <div style={{ display: 'flex', gap: 4 }}>
-                      <button
-                        className="btn btn-sm btn-secondary"
-                        onClick={() => openEdit(seg)}
-                        style={{ padding: '4px 6px' }}
-                        title="Edit Segment"
-                      >
-                        <Edit2 size={13} />
-                      </button>
-                      <button
-                        className="btn btn-sm btn-danger"
-                        onClick={() => handleDelete(seg.id, seg.name)}
-                        style={{ padding: '4px 6px' }}
-                        title="Delete Segment"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {canWrite && (
+                        <button
+                          className="btn btn-sm btn-secondary"
+                          onClick={() => openEdit(seg)}
+                          style={{ padding: '4px 6px' }}
+                          title="Edit Segment"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                      )}
+                      {/* The server lets only the platform admin delete a segment. */}
+                      {isAdmin && (
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => handleDelete(seg.id, seg.name)}
+                          style={{ padding: '4px 6px' }}
+                          title="Delete Segment"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -475,15 +486,10 @@ export function ContactSegments() {
 
       {/* Modal: Create / Edit Segment */}
       {showModal && (
-        <Modal
-          title={editItem ? 'Edit Contact Segment' : 'Create Contact Segment'}
-          onClose={() => setShowModal(false)}
-        >
+        <Modal title={editItem ? 'Edit Contact Segment' : 'Create Contact Segment'} onClose={() => setShowModal(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Segment Name *
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Segment Name *</label>
               <input
                 className="input"
                 style={{ width: '100%' }}
@@ -494,9 +500,7 @@ export function ContactSegments() {
             </div>
 
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Description
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Description</label>
               <input
                 className="input"
                 style={{ width: '100%' }}
@@ -507,9 +511,7 @@ export function ContactSegments() {
             </div>
 
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Segment Type
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Segment Type</label>
               <select
                 className="input"
                 style={{ width: '100%' }}
@@ -552,14 +554,19 @@ export function ContactSegments() {
 
       {/* Modal: Inspect Segment Details */}
       {previewSegment && (
-        <Modal
-          title={`Segment Details: ${previewSegment.name}`}
-          onClose={() => setPreviewSegment(null)}
-        >
+        <Modal title={`Segment Details: ${previewSegment.name}`} onClose={() => setPreviewSegment(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontWeight: 600 }}>Type:</span>
-              <span style={{ textTransform: 'capitalize', padding: '2px 8px', borderRadius: 10, background: 'var(--border)', fontSize: 12 }}>
+              <span
+                style={{
+                  textTransform: 'capitalize',
+                  padding: '2px 8px',
+                  borderRadius: 10,
+                  background: 'var(--border)',
+                  fontSize: 12,
+                }}
+              >
                 {previewSegment.type}
               </span>
             </div>

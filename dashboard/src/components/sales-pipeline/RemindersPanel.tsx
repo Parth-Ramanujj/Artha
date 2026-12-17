@@ -13,6 +13,7 @@ export interface RemindersPanelDeal {
 export interface RemindersPanelProps {
   state: ReturnType<typeof useReminders>;
   deals: RemindersPanelDeal[];
+  canWrite: boolean;
   onAdd: () => void;
   onOpenChat: (phone: string) => void;
 }
@@ -24,9 +25,15 @@ const REASON_LABEL: Record<ReminderRecord['reason'], string | null> = {
 };
 
 const formatDue = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  new Date(iso).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
-export function RemindersPanel({ state, deals, onAdd, onOpenChat }: RemindersPanelProps) {
+export function RemindersPanel({ state, deals, canWrite, onAdd, onOpenChat }: RemindersPanelProps) {
   const { reminders, loading, error, complete, snooze, remove } = state;
   const groups = groupReminders(reminders, new Date());
   const dealById = new Map(deals.map(d => [d.id, d]));
@@ -48,27 +55,46 @@ export function RemindersPanel({ state, deals, onAdd, onOpenChat }: RemindersPan
         </div>
         <div className="reminder-actions">
           {deal?.phone && (
-            <button type="button" onClick={() => onOpenChat(deal.phone)} aria-label={`Open WhatsApp chat for ${r.title}`} title="Open chat">
+            <button
+              type="button"
+              onClick={() => onOpenChat(deal.phone)}
+              aria-label={`Open WhatsApp chat for ${r.title}`}
+              title="Open chat"
+            >
               <MessageCircle size={14} aria-hidden />
             </button>
           )}
-          <button type="button" onClick={() => void snooze(r.id)} aria-label={`Snooze ${r.title} to tomorrow`} title="Snooze to tomorrow 10:00">
-            <Clock size={14} aria-hidden />
-          </button>
-          <button type="button" onClick={() => void complete(r.id)} aria-label={`Mark ${r.title} done`} title="Done">
-            <Check size={14} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className="danger"
-            onClick={() => {
-              if (confirm(`Delete reminder "${r.title}"?`)) void remove(r.id);
-            }}
-            aria-label={`Delete ${r.title}`}
-            title="Delete"
-          >
-            <Trash2 size={14} aria-hidden />
-          </button>
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                onClick={() => void snooze(r.id)}
+                aria-label={`Snooze ${r.title} to tomorrow`}
+                title="Snooze to tomorrow 10:00"
+              >
+                <Clock size={14} aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={() => void complete(r.id)}
+                aria-label={`Mark ${r.title} done`}
+                title="Done"
+              >
+                <Check size={14} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (confirm(`Delete reminder "${r.title}"?`)) void remove(r.id);
+                }}
+                aria-label={`Delete ${r.title}`}
+                title="Delete"
+              >
+                <Trash2 size={14} aria-hidden />
+              </button>
+            </>
+          )}
         </div>
       </li>
     );
@@ -91,9 +117,11 @@ export function RemindersPanel({ state, deals, onAdd, onOpenChat }: RemindersPan
           <BellRing size={16} aria-hidden /> Follow-up reminders
           {groups.overdue.length > 0 && <span className="reminder-count overdue">{groups.overdue.length} overdue</span>}
         </h3>
-        <button type="button" className="btn-secondary" onClick={onAdd}>
-          <Plus size={14} aria-hidden /> Add reminder
-        </button>
+        {canWrite && (
+          <button type="button" className="btn-secondary" onClick={onAdd}>
+            <Plus size={14} aria-hidden /> Add reminder
+          </button>
+        )}
       </header>
       {loading ? (
         <p className="reminders-empty">Loading…</p>

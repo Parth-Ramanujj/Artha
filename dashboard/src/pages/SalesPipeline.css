@@ -449,3 +449,8 @@
   color: #dc2626;
   background: rgba(239, 68, 68, 0.1);
 }
+
+.sales-pipeline-page .deal-edit-btn:hover {
+  color: var(--text-primary);
+  background: var(--border);
+}
