@@ -634,6 +634,39 @@ describe('AI calling flow (SQLite)', () => {
     expect(messages.sendText).toHaveBeenCalledWith('wa-1', expect.anything());
   });
 
+  it('holds browser calls to the plan and to a few at a time', async () => {
+    const limits = { allowance: jest.fn(() => Promise.resolve({ blocked: 'minutes used up' as string | null })) };
+    const repo = <T extends object>(e: new () => T) => ds.getRepository(e);
+    const limited = new AiCallingService(
+      repo(VoiceAgent),
+      repo(AiCall),
+      repo(AiCallBatch),
+      repo(AiCallingSetting),
+      repo(Conversation),
+      repo(ContactConsent),
+      new ProviderSettingsService(repo(AiCallingSetting)),
+      limits as never,
+    );
+    await expect(limited.createTestCall(BIZ)).rejects.toThrow(/minutes used up/);
+    expect(await calls()).toHaveLength(0);
+
+    limits.allowance.mockResolvedValue({ blocked: null });
+    const results = [];
+    for (let i = 0; i < 5; i++) results.push(await limited.createTestCall(BIZ).catch((e: Error) => e.message));
+    expect(results.filter(r => typeof r !== 'string')).toHaveLength(3);
+    expect(results[4]).toMatch(/3 browser calls/);
+    await expect(limited.createTestCall('biz-2')).resolves.toMatchObject({ channel: 'browser' }); // others are not affected
+    // Asked all at once, the limit holds too.
+    await ds.getRepository(AiCall).clear();
+    await Promise.allSettled(Array.from({ length: 20 }, () => limited.createTestCall(BIZ)));
+    expect((await calls()).length).toBeLessThanOrEqual(3);
+    // A call that never connected, or that ended, frees its place.
+    await ds
+      .getRepository(AiCall)
+      .update({ businessId: BIZ }, { status: AiCallStatus.DIALING, startedAt: new Date(Date.now() - 61_000) });
+    await expect(limited.createTestCall(BIZ)).resolves.toMatchObject({ channel: 'browser' });
+  });
+
   it('refuses calling hours that start and end at the same time', async () => {
     const agent = await calling.getDefaultAgent(BIZ);
     await expect(calling.updateAgent(BIZ, agent.id, { callingEnd: '09:00' })).rejects.toThrow(/different times/);

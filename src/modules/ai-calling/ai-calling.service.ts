@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, MoreThan, Repository } from 'typeorm';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
@@ -15,9 +15,14 @@ import { telephonyClient, type TelephonyCredentials } from './telephony';
 import type { TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
 import { createLogger } from '../../common/services/logger.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
 export const PUBLIC_URL_SETTING = 'publicUrl';
 const MAX_BATCH_CONTACTS = 10_000;
+/** Browser conversations (test calls and the public assistant) one business may have at the same time. */
+const MAX_BROWSER_CALLS = 3;
+/** A browser call that has not connected by now never will: its token lives this long. */
+const BROWSER_CONNECT_MS = 60_000;
 
 export type AgentInput = Partial<Omit<VoiceAgent, 'id' | 'businessId' | 'createdAt' | 'updatedAt' | 'isDefault'>>;
 
@@ -64,6 +69,7 @@ export class AiCallingService {
     @InjectRepository(Conversation, 'data') private readonly conversationRepo: Repository<Conversation>,
     @InjectRepository(ContactConsent, 'data') private readonly consentRepo: Repository<ContactConsent>,
     private readonly providers: ProviderSettingsService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   /** Twilio credentials from the saved settings (environment as fallback). */
@@ -525,8 +531,9 @@ export class AiCallingService {
     extra: { contactName?: string | null; greeting?: string | null; briefing?: string | null } = {},
   ): Promise<AiCall> {
     const agent = await this.getAgent(businessId, agentId);
-    this.logger.log(`Browser test call started for agent ${agent.id}`);
-    return this.callRepo.save(
+    const blocked = (await this.limits?.allowance(businessId, 'calling'))?.blocked;
+    if (blocked) throw new BadRequestException(blocked);
+    const call = await this.callRepo.save(
       this.callRepo.create({
         businessId,
         agentId: agent.id,
@@ -539,6 +546,22 @@ export class AiCallingService {
         startedAt: new Date(),
       }),
     );
+    // Counted with this one already in, so requests sent together cannot all slip past the limit.
+    const mine = { businessId, channel: 'browser' };
+    const open = await this.callRepo.count({
+      where: [
+        { ...mine, status: AiCallStatus.IN_PROGRESS },
+        { ...mine, status: AiCallStatus.DIALING, startedAt: MoreThan(new Date(Date.now() - BROWSER_CONNECT_MS)) },
+      ],
+    });
+    if (open > MAX_BROWSER_CALLS) {
+      await this.callRepo.delete(call.id);
+      throw new BadRequestException(
+        `${MAX_BROWSER_CALLS} browser calls are already running. End one, or try again in a minute`,
+      );
+    }
+    this.logger.log(`Browser test call started for agent ${agent.id}`);
+    return call;
   }
 
   async listTestCalls(businessId: string): Promise<AiCall[]> {

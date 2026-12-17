@@ -67,4 +67,15 @@ describe('public assistant', () => {
     suspended = [];
     expect((await assistant.chat('t-b-off', 'hello')).reply).toBe('ok');
   });
+
+  it('does not show customers why voice is closed, and does not use up their voice calls', async () => {
+    await link('b-voice');
+    const assistant = service();
+    calling.createTestCall.mockRejectedValue(new Error("Vani's limit is used up"));
+    for (let i = 0; i < 6; i++) {
+      await expect(assistant.startVoice('t-b-voice')).rejects.toThrow(/not available right now/);
+    }
+    calling.createTestCall.mockResolvedValue({ id: 'call-1' });
+    await expect(assistant.startVoice('t-b-voice')).resolves.toMatchObject({ callId: 'call-1' });
+  });
 });

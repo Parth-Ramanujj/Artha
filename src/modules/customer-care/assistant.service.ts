@@ -218,6 +218,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     if (used >= MAX_VOICE_CALLS) {
       throw new BadRequestException('Voice limit reached for this link. Please continue on WhatsApp.');
     }
+    // Counted before any wait, so parallel requests cannot all slip past the limit.
     this.voiceStarts.set(link.id, used + 1);
     const settings = await this.care.getSettings(link.businessId);
     const [conversation, lastInbound] = await Promise.all([
@@ -229,11 +230,19 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     ]);
     const name = conversation?.chatName ?? null;
     const agent = await this.calling.getAgent(link.businessId, settings.missedCall.voiceAgentId || null);
-    const call = await this.calling.createTestCall(link.businessId, agent.id, {
-      contactName: name,
-      greeting: fillCare(settings.assistant.voiceGreeting, { name, owner: settings.ownerName || agent.companyName }),
-      briefing: await this.systemPrompt(link, lastInbound?.body ?? '', 'voice'),
+    const briefing = await this.systemPrompt(link, lastInbound?.body ?? '', 'voice');
+    const greeting = fillCare(settings.assistant.voiceGreeting, {
+      name,
+      owner: settings.ownerName || agent.companyName,
     });
+    const call = await this.calling
+      .createTestCall(link.businessId, agent.id, { contactName: name, greeting, briefing })
+      .catch((err: Error) => {
+        // The reason (plan used up, all lines busy) is the business's affair, not their customer's.
+        this.logger.warn(`Assistant voice call refused for ${link.businessId}: ${err.message}`);
+        this.voiceStarts.set(link.id, (this.voiceStarts.get(link.id) ?? 1) - 1);
+        throw new BadRequestException('Voice is not available right now. Please continue here or on WhatsApp.');
+      });
     return { callId: call.id, token: this.runner.tokens.issue(call.id, 60_000), path: BROWSER_STREAM_PATH };
   }
 
