@@ -2863,7 +2863,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     let lead: Lead | undefined;
-    if (this.leadService) {
+    const dryRun = this.isDryRun(ctx, action);
+    if (this.leadService && !dryRun) {
       lead = await this.leadService.createOrUpdateLead({
         businessId: ctx.businessId,
         sessionId: ctx.sessionId,
@@ -2898,6 +2899,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       matchedAgentId: lead?.matchedAgentId || matchedAgent?.id,
       matchedAgentName: lead?.matchedAgentName || matchedAgent?.name,
       customerPhone,
+      ...(dryRun ? { simulated: true, dryRun: true } : {}),
       branch: 'lead_created',
     };
   }

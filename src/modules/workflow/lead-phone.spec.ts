@@ -24,7 +24,12 @@ describe('phone numbers on leads', () => {
   });
   afterEach(() => ds.destroy());
 
-  const createLead = async (chatId: string, resolved: string | null, config: Record<string, unknown> = {}) => {
+  const createLead = async (
+    chatId: string,
+    resolved: string | null,
+    config: Record<string, unknown> = {},
+    metadata = {},
+  ) => {
     const engines = { get: () => ({ resolveContactPhone: () => Promise.resolve(resolved) }) };
     const executor = new WorkflowExecutor(
       {} as never,
@@ -40,7 +45,12 @@ describe('phone numbers on leads', () => {
       config: { customerPhone: '{{trigger.phone}}', mainService: 'insurance', ...config },
     } as unknown as WorkflowAction;
     type Run = (a: WorkflowAction, ctx: TriggerContext) => Promise<Record<string, unknown>>;
-    return (executor as unknown as { runAction: Run }).runAction(action, { businessId: 'biz', sessionId: 's', chatId });
+    return (executor as unknown as { runAction: Run }).runAction(action, {
+      businessId: 'biz',
+      sessionId: 's',
+      chatId,
+      metadata,
+    });
   };
   const capture = (chatId: string, customerPhone?: string) =>
     leads.captureInboundLead({ businessId: 'biz', sessionId: 's', chatId, customerPhone });
@@ -63,6 +73,19 @@ describe('phone numbers on leads', () => {
       expect(all.find(l => l.chatId === chatId)).toMatchObject({ customerPhone: '', mainService: 'insurance' });
     },
   );
+
+  it('a test run or dry-run node neither creates nor changes a lead', async () => {
+    const { lead } = await capture('919876543210@c.us', '919876543210');
+    for (const result of [
+      await createLead('919876543210@c.us', null, {}, { isTest: true }),
+      await createLead('919800000000@c.us', null, { dryRun: true }),
+    ]) {
+      expect(result).toMatchObject({ leadCreated: true, simulated: true, branch: 'lead_created' });
+    }
+    expect(await leads.listLeads('biz')).toMatchObject([
+      { id: lead.id, status: LeadStatus.NEW, mainService: 'general' },
+    ]);
+  });
 
   it('uses the real number when WhatsApp knows it', async () => {
     await capture(LID);
