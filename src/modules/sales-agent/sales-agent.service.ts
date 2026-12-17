@@ -12,7 +12,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import ExcelJS from 'exceljs';
 import type { Writable } from 'stream';
-import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { ILike, In, Like, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { HookManager } from '../../core/hooks';
 import type { IncomingMessage, MessageType } from '../../engine/interfaces/whatsapp-engine.interface';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
@@ -75,6 +75,17 @@ const MEDIA_LABEL: Partial<Record<MessageType, string>> = {
   location: '[location]',
   contact: '[contact]',
 };
+const LIST_PAGE = 500;
+const CHATS_PAGE = 200;
+export interface Paged<T> {
+  items: T[];
+  total: number;
+}
+const pageOf = (page: number | undefined, take: number) => ({
+  skip: (Math.max(page ?? 1, 1) - 1) * take,
+  take,
+});
+const asPage = <T>([items, total]: [T[], number], page?: number): T[] | Paged<T> => (page ? { items, total } : items);
 /** The same reply by hand within this time is a double click, not a second message. */
 const SAME_REPLY_MS = 10 * 60_000;
 
@@ -660,32 +671,63 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     return this.companies.find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 500 });
   }
 
-  listProspects(businessId: string, status?: string) {
-    return this.prospects.find({
-      where: status ? { businessId, status: status as ProspectStatus } : { businessId },
-      order: { createdAt: 'DESC' },
-      take: 500,
+  // The three lists below give a plain list (its first part) without `page`, and { items, total } with it.
+
+  async listProspects(
+    businessId: string,
+    { status, q, page }: { status?: string; q?: string; page?: number } = {},
+  ): Promise<SalesProspect[] | Paged<SalesProspect>> {
+    const within = status ? { businessId, status: status as ProspectStatus } : { businessId };
+    const text = typeof q === 'string' ? q.trim() : '';
+    const like = ILike(`%${text}%`);
+    // Phones are stored as digits only: "+91 98765" finds 9198765….
+    const phone = text && /^[\d\s()+-]+$/.test(text) ? digitsOnly(text) : '';
+    const found = await this.prospects.findAndCount({
+      where: text
+        ? [
+            { ...within, name: like },
+            { ...within, companyName: like },
+            { ...within, email: like },
+            ...(phone ? [{ ...within, phone: Like(`%${phone}%`) }] : []),
+          ]
+        : within,
+      order: { createdAt: 'DESC', id: 'DESC' },
+      ...pageOf(page, LIST_PAGE),
     });
+    return asPage(found, page);
   }
 
-  async listOutbox(businessId: string, status?: string) {
-    const rows = await this.outbox.find({
+  async listOutbox(businessId: string, status?: string, page?: number) {
+    const waiting = status === 'pending_review' || status === 'approved';
+    const [rows, total] = await this.outbox.findAndCount({
       where: status ? { businessId, status: status as OutboxStatus } : { businessId },
-      order: { sendAt: 'ASC' },
-      take: 500,
+      // What goes out next comes first; of what is done, the newest.
+      order: { ...(status === 'sent' ? { sentAt: 'DESC' } : { sendAt: waiting ? 'ASC' : 'DESC' }), id: 'ASC' },
+      ...pageOf(page, LIST_PAGE),
     });
     const config = await this.getConfig(businessId);
-    return (await this.withProspects(businessId, rows)).map(r => {
+    const items = (await this.withProspects(businessId, rows)).map(r => {
       const cold = r.kind === 'sequence' && r.step === 1 && (r.status === 'pending_review' || r.status === 'approved');
       const template = cold ? this.channel(r.channel)?.firstTemplate?.(config) : null;
       // What goes out instead of `body`; '' while the owner has not chosen one.
       return typeof template === 'string' ? { ...r, template } : r;
     });
+    return asPage([items, total], page);
   }
 
-  async listConversations(businessId: string) {
-    const rows = await this.conversations.find({ where: { businessId }, order: { updatedAt: 'DESC' }, take: 200 });
-    return this.withProspects(businessId, rows);
+  async listConversations(businessId: string, page?: number) {
+    const { skip, take } = pageOf(page, CHATS_PAGE);
+    const [rows, total] = await this.conversations
+      .createQueryBuilder('c')
+      .where('c.businessId = :businessId', { businessId })
+      // Those that need a person first, so none of them falls off the first page.
+      .orderBy(`CASE WHEN c.status = 'needs_human' THEN 0 ELSE 1 END`, 'ASC')
+      .addOrderBy('c.updatedAt', 'DESC')
+      .addOrderBy('c.id', 'ASC')
+      .skip(skip)
+      .take(take)
+      .getManyAndCount();
+    return asPage([await this.withProspects(businessId, rows), total], page);
   }
 
   listActivity(businessId: string) {

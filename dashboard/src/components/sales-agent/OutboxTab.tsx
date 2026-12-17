@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Check, CheckCheck, Pencil, X } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
 import type { SalesOutboxItem } from '../../types/salesAgent';
 import { Modal } from '../Modal';
 import { who } from './format';
 import { FilterPills } from './FilterPills';
+import { ShowMore } from './ShowMore';
+import { usePages } from './usePages';
 
 const FILTERS = [
   { value: 'pending_review', label: 'Waiting for approval' },
@@ -25,17 +27,11 @@ const EMPTY: Record<string, string> = {
 
 export function OutboxTab({ onChange }: { onChange: () => void }) {
   const [status, setStatus] = useState('pending_review');
-  const [rows, setRows] = useState<SalesOutboxItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<SalesOutboxItem | null>(null);
 
-  const load = useCallback(() => {
-    salesAgentApi
-      .outbox(status || undefined)
-      .then(setRows)
-      .catch((err: Error) => setError(err.message));
-  }, [status]);
-  useEffect(load, [load]);
+  const fetchPage = useCallback((page: number) => salesAgentApi.outbox(page, status), [status]);
+  const { rows, total, reload: load, more } = usePages(fetchPage, setError);
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -56,12 +52,12 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
           <button
             className="btn btn-primary sa-push-right"
             onClick={() => {
-              if (window.confirm(`Approve all ${rows.length} messages? They will be sent on schedule.`)) {
+              if (window.confirm(`Approve all ${total} messages? They will be sent on schedule.`)) {
                 void run(() => salesAgentApi.approveAll());
               }
             }}
           >
-            <CheckCheck size={14} /> Approve all ({rows.length})
+            <CheckCheck size={14} /> Approve all ({total})
           </button>
         )}
       </div>
@@ -126,6 +122,7 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
           </li>
         ))}
       </ul>
+      <ShowMore shown={rows?.length ?? 0} total={total} onMore={more} />
       {editing && (
         <EditModal
           item={editing}

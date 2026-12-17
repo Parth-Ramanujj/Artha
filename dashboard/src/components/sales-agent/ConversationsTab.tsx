@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Send } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
 import type { SalesConversation } from '../../types/salesAgent';
 import { who } from './format';
+import { ShowMore } from './ShowMore';
+import { usePages } from './usePages';
 
 const STATUS_LABEL: Record<SalesConversation['status'], string> = {
   open: 'Agent handles it',
@@ -11,18 +13,12 @@ const STATUS_LABEL: Record<SalesConversation['status'], string> = {
 };
 
 export function ConversationsTab({ onChange }: { onChange: () => void }) {
-  const [rows, setRows] = useState<SalesConversation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sending, setSending] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    salesAgentApi
-      .conversations()
-      .then(setRows)
-      .catch((err: Error) => setError(err.message));
-  }, []);
-  useEffect(load, [load]);
+  // Replies that need a person come first.
+  const { rows, total, reload: load, more } = usePages(salesAgentApi.conversations, setError);
 
   const setStatus = async (id: string, status: SalesConversation['status']) => {
     try {
@@ -60,11 +56,7 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
         <p className="sa-empty">No conversations yet. They start when a prospect replies to a message.</p>
       )}
       <ul className="sa-list">
-        {/* Replies that need a person first. */}
-        {rows
-          ?.slice()
-          .sort((a, b) => Number(b.status === 'needs_human') - Number(a.status === 'needs_human'))
-          .map(c => (
+        {rows?.map(c => (
           <li key={c.id} className={`sa-card ${c.status === 'needs_human' ? 'attention' : ''}`}>
             <div className="sa-card-head">
               <strong>{who(c.prospect)}</strong>
@@ -121,6 +113,7 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
           </li>
         ))}
       </ul>
+      <ShowMore shown={rows?.length ?? 0} total={total} onMore={more} />
     </section>
   );
 }

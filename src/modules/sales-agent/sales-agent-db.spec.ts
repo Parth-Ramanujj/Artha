@@ -7,7 +7,7 @@ import {
   SalesOutboxItem,
   SalesProspect,
 } from './entities/sales-agent.entity';
-import { defaultConfig, SalesAgentService } from './sales-agent.service';
+import { defaultConfig, type Paged, SalesAgentService } from './sales-agent.service';
 import { inQuietHours, phoneToChatId } from './sales-rules';
 import { SalesSenderService } from './sender.service';
 import { NotSentError, type SalesChannel } from './channels/sales-channel';
@@ -159,10 +159,8 @@ describe('SalesAgentService on SQLite', () => {
     const p = await prospect({ status: 'queued' });
     const step1 = await message(p, { step: 1, status: 'approved', approvedBy: 'you' });
     const step2 = await message(p, { step: 2, status: 'approved', approvedBy: 'you' }); // written before this fix
-    expect((await service.listOutbox('biz', 'approved')).map(r => ('template' in r ? r.template : null))).toEqual([
-      'intro',
-      null,
-    ]);
+    const list = (await service.listOutbox('biz', 'approved')) as SalesOutboxItem[];
+    expect(list.map(r => ('template' in r ? r.template : null))).toEqual(['intro', null]);
     const now = new Date(Date.now() + 1000);
     await sender.drain(config, [channel], now);
     await sender.drain(config, [channel], new Date(now.getTime() + 2 * 86_400_000));
@@ -174,6 +172,46 @@ describe('SalesAgentService on SQLite', () => {
     });
     const [conv] = await ds.getRepository(SalesConversation).find();
     expect(conv.thread.map(e => e.text)).toEqual(['Template: intro']);
+  });
+
+  it('shows the newest sent message and finds the oldest prospect, however many there are', async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, i));
+    const oldest = await prospect({ name: 'Asha Shah', phone: '919800011122', createdAt: at(0) });
+    const many = Array.from({ length: 600 }, (_, i) => i + 1);
+    await ds
+      .getRepository(SalesProspect)
+      .save(many.map(i => ({ businessId: 'biz', name: `Lead ${i}`, phone: `9170000${10_000 + i}`, createdAt: at(i) })));
+    await ds.getRepository(SalesOutboxItem).save(
+      many.map(i => ({
+        businessId: 'biz',
+        prospectId: oldest.id,
+        channel: 'whatsapp' as const,
+        body: `${i}`,
+        status: 'sent' as const,
+        sendAt: at(i),
+        sentAt: at(i),
+      })),
+    );
+    const sent = (await service.listOutbox('biz', 'sent', 1)) as Paged<SalesOutboxItem>;
+    expect([sent.total, sent.items.length, sent.items[0].body]).toEqual([600, 500, '600']);
+    const rest = (await service.listOutbox('biz', 'sent', 2)) as Paged<SalesOutboxItem>;
+    expect([rest.items.length, rest.items.at(-1)?.body]).toEqual([100, '1']);
+
+    for (const q of ['asha', '+91 98000 11122']) {
+      const hit = (await service.listProspects('biz', { q, page: 1 })) as Paged<SalesProspect>;
+      expect([hit.total, hit.items[0].id]).toEqual([1, oldest.id]);
+    }
+    // Without a page: the plain list the partner site reads.
+    expect(await service.listProspects('biz')).toHaveLength(500);
+
+    const chat = (p: SalesProspect, status: 'open' | 'needs_human', updatedAt: Date) =>
+      ds
+        .getRepository(SalesConversation)
+        .save({ businessId: 'biz', prospectId: p.id, channel: 'whatsapp', thread: [], status, updatedAt });
+    await chat(oldest, 'needs_human', at(0));
+    await chat(await prospect(), 'open', at(9));
+    const chats = (await service.listConversations('biz', 1)) as Paged<SalesConversation>;
+    expect([chats.total, chats.items[0].status]).toEqual([2, 'needs_human']);
   });
 
   it('deletes a prospect with their chat and texts, and refuses them from then on if they said stop', async () => {

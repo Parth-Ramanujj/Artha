@@ -41,6 +41,7 @@ import type {
   SalesTemplateOption,
   SalesOutboxItem,
   SalesOverview,
+  SalesPage,
   SalesProspect,
 } from '../types/salesAgent';
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
@@ -3677,7 +3678,8 @@ export const whatsappFormApi = {
 // Sales Agent API
 // =============================================================================
 
-const statusQuery = (status?: string) => (status ? `?status=${encodeURIComponent(status)}` : '');
+const listQuery = (params: { page: number; status?: string; q?: string }) =>
+  `?${new URLSearchParams(Object.entries(params).flatMap(([k, v]) => (v ? [[k, String(v)]] : []))).toString()}`;
 
 export const salesAgentApi = {
   overview: () => request<SalesOverview>('/sales-agent/overview'),
@@ -3705,7 +3707,8 @@ export const salesAgentApi = {
     ),
   discoverStatus: () => request<DiscoverJob | null>('/sales-agent/discover/status'),
   stopDiscover: () => request<DiscoverJob | null>('/sales-agent/discover/stop', { method: 'POST' }),
-  prospects: (status?: string) => request<SalesProspect[]>(`/sales-agent/prospects${statusQuery(status)}`),
+  prospects: (page: number, status: string, q: string) =>
+    request<SalesPage<SalesProspect>>(`/sales-agent/prospects${listQuery({ page, status, q })}`),
   addProspects: (prospects: NewProspect[]) =>
     request<{ added: number; skipped: number; invalid: number }>('/sales-agent/prospects', {
       method: 'POST',
@@ -3726,7 +3729,8 @@ export const salesAgentApi = {
     }),
   removeProspect: (id: string) =>
     request<void>(`/sales-agent/prospects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  outbox: (status?: string) => request<SalesOutboxItem[]>(`/sales-agent/outbox${statusQuery(status)}`),
+  outbox: (page: number, status: string) =>
+    request<SalesPage<SalesOutboxItem>>(`/sales-agent/outbox${listQuery({ page, status })}`),
   approve: (id: string) =>
     request<unknown>(`/sales-agent/outbox/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
   reject: (id: string) => request<unknown>(`/sales-agent/outbox/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
@@ -3736,7 +3740,8 @@ export const salesAgentApi = {
       method: 'PUT',
       body: JSON.stringify(input),
     }),
-  conversations: () => request<SalesConversation[]>('/sales-agent/conversations'),
+  conversations: (page: number) =>
+    request<SalesPage<SalesConversation>>(`/sales-agent/conversations${listQuery({ page })}`),
   setConversationStatus: (id: string, status: SalesConversation['status']) =>
     request<SalesConversation>(`/sales-agent/conversations/${encodeURIComponent(id)}/status`, {
       method: 'PUT',

@@ -3,6 +3,8 @@ import { Ban, Plus, Send, Trash2 } from 'lucide-react';
 import { salesAgentApi } from '../../services/api';
 import type { NewProspect, SalesProspect } from '../../types/salesAgent';
 import { FilterPills } from './FilterPills';
+import { ShowMore } from './ShowMore';
+import { usePages } from './usePages';
 
 const STATUSES = [
   { value: '', label: 'All' },
@@ -35,21 +37,21 @@ function sourceLabel(source: string): string {
 
 export function ProspectsTab({ onChange }: { onChange: () => void }) {
   const [status, setStatus] = useState('');
-  const [rows, setRows] = useState<SalesProspect[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [find, setFind] = useState('');
+  const [q, setQ] = useState('');
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [starting, setStarting] = useState(false);
 
-  const load = useCallback(() => {
-    salesAgentApi
-      .prospects(status || undefined)
-      .then(setRows)
-      .catch((err: Error) => setError(err.message));
-  }, [status]);
-  useEffect(load, [load]);
+  // The server searches all prospects, once the typing pauses.
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(find.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [find]);
+  const fetchPage = useCallback((page: number) => salesAgentApi.prospects(page, status, q), [status, q]);
+  const { rows: shown, total, reload: load, more } = usePages(fetchPage, setError);
 
   const add = async () => {
     setError(null);
@@ -110,10 +112,6 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
     }
   };
 
-  const q = find.trim().toLowerCase();
-  const shown = q
-    ? rows?.filter(p => [p.name, p.companyName, p.phone, p.email].some(v => v?.toLowerCase().includes(q)))
-    : rows;
   const startable = (shown ?? []).filter(p => STARTABLE.includes(p.status));
   const chosen = startable.filter(p => picked.has(p.id)).map(p => p.id);
   const pick = (ids: string[], on: boolean) =>
@@ -245,6 +243,7 @@ export function ProspectsTab({ onChange }: { onChange: () => void }) {
             {q || status ? 'No prospects match.' : 'No prospects yet. Use Find businesses, or add them by hand above.'}
           </p>
         )}
+        <ShowMore shown={shown?.length ?? 0} total={total} onMore={more} />
       </div>
     </section>
   );

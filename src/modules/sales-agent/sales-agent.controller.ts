@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Put,
@@ -14,7 +15,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
@@ -196,8 +197,20 @@ export class SalesAgentController {
 
   @Get('prospects')
   @RequireRole(ApiKeyRole.OPERATOR)
-  async prospects(@CurrentApiKey() apiKey: ApiKey, @Query('status') status?: string) {
-    return this.agent.listProspects(await this.businessId(apiKey), status);
+  @ApiOperation({
+    summary:
+      'The newest prospects; ?q= finds part of a name, business, phone or email. With ?page= as { items, total }',
+  })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'q', required: false })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  async prospects(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page', new ParseIntPipe({ optional: true })) page?: number,
+  ) {
+    return this.agent.listProspects(await this.businessId(apiKey), { status, q, page });
   }
 
   @Post('prospects')
@@ -232,8 +245,15 @@ export class SalesAgentController {
 
   @Get('outbox')
   @RequireRole(ApiKeyRole.OPERATOR)
-  async outbox(@CurrentApiKey() apiKey: ApiKey, @Query('status') status?: string) {
-    return this.agent.listOutbox(await this.businessId(apiKey), status);
+  @ApiOperation({ summary: 'Messages: what goes out next first, or the newest sent. With ?page= as { items, total }' })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  async outbox(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Query('status') status?: string,
+    @Query('page', new ParseIntPipe({ optional: true })) page?: number,
+  ) {
+    return this.agent.listOutbox(await this.businessId(apiKey), status, page);
   }
 
   @Post('outbox/approve-all')
@@ -267,8 +287,13 @@ export class SalesAgentController {
 
   @Get('conversations')
   @RequireRole(ApiKeyRole.OPERATOR)
-  async conversations(@CurrentApiKey() apiKey: ApiKey) {
-    return this.agent.listConversations(await this.businessId(apiKey));
+  @ApiOperation({ summary: 'Chats, those that need a person first. With ?page= as { items, total }' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  async conversations(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Query('page', new ParseIntPipe({ optional: true })) page?: number,
+  ) {
+    return this.agent.listConversations(await this.businessId(apiKey), page);
   }
 
   @Post('conversations/:id/reply')

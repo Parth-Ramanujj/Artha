@@ -62,6 +62,12 @@ export interface SalesOverview {
   needsHuman: number;
 }
 
+/** Part of a long list, with how many there are in all. */
+export interface SalesPage<T> {
+  items: T[];
+  total: number;
+}
+
 export interface ProspectRef {
   name: string;
   companyName: string;
