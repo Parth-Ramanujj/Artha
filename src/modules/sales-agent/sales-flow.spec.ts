@@ -546,6 +546,29 @@ describe('people who asked not to be messaged', () => {
     await expect(service.addProspects('other', [again[0]] as never)).resolves.toEqual({ added: 1, skipped: 0 });
   });
 
+  it('get a message the owner sends once, also when the request is repeated, and never after a stop', async () => {
+    const t = setup();
+    const ids = await Promise.all(['found', 'opted_out'].map(async s => (await seedProspect(t.prospects, s)).id));
+    await t.prospects.update(ids[1], { phone: '919876500001' });
+    const service = serviceOf(t);
+    const [first, again] = await Promise.all([
+      service.sendNow('biz', ids, 'Hello'),
+      service.sendNow('biz', ids, 'Hello'),
+    ]);
+    expect([first.sent, again.sent]).toEqual([1, 0]);
+    expect(again.failed.map(f => f.error)).toEqual([
+      'this message was already sent to them',
+      'asked not to be messaged',
+    ]);
+    expect(t.sent).toHaveLength(1);
+    // Contacted, so the agent does not open a second time, and counted in the daily limit.
+    expect(t.prospects.rows.get(ids[0])?.status).toBe('contacted');
+    expect([...t.outbox.rows.values()]).toEqual([expect.objectContaining({ status: 'sent', body: 'Hello' })]);
+    const conv = [...t.conversations.rows.values()][0];
+    (conv.thread as Row[]).push({ from: 'prospect', text: 'Yes?', at: new Date().toISOString() });
+    await expect(service.sendNow('biz', [ids[0]], 'Hello')).resolves.toMatchObject({ sent: 1 });
+  });
+
   it('two lists with the same person, added at once, give one prospect', async () => {
     const t = setup();
     const service = serviceOf(t);
@@ -797,9 +820,13 @@ describe('saying no to emails', () => {
       channel: 'email',
       thread: [],
     })) as Row;
-    await serviceOf(t, [email]).replyInConversation('biz', conv.id as string, 'Sure');
+    const service = serviceOf(t, [email]);
+    const twice = [1, 2].map(() => service.replyInConversation('biz', conv.id as string, 'Sure'));
+    const [first, second] = await Promise.allSettled(twice);
+    expect([first.status, second.status]).toEqual(['fulfilled', 'rejected']);
+    expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][1]).toMatchObject({ subject: 'Re: Hello', body: 'Sure' });
-    expect([...t.outbox.rows.values()].every(r => r.status === 'cancelled')).toBe(true);
+    expect([...t.outbox.rows.values()].map(r => r.status)).toEqual(['cancelled', 'cancelled', 'sent']);
   });
 
   it('only one email goes out when neither a link nor a reply can say no', async () => {

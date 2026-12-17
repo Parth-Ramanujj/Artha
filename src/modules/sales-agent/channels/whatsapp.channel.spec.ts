@@ -140,7 +140,9 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
     };
     const activity = { find: () => Promise.resolve([]) };
     const sender = { appendToThread: jest.fn() };
-    const args: unknown[] = [[channel], null, null, null, sender, null, null, null, prospects, null, null, activity];
+    const outbox = { create: (x: unknown) => x, save: jest.fn(() => Promise.resolve()) };
+    const chats = { findOne: () => Promise.resolve(null) };
+    const args: unknown[] = [[channel], null, null, null, sender, null, null, null, prospects, outbox, chats, activity];
     const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
     jest
       .spyOn(service, 'getConfig')

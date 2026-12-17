@@ -54,6 +54,9 @@ const TICK_MS = 60_000;
 const WRITES_PER_CYCLE = 5;
 const PROFILES_PER_CYCLE = 10;
 const EXPORT_PAGE = 1000;
+const DAY_MS = 86_400_000;
+/** The same reply by hand within this time is a double click, not a second message. */
+const SAME_REPLY_MS = 10 * 60_000;
 
 /** Excel sheet name for a search: "business — place", max 31 chars, no []:*?/\, unique in the book. */
 export function sheetName(details: Record<string, unknown> | null | undefined, used: Set<string>): string {
@@ -152,6 +155,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   private readonly running = new Set<string>();
   /** Two lists added at once for one business are added one after the other, so nobody is added twice. */
   private readonly adding = new KeyedMutationQueue();
+  /** Sends the owner makes run one after the other, so a double click finds what the first click sent. */
+  private readonly sending = new KeyedMutationQueue();
 
   constructor(
     @Inject(SALES_CHANNELS) private readonly channels: SalesChannel[],
@@ -857,7 +862,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The owner writes to a lead themselves, inside the chat; it is kept in the conversation like any reply. */
-  async replyInConversation(businessId: string, id: string, text: string) {
+  replyInConversation(businessId: string, id: string, text: string) {
+    return inOrder(this.sending, id, () => this.replyInTurn(businessId, id, text));
+  }
+
+  private async replyInTurn(businessId: string, id: string, text: string) {
     const conv = await this.conversations.findOne({ where: { businessId, id } });
     if (!conv) throw new NotFoundException('Conversation not found');
     const prospect = await this.prospects.findOne({ where: { businessId, id: conv.prospectId } });
@@ -867,6 +876,9 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     if (!channel || !to || !channel.isReady(config))
       throw new BadRequestException('This lead cannot be reached on this channel now');
     if ((await loadDoNotContact(this.prospects, this.activity, businessId))(prospect)) throw new OptedOutError();
+    if (await this.isRepeat(prospect.id, [text.trim()], SAME_REPLY_MS)) {
+      throw new BadRequestException('This message was just sent to them');
+    }
     const lastEmail =
       channel.name === 'email' &&
       (await this.outbox.findOne({
@@ -877,7 +889,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       channel.name === 'email'
         ? `Re: ${((lastEmail && lastEmail.subject) || 'your message').replace(/^re:\s*/i, '')}`
         : '';
-    await channel.send(config, { to, subject, body: text.trim(), name: prospect.name });
+    const res = await channel.send(config, { to, subject, body: text.trim(), name: prospect.name });
+    await this.recordSent(prospect, channel.name, { subject, body: text.trim() }, res.messageId);
     // Answered by a person: the agent's own draft would be a second answer.
     await this.outbox.update(
       { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
@@ -896,31 +909,80 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
    * The owner messages chosen leads now: the approved template to anyone outside the 24-hour window,
    * their own text to everyone else. Each result is kept in the lead's chat.
    */
-  async sendNow(businessId: string, ids: string[], text = '') {
+  sendNow(businessId: string, ids: string[], text = '') {
+    return inOrder(this.sending, businessId, () => this.sendInTurn(businessId, ids, text));
+  }
+
+  private async sendInTurn(businessId: string, ids: string[], text: string) {
     const config = await this.getConfig(businessId);
     const channel = this.whatsappChannel();
     if (!channel.isReady(config)) throw new BadRequestException('Connect a WhatsApp number first');
     const leads = await this.prospects.find({ where: { businessId, id: In(ids) } });
-    const doNotContact = await loadDoNotContact(this.prospects, this.activity, businessId);
+    const template = `Template: ${config.whatsapp.template?.name}`;
     let sent = 0;
     const failed: Array<{ name: string; error: string }> = [];
     for (const p of leads) {
       const to = channel.recipientFor(p);
       const name = p.name || p.companyName || p.phone;
-      if (!to || doNotContact(p)) {
-        failed.push({ name, error: to ? 'asked not to be messaged' : 'no WhatsApp number' });
+      if (!to) {
+        failed.push({ name, error: 'no WhatsApp number' });
         continue;
       }
       try {
+        // Read for each lead: a long list takes minutes, and someone may say stop meanwhile.
+        if ((await loadDoNotContact(this.prospects, this.activity, businessId))(p)) {
+          throw new Error('asked not to be messaged');
+        }
+        if (await this.isRepeat(p.id, [text.trim(), template], DAY_MS)) {
+          throw new BadRequestException('this message was already sent to them');
+        }
         const res = await channel.send(config, { to, subject: '', body: text.trim(), name: p.name, first: true });
-        await this.prospects.update({ id: p.id, status: In(['new', 'queued']) }, { status: 'contacted' });
-        await this.sender.appendToThread(config, p, channel, res.template ? `Template: ${res.template}` : text.trim());
+        const body = res.template ? `Template: ${res.template}` : text.trim();
+        await this.recordSent(p, 'whatsapp', { subject: '', body }, res.messageId);
+        await this.prospects.update(
+          { id: p.id, status: In(['found', 'new', 'queued', 'write_failed']) },
+          { status: 'contacted' },
+        );
+        await this.sender.appendToThread(config, p, channel, body);
         sent++;
       } catch (err) {
         failed.push({ name, error: (err instanceof Error ? err.message : String(err)).slice(0, 200) });
       }
     }
     return { sent, failed };
+  }
+
+  /** The last thing in their chat is this very message: a double click, or a request sent again after a timeout. */
+  private async isRepeat(prospectId: string, texts: string[], withinMs: number): Promise<boolean> {
+    const conv = await this.conversations.findOne({ where: { prospectId } });
+    const last = conv?.thread.at(-1);
+    return last?.from === 'agent' && texts.includes(last.text) && Date.now() - Date.parse(last.at) < withinMs;
+  }
+
+  /** What the owner sent counts in the daily limit and the Sent list like the agent's own messages. */
+  private async recordSent(
+    prospect: SalesProspect,
+    channel: SalesChannelName,
+    message: { subject: string; body: string },
+    messageId: string,
+  ) {
+    const now = new Date();
+    await this.outbox.save(
+      this.outbox.create({
+        businessId: prospect.businessId,
+        prospectId: prospect.id,
+        channel,
+        kind: 'reply',
+        step: 0,
+        subject: message.subject.slice(0, 200),
+        body: message.body,
+        status: 'sent',
+        approvedBy: 'you',
+        sendAt: now,
+        sentAt: now,
+        providerMessageId: messageId.slice(0, 300),
+      }),
+    );
   }
 
   private whatsappChannel() {
