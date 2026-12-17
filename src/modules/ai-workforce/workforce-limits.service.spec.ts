@@ -96,6 +96,11 @@ describe('WorkforceLimitsService', () => {
     await hire('sales', { endsAt: new Date(Date.now() - 1000) });
     await hire('sales', { stoppedAt: new Date() });
     expect((await limits.allowance(biz, 'sales')).blocked).toMatch(/Arjun's plan for this business has ended/);
+    expect(await limits.planEnded(biz, 'sales')).toBe(true);
+    // Never sold, or only a cap used up, is not an ended plan.
+    expect(await limits.planEnded(randomUUID(), 'sales')).toBe(false);
+    await hire('sales', { adminLimits: { dailyLeads: 0 } });
+    expect(await limits.planEnded(biz, 'sales')).toBe(false);
   });
 
   it('takes the hire cap over the partner cap over the price list', async () => {

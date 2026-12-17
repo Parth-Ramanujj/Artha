@@ -722,6 +722,52 @@ describe('people who asked not to be messaged', () => {
   });
 });
 
+describe('after the plan has ended', () => {
+  it('writes and sends nothing, but a reply is kept for a person and STOP still counts', async () => {
+    const t = setup();
+    const p = await seedProspect(t.prospects, 'queued');
+    const row = { businessId: 'biz', prospectId: p.id, channel: 'whatsapp', kind: 'sequence', step: 1, subject: '' };
+    const sendAt = new Date('2026-10-24T05:00:00Z');
+    const { id } = (await t.outbox.save({ ...row, body: 'Hi', status: 'approved', approvedBy: 'you', sendAt })) as Row;
+    const inbox = [{ from: 'a@b.co', text: 'What does it cost?', ref: 'r1' }];
+    const email = {
+      ...t.channel,
+      name: 'email',
+      pollReplies: async (_c: unknown, _s: Date, wanted: (f: string) => Promise<boolean>) =>
+        (await wanted('a@b.co')) ? inbox : [],
+    };
+    const mailed = (await t.prospects.save({
+      businessId: 'biz',
+      phone: '',
+      email: 'a@b.co',
+      channel: 'email',
+      status: 'contacted',
+    })) as Row;
+    const configs = fakeRepo();
+    await configs.save({ ...config() });
+    const limits = { planEnded: jest.fn(() => Promise.resolve(true)) };
+    const profile = jest.fn(() => Promise.resolve(0));
+    const args: unknown[] = [[t.channel, email], null, { profilePending: profile }, null, t.sender, t.handler, configs];
+    args.push(null, t.prospects, t.outbox, t.conversations, t.activity, limits);
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+
+    await service.runCycle(config(), due);
+    expect(t.sent).toHaveLength(0);
+    expect(t.outbox.rows.get(id as string)?.status).toBe('approved');
+    expect(profile).not.toHaveBeenCalled();
+    expect([...t.conversations.rows.values()]).toEqual([expect.objectContaining({ status: 'needs_human' })]);
+    inbox.push({ from: 'a@b.co', text: 'STOP', ref: 'r2' });
+    await service.runCycle(config(), due);
+    expect(t.prospects.rows.get(mailed.id as string)?.status).toBe('opted_out');
+    expect(t.ai.complete).not.toHaveBeenCalled();
+
+    limits.planEnded.mockResolvedValue(false);
+    Object.assign(service, { writePending: () => Promise.resolve(0) });
+    await service.runCycle(config(), due);
+    expect(t.sent).toHaveLength(1);
+  });
+});
+
 describe('an answer without words', () => {
   it.each([
     ['voice', 'needs_human'],

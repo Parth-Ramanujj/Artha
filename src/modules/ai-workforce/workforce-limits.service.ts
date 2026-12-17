@@ -86,12 +86,22 @@ export class WorkforceLimitsService {
     };
   }
 
+  /** The hires of this agent that run now; null when the business was never sold it. */
+  private async liveHires(businessId: string, agentId: string, now: Date): Promise<WorkforceHire[] | null> {
+    const sold = await this.hires.find({ where: { customerBusinessId: businessId, agentId: In([agentId, 'team']) } });
+    return sold.length ? sold.filter(h => !h.stoppedAt && h.endsAt.getTime() > now.getTime()) : null;
+  }
+
+  /** The business had this agent and no longer has it. A used-up cap is not an ended plan. */
+  async planEnded(businessId: string, agentId: string, now = new Date()): Promise<boolean> {
+    return (await this.liveHires(businessId, agentId, now))?.length === 0;
+  }
+
   /** Whether `agentId`'s work may run for the business now, and how much is left under each cap. */
   async allowance(businessId: string, agentId: string, now = new Date()): Promise<Allowance> {
-    const sold = await this.hires.find({ where: { customerBusinessId: businessId, agentId: In([agentId, 'team']) } });
-    if (!sold.length) return { blocked: null, remaining: {} };
+    const live = await this.liveHires(businessId, agentId, now);
+    if (!live) return { blocked: null, remaining: {} };
     const name = findAgent(agentId)?.name ?? agentId;
-    const live = sold.filter(h => !h.stoppedAt && h.endsAt.getTime() > now.getTime());
     if (!live.length) return { blocked: `${name}'s plan for this business has ended`, remaining: {} };
 
     let first: Allowance | null = null;

@@ -250,10 +250,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     this.running.add(config.businessId);
     const summary = { replies: 0, profiled: 0, written: 0, sent: 0, quiet: false };
     try {
-      summary.replies = await this.pollReplies(config, now);
+      const ended = await this.planEnded(config.businessId);
+      summary.replies = await this.pollReplies(config, now, ended);
       if (inQuietHours(config.schedule, now)) {
         summary.quiet = true;
-      } else {
+      } else if (!ended) {
         summary.profiled = await this.discovery.profilePending(
           config.businessId,
           config.whatsapp.defaultCountryCode || '91',
@@ -308,7 +309,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     return written;
   }
 
-  private async pollReplies(config: SalesAgentConfig, now: Date): Promise<number> {
+  /** After the plan ended, replies are still read so a "stop" counts, but the agent does no work of its own. */
+  private async planEnded(businessId: string): Promise<boolean> {
+    return (await this.limits?.planEnded(businessId, 'sales')) ?? false;
+  }
+
+  private async pollReplies(config: SalesAgentConfig, now: Date, forPerson: boolean): Promise<number> {
     let handled = 0;
     for (const channel of this.channels) {
       if (!channel.pollReplies || !channel.isReady(config)) continue;
@@ -325,7 +331,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         for (const reply of replies) {
           const prospect = byEmail.get(reply.from);
           if (!prospect) continue;
-          const outcome = await this.handler.handle(config, prospect, channel.name, reply);
+          const outcome = await this.handler.handle(config, prospect, channel.name, { ...reply, forPerson });
           if (outcome !== 'duplicate') handled++;
         }
       } catch (err) {
@@ -360,7 +366,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       if (!prospect) continue;
       const text = msg.body?.trim() ? msg.body : MEDIA_LABEL[msg.type]!;
       // A voice note or photo without words is an answer too, one only a person can read.
-      const reply = { from: phone, text, ref: msg.id, forPerson: !msg.body?.trim() };
+      const forPerson = !msg.body?.trim() || (await this.planEnded(config.businessId));
+      const reply = { from: phone, text, ref: msg.id, forPerson };
       await this.handler.handle(config, prospect, 'whatsapp', reply, () => whatsapp.onOptOut(config, msg.chatId));
     }
   }
