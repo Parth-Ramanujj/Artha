@@ -7,7 +7,7 @@ describe('public assistant', () => {
   let ds: DataSource;
   let suspended: string[];
   let ai: { complete: jest.Mock; retrieveRelevantKnowledge: jest.Mock };
-  let calling: { getAgent: jest.Mock; createTestCall: jest.Mock };
+  let calling: Record<'getAgent' | 'createTestCall' | 'getPublicUrl' | 'isDoNotCall', jest.Mock>;
 
   beforeEach(async () => {
     ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [AssistantLink], synchronize: true });
@@ -20,7 +20,11 @@ describe('public assistant', () => {
     calling = {
       getAgent: jest.fn(() => Promise.resolve({ id: 'a', companyName: 'Artha' })),
       createTestCall: jest.fn(() => Promise.resolve({ id: 'call-1' })),
+      getPublicUrl: jest.fn(() => Promise.resolve('https://a.test')),
+      isDoNotCall: jest.fn(() => Promise.resolve(false)),
     };
+    tags = [];
+    sendText = jest.fn(() => Promise.resolve({}));
   });
   afterEach(() => ds.destroy());
 
@@ -35,27 +39,68 @@ describe('public assistant', () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
 
+  let tags: string[];
+  let sendText: jest.Mock;
+  let onMessage: (ctx: unknown) => Promise<unknown>;
+
   function service(): AssistantService {
     const none = { findOne: () => Promise.resolve(null), find: () => Promise.resolve([]) };
+    const hooks = {
+      register: (_: string, __: string, fn: typeof onMessage) => ((onMessage = fn), 'h'),
+      unregister: jest.fn(),
+    };
+    const offers = [{ businessId: 'b', assistant: { enabled: true, message: 'Ask me', cooldownHours: 1 } }];
     const settings = { ownerName: 'Ramesh', assistant: { voiceGreeting: 'hi' }, missedCall: { voiceAgentId: '' } };
     return new AssistantService(
       ds.getRepository(AssistantLink),
+      { find: () => Promise.resolve(offers) } as never,
+      { findOne: () => Promise.resolve({ id: 's', businessId: 'b' }) } as never,
+      none as never,
+      { findOne: () => Promise.resolve({ tags }) } as never,
       none as never,
       none as never,
-      none as never,
-      none as never,
-      none as never,
-      none as never,
-      {} as never,
-      {} as never,
+      hooks as never,
+      { get: () => ({}) } as never,
       ai as never,
       calling as never,
-      {} as never,
+      { sendText } as never,
       { getSettings: () => Promise.resolve(settings) } as never,
       { tokens: { issue: () => 'token' } } as never,
       { suspendedIds: () => Promise.resolve(suspended) } as never,
     );
   }
+
+  it('offers the assistant on a message, but never to someone who writes STOP or opted out', async () => {
+    const assistant = service();
+    assistant.onModuleInit();
+    await assistant.refresh();
+    const receive = async (body: string, chatId: string) => {
+      const data = {
+        id: chatId,
+        chatId,
+        from: chatId,
+        body,
+        type: 'text',
+        kind: 'individual',
+        fromMe: false,
+        timestamp: Date.now() / 1000,
+      };
+      await onMessage({ sessionId: 's', data });
+      await new Promise(resolve => setTimeout(resolve, 30));
+    };
+    await receive('STOP', '919876543210@c.us');
+    await receive('please stop messaging me', '919876543210@c.us');
+    tags = ['dnd'];
+    await receive('hello', '1234567890123@lid'); // a hidden number is known by its chat only
+    tags = [];
+    calling.isDoNotCall.mockResolvedValue(true);
+    await receive('hello', '919876543210@c.us');
+    expect(sendText).not.toHaveBeenCalled();
+    calling.isDoNotCall.mockResolvedValue(false);
+    await receive('hello', '919876543210@c.us');
+    expect(sendText).toHaveBeenCalledTimes(1);
+    assistant.onModuleDestroy();
+  });
 
   it('closes the link of a deactivated business, and opens it again after reactivation', async () => {
     await link('b-off');

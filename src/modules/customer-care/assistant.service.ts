@@ -26,6 +26,8 @@ import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { MessageService } from '../message/message.service';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { hasDndTag } from '../conversation/dnd';
+import { isOptOut } from '../sales-agent/sales-rules';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
 import { AssistantLink, AssistantTurn, CustomerCareSetting } from './entities/customer-care.entity';
 import { CustomerCareService, fillCare, senderE164 } from './customer-care.service';
@@ -113,6 +115,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   // ── the WhatsApp offer ──
 
   private async maybeOffer(sessionId: string, msg: IncomingMessage): Promise<void> {
+    if (isOptOut(msg.body ?? '')) return;
     const key = `${sessionId}:${msg.chatId}`;
     if (this.offering.has(key)) return;
     this.offering.add(key);
@@ -132,6 +135,12 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
         },
       });
       if (recent) return;
+      const phone = await senderE164(this.engines, sessionId, msg);
+      const chat = await this.conversationRepo.findOne({
+        where: { businessId: session.businessId, chatId: msg.chatId },
+        select: { id: true, tags: true },
+      });
+      if (hasDndTag(chat?.tags) || (phone && (await this.calling.isDoNotCall(session.businessId, phone)))) return;
       const publicUrl = await this.calling.getPublicUrl();
       if (!publicUrl) {
         this.logger.warn('Assistant link not sent: set the public URL in AI Calling setup first');
@@ -143,7 +152,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
           businessId: session.businessId,
           sessionId,
           chatId: msg.chatId,
-          phone: await senderE164(this.engines, sessionId, msg),
+          phone,
           transcript: [],
           expiresAt: new Date(Date.now() + LINK_TTL_MS),
         }),
