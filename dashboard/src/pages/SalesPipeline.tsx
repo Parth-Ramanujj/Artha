@@ -76,7 +76,7 @@ const EMPTY_DEAL: Partial<Deal> = {
 const errorText = (e: unknown) => (e instanceof Error && e.message) || 'Network error';
 
 export function SalesPipeline() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -132,15 +132,16 @@ export function SalesPipeline() {
     const contactParam = searchParams.get('newDealContact');
     const phoneParam = searchParams.get('phone');
     if (contactParam || phoneParam) {
-      setNewDeal(prev => ({
-        ...prev,
+      setNewDeal({
+        ...EMPTY_DEAL,
         title: `Deal with ${contactParam || 'Client'}`,
         contactName: contactParam || '',
         phone: phoneParam || '',
-      }));
+      });
       setIsModalOpen(true);
+      setSearchParams({}, { replace: true }); // used once: a reload must not open the form again
     }
-  }, [searchParams]);
+  }, [searchParams, setSearchParams]);
 
   // Calculations
   const formatAmount = (amt: number) => `₹${amt.toLocaleString('en-IN')}`;
