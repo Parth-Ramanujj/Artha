@@ -25,6 +25,7 @@ import type { Fingerprint } from './scraper-adaptive';
 import { runAgent } from './scraper-agent';
 import type { Page } from 'puppeteer';
 import { PageAction, ScraperFetchService } from './scraper-fetch.service';
+import { jobView, maskGoal, openInput, sealInput } from './scraper-secrets';
 import { changeSince, PageLink, PageProblem, ScrapedPage } from './scraper-html';
 import { pageParser } from './scraper-parse';
 import { isPageUrl, matchesPath, normalizeUrl, parseRobots, Robots, sameSite, toUrl, urlKey } from './scraper-urls';
@@ -345,7 +346,7 @@ export class ScraperService implements OnModuleInit {
 
   startAgent(businessId: string, dto: AgentDto): Promise<ScrapeJob> {
     const url = this.url(dto.url);
-    return this.start(businessId, 'agent', dto.goal.slice(0, 500), { ...dto, url }, async (job, signal) => {
+    return this.start(businessId, 'agent', maskGoal(dto.goal), { ...dto, url }, async (job, signal) => {
       job.progress = 'Opening the page…';
       if (dto.proxy && !this.fetcher.hasProxy) throw new Error('No proxy is set up on this server');
       const run = async (page: Page) => ({
@@ -457,6 +458,14 @@ export class ScraperService implements OnModuleInit {
     if (job.status === 'running' || job.status === 'done' || (job.kind !== 'crawl' && job.kind !== 'batch')) {
       throw new BadRequestException('Only a stopped or interrupted site or list read can be continued.');
     }
+    let input: CrawlDto & BatchDto;
+    try {
+      input = openInput(job.input as unknown as CrawlDto & BatchDto);
+    } catch {
+      throw new BadRequestException(
+        'This read typed text or called a webhook, and the server could not keep those values. Start it again.',
+      );
+    }
     await this.pages.delete({ jobId: id, businessId, markdown: '' });
     const saved = new Map<string, string[]>();
     let count = 0;
@@ -477,12 +486,11 @@ export class ScraperService implements OnModuleInit {
       if (rows.length < 200) break;
     }
     Object.assign(job, { done: count, failed: 0 });
-    const input = job.input as unknown as CrawlDto & BatchDto;
     return this.start(
       businessId,
       job.kind,
       job.target,
-      job.input,
+      input,
       (j, signal) =>
         job.kind === 'crawl'
           ? this.crawl(j, input, signal, saved)
@@ -524,7 +532,13 @@ export class ScraperService implements OnModuleInit {
     try {
       job = existing
         ? await this.jobs.save(
-            Object.assign(existing, { status: 'running', progress: 'Continuing…', error: null, finishedAt: null }),
+            Object.assign(existing, {
+              input: sealInput(kind, input),
+              status: 'running',
+              progress: 'Continuing…',
+              error: null,
+              finishedAt: null,
+            }),
           )
         : await this.newJob(businessId, kind, target, input);
     } catch (err) {
@@ -537,11 +551,11 @@ export class ScraperService implements OnModuleInit {
     // Counts are kept in memory while it runs and written now and then, so a restart loses little.
     const flush = setInterval(() => void this.saveProgress(job), 5000);
     void run(job, abort.signal)
-      .then(() => this.finish(job, abort.signal.aborted ? 'stopped' : 'done'))
+      .then(() => this.finish(job, abort.signal.aborted ? 'stopped' : 'done', undefined, hook))
       .catch((err: unknown) =>
         abort.signal.aborted
-          ? this.finish(job, 'stopped')
-          : this.finish(job, 'failed', redactSsrfError(err, this.logger, 'a scrape job')),
+          ? this.finish(job, 'stopped', undefined, hook)
+          : this.finish(job, 'failed', redactSsrfError(err, this.logger, 'a scrape job'), hook),
       )
       .catch(err => this.logger.error(`Could not close scrape job ${job.id}: ${(err as Error).message}`))
       .finally(() => {
@@ -874,7 +888,7 @@ export class ScraperService implements OnModuleInit {
         businessId,
         kind,
         target: target.slice(0, 500),
-        input: input as Record<string, unknown>,
+        input: sealInput(kind, input) as Record<string, unknown>,
         status: 'running',
         progress: 'Starting…',
         found: 0,
@@ -911,7 +925,7 @@ export class ScraperService implements OnModuleInit {
     return this.jobs.update(job.id, { progress: progress.slice(0, 300), found, done, failed }).catch(() => undefined);
   }
 
-  private async finish(job: ScrapeJob, status: ScrapeStatus, error?: string): Promise<void> {
+  private async finish(job: ScrapeJob, status: ScrapeStatus, error?: string, hook?: string): Promise<void> {
     Object.assign(job, {
       status,
       error: error ? error.slice(0, 500) : null,
@@ -919,13 +933,12 @@ export class ScraperService implements OnModuleInit {
       progress: status === 'done' ? 'Done' : status === 'stopped' ? 'Stopped' : 'Failed',
     });
     await this.jobs.save(job);
-    const hook = job.input.webhookUrl;
-    if (typeof hook === 'string' && hook) void this.notify(job, hook);
+    if (hook) void this.notify(job, hook);
   }
 
   /** Tells the address given with the job that it ended: one more try after a pause, then it is only logged. */
   private async notify(job: ScrapeJob, url: string): Promise<void> {
-    const { id, kind, target, status, found, done, failed, error, result } = job;
+    const { id, kind, target, status, found, done, failed, error, result } = jobView(job);
     const small = result && JSON.stringify(result).length < 50_000 ? result : undefined;
     const body = JSON.stringify({
       event: 'scrape.finished',

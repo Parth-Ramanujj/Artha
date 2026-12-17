@@ -1,6 +1,7 @@
 import type { Page } from 'puppeteer';
 import { parseJson } from '../sales-agent/sales-rules';
 import { pageParser } from './scraper-parse';
+import { MASK } from './scraper-secrets';
 import { normalizeUrl } from './scraper-urls';
 
 /**
@@ -163,7 +164,13 @@ async function screenshot(page: Page): Promise<string> {
 
 const settle = (page: Page) => page.waitForNetworkIdle({ idleTime: 500, timeout: 5000 }).catch(() => undefined);
 
-async function perform(page: Page, a: Action, open: (page: Page, url: string) => Promise<unknown>): Promise<string> {
+async function perform(
+  page: Page,
+  a: Action,
+  open: (page: Page, url: string) => Promise<unknown>,
+  /** Text typed into password fields; kept out of what is stored. */
+  secrets: Set<string>,
+): Promise<string> {
   const target = `[data-ow="${Number(a.index)}"]`;
   const before = page.url();
   const moved = () => (page.url() !== before ? `now at ${page.url()}` : 'page did not change address');
@@ -188,7 +195,14 @@ async function perform(page: Page, a: Action, open: (page: Page, url: string) =>
       await settle(page);
       return `clicked, ${moved()}`;
     }
-    case 'type':
+    case 'type': {
+      const password = await page.$eval(
+        target,
+        el =>
+          (el as HTMLInputElement).type === 'password' || /one-time-code/.test(el.getAttribute('autocomplete') ?? ''),
+      );
+      // Very short ones would blank out parts of ordinary words and numbers.
+      if (password && String(a.text ?? '').length > 3) secrets.add(String(a.text));
       await page.click(target, { count: 3 }); // selects what is already there, so typing replaces it
       await page.keyboard.type(String(a.text ?? '').slice(0, 500), { delay: 15 });
       if (a.enter) {
@@ -196,6 +210,7 @@ async function perform(page: Page, a: Action, open: (page: Page, url: string) =>
         await settle(page);
       }
       return a.enter ? `typed and pressed Enter, ${moved()}` : 'typed';
+    }
     case 'select': {
       const ok = await page.$eval(
         target,
@@ -242,9 +257,10 @@ async function perform(page: Page, a: Action, open: (page: Page, url: string) =>
 const cellNames = (a: Action): string[] =>
   (Array.isArray(a.marks) ? a.marks : []).map(c => String(c).trim().toUpperCase()).filter(c => /^[A-N][1-9]$/.test(c));
 
-function describe(a: Action): string {
+/** One action in words; without `shown` the typed text is masked, since steps are stored. */
+function describe(a: Action, shown = false): string {
   if (a.name === 'click' || a.name === 'select') return `${a.name} [${a.index}]${a.value ? ` "${a.value}"` : ''}`;
-  if (a.name === 'type') return `type "${String(a.text ?? '').slice(0, 60)}" into [${a.index}]`;
+  if (a.name === 'type') return `type "${shown ? String(a.text ?? '').slice(0, 60) : MASK}" into [${a.index}]`;
   if (a.name === 'goto') return `go to ${String(a.url)}`;
   if (a.name === 'click_marks') return `click at ${cellNames(a).join(' ') || '?'}`;
   return a.name === 'scroll' ? `scroll ${a.direction === 'up' ? 'up' : 'down'}` : String(a.name);
@@ -274,6 +290,11 @@ export async function runAgent(
   });
   await opts.open(page, opts.url);
   const steps: AgentStep[] = [];
+  const secrets = new Set<string>();
+  const clean = <T>(value: T): T =>
+    JSON.parse(JSON.stringify(value), (_key, v: unknown) =>
+      typeof v === 'string' ? [...secrets].reduce((s, secret) => s.replaceAll(secret, MASK), v) : v,
+    ) as T;
   const history: string[] = [];
   let memory = '';
   let plan = '';
@@ -352,7 +373,7 @@ export async function runAgent(
         action: 'no usable answer from the AI',
         outcome: lastError.slice(0, 150),
       });
-      opts.onStep?.(steps);
+      opts.onStep?.(clean(steps));
       continue;
     }
     const action = decision.action;
@@ -361,11 +382,11 @@ export async function runAgent(
     const goal = typeof decision.next_goal === 'string' ? decision.next_goal.slice(0, 200) : '';
     if (action.name === 'done') {
       const answer = typeof action.answer === 'string' ? action.answer : JSON.stringify(action.answer ?? '');
-      return { success: action.success !== false, answer, data: action.data, steps };
+      return clean({ success: action.success !== false, answer, data: action.data, steps });
     }
     let outcome: string;
     try {
-      outcome = await perform(page, action, opts.open);
+      outcome = await perform(page, action, opts.open, secrets);
       failures = 0;
     } catch (err) {
       failures++;
@@ -373,13 +394,13 @@ export async function runAgent(
       outcome = `failed: ${lastError.slice(0, 150)}`;
     }
     steps.push({ step, url: page.url(), goal, action: describe(action), outcome });
-    history.push(`Step ${step}: ${goal} → ${describe(action)} → ${outcome}`);
-    opts.onStep?.(steps);
+    history.push(`Step ${step}: ${goal} → ${describe(action, true)} → ${outcome}`);
+    opts.onStep?.(clean(steps));
   }
   const why = opts.signal?.aborted
     ? 'Stopped.'
     : failures >= MAX_FAILURES
       ? `Gave up: ${lastError}`
       : 'Ran out of steps.';
-  return { success: false, answer: memory ? `${why} Found so far: ${memory}` : why, steps };
+  return clean({ success: false, answer: memory ? `${why} Found so far: ${memory}` : why, steps });
 }

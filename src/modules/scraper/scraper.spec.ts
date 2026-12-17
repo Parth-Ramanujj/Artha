@@ -8,6 +8,7 @@ import { decodeHtml, parseProxies, ScraperFetchService } from './scraper-fetch.s
 import { docKind, docxToMarkdown } from './scraper-docs';
 import { changeSince, pageProblem, parseMarkdownPage, parsePage } from './scraper-html';
 import { csvCell, ScraperService } from './scraper.service';
+import { jobView, maskGoal } from './scraper-secrets';
 import { ParserName, parsers } from './scraper-parsers';
 import { matchesPath, normalizeUrl, parseRobots, parseSitemap, sameSite, toUrl, urlKey } from './scraper-urls';
 
@@ -240,6 +241,7 @@ describe('scraper service', () => {
 
   function makeService() {
     const saved: Array<Record<string, unknown>> = [];
+    const jobs: Array<Record<string, unknown>> = [];
     let n = 0;
     const repo = (store?: Array<Record<string, unknown>>) => ({
       create: (x: object) => ({ ...x }),
@@ -279,13 +281,13 @@ describe('scraper service', () => {
       },
     };
     const svc = new ScraperService(
-      repo([]) as never,
+      repo(jobs) as never,
       repo(saved) as never,
       repo() as never,
       fetcher as never,
       {} as never,
     );
-    return { svc, saved, fetched };
+    return { svc, saved, jobs, fetched, fetcher };
   }
 
   async function finished<T extends { status: string }>(job: T): Promise<T> {
@@ -327,6 +329,72 @@ describe('scraper service', () => {
     expect([...fetched].sort()).toEqual(['/', '/a', '/b', '/c']); // each page once across both runs
     expect(saved).toHaveLength(4);
     await expect(svc.resume('b1', job.id)).rejects.toThrow(/Only a stopped/);
+  });
+
+  describe('typed text and webhook addresses', () => {
+    const before = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
+    const options = { actions: [{ type: 'type' as const, selector: '#password', text: 'hunter2' }] };
+    const webhookUrl = 'https://hooks.test/T0/k3y?token=s3cr3t';
+    beforeEach(
+      () => void jest.spyOn(ScraperService.prototype as never, 'notify').mockResolvedValue(undefined as never),
+    );
+    afterEach(() => {
+      jest.restoreAllMocks();
+      if (before === undefined) delete process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
+      else process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = before;
+    });
+
+    it('are not kept for a read that cannot be continued', async () => {
+      const { svc, jobs } = makeService();
+      await svc.scrape('b1', { url: 'https://site.test/a', ...options });
+      await finished(await svc.startAgent('b1', { url: 'site.test', goal: 'password: hunter2', webhookUrl }));
+      expect(JSON.stringify(jobs)).not.toMatch(/hunter2|k3y|s3cr3t/);
+    });
+
+    it('are encrypted for a crawl, masked in the answer, and used again when it is continued', async () => {
+      process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'test-key';
+      const { svc, jobs, fetcher } = makeService();
+      const fetch = jest.spyOn(fetcher, 'fetch');
+      const notify = jest.spyOn(svc as never, 'notify');
+      const dto = { url: 'https://site.test/', limit: 1, delayMs: 0, useSitemap: false, options, webhookUrl };
+      const job = await finished(await svc.startCrawl('b1', dto));
+      expect(JSON.stringify(jobs)).not.toMatch(/hunter2|k3y|s3cr3t/);
+      expect(jobView(job).input).toMatchObject({
+        url: 'https://site.test/',
+        options: { actions: [{ selector: '#password', text: '•••' }] },
+        webhookUrl: 'https://hooks.test/•••',
+      });
+      Object.assign(job, { status: 'stopped', input: { ...job.input, limit: 2 } });
+      await finished(await svc.resume('b1', job.id));
+      expect(fetch).toHaveBeenLastCalledWith('https://site.test/a', expect.objectContaining(options));
+      expect(notify).toHaveBeenLastCalledWith(expect.anything(), webhookUrl);
+      expect(JSON.stringify(jobs)).not.toMatch(/hunter2|k3y|s3cr3t/);
+    });
+
+    it('continue a job saved before they were encrypted, and say so when they were not kept', async () => {
+      delete process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
+      const { svc, fetcher } = makeService();
+      const fetch = jest.spyOn(fetcher, 'fetch');
+      const job = await finished(await svc.startBatch('b1', { urls: ['site.test/a'], options }));
+      Object.assign(job, { status: 'stopped' });
+      await expect(svc.resume('b1', job.id)).rejects.toThrow(/Start it again/);
+      Object.assign(job, { input: { urls: ['https://site.test/b'], options } }); // the old, plain form
+      await finished(await svc.resume('b1', job.id));
+      expect(fetch).toHaveBeenLastCalledWith('https://site.test/b', expect.objectContaining(options));
+    });
+
+    it('are masked in an AI browser task and in the steps of old rows', () => {
+      expect(maskGoal('Log in, password is hunter2, then list invoices')).toBe(
+        'Log in, password ••• then list invoices',
+      );
+      const old = {
+        kind: 'agent' as const,
+        target: 'use password hunter2 here',
+        input: { goal: 'use password hunter2 here' },
+        result: { steps: [{ action: 'type "hunter2" into [3]' }] },
+      };
+      expect(JSON.stringify(jobView(old))).not.toContain('hunter2');
+    });
   });
 
   it('reuses a fresh copy read with the same options instead of fetching again', async () => {
@@ -427,6 +495,48 @@ describe('proxy and vision', () => {
     expect(fallback).toMatchObject({ success: true, answer: '42' });
     expect(fallback.steps[0].action).toBe('screenshots turned off');
     expect(seen[2]).toBe('text');
+  });
+});
+
+describe('AI browser steps', () => {
+  /** A page whose controls answer what the test says; scripted AI answers are played one per step. */
+  const browse = async (control: object, actions: object[], goal = 'Log in') => {
+    const typed: string[] = [];
+    const seen: string[] = [];
+    let at = 'https://shop.example/';
+    const page = {
+      url: () => at,
+      title: () => Promise.resolve('Shop'),
+      content: () => Promise.resolve('<p>Hello</p>'),
+      viewport: () => ({ width: 1366, height: 900 }),
+      evaluateOnNewDocument: () => Promise.resolve(),
+      evaluate: () => Promise.resolve({ lines: ['[1]<input>'], scrolled: 0, more: false }),
+      $eval: () => Promise.resolve(control),
+      click: () => Promise.resolve(void seen.push('click')),
+      keyboard: { type: (t: string) => Promise.resolve(void typed.push(t)), press: () => Promise.resolve() },
+      waitForNetworkIdle: () => Promise.resolve(),
+    } as unknown as Page;
+    const script = [...actions, { name: 'done', success: true, answer: 'used hunter2' }];
+    const stored: string[] = [];
+    const result = await runAgent(
+      page,
+      () => Promise.resolve({ content: JSON.stringify({ next_goal: 'enter hunter2', action: script.shift() }) }),
+      {
+        url: at,
+        goal,
+        maxSteps: 5,
+        open: (_p, url) => Promise.resolve(void (at = url)),
+        onStep: s => stored.push(JSON.stringify(s)),
+      },
+    );
+    return { result, typed, seen, stored };
+  };
+
+  it('keep no password that was typed', async () => {
+    const { result, typed, stored } = await browse(true as never, [{ name: 'type', index: 1, text: 'hunter2' }]);
+    expect(typed).toEqual(['hunter2']);
+    expect(result).toMatchObject({ success: true, answer: 'used •••' });
+    expect(JSON.stringify(result) + stored.join()).not.toContain('hunter2');
   });
 });
 

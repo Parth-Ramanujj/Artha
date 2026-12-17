@@ -25,7 +25,7 @@ export class ScrapeJob {
   @Column({ type: 'varchar', length: 500 })
   target: string;
 
-  /** The full request, so a run can be repeated. */
+  /** The request, so a run can be continued; typed text and webhook are encrypted or masked (scraper-secrets.ts). */
   @Column({ type: jsonColumnType() })
   input: Record<string, unknown>;
 

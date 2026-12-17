@@ -21,6 +21,7 @@ import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
 import { AgentDto, BatchDto, CrawlDto, MapDto, ResearchDto, ScrapeDto, SearchScrapeDto } from './dto/scraper.dto';
+import { jobView } from './scraper-secrets';
 import { ScraperService } from './scraper.service';
 
 const EXPORTS = {
@@ -67,7 +68,7 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Start reading a whole site in the background; poll the job for progress' })
   async crawl(@CurrentApiKey() apiKey: ApiKey, @Body() dto: CrawlDto) {
-    return this.scraper.startCrawl(await this.businessId(apiKey), dto);
+    return jobView(await this.scraper.startCrawl(await this.businessId(apiKey), dto));
   }
 
   @Post('batch')
@@ -75,7 +76,7 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Start reading a list of URLs in the background' })
   async batch(@CurrentApiKey() apiKey: ApiKey, @Body() dto: BatchDto) {
-    return this.scraper.startBatch(await this.businessId(apiKey), dto);
+    return jobView(await this.scraper.startBatch(await this.businessId(apiKey), dto));
   }
 
   @Post('search')
@@ -83,7 +84,7 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Search the web (no key) and read the top results in the background' })
   async search(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SearchScrapeDto) {
-    return this.scraper.startSearch(await this.businessId(apiKey), dto);
+    return jobView(await this.scraper.startSearch(await this.businessId(apiKey), dto));
   }
 
   @Post('agent')
@@ -93,7 +94,7 @@ export class ScraperController {
     summary: 'Start an AI that browses (clicks, types, scrolls) to complete a task and report the result',
   })
   async agent(@CurrentApiKey() apiKey: ApiKey, @Body() dto: AgentDto) {
-    return this.scraper.startAgent(await this.businessId(apiKey), dto);
+    return jobView(await this.scraper.startAgent(await this.businessId(apiKey), dto));
   }
 
   @Post('research')
@@ -101,7 +102,7 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Research a question: search, read the best pages, write a report with sources' })
   async research(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ResearchDto) {
-    return this.scraper.startResearch(await this.businessId(apiKey), dto);
+    return jobView(await this.scraper.startResearch(await this.businessId(apiKey), dto));
   }
 
   @Get('capabilities')
@@ -115,14 +116,14 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Recent scrapes, newest first' })
   async jobs(@CurrentApiKey() apiKey: ApiKey) {
-    return this.scraper.listJobs(await this.businessId(apiKey));
+    return (await this.scraper.listJobs(await this.businessId(apiKey))).map(jobView);
   }
 
   @Get('jobs/:id')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'One scrape with its live progress and result' })
   async job(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
-    return this.scraper.getJob(await this.businessId(apiKey), id);
+    return jobView(await this.scraper.getJob(await this.businessId(apiKey), id));
   }
 
   @Get('jobs/:id/pages')
@@ -163,7 +164,7 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Stop a running scrape; the pages it already read are kept' })
   async stop(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
-    return this.scraper.stop(await this.businessId(apiKey), id);
+    return jobView(await this.scraper.stop(await this.businessId(apiKey), id));
   }
 
   @Post('jobs/:id/resume')
@@ -171,7 +172,7 @@ export class ScraperController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Go on with a stopped, failed or interrupted site or list read where it left off' })
   async resume(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
-    return this.scraper.resume(await this.businessId(apiKey), id);
+    return jobView(await this.scraper.resume(await this.businessId(apiKey), id));
   }
 
   @Delete('jobs/:id')
