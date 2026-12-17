@@ -23,6 +23,7 @@ import { SpeechFactory, SttStream, TtsStream, wsText } from './sarvam';
 import { twilioSignature } from './twilio.client';
 import { VoiceAgentDto } from './dto/ai-calling.dto';
 import { STOCK_PHRASES } from './call-brain';
+import { DEFAULT_PROVIDERS } from './provider-settings';
 
 class FakeStt extends EventEmitter implements SttStream {
   send(): void {}
@@ -423,6 +424,39 @@ describe('AI calling flow (SQLite)', () => {
     // Campaigns read consent, so the refusal reaches them even with no chat to tag.
     const consent = await ds.getRepository(ContactConsent).findOneByOrFail({ waContactId: '919876543210@c.us' });
     expect(consent).toMatchObject({ businessId: BIZ, status: ConsentStatus.OPTED_OUT, source: 'ai_call' });
+  });
+
+  it('writes the summary with the configured AI when that is not Groq', async () => {
+    const providers = {
+      resolve: () =>
+        Promise.resolve({
+          config: { ...DEFAULT_PROVIDERS, llm: 'openai-compatible', llmBaseUrl: 'https://ai.test/v1', llmModel: 'm1' },
+          secrets: { LLM_API_KEY: 'k' },
+        }),
+    };
+    const repo = <T extends object>(e: new () => T) => ds.getRepository(e);
+    const other = new CallOutcomeService(
+      repo(AiCall),
+      repo(AiCallBatch),
+      repo(VoiceAgent),
+      repo(Session),
+      repo(Conversation),
+      calling,
+      ai as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      providers as never,
+    );
+    const call = await calling.queueCall(BIZ, { phone: '9876543210' });
+    await ds.getRepository(AiCall).update(call.id, { status: AiCallStatus.COMPLETED, endedAt: new Date() });
+    const piece = JSON.stringify({ choices: [{ delta: { content: '{"summary":"Later","outcome":"callback"}' } }] });
+    fetchMock.mockResolvedValueOnce(new Response(`data: ${piece}\n\ndata: [DONE]\n\n`));
+    await other.process(call.id, true);
+    expect(fetchMock).toHaveBeenCalledWith('https://ai.test/v1/chat/completions', expect.anything());
+    expect(ai.complete).not.toHaveBeenCalled();
+    expect((await calls())[0]).toMatchObject({ outcome: AiCallOutcome.CALLBACK, summary: 'Later' });
   });
 
   describe('when the summary AI is down', () => {

@@ -10,7 +10,7 @@ import { CallTokens } from './transports';
 import { withNotice } from './call-brain';
 import { sarvamSpeech, type SpeechFactory } from './sarvam';
 import { ProviderSettingsService } from './provider-settings.service';
-import { openAiCompatibleStream, speechFactoryFor } from './speech-router';
+import { llmEndpointOf, openAiCompatibleStream, speechFactoryFor } from './speech-router';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 
@@ -220,17 +220,7 @@ export class CallRunnerService {
             },
           )
         : this.speech);
-    const llmEndpoint =
-      isOverrideActive &&
-      resolved?.config.llm === 'openai-compatible' &&
-      resolved.config.llmBaseUrl &&
-      resolved.secrets.LLM_API_KEY
-        ? {
-            baseUrl: resolved.config.llmBaseUrl,
-            apiKey: resolved.secrets.LLM_API_KEY,
-            model: resolved.config.llmModel || agent.model,
-          }
-        : null;
+    const llmEndpoint = llmEndpointOf(resolved, agent.model);
     if (isOverrideActive && resolved?.config.llm === 'openai-compatible' && !llmEndpoint) {
       logger.warn('LLM set to an OpenAI-compatible endpoint but its address or key is missing; using Groq');
     }

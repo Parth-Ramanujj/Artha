@@ -13,6 +13,7 @@ import {
   type VoiceStyle,
 } from './sarvam';
 import { aiCallingLog } from './ai-calling-log.service';
+import type { ResolvedProviders } from './provider-settings.service';
 
 const log = createLogger('AiCallSpeech');
 
@@ -207,6 +208,18 @@ export interface ChatTurn {
  * Streams a reply from any OpenAI-compatible chat endpoint (OpenAI, Together, a self-hosted gateway, ...).
  * Groq keeps its own key pool in AiService; this is the alternative picked in the provider settings.
  */
+/** The OpenAI-compatible service the admin chose for every agent, or null when Groq is used. */
+export function llmEndpointOf(
+  resolved: Pick<ResolvedProviders, 'config' | 'secrets'> | null,
+  agentModel: string,
+): { baseUrl: string; apiKey: string; model: string } | null {
+  if (!resolved || !(resolved.config.overrideAgentSettings ?? true)) return null;
+  const { config, secrets } = resolved;
+  return config.llm === 'openai-compatible' && config.llmBaseUrl && secrets.LLM_API_KEY
+    ? { baseUrl: config.llmBaseUrl, apiKey: secrets.LLM_API_KEY, model: config.llmModel || agentModel }
+    : null;
+}
+
 export async function* openAiCompatibleStream(
   endpoint: { baseUrl: string; apiKey: string; model: string },
   messages: ChatTurn[],

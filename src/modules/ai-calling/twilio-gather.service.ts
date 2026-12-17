@@ -21,7 +21,7 @@ import {
   withNotice,
   voiceStyle,
 } from './call-brain';
-import { openAiCompatibleStream, speechFactoryFor } from './speech-router';
+import { llmEndpointOf, openAiCompatibleStream, speechFactoryFor } from './speech-router';
 import { gatherTwiml } from './twilio.client';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
@@ -337,18 +337,7 @@ export class TwilioGatherService implements OnModuleDestroy {
       ...turns,
     ];
 
-    const isOverride = Boolean(resolved?.config.overrideAgentSettings ?? true);
-    const llmEndpoint =
-      isOverride &&
-      resolved?.config.llm === 'openai-compatible' &&
-      resolved.config.llmBaseUrl &&
-      resolved.secrets.LLM_API_KEY
-        ? {
-            baseUrl: resolved.config.llmBaseUrl,
-            apiKey: resolved.secrets.LLM_API_KEY,
-            model: resolved.config.llmModel || state.agent.model,
-          }
-        : null;
+    const llmEndpoint = llmEndpointOf(resolved, state.agent.model);
 
     let raw = '';
     let failed = false;

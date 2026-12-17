@@ -15,8 +15,11 @@ import { MessageService } from '../message/message.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { analysisPrompt, CallAnalysis, fillTemplate, parseAnalysis } from './call-brain';
 import { asksNotToBeCalled } from './opt-out';
+import type { ChatMessage } from './call-session';
 import { chatIdFor } from './contacts';
 import { AiCallingService } from './ai-calling.service';
+import { ProviderSettingsService } from './provider-settings.service';
+import { llmEndpointOf, openAiCompatibleStream } from './speech-router';
 import { createLogger } from '../../common/services/logger.service';
 
 const INTERESTS: Record<string, LeadInterest> = {
@@ -30,6 +33,7 @@ const RETRY_TICK_MS = 60_000;
 // A call whose summary failed is tried again this long after the last try, for a day.
 const RETRY_AFTER_MS = 5 * 60_000;
 const RETRY_FOR_MS = 24 * 60 * 60_000;
+const SUMMARY_TIMEOUT_MS = 60_000;
 const SUMMARY_PENDING = 'The call happened, but the automatic summary failed. It is tried again every few minutes.';
 
 /** What happens after a call: analysis, the lead, opt-outs and the WhatsApp follow-up. */
@@ -51,6 +55,7 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly messages?: MessageService,
     @Optional() private readonly conversations?: ConversationService,
     @Optional() private readonly engines?: EngineRegistry,
+    @Optional() private readonly providers?: ProviderSettingsService,
   ) {}
 
   onModuleInit(): void {
@@ -91,13 +96,21 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
   async analyse(call: AiCall, agent: VoiceAgent, customerSpoke: boolean): Promise<CallAnalysis | null> {
     if (!customerSpoke || !this.ai) return parseAnalysis('', false);
     try {
-      const { content } = await this.ai.complete(
-        [
-          { role: 'system', content: 'You analyse sales phone calls and answer with strict JSON only.' },
-          { role: 'user', content: analysisPrompt(agent, call.transcript ?? []) },
-        ],
-        { model: agent.model, maxTokens: 900, temperature: 0.1, reasoningEffort: 'low' },
-      );
+      const messages: ChatMessage[] = [
+        { role: 'system', content: 'You analyse sales phone calls and answer with strict JSON only.' },
+        { role: 'user', content: analysisPrompt(agent, call.transcript ?? []) },
+      ];
+      // The same AI that held the conversation: a server set up without Groq would never get a summary.
+      const endpoint = llmEndpointOf((await this.providers?.resolve()) ?? null, agent.model);
+      let content = '';
+      if (endpoint) {
+        const signal = AbortSignal.timeout(SUMMARY_TIMEOUT_MS);
+        const options = { maxTokens: 900, temperature: 0.1, signal };
+        for await (const piece of openAiCompatibleStream(endpoint, messages, options)) content += piece;
+      } else {
+        const options = { model: agent.model, maxTokens: 900, temperature: 0.1, reasoningEffort: 'low' as const };
+        ({ content } = await this.ai.complete(messages, options));
+      }
       if (!/"outcome"\s*:\s*"\w/.test(content)) throw new Error('the AI answer has no outcome');
       return parseAnalysis(content, true);
     } catch (err) {
