@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository, MoreThan, In } from 'typeorm';
+import { FindOptionsWhere, Repository, MoreThan, MoreThanOrEqual, In, Raw } from 'typeorm';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
 import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
@@ -9,6 +9,21 @@ import { phoneOfChat } from './inbound-message-filter';
 import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
 
 export type LeadWithFollowup = Lead & { followupSentAt: Date | null; followupRepliedAt: Date | null };
+
+export interface LeadFilters {
+  status?: LeadStatus;
+  temperature?: LeadTemperature;
+  /** Part of the lead number, phone or name. */
+  search?: string;
+}
+
+export interface LeadStats {
+  total: number;
+  byStatus: Partial<Record<LeadStatus, number>>;
+  byTemperature: Partial<Record<LeadTemperature, number>>;
+  newSince: number;
+  followupSent: number;
+}
 
 /** mainService of the plain lead captured from a customer's first message, before a flow learns more. */
 const INBOUND_MAIN_SERVICE = 'general';
@@ -265,15 +280,82 @@ export class LeadService {
     return this.leadRepo.save(lead);
   }
 
-  async listLeads(businessId?: string, status?: LeadStatus): Promise<LeadWithFollowup[]> {
-    const where: Record<string, unknown> = {};
-    if (businessId) where['businessId'] = businessId;
-    if (status) where['status'] = status;
+  private listWhere(businessId?: string, filters: LeadFilters = {}) {
+    const base: FindOptionsWhere<Lead> = {
+      ...(businessId ? { businessId } : {}),
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.temperature ? { temperature: filters.temperature } : {}),
+    };
+    const search = filters.search?.trim().toLowerCase();
+    if (!search) return base;
+    const contains = Raw(column => `LOWER(${column}) LIKE :leadSearch ESCAPE '!'`, {
+      leadSearch: `%${search.replace(/[!%_]/g, '!$&')}%`,
+    });
+    return [
+      { ...base, leadNumber: contains },
+      { ...base, customerPhone: contains },
+      { ...base, customerName: contains },
+    ];
+  }
 
-    const leads = (await this.leadRepo.find({ where, order: { createdAt: 'DESC' }, take: 500 })).map(l => ({
-      ...l,
-      customerPhone: realPhone(l),
-    }));
+  /** The newest 500 leads, for callers that do not page. */
+  async listLeads(businessId?: string, filters?: LeadFilters): Promise<LeadWithFollowup[]> {
+    const where = this.listWhere(businessId, filters);
+    return this.withFollowups(
+      await this.leadRepo.find({ where, order: { createdAt: 'DESC', id: 'DESC' }, take: 500 }),
+      businessId,
+    );
+  }
+
+  async pageLeads(
+    businessId: string | undefined,
+    filters: LeadFilters,
+    window: { limit: number; offset: number },
+  ): Promise<{ data: LeadWithFollowup[]; total: number }> {
+    const [leads, total] = await this.leadRepo.findAndCount({
+      where: this.listWhere(businessId, filters),
+      order: { createdAt: 'DESC', id: 'DESC' },
+      take: window.limit,
+      skip: window.offset,
+    });
+    return { data: await this.withFollowups(leads, businessId), total };
+  }
+
+  /** Counts over all leads of the business, for the tiles and filter menus of the Leads page. */
+  async leadStats(businessId: string | undefined, since: Date): Promise<LeadStats> {
+    const where = businessId ? { businessId } : {};
+    const groups = await this.leadRepo
+      .createQueryBuilder('l')
+      .select('l.status', 'status')
+      .addSelect('l.temperature', 'temperature')
+      .addSelect('COUNT(*)', 'count')
+      .where(where)
+      .groupBy('l.status')
+      .addGroupBy('l.temperature')
+      .getRawMany<{ status: LeadStatus; temperature: LeadTemperature | null; count: string | number }>();
+    const stats: LeadStats = { total: 0, byStatus: {}, byTemperature: {}, newSince: 0, followupSent: 0 };
+    for (const { status, temperature, count } of groups) {
+      const n = Number(count);
+      stats.total += n;
+      stats.byStatus[status] = (stats.byStatus[status] ?? 0) + n;
+      if (temperature) stats.byTemperature[temperature] = (stats.byTemperature[temperature] ?? 0) + n;
+    }
+    stats.newSince = await this.leadRepo.count({ where: { ...where, createdAt: MoreThanOrEqual(since) } });
+    if (this.attemptRepo) {
+      const attempts = this.attemptRepo.createQueryBuilder('a').select('a.chatId');
+      if (businessId) attempts.where('a.businessId = :businessId', { businessId });
+      stats.followupSent = await this.leadRepo
+        .createQueryBuilder('l')
+        .where(where)
+        .andWhere(`l.chatId IN (${attempts.getQuery()})`)
+        .setParameters(attempts.getParameters())
+        .getCount();
+    }
+    return stats;
+  }
+
+  private async withFollowups(rows: Lead[], businessId?: string): Promise<LeadWithFollowup[]> {
+    const leads = rows.map(l => ({ ...l, customerPhone: realPhone(l) }));
     if (leads.length === 0 || !this.attemptRepo) {
       return leads.map(l => ({ ...l, followupSentAt: null, followupRepliedAt: null }));
     }

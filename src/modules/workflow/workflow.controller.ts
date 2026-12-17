@@ -27,7 +27,7 @@ import { AgentService } from './agent.service';
 import { LeadService } from './lead.service';
 import { CreateWorkflowDto, UpdateWorkflowDto, TestWebhookDto } from './dto/workflow.dto';
 import { UpdateLeadClassificationDto, UpdateLeadStatusDto } from './dto/lead.dto';
-import { LeadStatus } from './entities/lead.entity';
+import { LeadStatus, LeadTemperature } from './entities/lead.entity';
 import { WorkflowStatus, TriggerType } from './entities/workflow-definition.entity';
 import { RunStatus } from './entities/workflow-run.entity';
 import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
@@ -86,12 +86,49 @@ export class WorkflowController {
   @Get('leads/list')
   @ApiOperation({ summary: 'List captured leads with their follow-up state' })
   @ApiQuery({ name: 'status', required: false, enum: LeadStatus })
-  async listLeads(@CurrentApiKey() apiKey: ApiKey, @Query('status') status?: string) {
-    if (!this.leadService) return [];
+  @ApiQuery({ name: 'temperature', required: false, enum: LeadTemperature })
+  @ApiQuery({ name: 'search', required: false, description: 'Part of the lead number, phone or name' })
+  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Page size, 1-1000 (50 if only offset)' })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiResponse({
+    status: 200,
+    description: 'With limit or offset: { data, total }. Without them: an array of the newest 500 leads.',
+  })
+  async listLeads(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Query('status') status?: string,
+    @Query('temperature') temperature?: string,
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const paged = limit !== undefined || offset !== undefined;
+    if (!this.leadService) return paged ? { data: [], total: 0 } : [];
     if (status && !Object.values(LeadStatus).includes(status as LeadStatus)) {
       throw new BadRequestException(`Invalid lead status: ${status}`);
     }
-    return this.leadService.listLeads(this.getBusinessId(apiKey) || undefined, status as LeadStatus | undefined);
+    if (temperature && !Object.values(LeadTemperature).includes(temperature as LeadTemperature)) {
+      throw new BadRequestException(`Invalid lead temperature: ${temperature}`);
+    }
+    const filters = { status: status as LeadStatus, temperature: temperature as LeadTemperature, search };
+    const businessId = this.getBusinessId(apiKey) || undefined;
+    return paged
+      ? this.leadService.pageLeads(businessId, filters, queryWindow(limit, offset))
+      : this.leadService.listLeads(businessId, filters);
+  }
+
+  @Get('leads/stats')
+  @ApiOperation({ summary: 'Count all leads per status and temperature, new ones and those followed up' })
+  @ApiQuery({
+    name: 'since',
+    required: false,
+    description: 'ISO time; leads from then on count as new (default today)',
+  })
+  async leadStats(@CurrentApiKey() apiKey: ApiKey, @Query('since') since?: string) {
+    if (!this.leadService) throw new BadRequestException('Leads are not available');
+    const from = since ? new Date(since) : new Date(new Date().setHours(0, 0, 0, 0));
+    if (Number.isNaN(from.getTime())) throw new BadRequestException('since must be a date');
+    return this.leadService.leadStats(this.getBusinessId(apiKey) || undefined, from);
   }
 
   @Patch('leads/:id/status')

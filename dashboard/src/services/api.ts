@@ -2009,9 +2009,29 @@ export interface Lead {
   classificationReason: string | null;
 }
 
+export interface LeadStats {
+  total: number;
+  byStatus: Partial<Record<LeadStatus, number>>;
+  byTemperature: Partial<Record<LeadTemperature, number>>;
+  newSince: number;
+  followupSent: number;
+}
+
 export const leadApi = {
-  list: (status?: LeadStatus) =>
-    request<Lead[]>(`/workflows/leads/list${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  page: (params: {
+    status?: LeadStatus;
+    temperature?: LeadTemperature;
+    search?: string;
+    limit: number;
+    offset: number;
+  }) => {
+    const qs = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
+    if (params.status) qs.set('status', params.status);
+    if (params.temperature) qs.set('temperature', params.temperature);
+    if (params.search) qs.set('search', params.search);
+    return request<{ data: Lead[]; total: number }>(`/workflows/leads/list?${qs}`);
+  },
+  stats: (since: Date) => request<LeadStats>(`/workflows/leads/stats?since=${encodeURIComponent(since.toISOString())}`),
   updateStatus: (id: string, status: LeadStatus) =>
     request<Lead>(`/workflows/leads/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',

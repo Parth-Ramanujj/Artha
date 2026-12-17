@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Loader2,
@@ -15,11 +15,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { escapeCsvCell } from '../utils/csv';
+import { fetchAllPages } from '../utils/fetchAllPages';
 import {
   aiCallingApi,
   leadApi,
   type Lead,
   type LeadInterest,
+  type LeadStats,
   type LeadStatus,
   type LeadTemperature,
 } from '../services/api';
@@ -37,6 +39,9 @@ const STATUS_OPTIONS: { value: LeadStatus; label: string; color: string }[] = [
   { value: 'lost', label: 'Lost', color: '#64748b' },
   { value: 'unassigned', label: 'Unassigned', color: '#94a3b8' },
 ];
+
+const PAGE_SIZE = 50;
+const NO_STATS: LeadStats = { total: 0, byStatus: {}, byTemperature: {}, newSince: 0, followupSent: 0 };
 
 const statusColor = (status: LeadStatus) => STATUS_OPTIONS.find(s => s.value === status)?.color ?? '#94a3b8';
 
@@ -133,35 +138,77 @@ export function Leads() {
   const { t } = useTranslation();
   const toast = useToast();
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState<LeadStats>(NO_STATS);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all');
   const [temperatureFilter, setTemperatureFilter] = useState<LeadTemperature | 'all'>('all');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [callingId, setCallingId] = useState<string | null>(null);
 
-  const load = () => {
-    setLoading(true);
-    leadApi
-      .list()
-      .then(setLeads)
-      .catch(() => {
-        setLeads([]);
-        toast.error('Failed to load leads');
-      })
-      .finally(() => setLoading(false));
+  const filters = {
+    status: statusFilter === 'all' ? undefined : statusFilter,
+    temperature: temperatureFilter === 'all' ? undefined : temperatureFilter,
+    search: appliedSearch || undefined,
   };
 
+  // Only the answer to the newest request is shown, so a slow older one cannot replace it.
+  const latestLoad = useRef(0);
+  const load = () => {
+    const current = ++latestLoad.current;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    setLoading(true);
+    Promise.all([
+      leadApi.page({ ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+      leadApi.stats(startOfToday),
+    ])
+      .then(([result, counts]) => {
+        if (current !== latestLoad.current) return;
+        setLeads(result.data);
+        setTotal(result.total);
+        setStats(counts);
+        // The last page can empty itself when its leads are deleted or no longer match.
+        setPage(p => Math.min(p, Math.max(1, Math.ceil(result.total / PAGE_SIZE))));
+      })
+      .catch(() => {
+        if (current !== latestLoad.current) return;
+        setLeads([]);
+        setTotal(0);
+        toast.error('Failed to load leads');
+      })
+      .finally(() => {
+        if (current === latestLoad.current) setLoading(false);
+      });
+  };
+  // Always the newest one, with the filters of now: a save can end after the user changed them.
+  const reload = useRef(load);
   useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    reload.current = load;
+  });
+
+  useEffect(() => {
+    reload.current();
+  }, [page, statusFilter, temperatureFilter, appliedSearch]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppliedSearch(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const changeStatus = async (lead: Lead, status: LeadStatus) => {
     setSavingId(lead.id);
     try {
       const updated = await leadApi.updateStatus(lead.id, status);
       setLeads(prev => prev.map(l => (l.id === lead.id ? { ...l, ...updated } : l)));
+      reload.current();
       toast.success(`${lead.leadNumber} marked ${STATUS_OPTIONS.find(s => s.value === status)?.label ?? status}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to update lead');
@@ -178,6 +225,7 @@ export function Leads() {
     try {
       const updated = await leadApi.updateClassification(lead.id, change);
       setLeads(prev => prev.map(l => (l.id === lead.id ? { ...l, ...updated } : l)));
+      reload.current();
       toast.success(`${lead.leadNumber} updated`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to update lead');
@@ -194,6 +242,7 @@ export function Leads() {
     try {
       await leadApi.remove(lead.id);
       setLeads(prev => prev.filter(l => l.id !== lead.id));
+      reload.current();
       toast.success(`${lead.leadNumber} deleted`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete lead');
@@ -219,24 +268,26 @@ export function Leads() {
     }
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return leads.filter(l => {
-      if (statusFilter !== 'all' && l.status !== statusFilter) return false;
-      if (temperatureFilter !== 'all' && l.temperature !== temperatureFilter) return false;
-      if (!q) return true;
-      return (
-        l.leadNumber.toLowerCase().includes(q) ||
-        l.customerPhone.includes(q) ||
-        (l.customerName ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [leads, search, statusFilter, temperatureFilter]);
+  /** Every lead that matches the filters, not only the page on screen, as a CSV file. */
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all = await fetchAllPages<Lead>((limit, offset) => leadApi.page({ ...filters, limit, offset }), {
+        pageSize: 500,
+        maxItems: Infinity,
+      });
+      // A lead that arrives during the export shifts the pages, so one can come twice.
+      downloadCsv([...new Map(all.map(l => [l.id, l])).values()]);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not export the leads');
+    } finally {
+      setExporting(false);
+    }
+  };
 
-  /** The leads now shown (filters applied) as a CSV file. */
-  const exportCsv = () => {
+  const downloadCsv = (rowsToExport: Lead[]) => {
     const head = ['Lead', 'Name', 'Phone', 'Source', 'Status', 'Temperature', 'First message', 'Received'];
-    const rows = filtered.map(l =>
+    const rows = rowsToExport.map(l =>
       [
         l.leadNumber,
         l.customerName,
@@ -259,12 +310,8 @@ export function Leads() {
     URL.revokeObjectURL(url);
   };
 
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const todayCount = leads.filter(l => new Date(l.createdAt) >= startOfToday).length;
-  const hotCount = leads.filter(l => l.temperature === 'hot').length;
-  const contactedCount = leads.filter(l => l.status === 'contacted' || l.status === 'in_progress').length;
-  const followupCount = leads.filter(l => l.followupSentAt).length;
+  const contactedCount = (stats.byStatus.contacted ?? 0) + (stats.byStatus.in_progress ?? 0);
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
     <div style={{ padding: '24px clamp(16px, 4vw, 32px)', maxWidth: 1240, margin: '0 auto' }}>
@@ -287,10 +334,10 @@ export function Leads() {
           margin: '16px 0 24px',
         }}
       >
-        <StatTile label="New today" value={todayCount} icon={<UserPlus size={22} />} color="#3b82f6" />
-        <StatTile label="Hot leads" value={hotCount} icon={<Flame size={22} />} color="#ef4444" />
+        <StatTile label="New today" value={stats.newSince} icon={<UserPlus size={22} />} color="#3b82f6" />
+        <StatTile label="Hot leads" value={stats.byTemperature.hot ?? 0} icon={<Flame size={22} />} color="#ef4444" />
         <StatTile label="Contacted" value={contactedCount} icon={<PhoneCall size={22} />} color="#f59e0b" />
-        <StatTile label="Follow-up sent" value={followupCount} icon={<Send size={22} />} color="#22c55e" />
+        <StatTile label="Follow-up sent" value={stats.followupSent} icon={<Send size={22} />} color="#22c55e" />
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 16 }}>
@@ -316,41 +363,47 @@ export function Leads() {
         <select
           className="input"
           value={statusFilter}
-          onChange={e => setStatusFilter(e.target.value as LeadStatus | 'all')}
+          onChange={e => {
+            setStatusFilter(e.target.value as LeadStatus | 'all');
+            setPage(1);
+          }}
           style={{ width: 'auto' }}
           aria-label="Filter by status"
         >
-          <option value="all">All statuses ({leads.length})</option>
+          <option value="all">All statuses ({stats.total})</option>
           {STATUS_OPTIONS.map(s => (
             <option key={s.value} value={s.value}>
-              {s.label} ({leads.filter(l => l.status === s.value).length})
+              {s.label} ({stats.byStatus[s.value] ?? 0})
             </option>
           ))}
         </select>
         <select
           className="input"
           value={temperatureFilter}
-          onChange={e => setTemperatureFilter(e.target.value as LeadTemperature | 'all')}
+          onChange={e => {
+            setTemperatureFilter(e.target.value as LeadTemperature | 'all');
+            setPage(1);
+          }}
           style={{ width: 'auto' }}
           aria-label="Filter by temperature"
         >
           <option value="all">Hot, warm and cold</option>
           {TEMPERATURE_OPTIONS.map(o => (
             <option key={o.value} value={o.value}>
-              {o.label} ({leads.filter(l => l.temperature === o.value).length})
+              {o.label} ({stats.byTemperature[o.value] ?? 0})
             </option>
           ))}
         </select>
-        <button className="btn-secondary" disabled={!filtered.length} onClick={exportCsv}>
-          <Download size={14} /> Export CSV
+        <button className="btn-secondary" disabled={!total || exporting} onClick={() => void exportCsv()}>
+          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Export CSV
         </button>
       </div>
 
-      {loading ? (
+      {loading && leads.length === 0 ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
           <Loader2 size={28} className="animate-spin" />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : leads.length === 0 ? (
         <div
           style={{
             padding: 48,
@@ -363,16 +416,24 @@ export function Leads() {
         >
           <Target size={32} style={{ marginBottom: 8, opacity: 0.6 }} />
           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            {leads.length === 0 ? 'No leads yet' : 'No leads match this filter'}
+            {stats.total === 0 ? 'No leads yet' : 'No leads match this filter'}
           </div>
           <div style={{ fontSize: 13, marginTop: 4 }}>
-            {leads.length === 0
+            {stats.total === 0
               ? 'A lead is created automatically when someone sends you a personal WhatsApp message.'
               : 'Try a different search or status.'}
           </div>
         </div>
       ) : (
-        <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 12 }}>
+        <div
+          aria-busy={loading}
+          style={{
+            overflowX: 'auto',
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            opacity: loading ? 0.6 : 1,
+          }}
+        >
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5, minWidth: 1160 }}>
             <thead>
               <tr>
@@ -387,7 +448,7 @@ export function Leads() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(lead => (
+              {leads.map(lead => (
                 <tr key={lead.id}>
                   <td style={{ ...cellStyle, fontFamily: 'monospace', fontSize: 12.5, whiteSpace: 'nowrap' }}>
                     {lead.leadNumber}
@@ -538,6 +599,23 @@ export function Leads() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {totalPages > 1 && (
+        <nav
+          aria-label="Lead pages"
+          style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 16 }}
+        >
+          <button className="btn-secondary" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
+            {t('common.previous')}
+          </button>
+          <span aria-live="polite" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            Page {page} of {totalPages} ({total} leads)
+          </span>
+          <button className="btn-secondary" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
+            {t('common.next')}
+          </button>
+        </nav>
       )}
     </div>
   );

@@ -220,6 +220,7 @@ const ALLOWLIST = new Map<string, string>([
   ['workflow-analytics.controller.ts :: getPathStats', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: listAgents', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: listLeads', 'business-scoped via getBusinessId(apiKey)'],
+  ['workflow.controller.ts :: leadStats', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: updateLeadStatus', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: updateLeadClassification', 'business-scoped via getBusinessId(apiKey)'],
   ['workflow.controller.ts :: deleteLead', 'business-scoped via getBusinessId(apiKey); OwnBusinessAdmin'],
