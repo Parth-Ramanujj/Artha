@@ -6037,17 +6037,11 @@
         "operationId": "ScheduledMessageController_findAll",
         "parameters": [
           {
-            "name": "status",
+            "name": "offset",
             "required": false,
             "in": "query",
             "schema": {
-              "enum": [
-                "pending",
-                "sent",
-                "failed",
-                "cancelled"
-              ],
-              "type": "string"
+              "type": "number"
             }
           },
           {
@@ -6059,11 +6053,17 @@
             }
           },
           {
-            "name": "offset",
+            "name": "status",
             "required": false,
             "in": "query",
             "schema": {
-              "type": "number"
+              "enum": [
+                "pending",
+                "sent",
+                "failed",
+                "cancelled"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -6130,6 +6130,22 @@
         "operationId": "CampaignController_findAll",
         "parameters": [
           {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -6143,22 +6159,6 @@
                 "cancelled"
               ],
               "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "offset",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
             }
           }
         ],
@@ -6402,6 +6402,22 @@
             }
           },
           {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -6415,22 +6431,6 @@
                 "skipped"
               ],
               "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "offset",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
             }
           }
         ],
@@ -6450,16 +6450,11 @@
         "operationId": "ConsentController_findAll",
         "parameters": [
           {
-            "name": "status",
+            "name": "offset",
             "required": false,
             "in": "query",
             "schema": {
-              "enum": [
-                "opted_in",
-                "opted_out",
-                "unknown"
-              ],
-              "type": "string"
+              "type": "number"
             }
           },
           {
@@ -6471,11 +6466,16 @@
             }
           },
           {
-            "name": "offset",
+            "name": "status",
             "required": false,
             "in": "query",
             "schema": {
-              "type": "number"
+              "enum": [
+                "opted_in",
+                "opted_out",
+                "unknown"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -17041,6 +17041,40 @@
         ]
       }
     },
+    "/api/social-automation/posts/{id}/resolve": {
+      "post": {
+        "operationId": "SocialAutomationController_resolvePost",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolvePostDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Say whether a post with status \"unknown\" is live, after looking at the account",
+        "tags": [
+          "social-automation"
+        ]
+      }
+    },
     "/api/social-automation/rules": {
       "get": {
         "operationId": "SocialAutomationController_listRules",
@@ -25216,6 +25250,10 @@
           "note": {
             "type": "string",
             "description": "What to change (needed when rejecting)"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "updatedAt of the post as you read it; 409 when the post changed since"
           }
         },
         "required": [
@@ -25262,6 +25300,18 @@
             "description": "Instagram image alt text for blind users (images in the feed only)"
           }
         }
+      },
+      "ResolvePostDto": {
+        "type": "object",
+        "properties": {
+          "live": {
+            "type": "boolean",
+            "description": "true: the post is on the account; false: it is not"
+          }
+        },
+        "required": [
+          "live"
+        ]
       },
       "CreateCommentRuleDto": {
         "type": "object",
