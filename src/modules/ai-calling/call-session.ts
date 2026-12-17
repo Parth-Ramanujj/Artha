@@ -38,6 +38,9 @@ export type ReplyStream = (messages: ChatMessage[], signal: AbortSignal) => Asyn
 export interface CallSessionConfig {
   agent: AgentPersona & { gujaratiVoice: string; hindiVoice: string; pace: number; maxCallSeconds: number };
   contactName?: string | null;
+  /** For the diagnostic log: a business sees only lines of its own calls. */
+  callId?: string;
+  channel?: 'phone' | 'browser';
   /** Per-call opening line and background, e.g. a missed-call follow-up; override the agent's defaults. */
   greeting?: string | null;
   briefing?: string | null;
@@ -135,6 +138,10 @@ export class CallSession extends EventEmitter {
     this.language = config.agent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN';
   }
 
+  private get logMeta() {
+    return { callId: this.config.callId, channel: this.config.channel };
+  }
+
   get turns(): TranscriptTurn[] {
     return this.transcript;
   }
@@ -149,7 +156,10 @@ export class CallSession extends EventEmitter {
     this.stt.on('speech_end', () => this.onSpeechEnd());
     this.stt.on('final', (t: FinalTranscript) => this.onFinal(t));
     this.stt.on('error', (err: Error) => {
-      aiCallingLog.error('stt', `Speech recognition error: ${err.message}`, { details: { error: err.message } });
+      aiCallingLog.error('stt', `Speech recognition error: ${err.message}`, {
+        ...this.logMeta,
+        details: { error: err.message },
+      });
       this.fail(err);
     });
 
@@ -188,6 +198,7 @@ export class CallSession extends EventEmitter {
       created.on('spoken', () => this.onSpoken(created));
       created.on('error', (err: Error) => {
         aiCallingLog.error('tts', `Speech synthesis error (${language}): ${err.message}`, {
+          ...this.logMeta,
           details: { language, error: err.message },
         });
         this.fail(err);
@@ -521,7 +532,7 @@ export class CallSession extends EventEmitter {
       if (cancelled()) return;
       const reason = timedOut ? 'no reply in time' : err instanceof Error ? err.message : String(err);
       this.logger.warn(`Reply failed: ${reason}`);
-      aiCallingLog.warn('llm', `LLM reply failed: ${reason}`, { details: { reason } });
+      aiCallingLog.warn('llm', `LLM reply failed: ${reason}`, { ...this.logMeta, details: { reason } });
       full = '';
       failed = true;
     } finally {
@@ -543,6 +554,7 @@ export class CallSession extends EventEmitter {
       this.endReason = 'error';
       this.endError = 'The language model did not answer';
       aiCallingLog.error('llm', `The language model did not answer after ${this.replyFailures} consecutive attempts`, {
+        ...this.logMeta,
         details: { failures: this.replyFailures },
       });
       this.sayTurn(STOCK_PHRASES[this.language].troubleGoodbye, true);
@@ -609,7 +621,7 @@ export class CallSession extends EventEmitter {
   private fail(err: Error): void {
     if (this.ended) return;
     this.logger.error(`Call failed: ${err.message}`);
-    aiCallingLog.error('call', `Call failed: ${err.message}`, { details: { error: err.message } });
+    aiCallingLog.error('call', `Call failed: ${err.message}`, { ...this.logMeta, details: { error: err.message } });
     this.finish('error', err.message);
   }
 

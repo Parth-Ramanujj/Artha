@@ -227,6 +227,8 @@ export class CallRunnerService {
     await this.callRepo.update(call.id, { status: AiCallStatus.IN_PROGRESS, answeredAt });
     const session = new CallSession(transport, {
       agent: activeAgent,
+      callId: call.id,
+      channel: expectedChannel,
       contactName: call.contactName,
       greeting: withNotice(
         call.greeting || activeAgent.greeting,

@@ -1,3 +1,4 @@
+import { aiCallingLog } from './ai-calling-log.service';
 import { EventEmitter } from 'events';
 import { CallSession, CallSessionConfig, CallSessionResult, CallTransport, ChatMessage } from './call-session';
 import { FinalTranscript, SpeechFactory, SttStream, TtsOptions, TtsStream, VoiceStyle } from './sarvam';
@@ -109,6 +110,16 @@ async function* tokens(...parts: string[]): AsyncIterable<string> {
 }
 
 describe('CallSession', () => {
+  it('logs an engine error under its call, so the business can see it', async () => {
+    const log = jest.spyOn(aiCallingLog, 'error');
+    const { stt, ended } = setup(() => tokens(), undefined, { callId: 'call-7', channel: 'phone' });
+    stt.emit('error', new Error('engine down'));
+    await ended;
+    expect(log.mock.calls.length).toBeGreaterThan(0);
+    for (const [, , meta] of log.mock.calls) expect(meta).toMatchObject({ callId: 'call-7', channel: 'phone' });
+    log.mockRestore();
+  });
+
   it('greets by name in Gujarati as soon as the call connects', async () => {
     const { voices, transport, session } = setup(() => tokens());
     await flush();
@@ -388,7 +399,10 @@ describe('CallSession', () => {
       const seen: ChatMessage[][] = [];
       const { stt, session } = setup(async function* (messages) {
         seen.push(messages);
-        if (seen.length > 1) return yield* tokens('બીજો જવાબ.');
+        if (seen.length > 1) {
+          yield* tokens('બીજો જવાબ.');
+          return;
+        }
         yield 'પહેલો જવાબ. ';
         await flush(300);
         yield 'હજી બાકી.';
