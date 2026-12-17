@@ -72,6 +72,16 @@ describe('DealService links a deal to its WhatsApp chat (SQLite)', () => {
     expect(updated.stageChangedAt).not.toBeNull();
   });
 
+  it('drops the old chat when a deal is edited to another person, and keeps it for a reformatted number', async () => {
+    const first = await addChat('919876543210@c.us');
+    const second = await addChat('912222222222@c.us');
+    const deal = await service.create('biz', { title: 'Order', contactName: 'Ravi', contactPhone: '919876543210' });
+
+    expect((await service.update(deal.id, 'biz', { contactPhone: '+91 98765 43210' })).conversationId).toBe(first.id);
+    expect((await service.update(deal.id, 'biz', { contactPhone: '912222222222' })).conversationId).toBe(second.id);
+    expect((await service.update(deal.id, 'biz', { contactPhone: '913333333333' })).conversationId).toBeNull();
+  });
+
   it('keeps an explicitly given conversation', async () => {
     await addChat('919876543210@c.us');
     const other = await addChat('912222222222@c.us');

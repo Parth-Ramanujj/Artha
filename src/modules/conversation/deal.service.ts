@@ -12,6 +12,8 @@ interface DealLinkInput {
   conversationId?: string | null;
 }
 
+const digitsOf = (phone: string | null) => (phone ?? '').replace(/\D/g, '');
+
 @Injectable()
 export class DealService {
   private readonly logger = createLogger('DealService');
@@ -92,7 +94,11 @@ export class DealService {
     const deal = await this.findOne(id, businessId);
     const contact = await this.resolveLinks(businessId, dto);
     const previousStage = deal.stage;
+    const person = () => `${deal.contactId ?? ''}|${digitsOf(deal.contactPhone)}`;
+    const previousPerson = person();
     Object.assign(deal, dto);
+    // A deal moved to another person must not keep the first one's chat: follow-ups would reach the wrong customer.
+    if (person() !== previousPerson && dto.conversationId === undefined) deal.conversationId = null;
     // Deals made before auto-linking (or before the customer first wrote) get their chat on the next edit.
     if (!deal.conversationId) {
       const linkedContact =
@@ -139,7 +145,7 @@ export class DealService {
   private async findChatFor(businessId: string, contact: Contact | null, phone: string | null): Promise<string | null> {
     const chatIds = new Set<string>();
     if (contact?.waContactId) chatIds.add(contact.waContactId);
-    const digits = (phone ?? '').replace(/\D/g, '');
+    const digits = digitsOf(phone);
     // shortcut: phone-to-chat matching only covers @c.us chats; an @lid-only chat links via its contact instead.
     if (digits.length >= 8) chatIds.add(`${digits}@c.us`);
     if (chatIds.size === 0) return null;

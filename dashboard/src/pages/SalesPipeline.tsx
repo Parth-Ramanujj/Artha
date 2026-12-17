@@ -8,6 +8,7 @@ import {
   Users,
   Download,
   Phone,
+  Pencil,
   Trash2,
   BarChart2,
   BellRing,
@@ -58,11 +59,23 @@ const fromServer = (d: DealRecord): Deal => ({
   amount: d.amount,
   stage: d.stage,
   priority: d.priority,
-  assignee: d.assignedTo,
+  assignee: d.assignedTo || 'Unassigned',
   expectedClose: new Date().toISOString().split('T')[0],
   notes: d.notes || '',
   createdAt: d.createdAt,
 });
+
+const EMPTY_DEAL: Partial<Deal> = {
+  title: '',
+  contactName: '',
+  phone: '',
+  company: '',
+  amount: 0,
+  stage: 'lead',
+  priority: 'medium',
+  assignee: '',
+  notes: '',
+};
 
 const errorText = (e: unknown) => (e instanceof Error && e.message) || 'Network error';
 
@@ -84,18 +97,7 @@ export function SalesPipeline() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [crmContacts, setCrmContacts] = useState<CrmContact[]>([]);
-  const [newDeal, setNewDeal] = useState<Partial<Deal>>({
-    title: '',
-    contactName: '',
-    phone: '',
-    company: '',
-    amount: 50000,
-    stage: 'lead',
-    priority: 'medium',
-    assignee: 'Amit Shah',
-    expectedClose: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-    notes: '',
-  });
+  const [newDeal, setNewDeal] = useState<Partial<Deal>>(EMPTY_DEAL);
 
   const reminderState = useReminders();
   // undefined = form closed; '' = open with no deal; otherwise the deal to pre-select.
@@ -172,6 +174,12 @@ export function SalesPipeline() {
     return Math.round((wonCount / closed) * 100);
   }, [deals]);
 
+  // The owners found on the deals; the chosen one stays listed even when its last deal moves to someone else.
+  const assignees = useMemo(
+    () => [...new Set([...deals.map(d => d.assignee), ...(assigneeFilter === 'all' ? [] : [assigneeFilter])])].sort(),
+    [deals, assigneeFilter],
+  );
+
   // Filtered Deals
   const filteredDeals = useMemo(() => {
     return deals.filter(d => {
@@ -215,33 +223,54 @@ export function SalesPipeline() {
     }
   };
 
-  // Add Deal Submit
+  const openCreate = () => {
+    setNewDeal(EMPTY_DEAL);
+    setIsModalOpen(true);
+  };
+
+  const openEdit = (deal: Deal) => {
+    setNewDeal({ ...deal });
+    setIsModalOpen(true);
+  };
+
+  // Add / Edit Deal Submit
   const handleSaveDeal = async () => {
-    if (!newDeal.title || !newDeal.contactName) {
+    const title = newDeal.title?.trim();
+    const contactName = newDeal.contactName?.trim();
+    const phone = newDeal.phone?.trim();
+    if (!title || !contactName) {
       toast.warning('Please provide Deal Title and Contact Name');
       return;
     }
-    if (!newDeal.phone?.trim() && !newDeal.contactId) {
+    if (!phone && (newDeal.id || !newDeal.contactId)) {
       toast.warning('Please provide a WhatsApp phone, or link a CRM contact');
       return;
     }
 
     setSaving(true);
     try {
-      const created = await dealsApi.create({
-        title: newDeal.title,
-        contactId: newDeal.contactId || undefined,
-        contactName: newDeal.contactName,
-        contactPhone: newDeal.phone?.trim() || undefined, // left out, the linked contact's number is used
+      const data = {
+        title,
+        contactName,
+        contactPhone: phone || undefined, // left out, the linked contact's number is used
         amount: Number(newDeal.amount) || 0,
         stage: newDeal.stage || 'lead',
         priority: newDeal.priority || 'medium',
-        assignedTo: newDeal.assignee || 'Amit Shah',
+        assignedTo: newDeal.assignee?.trim() || 'Unassigned',
         notes: newDeal.notes || '',
-      });
-      setDeals(prev => [fromServer(created), ...prev]);
+      };
+      if (newDeal.id) {
+        const contactId = newDeal.contactId || null;
+        // Sent only when changed: a link to a contact deleted since then would be refused.
+        const relinked = contactId !== (deals.find(d => d.id === newDeal.id)?.contactId ?? null);
+        const updated = await dealsApi.update(newDeal.id, { ...data, ...(relinked ? { contactId } : {}) });
+        setDeals(prev => prev.map(d => (d.id === updated.id ? fromServer(updated) : d)));
+      } else {
+        const created = await dealsApi.create({ ...data, contactId: newDeal.contactId || undefined });
+        setDeals(prev => [fromServer(created), ...prev]);
+      }
       setIsModalOpen(false);
-      toast.success('New deal created');
+      toast.success(newDeal.id ? 'Deal updated' : 'New deal created');
     } catch (e) {
       toast.error('Deal not saved', errorText(e)); // the form stays open with everything typed
     } finally {
@@ -337,9 +366,11 @@ export function SalesPipeline() {
 
           <select className="pipeline-select" value={assigneeFilter} onChange={e => setAssigneeFilter(e.target.value)}>
             <option value="all">All Sales Agents</option>
-            <option value="Amit Shah">Amit Shah</option>
-            <option value="Pooja Verma">Pooja Verma</option>
-            <option value="Sneha Roy">Sneha Roy</option>
+            {assignees.map(name => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
           </select>
 
           <select className="pipeline-select" value={priorityFilter} onChange={e => setPriorityFilter(e.target.value)}>
@@ -364,7 +395,7 @@ export function SalesPipeline() {
             <Download size={15} />
             Export CSV
           </button>
-          <button className="btn-primary" onClick={() => setIsModalOpen(true)}>
+          <button className="btn-primary" onClick={openCreate}>
             <Plus size={16} />
             Create Deal
           </button>
@@ -476,6 +507,15 @@ export function SalesPipeline() {
                         <button
                           type="button"
                           className="deal-delete-btn"
+                          onClick={() => openEdit(deal)}
+                          aria-label={`Edit ${deal.title}`}
+                          title="Edit Deal"
+                        >
+                          <Pencil size={13} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className="deal-delete-btn"
                           onClick={() => handleDeleteDeal(deal.id)}
                           title="Delete Deal"
                         >
@@ -517,7 +557,7 @@ export function SalesPipeline() {
       {isModalOpen && (
         <Modal
           open
-          title="Create New Sales Deal"
+          title={newDeal.id ? 'Edit Deal' : 'Create New Sales Deal'}
           onClose={() => setIsModalOpen(false)}
           footer={
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', width: '100%' }}>
@@ -525,7 +565,7 @@ export function SalesPipeline() {
                 Cancel
               </button>
               <button className="btn-primary" onClick={handleSaveDeal} disabled={saving}>
-                {saving ? 'Saving…' : 'Create Deal'}
+                {saving ? 'Saving…' : newDeal.id ? 'Save Changes' : 'Create Deal'}
               </button>
             </div>
           }
@@ -560,6 +600,9 @@ export function SalesPipeline() {
                 style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)' }}
               >
                 <option value="">— Not linked —</option>
+                {newDeal.contactId && !crmContacts.some(c => c.id === newDeal.contactId) && (
+                  <option value={newDeal.contactId}>{newDeal.contactName} (linked)</option>
+                )}
                 {crmContacts.map(c => (
                   <option key={c.id} value={c.id}>
                     {c.name || c.phone || c.waContactId}
@@ -630,7 +673,8 @@ export function SalesPipeline() {
                 <input
                   type="number"
                   placeholder="50000"
-                  value={newDeal.amount || 0}
+                  min={0}
+                  value={newDeal.amount || ''}
                   onChange={e => setNewDeal(prev => ({ ...prev, amount: Number(e.target.value) }))}
                   style={{
                     width: '100%',
@@ -682,6 +726,24 @@ export function SalesPipeline() {
                   <option value="low">Low Priority</option>
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="deal-assignee"
+                style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}
+              >
+                Assigned To
+              </label>
+              <input
+                id="deal-assignee"
+                type="text"
+                maxLength={100}
+                placeholder="Unassigned"
+                value={newDeal.assignee || ''}
+                onChange={e => setNewDeal(prev => ({ ...prev, assignee: e.target.value }))}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)' }}
+              />
             </div>
 
             <div>
