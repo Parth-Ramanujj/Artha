@@ -67,6 +67,8 @@ export function CustomerCare() {
   };
 
   const test = async () => {
+    const then = cfg.missedCall.callOnNoReply ? ', and the AI calls it if nobody replies' : '';
+    if (!window.confirm(`This sends a real WhatsApp message to ${testPhone.trim()}${then}. Send it?`)) return;
     setError(null);
     try {
       const row = await customerCareApi.reportMissedCall(testPhone);
@@ -256,7 +258,7 @@ export function CustomerCare() {
             onChange={e => setTestPhone(e.target.value)}
           />
           <button className="btn" disabled={!testPhone.trim()} onClick={() => void test()}>
-            Simulate missed call
+            Send a real test
           </button>
         </div>
         <div className="sa-table-wrap">
