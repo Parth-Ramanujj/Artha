@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EyeOff, Send, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import { googleBusinessApi } from '../../services/api';
 import type { GbpReview } from '../../types/googleBusiness';
@@ -15,12 +15,19 @@ const STATUS_LABEL: Record<GbpReview['status'], string> = {
 export function ReviewCard({
   review: r,
   run,
+  onText,
 }: {
   review: GbpReview;
   run: (fn: () => Promise<unknown>) => Promise<void>;
+  /** Tells the list what the reply box holds now; null when the card goes away. */
+  onText: (id: string, text: string | null) => void;
 }) {
   const [text, setText] = useState(r.draft);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onText(r.id, text);
+    return () => onText(r.id, null);
+  }, [onText, r.id, text]);
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     await run(fn);

@@ -36,6 +36,7 @@ function PostCard({ post, accounts, accountsLoaded, ...on }: { post: SocialPost 
         )}
         {post.mediaUrl && !isVideoPost(post) && (
           <img
+            key={post.mediaUrl} // a corrected link shows again after onError hid the broken one
             src={post.mediaUrl}
             alt={post.altText || `Photo of the post: ${what}`}
             loading="lazy"

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -95,13 +95,17 @@ export function Campaigns() {
       setPrecheck(null);
       return;
     }
+    let stale = false;
     const timer = setTimeout(() => {
       messageCostsApi
         .precheck(ids)
-        .then(setPrecheck)
-        .catch(() => setPrecheck(null));
+        .then(res => !stale && setPrecheck(res))
+        .catch(() => !stale && setPrecheck(null));
     }, 600);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   }, [campaignRecipientsText]);
   // Set by CampaignTemplatePicker: the filled-in template (null until complete) and whether one is picked.
   const [metaTemplate, setMetaTemplate] = useState<CampaignMetaTemplate | null>(null);
@@ -290,16 +294,21 @@ export function Campaigns() {
     setTimeout(() => setCopiedChatId(null), 2000);
   };
 
+  // The latest request; a late answer for the campaign opened before must not show under this one.
+  const recipientsRequest = useRef(0);
   const loadRecipients = (campId: string) => {
+    const request = ++recipientsRequest.current;
+    const isLatest = () => request === recipientsRequest.current;
     setLoadingRecipients(true);
     campaignApi
       .allRecipients(campId)
       .then(list => {
+        if (!isLatest()) return;
         setRecipientsList(list);
         setRecipientsError(null);
       })
-      .catch(err => setRecipientsError(messageOf(err)))
-      .finally(() => setLoadingRecipients(false));
+      .catch(err => isLatest() && setRecipientsError(messageOf(err)))
+      .finally(() => isLatest() && setLoadingRecipients(false));
   };
 
   const handleAddRecipientsToCampaign = async () => {

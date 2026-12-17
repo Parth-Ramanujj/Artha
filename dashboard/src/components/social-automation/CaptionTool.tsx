@@ -21,6 +21,7 @@ export function CaptionTool({
   const [text, setText] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const write = async () => {
@@ -42,6 +43,7 @@ export function CaptionTool({
   };
 
   const saveDraft = async () => {
+    setSaving(true);
     try {
       const saved = await socialAutomationApi.createPost({
         platform: 'instagram',
@@ -55,6 +57,8 @@ export function CaptionTool({
       setMessage(`${postOutcome(saved).text} Nothing goes out until you publish or schedule it in Scheduled Posts.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not save the draft');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -129,8 +133,12 @@ export function CaptionTool({
             />
           </label>
           <div className="sa-actions">
-            <button className="btn btn-secondary" onClick={() => void saveDraft()} disabled={!mediaUrl || !text.trim()}>
-              Save as draft
+            <button
+              className="btn btn-secondary"
+              onClick={() => void saveDraft()}
+              disabled={saving || !mediaUrl || !text.trim()}
+            >
+              {saving ? 'Saving…' : 'Save as draft'}
             </button>
           </div>
         </>

@@ -137,7 +137,7 @@ export function ApprovalQueue({ accounts, onChanged }: { accounts: SocialAccount
           accountName={name(editing.accountId)}
           onClose={() => setEditing(null)}
           onSaved={post => {
-            setEditing(null);
+            setEditing(now => (now === editing ? null : now)); // another post may be open by now
             setMessage(postOutcome(post));
             onChanged();
             void reload();

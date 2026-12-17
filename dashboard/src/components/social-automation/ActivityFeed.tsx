@@ -164,7 +164,7 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
       )}
       {!limit && (
         <p className="sa-help sa-activity-foot">
-          Shows all posts and the latest 100 comments. Updates by itself every 20 seconds.
+          Shows the latest posts and the latest 100 comments. Updates by itself every 20 seconds.
         </p>
       )}
     </div>

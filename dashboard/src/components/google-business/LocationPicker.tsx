@@ -105,6 +105,7 @@ export function LocationPicker({ integrationId, accountName, locations, onChange
             <label key={l.name} className="sa-check">
               <input
                 type="checkbox"
+                disabled={loading}
                 checked={locations.some(x => x.name === l.name)}
                 onChange={e => toggle(l, e.target.checked)}
               />

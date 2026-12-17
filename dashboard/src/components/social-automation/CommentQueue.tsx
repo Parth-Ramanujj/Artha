@@ -31,7 +31,8 @@ export function CommentQueue({ accounts }: { accounts: SocialAccount[] }) {
     setBusy(id);
     try {
       const done = await job();
-      setMessage(done.status === 'success' ? 'Reply sent.' : done.error || 'Done.');
+      const sent = done.error ? `Reply sent, but: ${done.error}` : 'Reply sent.';
+      setMessage(done.status === 'success' ? sent : done.error || 'Done.');
     } catch (err) {
       setMessage(errText(err, 'Something went wrong'));
     }

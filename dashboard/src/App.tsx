@@ -48,9 +48,7 @@ const MessageCosts = lazy(() => import('./pages/MessageCosts').then(m => ({ defa
 const WalletPage = lazy(() => import('./pages/Wallet').then(m => ({ default: m.Wallet })));
 const WaTools = lazy(() => import('./pages/WaTools').then(m => ({ default: m.WaTools })));
 const WhatsAppLogs = lazy(() => import('./pages/WhatsAppLogs').then(m => ({ default: m.WhatsAppLogs })));
-const WhatsAppTemplates = lazy(() =>
-  import('./pages/WhatsAppTemplates').then(m => ({ default: m.WhatsAppTemplates })),
-);
+const WhatsAppTemplates = lazy(() => import('./pages/WhatsAppTemplates').then(m => ({ default: m.WhatsAppTemplates })));
 const WhatsAppForms = lazy(() => import('./pages/WhatsAppForms').then(m => ({ default: m.WhatsAppForms })));
 const SalesAgent = lazy(() => import('./pages/SalesAgent').then(m => ({ default: m.SalesAgent })));
 const Scraping = lazy(() => import('./pages/Scraping').then(m => ({ default: m.Scraping })));
@@ -92,6 +90,8 @@ function AppContent() {
   const [isAuthenticated, setIsAuthenticated] = useState(!!savedKey);
   const [, setApiKey] = useState(savedKey || '');
   const { setRole, role, setAllowedFeatures, allowedFeatures } = useRole();
+  // The key whose role the server has confirmed (or could not be asked about). The saved role may be another tab's.
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
 
   const handleLogin = async (key: string) => {
     setApiKey(key);
@@ -150,7 +150,8 @@ function AppContent() {
       .catch(() => {
         // Network failure (API unreachable): keep the cached role so a transient outage at
         // page load doesn't eject the user — an explicit 401/403 above still logs out.
-      });
+      })
+      .finally(() => setCheckedKey(savedKey));
   }, [savedKey, setRole, setAllowedFeatures, handleLogout]);
 
   const canOpen = (route: string) => canOpenPage(route, role, allowedFeatures);
@@ -174,7 +175,10 @@ function AppContent() {
       <BrowserRouter>
         <Suspense fallback={loadingFallback}>
           <Routes>
-            <Route path="/" element={<Layout onLogout={handleLogout} userRole={role} allowedFeatures={allowedFeatures} />}>
+            <Route
+              path="/"
+              element={<Layout onLogout={handleLogout} userRole={role} allowedFeatures={allowedFeatures} />}
+            >
               <Route index element={<Dashboard />} />
               <Route path="sessions" element={<Sessions />} />
               <Route path="chats" element={<Chats />} />
@@ -229,7 +233,8 @@ function AppContent() {
               {role === 'admin' && <Route path="ai-workforce" element={<AiWorkforce />} />}
               <Route path="commerce" element={<ShopifyCommerce />} />
               {role === 'admin' && <Route path="roles" element={<RolesManagement />} />}
-              <Route path="*" element={<Navigate to="/" replace />} />
+              {/* A page may only look closed until the role is known, so wait before sending anyone away. */}
+              <Route path="*" element={checkedKey === savedKey ? <Navigate to="/" replace /> : loadingFallback} />
             </Route>
           </Routes>
         </Suspense>

@@ -46,6 +46,16 @@ export function PostWindow({
 
   const save = async (asDraft: boolean) => {
     if (saving || !form.current?.reportValidity()) return;
+    if (post.accountId && account?.id !== post.accountId) {
+      // Disconnected while this window was open: never move the post to another account unasked.
+      setPost({ ...post, accountId: '' });
+      setError(
+        account
+          ? `The account you picked is not connected any more. Press again to use ${account.accountName}.`
+          : 'The account you picked is not connected any more.',
+      );
+      return;
+    }
     const publishNow = post.publishNow && !asDraft;
     if (!publishNow && !asDraft && !post.scheduledAt) {
       setError('Pick a date and time, or press Save draft.');
@@ -73,7 +83,12 @@ export function PostWindow({
       setPost(EMPTY);
       onSaved(saved);
     } catch (err) {
-      setError(errText(err, 'Could not save the post'));
+      const status = (err as { status?: number }).status;
+      setError(
+        status && status < 500
+          ? errText(err, 'Could not save the post')
+          : 'No clear answer from the server. The post may already be saved or published: look in Scheduled Posts before you try again.',
+      );
     } finally {
       setSaving(false);
     }
@@ -114,7 +129,12 @@ export function PostWindow({
               onChange={e => {
                 const platform = e.target.value as PostPlatform;
                 // YouTube only takes videos.
-                setPost({ ...post, platform, mediaType: platform === 'youtube' ? 'VIDEO' : post.mediaType });
+                setPost({
+                  ...post,
+                  platform,
+                  accountId: '',
+                  mediaType: platform === 'youtube' ? 'VIDEO' : post.mediaType,
+                });
               }}
             >
               <option value="instagram">Instagram</option>
@@ -160,7 +180,10 @@ export function PostWindow({
         <AiPostStudio
           platform={post.platform}
           onCaption={caption => setPost(p => ({ ...p, caption }))}
-          onMedia={(mediaUrl, mediaType) => setPost(p => ({ ...p, mediaUrl, mediaType }))}
+          // An image that is ready after the person switched to YouTube does not fit there.
+          onMedia={(mediaUrl, mediaType) =>
+            setPost(p => (p.platform === 'youtube' && mediaType === 'IMAGE' ? p : { ...p, mediaUrl, mediaType }))
+          }
         />
 
         {!isTextOnly(post.platform) && (

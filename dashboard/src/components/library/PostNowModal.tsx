@@ -39,16 +39,20 @@ export function PostNowModal({
 
   useEffect(() => {
     if (!run?.running) return;
+    let stopped = false; // a late answer must not replace a retry that has started since
     const timer = setInterval(() => {
       libraryApi
         .runs()
         .then(runs => {
           const latest = runs.find(r => r.id === run.id);
-          if (latest) finish(latest);
+          if (latest && !stopped) finish(latest);
         })
         .catch(() => undefined); // try again in a moment
     }, 3_000);
-    return () => clearInterval(timer);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run?.id, run?.running]);
 

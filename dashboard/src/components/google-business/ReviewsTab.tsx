@@ -64,13 +64,25 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
     }
   };
 
+  // What each reply box holds now, which may be edited and not saved yet.
+  const texts = useRef(new Map<string, string>());
+  const onText = useCallback((id: string, text: string | null) => {
+    if (text === null) texts.current.delete(id);
+    else texts.current.set(id, text);
+  }, []);
+
   // Only the replies on this screen: the filters may hide others that nobody has read yet.
   const publishShown = async () => {
-    const ids = (rows ?? []).slice(0, 100).map(r => r.id);
+    const textOf = (r: GbpReview) => texts.current.get(r.id) ?? r.draft;
+    const replies = (rows ?? []).slice(0, 100).filter(r => textOf(r).trim());
+    const ids = replies.map(r => r.id);
+    if (!ids.length) return setError('There is no reply text to publish.');
     if (!window.confirm(`Publish the ${ids.length} replies shown here on Google?`)) return;
     setPublishing(true);
     setNotice(null);
     await run(async () => {
+      // The server publishes its saved drafts, so edits on the screen are saved first.
+      for (const r of replies) if (textOf(r) !== r.draft) await googleBusinessApi.saveDraft(r.id, textOf(r));
       const { published, failed } = await googleBusinessApi.publishAll(ids);
       setNotice(
         `${published} published${failed ? `, ${failed} not published. See "Failed to publish", or edit the reply` : ''}.`,
@@ -147,7 +159,7 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
       {shown?.length === 0 && <p className="sa-help">No reviews here.</p>}
       <ul className="sa-list">
         {shown?.map(r => (
-          <ReviewCard key={r.id} review={r} run={run} />
+          <ReviewCard key={r.id} review={r} run={run} onText={onText} />
         ))}
       </ul>
     </section>

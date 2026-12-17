@@ -53,8 +53,10 @@ export function InstagramReports({ accountId }: { accountId: string }) {
       'save',
       async () => {
         const emailList = emails.split(/[\s,;]+/).filter(Boolean);
-        setSettings(await socialAutomationApi.saveReportSettings(accountId, { ...settings, emails: emailList }));
-        setEmails(null);
+        const answer = await socialAutomationApi.saveReportSettings(accountId, { ...settings, emails: emailList });
+        // Keeps what was typed while saving.
+        setSettings(now => (now === settings ? answer : now));
+        setEmails(now => (now === typedEmails ? null : now));
       },
       'Report settings saved.',
     );

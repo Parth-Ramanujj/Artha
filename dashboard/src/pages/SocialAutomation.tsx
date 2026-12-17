@@ -28,6 +28,7 @@ import { PostWindow } from '../components/social-automation/PostWindow';
 import { RulesTab } from '../components/social-automation/RulesTab';
 import { RuleWindow } from '../components/social-automation/RuleWindow';
 import {
+  canEditPost,
   errText,
   isMeta,
   platformName,
@@ -210,10 +211,19 @@ export function SocialAutomation() {
     }, 'Could not save your answer');
 
   const deletePost = (id: string) => {
-    if (!window.confirm('Delete this post?')) return;
+    const post = posts?.find(p => p.id === id);
+    const where = post && !canEditPost(post) ? platformName(post.platform) : null; // it is, or may be, out already
+    if (
+      !window.confirm(
+        where
+          ? `Delete this post from Artha? This does not remove it from ${where}: delete it there too if you want it gone.`
+          : 'Delete this post?',
+      )
+    )
+      return;
     void act(async () => {
       await socialAutomationApi.deletePost(id);
-      return { ok: true, text: 'Post deleted' };
+      return { ok: true, text: 'Post deleted from Artha' };
     }, 'Delete failed');
   };
 
@@ -487,7 +497,7 @@ export function SocialAutomation() {
           accountName={accounts.find(a => a.id === editingPost.accountId)?.accountName}
           onClose={() => setEditingPost(null)}
           onSaved={post => {
-            setEditingPost(null);
+            setEditingPost(now => (now === editingPost ? null : now)); // another post may be open by now
             saved(postOutcome(post));
           }}
         />
@@ -506,7 +516,7 @@ export function SocialAutomation() {
           accounts={accounts}
           onClose={() => setAccountWindow(null)}
           onSaved={result => {
-            setAccountWindow(null);
+            setAccountWindow(now => (now === accountWindow ? null : now)); // it may be another window by now
             saved(result);
           }}
           onOpenGuide={() => {

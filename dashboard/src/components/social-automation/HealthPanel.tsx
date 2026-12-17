@@ -54,7 +54,9 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
   for (const acc of accounts) {
     const m = meta(acc);
     if (acc.status !== 'connected') {
-      const e = explainError(m.lastError);
+      const e = m.lastError
+        ? explainError(m.lastError)
+        : { title: 'The account is disconnected', fix: 'Press Test in Connected Accounts to see why.' };
       checks.push({
         level: 'error',
         title: `${acc.accountName}: ${e.title}`,
@@ -73,6 +75,20 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
         level: 'warn',
         title: `${acc.accountName}: DMs can't reach Artha`,
         detail: `Comments work, but Meta refused to send messages to this server. ${explainError(m.messagesError).fix}`,
+        action: { label: 'Open accounts', to: 'accounts' },
+      });
+    } else if (acc.paused) {
+      checks.push({
+        level: 'warn',
+        title: `${acc.accountName} is paused`,
+        detail: 'Nothing is sent or published on it until you press Resume.',
+        action: { label: 'Open accounts', to: 'accounts' },
+      });
+    } else if (acc.dryRun) {
+      checks.push({
+        level: 'warn',
+        title: `${acc.accountName} is in test mode`,
+        detail: 'Automatic replies, DMs and scheduled posts are not sent. Press Go live when you are ready.',
         action: { label: 'Open accounts', to: 'accounts' },
       });
     } else {

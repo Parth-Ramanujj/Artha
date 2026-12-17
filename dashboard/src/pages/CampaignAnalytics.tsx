@@ -100,7 +100,7 @@ export function CampaignAnalytics() {
       bg: 'rgba(34, 197, 94, 0.1)',
     },
     {
-      label: 'Failed Campaigns',
+      label: 'Cancelled Campaigns',
       value: s.failed,
       icon: <XCircle size={20} />,
       color: '#ef4444',
@@ -281,140 +281,6 @@ export function CampaignAnalytics() {
         </div>
       </div>
 
-      {/* Financial ROI & Revenue Attribution Card */}
-      <div
-        style={{
-          padding: 24,
-          background: 'var(--color-bg-secondary)',
-          borderRadius: 12,
-          border: '1px solid var(--color-border)',
-          marginBottom: 24,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <div>
-            <h3
-              style={{
-                fontSize: 16,
-                fontWeight: 700,
-                margin: '0 0 4px 0',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <Sparkles size={18} style={{ color: '#6366f1' }} />
-              Advanced Analytics: Broadcast ROI & Revenue Attribution
-            </h3>
-            <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: 0 }}>
-              Calculated return on marketing investment based on converted WhatsApp checkout leads
-            </p>
-          </div>
-          <span
-            style={{
-              padding: '6px 14px',
-              borderRadius: 20,
-              fontSize: 13,
-              fontWeight: 700,
-              background: 'rgba(34, 197, 94, 0.15)',
-              color: '#16a34a',
-            }}
-          >
-            🔥 7.8x Net ROI Multiplier
-          </span>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-          <div
-            style={{
-              padding: 14,
-              background: 'var(--color-bg-primary)',
-              borderRadius: 10,
-              border: '1px solid var(--color-border)',
-            }}
-          >
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: 'var(--color-text-secondary)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Campaign Spend
-            </span>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>₹14,500</div>
-            <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>@ Tier 2 Volume Rate</span>
-          </div>
-
-          <div
-            style={{
-              padding: 14,
-              background: 'var(--color-bg-primary)',
-              borderRadius: 10,
-              border: '1px solid var(--color-border)',
-            }}
-          >
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: 'var(--color-text-secondary)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Attributed Revenue
-            </span>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: '#16a34a' }}>₹1,13,800</div>
-            <span style={{ fontSize: 11, color: '#16a34a', fontWeight: 600 }}>58 Converted Orders</span>
-          </div>
-
-          <div
-            style={{
-              padding: 14,
-              background: 'var(--color-bg-primary)',
-              borderRadius: 10,
-              border: '1px solid var(--color-border)',
-            }}
-          >
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: 'var(--color-text-secondary)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Net Profit Gain
-            </span>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: '#6366f1' }}>+₹99,300</div>
-            <span style={{ fontSize: 11, color: '#6366f1', fontWeight: 600 }}>After messaging cost</span>
-          </div>
-
-          <div
-            style={{
-              padding: 14,
-              background: 'var(--color-bg-primary)',
-              borderRadius: 10,
-              border: '1px solid var(--color-border)',
-            }}
-          >
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: 'var(--color-text-secondary)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Acquisition Cost (CAC)
-            </span>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: '#3b82f6' }}>₹250 / lead</div>
-            <span style={{ fontSize: 11, color: '#3b82f6', fontWeight: 600 }}>3.8x lower than Google Ads</span>
-          </div>
-        </div>
-      </div>
-
       {/* Insights & Quick Action Row */}
       <div
         style={{
@@ -438,9 +304,8 @@ export function CampaignAnalytics() {
           <ul
             style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: 0, paddingLeft: 18 }}
           >
-            <li>Include contact first names to boost engagement by up to 34%.</li>
+            <li>Greet people by their name.</li>
             <li>Maintain pacing to keep WhatsApp anti-spam filters satisfied.</li>
-            <li>A/B test subject lines and call-to-action buttons for maximum ROI.</li>
           </ul>
         </div>
 

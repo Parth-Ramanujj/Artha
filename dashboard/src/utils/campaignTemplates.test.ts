@@ -21,6 +21,17 @@ test('recipients: full numbers separated by spaces are separate, a grouped numbe
   ]);
 });
 
+test('recipients: a number pasted twice counts once and keeps names in line', () => {
+  assert.deepEqual(
+    parseCampaignRecipients('919227102108, Ravi\n+91 92271 02108, Ravi again\n919876543210@c.us, Priya\n919876543210'),
+    {
+      chatIds: ['919227102108', '919876543210@c.us'],
+      names: ['Ravi', 'Priya'],
+    },
+  );
+  assert.equal(parseCampaignRecipients('1203630111@g.us\n1203630111@newsletter').chatIds.length, 2);
+});
+
 test('recipients: plain comma list stays a list of numbers without names', () => {
   assert.deepEqual(parseCampaignRecipients('919227102108, 919876543210'), {
     chatIds: ['919227102108', '919876543210'],

@@ -31,7 +31,8 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
 
   if (!cfg)
     return loadError ? <LoadError message={loadError} onRetry={load} /> : <p className="sa-help">Loading settings…</p>;
-  const set = (patch: Partial<GbpConfig>) => setCfg({ ...cfg, ...patch });
+  // On the newest settings: the location list answers late and must not undo what was typed meanwhile.
+  const set = (patch: Partial<GbpConfig>) => setCfg(now => now && { ...now, ...patch });
 
   const connect = async () => {
     try {

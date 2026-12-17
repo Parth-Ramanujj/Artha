@@ -21,6 +21,7 @@ export function EditPostWindow({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
+  const stored = post.mediaUrl?.startsWith('storage:'); // a split YouTube part: no link to show or change
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,9 +62,7 @@ export function EditPostWindow({
         )}
         {accountName && <p className="sa-help">Account: {accountName}</p>}
         {post.approval === 'rejected' && (
-          <p className="sa-help">
-            Changes asked: {post.approvalNote}. When you save, the post goes back for approval.
-          </p>
+          <p className="sa-help">Changes asked: {post.approvalNote}. When you save, the post goes back for approval.</p>
         )}
         {post.approval === 'approved' && (
           <p className="sa-help">If you change the text or the media, the post needs approval again.</p>
@@ -80,7 +79,8 @@ export function EditPostWindow({
           />
         </div>
 
-        {!isTextOnly(post.platform) && (
+        {stored && <p className="sa-help">The video is saved in Artha. You can change the text and the time.</p>}
+        {!isTextOnly(post.platform) && !stored && (
           <div className="social-form-group">
             <label htmlFor={`${id}-media`}>Photo or video link (https)</label>
             <input

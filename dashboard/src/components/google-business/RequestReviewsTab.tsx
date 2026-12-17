@@ -4,23 +4,10 @@ import { googleBusinessApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { GbpLocation } from '../../types/googleBusiness';
 import { LoadError } from '../LoadError';
+import { parseContacts } from './reviewContacts';
 
 /** Sent a few at a time: each call stays short, and the list always shows who is still left. */
 const BATCH = 5;
-
-/** "Name, phone" or just "phone" per line → contacts, with the line they came from. */
-function parseContacts(raw: string): Array<{ name: string; phone: string; line: string }> {
-  return raw
-    .split('\n')
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map(line => {
-      const parts = line.split(/[,\t;]/).map(p => p.trim());
-      const phone = parts.find(p => /\d{8,}/.test(p.replace(/\D/g, ''))) ?? '';
-      return { name: parts.filter(p => p !== phone).join(' '), phone, line };
-    })
-    .filter(c => c.phone);
-}
 
 /** Sends customers the Google "write a review" link over WhatsApp. */
 export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
@@ -48,7 +35,7 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
   useEffect(loadMessage, [loadMessage]);
 
   const location = locations.find(l => l.name === locationName) ?? locations[0];
-  const contacts = parseContacts(list);
+  const { contacts, unread } = parseContacts(list);
 
   const send = async () => {
     const from = sessions.find(s => s.id === sessionId)?.name;
@@ -64,7 +51,7 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
     try {
       let sent = 0;
       const failed: Array<{ phone: string; error: string }> = [];
-      const keep: string[] = [];
+      const keep = [...unread];
       for (let i = 0; i < contacts.length; i += BATCH) {
         const batch = contacts.slice(i, i + BATCH);
         const res = await googleBusinessApi.requestReviews({
@@ -154,14 +141,16 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
         <textarea
           className="input"
           rows={6}
+          readOnly={busy}
           placeholder={'Ravi Shah, 919876543210\n919812345678'}
           value={list}
           onChange={e => setList(e.target.value)}
         />
       </label>
       <p className="sa-help">
-        {contacts.length} customer(s). Only message people who bought from you; messages go out a couple of seconds
-        apart. Keep this page open until it is done.
+        {contacts.length} customer(s).
+        {unread.length > 0 && ` ${unread.length} line(s) have no valid phone number and are not sent.`} Only message
+        people who bought from you; messages go out a couple of seconds apart. Keep this page open until it is done.
       </p>
       {error && (
         <p className="sa-error" role="alert">

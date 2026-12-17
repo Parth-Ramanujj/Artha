@@ -47,7 +47,8 @@ function SettingsForm({ accountId }: { accountId: string }) {
     setSaving(true);
     setMessage(null);
     try {
-      setSettings(await socialAutomationApi.saveAgentSettings(accountId, settings));
+      const saved = await socialAutomationApi.saveAgentSettings(accountId, settings);
+      setSettings(now => (now === settings ? saved : now)); // keeps what was typed while saving
       setMessage('Saved.');
     } catch (err) {
       setMessage(errText(err, 'Could not save'));

@@ -47,7 +47,13 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
       <h3 style={{ margin: 0, fontSize: '1rem' }}>Monthly content calendar</h3>
       <div className="sa-actions" style={{ alignItems: 'center' }}>
-        <input type="month" value={month} onChange={e => setMonth(e.target.value)} aria-label="Month" />
+        <input
+          type="month"
+          value={month}
+          disabled={busy} // the plan being made belongs to this month
+          onChange={e => setMonth(e.target.value)}
+          aria-label="Month"
+        />
         <label>
           Posts and reels a week{' '}
           <input

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pause, Play, RefreshCw } from 'lucide-react';
 import { metaAdsApi } from '../../services/api';
 import type { AdCampaign, AdCampaignList, AdDateRange } from '../../types/metaAds';
@@ -27,24 +27,30 @@ const STATUS_LABEL: Record<string, string> = {
 
 export function CampaignsTab() {
   const [range, setRange] = useState<AdDateRange>('last_7d');
-  // Kept per period, so a failed or late answer never shows one period's numbers under another.
-  const [byRange, setByRange] = useState<Partial<Record<AdDateRange, AdCampaignList>>>({});
+  // Shown only under its own period, and never kept for later: an old copy could show a budget that has changed.
+  const [loaded, setLoaded] = useState<{ range: AdDateRange; list: AdCampaignList } | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [loadError, setLoadError] = useState<{ range: AdDateRange; message: string } | null>(null);
-  const data = byRange[range] ?? null;
+  const data = loaded?.range === range ? loaded.list : null;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  const load = () => setReloads(n => n + 1);
+  useEffect(() => {
+    let stale = false;
     metaAdsApi
       .campaigns(range)
       .then(list => {
-        setByRange(prev => ({ ...prev, [range]: list }));
-        setLoadError(prev => (prev?.range === range ? null : prev));
+        if (stale) return;
+        setLoaded({ range, list });
+        setLoadError(null);
       })
-      .catch((err: Error) => setLoadError({ range, message: err.message }));
-  }, [range]);
-  useEffect(load, [load]);
+      .catch((err: Error) => !stale && setLoadError({ range, message: err.message }));
+    return () => {
+      stale = true;
+    };
+  }, [range, reloads]);
 
   const money = (n: number | null) =>
     n === null

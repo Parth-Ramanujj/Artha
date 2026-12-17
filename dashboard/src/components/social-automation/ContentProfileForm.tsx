@@ -39,7 +39,8 @@ export function ContentProfileForm({ accountId }: { accountId: string }) {
     setSaving(true);
     setMessage(null);
     try {
-      setProfile(await socialAutomationApi.saveContentProfile(accountId, profile));
+      const saved = await socialAutomationApi.saveContentProfile(accountId, profile);
+      setProfile(now => (now === profile ? saved : now)); // keeps what was typed while saving
       setMessage('Brand profile saved.');
     } catch (err) {
       setMessage(errText(err, 'Could not save'));

@@ -152,7 +152,9 @@ export const postEditForm = (p: SocialPost): PostEdit => ({
 
 export function postEditError(p: SocialPost, f: PostEdit, now = Date.now()): string | null {
   if (!f.caption.trim()) return 'Write a caption.';
-  if (!isTextOnly(p.platform) && !/^https:\/\/\S+$/i.test(f.mediaUrl.trim())) {
+  const mediaUrl = f.mediaUrl.trim();
+  // An unchanged link is fine as it is: split YouTube parts live in Artha's own storage (storage:…).
+  if (!isTextOnly(p.platform) && mediaUrl !== p.mediaUrl && !/^https:\/\/\S+$/i.test(mediaUrl)) {
     return 'Add a public link to the photo or video. It must start with https://';
   }
   if (f.scheduledAt && !(new Date(f.scheduledAt).getTime() > now)) {
@@ -269,7 +271,7 @@ export const EMPTY_RULE: RuleForm = {
 };
 
 export function ruleInput(f: RuleForm): SocialRuleInput {
-  const split = (text: string, by: string) =>
+  const split = (text: string, by: string | RegExp) =>
     text
       .split(by)
       .map(x => x.trim())
@@ -280,7 +282,7 @@ export function ruleInput(f: RuleForm): SocialRuleInput {
     platform: f.platform,
     appliesTo: f.appliesTo,
     matchType: f.matchType,
-    keywords: f.matchType === 'all' ? [] : split(f.keywords, ','),
+    keywords: f.matchType === 'all' ? [] : split(f.keywords, f.matchType === 'regex' ? /,(?![^{]*\})/ : ','), // not inside \d{2,4}
     replyTemplates: split(f.replyTemplates, '\n'),
     autoLike: false,
     autoDm,

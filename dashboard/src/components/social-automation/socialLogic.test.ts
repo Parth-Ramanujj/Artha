@@ -56,6 +56,19 @@ test('local time survives the round trip', () => {
   assert.equal(fromLocalInput(''), null);
 });
 
+test('a split YouTube part (stored in Artha) can be edited; a new link must be https', () => {
+  const part = post({ platform: 'youtube', mediaType: 'VIDEO', mediaUrl: 'storage:youtube-parts/b/j/part-001.mp4' });
+  const form = { ...postEditForm(part), caption: 'New title' };
+  assert.equal(postEditError(part, form), null);
+  assert.deepEqual(postUpdatePayload(part, form), { caption: 'New title', scheduledAt: null });
+  assert.match(postEditError(part, { ...form, mediaUrl: 'http://x.test/a.mp4' }) ?? '', /https/);
+});
+
+test('a comma inside a regex quantifier does not cut the pattern in two', () => {
+  const rule = { ...EMPTY_RULE, matchType: 'regex' as const, keywords: '\\d{2,4} rs, price' };
+  assert.deepEqual(ruleInput(rule).keywords, ['\\d{2,4} rs', 'price']);
+});
+
 test('a returned post says what really happened', () => {
   assert.deepEqual(postOutcome(post({ status: 'published', platform: 'x' })), {
     ok: true,

@@ -50,6 +50,7 @@ export function SetupTab({ account, onChange }: Props) {
     run(async () => {
       const res = await metaAdsApi.connect(adAccountId.trim(), token.trim());
       setToken(''); // never keep the token in the page after it is saved
+      loadPages(); // a new token can see other Pages
       return res;
     }, 'Connected. Your ad account is ready.');
 
