@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Loader2, PhoneCall, PhoneOutgoing, Search, XCircle } from 'lucide-react';
+import { BadgeCheck, Loader2, PhoneCall, PhoneOff, PhoneOutgoing, Search, XCircle } from 'lucide-react';
 import { aiCallingApi, type AiCall, type AiCallingSetup, type AiCallStatus } from '../../services/api';
 import { useToast } from '../Toast';
 import { CallDrawer } from './CallDrawer';
@@ -130,6 +130,7 @@ export function CallsTab({
   };
 
   const cancel = async (call: AiCall) => {
+    if (call.status !== 'queued' && !window.confirm(t('aiCalling.calls.confirmEnd'))) return;
     try {
       await aiCallingApi.cancelCall(call.id);
       load(true);
@@ -297,14 +298,16 @@ export function CallsTab({
                     </td>
                     <td style={cellStyle}>{formatDuration(call.durationSeconds)}</td>
                     <td style={cellStyle} onClick={e => e.stopPropagation()}>
-                      {call.status === 'queued' && (
+                      {ACTIVE_STATUSES.includes(call.status) && (
                         <button
                           className="btn-secondary"
                           onClick={() => void cancel(call)}
-                          title={t('aiCalling.calls.cancelCall')}
-                          aria-label={t('aiCalling.calls.cancelCall')}
+                          title={t(call.status === 'queued' ? 'aiCalling.calls.cancelCall' : 'aiCalling.calls.endCall')}
+                          aria-label={t(
+                            call.status === 'queued' ? 'aiCalling.calls.cancelCall' : 'aiCalling.calls.endCall',
+                          )}
                         >
-                          <XCircle size={15} />
+                          {call.status === 'queued' ? <XCircle size={15} /> : <PhoneOff size={15} />}
                         </button>
                       )}
                     </td>

@@ -60,7 +60,7 @@ export interface CallSessionConfig {
   limitGraceMs?: number;
 }
 
-export type CallEndReason = 'agent_ended' | 'customer_hung_up' | 'silence' | 'time_limit' | 'error';
+export type CallEndReason = 'agent_ended' | 'customer_hung_up' | 'silence' | 'time_limit' | 'stopped' | 'error';
 
 export interface CallSessionResult {
   transcript: TranscriptTurn[];

@@ -61,6 +61,7 @@ export class AiCallingController {
     private readonly runner: CallRunnerService,
     private readonly businessService: BusinessService,
     private readonly providerSettings: ProviderSettingsService,
+    private readonly dialer: DialerService,
     @Optional() private readonly logService: AiCallingLogService = aiCallingLog as unknown as AiCallingLogService,
   ) {}
 
@@ -192,8 +193,9 @@ export class AiCallingController {
 
   @Post('calls/:id/cancel')
   @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Cancel a queued call, or end one that is ringing or in progress' })
   async cancelCall(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
-    return this.calling.cancelCall(await this.businessId(apiKey), id);
+    return this.dialer.endCall(await this.businessId(apiKey), id);
   }
 
   @Post('calls/:id/whatsapp')
@@ -241,7 +243,9 @@ export class AiCallingController {
     @Body() dto: BatchActionDto,
     @CurrentApiKey() apiKey: ApiKey,
   ) {
-    return this.calling.setBatchStatus(await this.businessId(apiKey), id, dto.action);
+    const businessId = await this.businessId(apiKey);
+    if (dto.action === 'stop') return this.dialer.stopBatch(businessId, id);
+    return this.calling.setBatchStatus(businessId, id, dto.action);
   }
 
   // ── browser test call ──

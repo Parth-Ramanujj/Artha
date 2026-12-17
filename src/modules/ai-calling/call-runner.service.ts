@@ -317,6 +317,13 @@ export class CallRunnerService {
     }
   }
 
+  /** Ends one live conversation and saves what was said; false when it is not live here. */
+  end(callId: string, note: string): boolean {
+    const session = this.live.get(callId);
+    session?.finish('stopped', note);
+    return Boolean(session);
+  }
+
   /** Ends every live conversation, e.g. on shutdown, and waits until their results are saved. */
   async endAll(): Promise<void> {
     for (const session of this.live.values()) session.finish('error', 'Server stopped during the call');

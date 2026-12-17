@@ -2265,7 +2265,7 @@ export const aiCallingApi = {
       body: JSON.stringify(input),
     }),
   batches: () => request<AiCallBatch[]>('/ai-calling/batches'),
-  batchAction: (id: string, action: 'pause' | 'resume' | 'cancel') =>
+  batchAction: (id: string, action: 'pause' | 'resume' | 'cancel' | 'stop') =>
     request<AiCallBatch>(`/ai-calling/batches/${encodeURIComponent(id)}/action`, {
       method: 'POST',
       body: JSON.stringify({ action }),

@@ -1,6 +1,6 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
-import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { AiCall, AiCallStatus, ACTIVE_CALL_STATUSES } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { VoiceAgent } from './entities/voice-agent.entity';
@@ -175,6 +175,39 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.ticking = false;
     }
+  }
+
+  /** Stops a call at once, whatever its stage: still queued, ringing or in conversation. */
+  async endCall(businessId: string, id: string): Promise<AiCall> {
+    const call = await this.calling.getCall(businessId, id);
+    if (call.status === AiCallStatus.QUEUED) return this.calling.cancelCall(businessId, id);
+    if (!ACTIVE_CALL_STATUSES.includes(call.status)) throw new BadRequestException('This call is already over');
+    const note = 'Ended by a team member';
+    // A live conversation hangs up its own line.
+    if (this.runner.end(id, note)) return this.calling.getCall(businessId, id);
+    // Hang up before saving: the summary of a trial call takes a while.
+    if (call.providerCallSid) {
+      await this.calling
+        .hangup(call.telephonyProvider ?? 'twilio', call.providerCallSid)
+        .catch(err => this.logger.warn(`Could not hang up call ${id}: ${String(err)}`));
+    }
+    if (!(await this.gather?.end(id, note))) {
+      await this.callRepo.update(
+        { id, status: In(ACTIVE_CALL_STATUSES) },
+        { status: AiCallStatus.CANCELED, error: note, endedAt: new Date() },
+      );
+      this.connecting.delete(id);
+    }
+    return this.calling.getCall(businessId, id);
+  }
+
+  /** Cancels a list and ends the calls it has running. */
+  async stopBatch(businessId: string, id: string): Promise<AiCallBatch> {
+    const batch = await this.calling.setBatchStatus(businessId, id, 'cancel');
+    const live = await this.callRepo.find({ where: { businessId, batchId: id, status: In(ACTIVE_CALL_STATUSES) } });
+    // One that ends by itself meanwhile is fine.
+    await Promise.allSettled(live.map(call => this.endCall(businessId, call.id)));
+    return batch;
   }
 
   /** Queued phone calls that may be dialled: not held back by a paused or cancelled list. */

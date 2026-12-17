@@ -667,6 +667,59 @@ describe('AI calling flow (SQLite)', () => {
     await expect(limited.createTestCall(BIZ)).resolves.toMatchObject({ channel: 'browser' });
   });
 
+  describe('ending a live call', () => {
+    const transport = () =>
+      Object.assign(new EventEmitter(), {
+        playAudio: jest.fn(),
+        clearAudio: jest.fn(),
+        mark: jest.fn(),
+        hangup: jest.fn(),
+      });
+    const dial = async (batchId?: string) => {
+      const call = batchId ? (await calls())[0] : await calling.queueCall(BIZ, { phone: '9876543210' });
+      await dialer.tick(NOON_IST);
+      return call;
+    };
+    const hangups = () =>
+      (fetchMock.mock.calls as [string, { body?: URLSearchParams }][]).filter(
+        ([, init]) => init?.body?.get?.('Status') === 'completed',
+      );
+
+    it('stops a conversation and keeps what was said', async () => {
+      const call = await dial();
+      const line = transport();
+      await runner.attach(runner.tokens.issue(call.id), line, 'phone');
+      await dialer.endCall(BIZ, call.id);
+      expect(line.hangup).toHaveBeenCalled();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const [saved] = await calls();
+      expect(saved).toMatchObject({ status: AiCallStatus.COMPLETED, error: 'Ended by a team member' });
+      expect(saved.transcript?.length).toBeGreaterThan(0);
+      await expect(dialer.endCall(BIZ, call.id)).rejects.toThrow(/already over/);
+    });
+
+    it("stops a call that is still ringing, and a queued one; never another business's", async () => {
+      const call = await dial();
+      await expect(dialer.endCall('biz-2', call.id)).rejects.toThrow(/not found/);
+      expect(await dialer.endCall(BIZ, call.id)).toMatchObject({ status: AiCallStatus.CANCELED });
+      expect(hangups()).toHaveLength(1);
+      // Twilio's late "completed" does not bring it back, and answering it now only hangs up.
+      await dialer.onTwilioStatus({ CallSid: 'CA1', CallStatus: 'completed' });
+      expect((await calls())[0].status).toBe(AiCallStatus.CANCELED);
+      const queued = await calling.queueCall(BIZ, { phone: '9876543211' });
+      expect(await dialer.endCall(BIZ, queued.id)).toMatchObject({ status: AiCallStatus.CANCELED });
+    });
+
+    it('can end the live calls of a list together with the list', async () => {
+      const contacts = [{ phone: '9876543210' }, { phone: '9876543211' }] as never;
+      const batch = await calling.createBatch(BIZ, { name: 'List', contacts });
+      await dial(batch.id);
+      await dialer.stopBatch(BIZ, batch.id);
+      expect((await calls()).map(c => c.status)).toEqual([AiCallStatus.CANCELED, AiCallStatus.CANCELED]);
+      expect(hangups()).toHaveLength(1);
+    });
+  });
+
   it('refuses calling hours that start and end at the same time', async () => {
     const agent = await calling.getDefaultAgent(BIZ);
     await expect(calling.updateAgent(BIZ, agent.id, { callingEnd: '09:00' })).rejects.toThrow(/different times/);

@@ -263,6 +263,14 @@ export class TwilioGatherService implements OnModuleDestroy {
     this.sessions.delete(callId);
   }
 
+  /** Ends a live call on request and saves what was said; false when it is not live here. */
+  async end(callId: string, note: string): Promise<boolean> {
+    const state = this.sessions.get(callId);
+    if (!state || state.finalized) return false;
+    await this.finalize(state, 0, note);
+    return true;
+  }
+
   private async getOrHydrateSession(callId: string): Promise<GatherSessionState | null> {
     const existing = this.sessions.get(callId);
     if (existing) return existing;
@@ -479,7 +487,7 @@ export class TwilioGatherService implements OnModuleDestroy {
         tts.on('audio', (chunk: Buffer) => chunks.push(chunk));
         tts.once('spoken', () => finish(chunks.length > 0 ? Buffer.concat(chunks) : null));
         // `on`, not `once`: an engine can report several errors, and one without a listener stops the server.
-        tts.on('error', err => {
+        tts.on('error', (err: Error) => {
           this.logger.warn(`Gather TTS fallback to <Say> for ${state.callId}: ${err.message}`);
           finish(null);
         });
@@ -516,7 +524,7 @@ export class TwilioGatherService implements OnModuleDestroy {
       .catch(() => undefined);
   }
 
-  private async finalize(state: GatherSessionState, durationSeconds: number): Promise<void> {
+  private async finalize(state: GatherSessionState, durationSeconds: number, note?: string): Promise<void> {
     if (state.finalized) return;
     state.finalized = true;
     this.sessions.delete(state.callId);
@@ -532,7 +540,7 @@ export class TwilioGatherService implements OnModuleDestroy {
         language: state.language,
         endedAt,
         durationSeconds: safeDuration,
-        error: null,
+        error: note ?? null,
       })
       .catch(err => this.logger.warn(`Could not finalize Gather call ${state.callId}: ${String(err)}`));
     aiCallingLog.info(

@@ -205,6 +205,23 @@ describe('TwilioGatherService & Gather TwiML', () => {
       expect(outcomeProcess).toHaveBeenCalledWith(call.id, true);
     });
 
+    it('ends a live Gather call on request', async () => {
+      const fetchMock = jest
+        .spyOn(global, 'fetch')
+        .mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })));
+      const call = await calling.queueCall('biz-1', { agentId: agent.id, phone: '+919898555437' });
+      await ds.getRepository(AiCall).update(call.id, { providerCallSid: 'CA9', telephonyProvider: 'twilio' });
+      await gather.startCall(call, 'https://artha.example.com');
+      await dialer.endCall('biz-1', call.id);
+      expect(gather.hasActiveCall(call.id)).toBe(false);
+      expect(String(fetchMock.mock.calls[0][0])).toContain('/Calls/CA9.json');
+      expect(await ds.getRepository(AiCall).findOneByOrFail({ id: call.id })).toMatchObject({
+        status: AiCallStatus.COMPLETED,
+        error: 'Ended by a team member',
+      });
+      expect(outcomeProcess).toHaveBeenCalledWith(call.id, false);
+    });
+
     it('finalizes active Gather call when customer hangs up mid-call (onTwilioCompleted)', async () => {
       const call = await calling.queueCall('biz-1', {
         agentId: agent.id,

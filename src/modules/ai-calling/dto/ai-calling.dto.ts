@@ -73,9 +73,12 @@ export class CreateBatchDto {
 }
 
 export class BatchActionDto {
-  @ApiProperty({ enum: ['pause', 'resume', 'cancel'] })
-  @IsIn(['pause', 'resume', 'cancel'])
-  action: 'pause' | 'resume' | 'cancel';
+  @ApiProperty({
+    enum: ['pause', 'resume', 'cancel', 'stop'],
+    description: "'cancel' lets calls in progress finish; 'stop' ends them too",
+  })
+  @IsIn(['pause', 'resume', 'cancel', 'stop'])
+  action: 'pause' | 'resume' | 'cancel' | 'stop';
 }
 
 export class PublicUrlDto {

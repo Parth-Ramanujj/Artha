@@ -1291,6 +1291,7 @@
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "Also end the calls in progress now ({{count}})? OK ends them, Cancel lets them finish.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1345,6 +1346,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "End this call now",
+      "confirmEnd": "End this call now? The person will be cut off.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {

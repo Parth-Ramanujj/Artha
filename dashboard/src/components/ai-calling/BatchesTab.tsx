@@ -134,8 +134,11 @@ export function BatchesTab({
 
   const act = async (batch: AiCallBatch, action: 'pause' | 'resume' | 'cancel') => {
     if (action === 'cancel' && !window.confirm(t('aiCalling.batches.confirmCancel', { name: batch.name }))) return;
+    const live = (batch.counts.dialing ?? 0) + (batch.counts.ringing ?? 0) + (batch.counts.in_progress ?? 0);
+    const endLive =
+      action === 'cancel' && live > 0 && window.confirm(t('aiCalling.batches.confirmEndLive', { count: live }));
     try {
-      await aiCallingApi.batchAction(batch.id, action);
+      await aiCallingApi.batchAction(batch.id, endLive ? 'stop' : action);
       load(true);
     } catch (err) {
       toast.error(errorText(err, t('aiCalling.batches.updateFailed')));
