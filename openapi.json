@@ -13141,6 +13141,28 @@
         "tags": [
           "ai-calling"
         ]
+      },
+      "delete": {
+        "operationId": "AiCallingController_deleteCall",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete what is known from a call: number, name, conversation and summary",
+        "tags": [
+          "ai-calling"
+        ]
       }
     },
     "/api/ai-calling/calls/{id}/cancel": {
@@ -13162,6 +13184,31 @@
           }
         },
         "summary": "Cancel a queued call, or end one that is ringing or in progress",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/calls/delete-number": {
+      "post": {
+        "operationId": "AiCallingController_deleteNumber",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteNumberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Delete every call with one number; an opt-out of that number is kept",
         "tags": [
           "ai-calling"
         ]
@@ -23895,6 +23942,18 @@
           },
           "leadId": {
             "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "DeleteNumberDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+919876543210"
           }
         },
         "required": [
