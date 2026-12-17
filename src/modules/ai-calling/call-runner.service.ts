@@ -20,6 +20,10 @@ export const SPEECH_FACTORY = Symbol('AI_CALLING_SPEECH_FACTORY');
 const TRANSCRIPT_SAVE_MS = 1500;
 
 const logger = createLogger('AiCallRunner');
+export const SHUTDOWN_NOTE = 'The server restarted during the call';
+// After this many failed calls in a row the voice engine is taken to be down for a while.
+const ENGINE_FAILURE_LIMIT = 3;
+const ENGINE_PAUSE_MS = 5 * 60_000;
 
 /** Connects an answered call (or a browser test) to a live AI conversation and stores the result. */
 @Injectable()
@@ -34,6 +38,11 @@ export class CallRunnerService {
   private readonly live = new Map<string, CallSession>();
   /** Calls between token check and session start, so a second socket with the same token is refused. */
   private readonly attaching = new Set<string>();
+  /** Set once the server is stopping: no new calls are dialled. */
+  stopping = false;
+  /** Calls in a row that ended on an engine error, and until when dialling waits because of them. */
+  private engineFailures = 0;
+  private engineDownUntil = 0;
   /** Results still being saved; shutdown waits for them. */
   private readonly saving = new Set<Promise<void>>();
   constructor(
@@ -296,11 +305,32 @@ export class CallRunnerService {
     return true;
   }
 
+  /** Why dialling waits for the voice engine, or null. */
+  engineWait(now = Date.now()): string | null {
+    return this.engineDownUntil > now
+      ? `Waiting: the voice engine failed on the last ${ENGINE_FAILURE_LIMIT} calls; trying again in a few minutes`
+      : null;
+  }
+
   private async complete(callId: string, answeredAt: Date, result: CallSessionResult): Promise<void> {
     try {
+      const engineFailed = result.reason === 'error' && result.error !== SHUTDOWN_NOTE;
+      this.engineFailures = engineFailed ? this.engineFailures + 1 : 0;
+      if (this.engineFailures >= ENGINE_FAILURE_LIMIT) {
+        this.engineDownUntil = Date.now() + ENGINE_PAUSE_MS;
+        this.engineFailures = 0;
+      }
+      // Nobody spoke yet: the person heard at most a greeting, so the call is simply placed again.
+      if (
+        (engineFailed || result.error === SHUTDOWN_NOTE) &&
+        !result.customerSpoke &&
+        (await this.requeue(callId, engineFailed))
+      )
+        return;
       const endedAt = new Date();
       await this.callRepo.update(callId, {
-        status: result.reason === 'error' ? AiCallStatus.FAILED : AiCallStatus.COMPLETED,
+        // A conversation the restart cut off really happened: it is kept and analysed like any other.
+        status: engineFailed ? AiCallStatus.FAILED : AiCallStatus.COMPLETED,
         transcript: result.transcript,
         language: result.language,
         endedAt,
@@ -313,6 +343,32 @@ export class CallRunnerService {
     }
   }
 
+  private async requeue(callId: string, counts: boolean): Promise<boolean> {
+    const call = await this.callRepo.findOne({ where: { id: callId } });
+    const agent = call && (await this.agentRepo.findOne({ where: { id: call.agentId } }));
+    if (!call || !agent || call.channel !== 'phone' || (counts && call.attempts >= agent.maxAttempts)) return false;
+    await this.callRepo.update(callId, {
+      status: AiCallStatus.QUEUED,
+      attempts: counts ? call.attempts : Math.max(0, call.attempts - 1),
+      nextAttemptAt: new Date(Date.now() + (counts ? agent.retryAfterMinutes * 60_000 : 0)),
+      transcript: null,
+      providerCallSid: null,
+      error: counts ? 'Waiting: the voice engine failed during the call; it is placed again later' : null,
+    });
+    return true;
+  }
+
+  /**
+   * On shutdown: no new calls, live ones get up to `ms` to finish, then the rest end. A conversation is kept;
+   * a call where nobody spoke yet is placed again after the restart.
+   */
+  async drain(ms = (Number(process.env.AI_CALLING_DRAIN_SECONDS) || 20) * 1000): Promise<void> {
+    this.stopping = true;
+    const until = Date.now() + ms;
+    while (this.live.size && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 100));
+    await this.endAll();
+  }
+
   /** Ends one live conversation and saves what was said; false when it is not live here. */
   end(callId: string, note: string): boolean {
     const session = this.live.get(callId);
@@ -322,7 +378,7 @@ export class CallRunnerService {
 
   /** Ends every live conversation, e.g. on shutdown, and waits until their results are saved. */
   async endAll(): Promise<void> {
-    for (const session of this.live.values()) session.finish('error', 'Server stopped during the call');
+    for (const session of this.live.values()) session.finish('error', SHUTDOWN_NOTE);
     await Promise.all(this.saving);
   }
 }

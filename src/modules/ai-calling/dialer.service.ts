@@ -143,7 +143,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    await this.runner.endAll();
+    await this.runner.drain();
   }
 
   /** Calls left "active" by a previous process can never finish; close them so they stop counting. */
@@ -176,7 +176,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   }
 
   async tick(now = new Date()): Promise<number> {
-    if (this.ticking) return 0;
+    if (this.ticking || this.runner.stopping) return 0;
     this.ticking = true;
     try {
       await this.recoverStale(now);
@@ -256,7 +256,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         ? 'Waiting: save the public https address of this server in AI Calling setup, then queued calls start'
         : this.accountBlocked && this.accountBlocked.until > now.getTime()
           ? this.accountBlocked.reason
-          : null;
+          : this.runner.engineWait(); // real time: `now` may be a planned moment
 
     const active = new Map<string, number>();
     // Only phone calls use a line; browser tests must never hold up real calls.

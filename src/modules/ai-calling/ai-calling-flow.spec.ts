@@ -796,6 +796,62 @@ describe('AI calling flow (SQLite)', () => {
     });
   });
 
+  describe('when the server stops or the voice engine fails', () => {
+    const line = () =>
+      Object.assign(new EventEmitter(), {
+        playAudio: jest.fn(),
+        clearAudio: jest.fn(),
+        mark: jest.fn(),
+        hangup: jest.fn(),
+      });
+    const live = async (phone: string) => {
+      const call = await calling.queueCall(BIZ, { phone });
+      await dialer.tick(NOON_IST);
+      await runner.attach(runner.tokens.issue(call.id), line(), 'phone');
+      return call.id;
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+    const byId = async (id: string) => ds.getRepository(AiCall).findOneByOrFail({ id });
+
+    it('lets calls finish for a while, then keeps a conversation and dials again one that had none', async () => {
+      await calling.updateAgent(BIZ, (await calling.getDefaultAgent(BIZ)).id, { concurrency: 3 });
+      const talked = await live('9876543210');
+      stt.emit('final', { text: 'હા, બોલો', language: 'gu-IN', confidence: 0.9 });
+      await settle();
+      const silent = await live('9876543211');
+      const ending = await live('9876543212');
+      const drained = runner.drain(400);
+      await calling.queueCall(BIZ, { phone: '9876543213' });
+      expect(await dialer.tick(NOON_IST)).toBe(0); // nothing new once stopping
+      runner.end(ending, 'Finished'); // a call that ends during the wait is saved as usual
+      await drained;
+      await settle();
+      expect(await byId(ending)).toMatchObject({ status: AiCallStatus.COMPLETED, error: 'Finished' });
+      expect(await byId(talked)).toMatchObject({
+        status: AiCallStatus.COMPLETED,
+        error: 'The server restarted during the call',
+      });
+      expect(await byId(silent)).toMatchObject({ status: AiCallStatus.QUEUED, attempts: 0 });
+    });
+
+    it('dials again later a call the voice engine failed before anyone spoke, and pauses after three in a row', async () => {
+      const failed = [];
+      for (const phone of ['9876543210', '9876543211', '9876543212']) {
+        const id = await live(phone);
+        stt.emit('error', new Error('engine down'));
+        await settle();
+        failed.push(await byId(id));
+      }
+      for (const call of failed) {
+        expect(call).toMatchObject({ status: AiCallStatus.QUEUED, attempts: 1 });
+        expect(call.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
+      }
+      const next = await calling.queueCall(BIZ, { phone: '9876543219' });
+      expect(await dialer.tick(NOON_IST)).toBe(0);
+      expect((await byId(next.id)).error).toMatch(/voice engine failed on the last 3 calls/);
+    });
+  });
+
   it('lists calls without their conversation, which the call itself still has', async () => {
     const call = await calling.queueCall(BIZ, { phone: '9876543210', name: 'Asha' });
     const transcript = [{ role: 'customer' as const, text: 'hello', at: new Date().toISOString() }];

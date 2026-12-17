@@ -41,7 +41,9 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
     server.on('upgrade', this.onUpgrade);
   }
 
-  onModuleDestroy(): void {
+  async onModuleDestroy(): Promise<void> {
+    // Before the sockets close: closing them first would end every call as if the customer hung up.
+    await this.runner.drain();
     this.server?.off('upgrade', this.onUpgrade);
     for (const client of this.wss.clients) client.terminate();
     this.wss.close();
