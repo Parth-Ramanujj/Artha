@@ -423,6 +423,44 @@ describe('AI calling flow (SQLite)', () => {
     expect(consent).toMatchObject({ businessId: BIZ, status: ConsentStatus.OPTED_OUT, source: 'ai_call' });
   });
 
+  describe('when the summary AI is down', () => {
+    const finished = async (text: string) => {
+      const call = await calling.queueCall(BIZ, { phone: '9876543210' });
+      await ds.getRepository(AiCall).update(call.id, {
+        status: AiCallStatus.COMPLETED,
+        endedAt: new Date(),
+        transcript: [{ role: 'customer', text, at: new Date().toISOString() }],
+      });
+      await outcome.process(call.id, true);
+      return ds.getRepository(AiCall).findOneByOrFail({ id: call.id });
+    };
+
+    it('still obeys "do not call me"', async () => {
+      ai.complete.mockRejectedValue(new Error('rate limited'));
+      expect(await finished('મને ફોન ના કરો')).toMatchObject({ outcome: AiCallOutcome.DO_NOT_CALL });
+      expect((await calling.queueCall(BIZ, { phone: '9876543210' })).status).toBe(AiCallStatus.SKIPPED);
+      expect(await ds.getRepository(ContactConsent).findOneByOrFail({ businessId: BIZ })).toMatchObject({
+        status: ConsentStatus.OPTED_OUT,
+      });
+    });
+
+    it.each(['an error', 'an answer without a result'])('does not lose a good lead; retries after %s', async why => {
+      if (why === 'an error') ai.complete.mockRejectedValueOnce(new Error('rate limited'));
+      else ai.complete.mockResolvedValueOnce({ content: 'Sorry, I cannot help with that.' });
+      const call = await finished('મારે હેલ્થ ઇન્શ્યોરન્સ જોઈએ છે');
+      expect(call).toMatchObject({ outcome: null, isVerifiedLead: false });
+
+      await outcome.retryPending(new Date(Date.now() + 60_000)); // too soon
+      expect(ai.complete).toHaveBeenCalledTimes(1);
+      await outcome.retryPending(new Date(Date.now() + 10 * 60_000));
+      const saved = await ds.getRepository(AiCall).findOneByOrFail({ id: call.id });
+      expect(saved).toMatchObject({ outcome: AiCallOutcome.INTERESTED, isVerifiedLead: true });
+      expect(saved.leadId).toBeTruthy();
+      await outcome.retryPending(new Date(Date.now() + 20 * 60_000));
+      expect(ai.complete).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('a paused list does not hold up calls queued after it', async () => {
     const paused = await calling.createBatch(BIZ, {
       name: 'big',

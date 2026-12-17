@@ -1,4 +1,5 @@
 import { deflateRawSync } from 'zlib';
+import { asksNotToBeCalled } from './opt-out';
 import ExcelJS from 'exceljs';
 import {
   fillTemplate,
@@ -141,6 +142,42 @@ describe('calling hours', () => {
     expect(withinCallingHours(agent, new Date('2026-10-19T04:00:00Z'))).toBe(true); // 09:30 IST
     expect(withinCallingHours(agent, new Date('2026-10-19T03:00:00Z'))).toBe(false); // 08:30 IST
     expect(withinCallingHours(agent, new Date('2026-10-19T15:45:00Z'))).toBe(false); // 21:15 IST
+  });
+});
+
+describe('asking not to be called', () => {
+  const said = (text: string, role: 'customer' | 'agent' = 'customer') => [{ role, text, at: '' }];
+  it.each([
+    "Please don't call me.",
+    'Never call this number again',
+    'Remove my number from your list',
+    "I'm busy now and don't call me again",
+    'મને ફોન ના કરો',
+    'મને કોલ ના કરશો',
+    'ફરી કૉલ કરતા નહીં',
+    'આજ પછી ફોન ના કરતા',
+    'મારો નંબર કાઢી નાખો',
+    'मुझे फोन मत करो',
+    'दोबारा कॉल मत कीजिएगा',
+    'मेरा नंबर हटा दो',
+    'mane call na karo',
+  ])('hears it in %j', text => {
+    expect(asksNotToBeCalled(said(text))).toBe(true);
+  });
+  it.each([
+    "Don't call me now, call tomorrow",
+    'Call me later',
+    'હમણાં ફોન ના કરો, ફરી કાલે કરજો',
+    'મેં તમને કોલ નહીં કર્યો',
+    'હું ફોન ના કરી શક્યો',
+    'अभी फोन मत करो, शाम को करना',
+    'आप कॉल नहीं कर रहे थे',
+    'ના, મારે વીમો નથી જોઈતો',
+  ])('leaves %j to the summary', text => {
+    expect(asksNotToBeCalled(said(text))).toBe(false);
+  });
+  it('only listens to the customer', () => {
+    expect(asksNotToBeCalled(said("We will not call you again. Don't call me.", 'agent'))).toBe(false);
   });
 });
 

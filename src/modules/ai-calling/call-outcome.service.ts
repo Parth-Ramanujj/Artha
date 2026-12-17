@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { In, IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import { AiCall, AiCallOutcome } from './entities/ai-call.entity';
 import { AiCallBatch } from './entities/ai-call-batch.entity';
 import { VoiceAgent } from './entities/voice-agent.entity';
@@ -14,6 +14,7 @@ import { LeadClassifiedBy, LeadInterest, LeadTemperature } from '../workflow/ent
 import { MessageService } from '../message/message.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { analysisPrompt, CallAnalysis, fillTemplate, parseAnalysis } from './call-brain';
+import { asksNotToBeCalled } from './opt-out';
 import { chatIdFor } from './contacts';
 import { AiCallingService } from './ai-calling.service';
 import { createLogger } from '../../common/services/logger.service';
@@ -25,10 +26,18 @@ const INTERESTS: Record<string, LeadInterest> = {
   general: LeadInterest.GENERAL,
 };
 
+const RETRY_TICK_MS = 60_000;
+// A call whose summary failed is tried again this long after the last try, for a day.
+const RETRY_AFTER_MS = 5 * 60_000;
+const RETRY_FOR_MS = 24 * 60 * 60_000;
+const SUMMARY_PENDING = 'The call happened, but the automatic summary failed. It is tried again every few minutes.';
+
 /** What happens after a call: analysis, the lead, opt-outs and the WhatsApp follow-up. */
 @Injectable()
-export class CallOutcomeService {
+export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('AiCallOutcome');
+  private timer?: NodeJS.Timeout;
+  private retrying = false;
 
   constructor(
     @InjectRepository(AiCall, 'data') private readonly callRepo: Repository<AiCall>,
@@ -44,7 +53,42 @@ export class CallOutcomeService {
     @Optional() private readonly engines?: EngineRegistry,
   ) {}
 
-  async analyse(call: AiCall, agent: VoiceAgent, customerSpoke: boolean): Promise<CallAnalysis> {
+  onModuleInit(): void {
+    this.timer = setInterval(
+      () => void this.retryPending().catch(err => this.logger.warn(`Summary retry failed: ${String(err)}`)),
+      RETRY_TICK_MS,
+    );
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Calls the customer spoke on that still have no outcome, because the AI could not be reached. */
+  async retryPending(now = new Date()): Promise<void> {
+    if (this.retrying) return;
+    this.retrying = true;
+    try {
+      const pending = await this.callRepo.find({
+        where: {
+          channel: 'phone',
+          summary: SUMMARY_PENDING,
+          endedAt: MoreThan(new Date(now.getTime() - RETRY_FOR_MS)),
+          updatedAt: LessThan(new Date(now.getTime() - RETRY_AFTER_MS)),
+        },
+        order: { updatedAt: 'ASC' },
+        take: 5,
+        select: { id: true },
+      });
+      for (const { id } of pending) await this.process(id, true);
+    } finally {
+      this.retrying = false;
+    }
+  }
+
+  /** Null when the AI gave no usable answer: what happened on the call is then not known yet. */
+  async analyse(call: AiCall, agent: VoiceAgent, customerSpoke: boolean): Promise<CallAnalysis | null> {
     if (!customerSpoke || !this.ai) return parseAnalysis('', false);
     try {
       const { content } = await this.ai.complete(
@@ -54,10 +98,11 @@ export class CallOutcomeService {
         ],
         { model: agent.model, maxTokens: 900, temperature: 0.1, reasoningEffort: 'low' },
       );
+      if (!/"outcome"\s*:\s*"\w/.test(content)) throw new Error('the AI answer has no outcome');
       return parseAnalysis(content, true);
     } catch (err) {
       this.logger.warn(`Call analysis failed for ${call.id}: ${err instanceof Error ? err.message : String(err)}`);
-      return { ...parseAnalysis('', true), summary: 'The call happened, but the automatic summary failed.' };
+      return null;
     }
   }
 
@@ -68,7 +113,21 @@ export class CallOutcomeService {
     const agent = await this.agentRepo.findOne({ where: { id: call.agentId } });
     if (!agent) return;
 
+    // Obeyed before anything that can fail.
+    const refused = asksNotToBeCalled(call.transcript ?? []);
+    if (refused && call.outcome !== AiCallOutcome.DO_NOT_CALL) {
+      call.outcome = AiCallOutcome.DO_NOT_CALL;
+      await this.callRepo.save(call);
+      if (call.channel === 'phone') await this.markDoNotCall(call, agent);
+    }
+
     const analysis = await this.analyse(call, agent, customerSpoke);
+    if (!analysis) {
+      // update(), not save(): it always moves updatedAt, which spaces the retries.
+      await this.callRepo.update(call.id, { summary: SUMMARY_PENDING });
+      return;
+    }
+    if (refused) Object.assign(analysis, { outcome: AiCallOutcome.DO_NOT_CALL, isVerifiedLead: false });
     call.summary = analysis.summary;
     call.sentiment = analysis.sentiment;
     call.outcome = analysis.outcome;
@@ -79,7 +138,7 @@ export class CallOutcomeService {
     await this.callRepo.save(call);
     if (call.channel !== 'phone') return;
 
-    if (analysis.outcome === AiCallOutcome.DO_NOT_CALL) await this.markDoNotCall(call, agent);
+    if (analysis.outcome === AiCallOutcome.DO_NOT_CALL && !refused) await this.markDoNotCall(call, agent);
     if (analysis.isVerifiedLead) {
       await this.saveLead(call, agent, analysis);
       const batch = call.batchId ? await this.batchRepo.findOne({ where: { id: call.batchId } }) : null;
