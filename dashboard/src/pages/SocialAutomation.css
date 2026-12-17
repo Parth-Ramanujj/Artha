@@ -76,6 +76,20 @@
   object-fit: cover;
 }
 
+/* Posts without media (X, LinkedIn) have only the status pill here. */
+.social-page .social-post-thumb-wrap.no-media {
+  height: 44px;
+}
+
+.social-page .social-post-video {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+}
+
 .social-page .social-post-status-pill {
   position: absolute;
   top: 10px;
@@ -101,6 +115,11 @@
 
 .social-page .social-post-status-pill.failed {
   background: rgba(239, 68, 68, 0.9);
+  color: white;
+}
+
+.social-page .social-post-status-pill.unknown {
+  background: rgba(180, 83, 9, 0.95);
   color: white;
 }
 
@@ -184,12 +203,6 @@
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   color: var(--text-secondary);
-}
-
-.social-page .social-tag.like {
-  color: #ec4899;
-  border-color: rgba(236, 72, 153, 0.3);
-  background: rgba(236, 72, 153, 0.08);
 }
 
 .social-page .social-tag.ai {

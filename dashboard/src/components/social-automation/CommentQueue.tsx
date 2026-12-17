@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { socialAutomationApi } from '../../services/api';
 import type { SocialAccount, SocialCommentLog } from '../../types/socialAutomation';
+import { LoadError } from '../LoadError';
+import { errText, platformName } from './socialLogic';
+import { useLoad } from './useLoad';
 
 const LABEL: Record<string, string> = {
   question: '❓ Question',
@@ -14,45 +17,46 @@ const LABEL: Record<string, string> = {
 
 /** Drafted replies waiting for approval, and comments a person must answer. Each is answered once only. */
 export function CommentQueue({ accounts }: { accounts: SocialAccount[] }) {
-  const [items, setItems] = useState<SocialCommentLog[]>([]);
+  const {
+    data: items,
+    error: loadError,
+    reload,
+  } = useLoad(socialAutomationApi.commentQueue, 'Could not load comments');
+  // Only what a person typed; until then the box shows the suggested reply.
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const list = await socialAutomationApi.commentQueue();
-    setItems(list);
-    setTexts(Object.fromEntries(list.map(c => [c.id, c.replyText ?? ''])));
-  }, []);
-
-  useEffect(() => {
-    load().catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Could not load comments'));
-  }, [load]);
 
   const act = async (id: string, job: () => Promise<SocialCommentLog>) => {
     setBusy(id);
     try {
       const done = await job();
       setMessage(done.status === 'success' ? 'Reply sent.' : done.error || 'Done.');
-      await load();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Something went wrong');
-    } finally {
-      setBusy(null);
+      setMessage(errText(err, 'Something went wrong'));
     }
+    await reload();
+    setBusy(null);
   };
 
+  const textOf = (c: SocialCommentLog) => texts[c.id] ?? c.replyText ?? '';
   const name = (id?: string | null) => accounts.find(a => a.id === id)?.accountName;
 
   return (
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <h3 style={{ margin: 0, fontSize: '1rem' }}>Comments waiting for you ({items.length})</h3>
-      {message && <p className="sa-help">{message}</p>}
-      {!items.length && <p className="sa-help">Nothing is waiting. 🎉</p>}
-      {items.map(c => (
+      <h3 style={{ margin: 0, fontSize: '1rem' }}>Comments waiting for you{items && ` (${items.length})`}</h3>
+      {message && (
+        <p className="sa-help" role="status">
+          {message}
+        </p>
+      )}
+      {loadError && <LoadError message={loadError} onRetry={() => void reload()} />}
+      {!items && !loadError && <p className="sa-help">Loading…</p>}
+      {items?.length === 0 && <p className="sa-help">Nothing is waiting. 🎉</p>}
+      {items?.map(c => (
         <div key={c.id} className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
           <div className="sa-help">
-            {LABEL[c.category ?? 'other'] ?? c.category} · {name(c.accountId) ?? c.platform} ·{' '}
+            {LABEL[c.category ?? 'other'] ?? c.category} · {name(c.accountId) ?? platformName(c.platform)} ·{' '}
             {new Date(c.createdAt).toLocaleString()}
           </div>
           <div>
@@ -62,9 +66,9 @@ export function CommentQueue({ accounts }: { accounts: SocialAccount[] }) {
           <textarea
             className="form-input"
             rows={2}
-            aria-label="Reply"
+            aria-label={`Reply to ${c.fromUserName ?? 'this comment'}`}
             placeholder={c.status === 'escalated' ? 'Write your reply…' : ''}
-            value={texts[c.id] ?? ''}
+            value={textOf(c)}
             onChange={e => setTexts({ ...texts, [c.id]: e.target.value })}
           />
           {c.category === 'lead' && (
@@ -73,8 +77,8 @@ export function CommentQueue({ accounts }: { accounts: SocialAccount[] }) {
           <div className="sa-actions">
             <button
               className="btn btn-primary btn-sm"
-              disabled={busy === c.id || !texts[c.id]?.trim()}
-              onClick={() => void act(c.id, () => socialAutomationApi.sendCommentReply(c.id, texts[c.id]))}
+              disabled={busy === c.id || !textOf(c).trim()}
+              onClick={() => void act(c.id, () => socialAutomationApi.sendCommentReply(c.id, textOf(c)))}
             >
               Send reply
             </button>

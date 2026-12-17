@@ -834,8 +834,16 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Stories can only be published to Instagram');
     // A link the client got shows the old content: it stops working, so nobody approves what they did not see.
     if (contentChanged) Object.assign(post, { approvalTokenHash: null, approvalTokenExpiresAt: null });
-    // What a person approved is what goes out: a changed post is checked again.
-    if (contentChanged && post.approval !== 'not_needed') {
+    // What a person approved is what goes out: a changed post is checked again. A rejected one always goes back
+    // to them, also when only the time was asked to change.
+    if (post.approval === 'rejected') {
+      Object.assign(post, {
+        approval: 'pending',
+        approvalNote: initialApproval(post.platform, post.caption, null).approvalNote,
+        approvedBy: null,
+        approvedAt: null,
+      });
+    } else if (contentChanged && post.approval !== 'not_needed') {
       const account = post.accountId ? await this.accountRepo.findOne({ where: { id: post.accountId } }) : null;
       Object.assign(post, initialApproval(post.platform, post.caption, account), {
         approvedBy: null,

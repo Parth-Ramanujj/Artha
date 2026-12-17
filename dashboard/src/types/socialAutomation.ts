@@ -1,5 +1,6 @@
 export type SocialPlatform = 'instagram' | 'facebook' | 'telegram' | 'youtube' | 'x' | 'linkedin';
-export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed';
+/** unknown = publishing was cut off; a person must say whether the post is live. */
+export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed' | 'unknown';
 export type SocialMediaType = 'IMAGE' | 'VIDEO';
 export type RuleMatchType = 'contains' | 'exact' | 'regex' | 'all';
 export type CommentLogStatus = 'success' | 'failed' | 'ignored' | 'moderated' | 'pending' | 'sending' | 'escalated';

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { socialAutomationApi } from '../../services/api';
-import type { ContentPlan } from '../../types/socialAutomation';
+import { LoadError } from '../LoadError';
+import { errText } from './socialLogic';
+import { useLoad } from './useLoad';
 
 const nextMonth = () => {
   const d = new Date();
@@ -15,17 +17,19 @@ const TYPE_LABEL = { FEED: 'Post', REELS: 'Reel', STORY: 'Story' } as const;
 export function ContentPlanner({ accountId, onPick }: { accountId: string; onPick: (topic: string) => void }) {
   const [month, setMonth] = useState(nextMonth);
   const [perWeek, setPerWeek] = useState(4);
-  const [plan, setPlan] = useState<ContentPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setPlan(await socialAutomationApi.contentPlan(accountId, month));
-  }, [accountId, month]);
-
-  useEffect(() => {
-    load().catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Could not load the plan'));
-  }, [load]);
+  const {
+    data,
+    setData: setPlan,
+    error: loadError,
+    reload,
+  } = useLoad(
+    useCallback(() => socialAutomationApi.contentPlan(accountId, month), [accountId, month]),
+    'Could not load the plan',
+  );
+  const plan = data?.month === month ? data : null; // never last month's plan under this month's name
 
   const make = async () => {
     setBusy(true);
@@ -33,7 +37,7 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
     try {
       setPlan(await socialAutomationApi.makeContentPlan(accountId, month, perWeek));
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not make the plan');
+      setMessage(errText(err, 'Could not make the plan'));
     } finally {
       setBusy(false);
     }
@@ -62,7 +66,12 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
       {plan && plan.festivals.length > 0 && (
         <p className="sa-help">Special days this month: {plan.festivals.map(f => `${f.date} ${f.name}`).join(', ')}</p>
       )}
-      {message && <p className="sa-help">{message}</p>}
+      {loadError && <LoadError message={loadError} onRetry={() => void reload()} />}
+      {message && (
+        <p className="sa-help" role="alert">
+          {message}
+        </p>
+      )}
       {plan && plan.items.length > 0 && (
         <table className="social-table">
           <thead>

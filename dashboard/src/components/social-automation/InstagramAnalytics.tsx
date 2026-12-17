@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { socialAutomationApi } from '../../services/api';
+import type { InsightMetrics, SocialAccount } from '../../types/socialAutomation';
+import { LoadError } from '../LoadError';
 import { InstagramReports } from './InstagramReports';
-import type { InsightMetrics, InstagramAnalytics as Report, SocialAccount } from '../../types/socialAutomation';
+import { errText } from './socialLogic';
+import { useLoad } from './useLoad';
 
 const COLUMNS: { key: string; label: string }[] = [
   { key: 'reach', label: 'Reach' },
@@ -25,39 +28,45 @@ const show = (m: InsightMetrics, key: string): string => {
 export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) {
   const instagram = accounts.filter(a => a.platform === 'instagram');
   const [accountId, setAccountId] = useState(instagram[0]?.id ?? '');
-  const [report, setReport] = useState<Report | null>(null);
+  if (!instagram.length) {
+    return <div className="sa-panel">Connect an Instagram account to see its analytics.</div>;
+  }
+  return <AccountAnalytics key={accountId} instagram={instagram} accountId={accountId} onAccount={setAccountId} />;
+}
+
+/** One account's numbers; keyed by account, so they never show under another account's name. */
+function AccountAnalytics({
+  instagram,
+  accountId,
+  onAccount,
+}: {
+  instagram: SocialAccount[];
+  accountId: string;
+  onAccount: (id: string) => void;
+}) {
+  const {
+    data: report,
+    error: loadError,
+    reload,
+  } = useLoad(
+    useCallback(() => socialAutomationApi.analytics(accountId), [accountId]),
+    'Could not load analytics',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!accountId) return;
-    try {
-      setReport(await socialAutomationApi.analytics(accountId));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load analytics');
-    }
-  }, [accountId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   const refresh = async () => {
     setBusy(true);
+    setError(null);
     try {
       await socialAutomationApi.refreshAnalytics(accountId);
-      await load();
+      await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Refresh failed');
+      setError(errText(err, 'Refresh failed'));
     } finally {
       setBusy(false);
     }
   };
-
-  if (!instagram.length) {
-    return <div className="sa-panel">Connect an Instagram account to see its analytics.</div>;
-  }
 
   const followers = (report?.days ?? []).filter(d => typeof d.followersCount === 'number');
   const first = followers[0]?.followersCount ?? null;
@@ -69,7 +78,7 @@ export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) 
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div className="sa-panel" style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
         {instagram.length > 1 && (
-          <select value={accountId} onChange={e => setAccountId(e.target.value)} aria-label="Instagram account">
+          <select value={accountId} onChange={e => onAccount(e.target.value)} aria-label="Instagram account">
             {instagram.map(a => (
               <option key={a.id} value={a.id}>
                 {a.accountName}
@@ -85,10 +94,12 @@ export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) 
         </span>
       </div>
       {error && (
-        <div className="sa-panel sa-help" style={{ color: 'var(--danger, #ef4444)' }}>
+        <div className="sa-panel sa-help" role="alert" style={{ color: 'var(--danger, #ef4444)' }}>
           {error}
         </div>
       )}
+
+      {loadError && <LoadError message={loadError} onRetry={() => void reload()} />}
 
       <section className="sa-stats" aria-label="Instagram summary">
         <div className="sa-stat">
@@ -104,7 +115,7 @@ export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) 
           <span className="sa-stat-label">Follower change ({followers.length} days)</span>
         </div>
         <div className="sa-stat">
-          <span className="sa-stat-value">{report?.posts.length ?? 0}</span>
+          <span className="sa-stat-value">{report?.posts.length ?? '—'}</span>
           <span className="sa-stat-label">Posts tracked</span>
         </div>
         <div className="sa-stat">
@@ -116,7 +127,7 @@ export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) 
       <div className="sa-panel">
         <h3 style={{ margin: 0, fontSize: '1rem' }}>Followers per day</h3>
         {followers.length < 2 ? (
-          <p className="sa-help">The chart appears after two days of data.</p>
+          <p className="sa-help">{report ? 'The chart appears after two days of data.' : 'Not loaded yet.'}</p>
         ) : (
           <div style={{ height: 240, marginTop: '0.5rem' }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -185,7 +196,7 @@ export function InstagramAnalytics({ accounts }: { accounts: SocialAccount[] }) 
               ))}
             </tbody>
           </table>
-          {!report?.posts.length && <p className="sa-help">No posts yet. Press "Refresh now" to fetch them.</p>}
+          {report?.posts.length === 0 && <p className="sa-help">No posts yet. Press "Refresh now" to fetch them.</p>}
         </div>
       </div>
     </div>

@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { socialAutomationApi } from '../../services/api';
-import type { HashtagResult, HashtagUsage } from '../../types/socialAutomation';
+import type { HashtagResult } from '../../types/socialAutomation';
+import { LoadError } from '../LoadError';
+import { useLoad } from './useLoad';
 
 /** Top posts and related hashtags through Meta's Hashtag Search API: 30 different hashtags per 7 days. */
 export function HashtagSearch({ accountId }: { accountId: string }) {
   const [tag, setTag] = useState('');
-  const [usage, setUsage] = useState<HashtagUsage | null>(null);
+  const {
+    data: usage,
+    error: loadError,
+    reload,
+  } = useLoad(
+    useCallback(() => socialAutomationApi.hashtagUsage(accountId), [accountId]),
+    'Could not load this week’s hashtags',
+  );
   const [result, setResult] = useState<HashtagResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-
-  const load = useCallback(async () => setUsage(await socialAutomationApi.hashtagUsage(accountId)), [accountId]);
-
-  useEffect(() => {
-    load().catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Could not load hashtag use'));
-  }, [load]);
 
   const search = async (value = tag) => {
     setBusy(true);
@@ -22,7 +25,7 @@ export function HashtagSearch({ accountId }: { accountId: string }) {
     try {
       setResult(await socialAutomationApi.searchHashtag(accountId, value));
       setTag(value);
-      await load();
+      await reload();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Search failed');
     } finally {
@@ -31,11 +34,12 @@ export function HashtagSearch({ accountId }: { accountId: string }) {
   };
 
   const isNew = (value: string) =>
-    !usage?.hashtags.some(h => h.hashtag === value.trim().replace(/^#/, '').toLowerCase());
+    !!usage && !usage.hashtags.some(h => h.hashtag === value.trim().replace(/^#/, '').toLowerCase());
 
   return (
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
       <h3 style={{ margin: 0, fontSize: '1rem' }}>Hashtag ideas</h3>
+      {loadError && <LoadError message={loadError} onRetry={() => void reload()} />}
       {usage && (
         <p className="sa-help">
           {usage.used} of {usage.limit} hashtags used this week (Meta&apos;s limit). Searching one of these again is

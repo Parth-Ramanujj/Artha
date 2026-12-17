@@ -4223,6 +4223,9 @@ export const socialAutomationApi = {
     input: Partial<Omit<SocialPostInput, 'platform' | 'publishNow' | 'accountId'>> & { status?: 'draft' | 'scheduled' },
   ) => request<SocialPost>(socialId('posts', id), { method: 'PUT', body: JSON.stringify(input) }),
   publishPostNow: (id: string) => request<SocialPost>(socialId('posts', id, '/publish-now'), { method: 'POST' }),
+  /** For a post with status 'unknown': a person looked and says whether it is on the account. */
+  resolvePost: (id: string, live: boolean) =>
+    request<SocialPost>(socialId('posts', id, '/resolve'), { method: 'POST', body: JSON.stringify({ live }) }),
   deletePost: (id: string) => request<{ success: boolean }>(socialId('posts', id), { method: 'DELETE' }),
   rules: () => request<SocialCommentRule[]>(social('/rules')),
   createRule: (input: SocialRuleInput) =>

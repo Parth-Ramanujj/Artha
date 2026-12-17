@@ -3,6 +3,7 @@ import { socialAutomationApi } from '../../services/api';
 import type { CaptionPack, ContentLanguage, ContentProductType } from '../../types/socialAutomation';
 import { CONTENT_LANGUAGES } from './contentLanguages';
 import { CreativeMaker } from './CreativeMaker';
+import { postOutcome } from './socialLogic';
 
 /** Caption, CTA, hashtags, alt text and reel script; then a creative and "save as draft". */
 export function CaptionTool({
@@ -42,7 +43,7 @@ export function CaptionTool({
 
   const saveDraft = async () => {
     try {
-      await socialAutomationApi.createPost({
+      const saved = await socialAutomationApi.createPost({
         platform: 'instagram',
         accountId,
         caption: text,
@@ -51,9 +52,7 @@ export function CaptionTool({
         placement: type === 'STORY' ? 'story' : 'feed',
         altText: type === 'FEED' ? (pack?.altText ?? undefined) : undefined,
       });
-      setMessage(
-        'Saved as a draft. It waits in Approvals, and nothing is published until it is approved and scheduled.',
-      );
+      setMessage(`${postOutcome(saved).text} Nothing goes out until you publish or schedule it in Scheduled Posts.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not save the draft');
     }
@@ -65,6 +64,7 @@ export function CaptionTool({
       <textarea
         className="form-input"
         rows={2}
+        aria-label="What is the post about?"
         placeholder="What is the post about?"
         value={topic}
         onChange={e => onTopic(e.target.value)}

@@ -27,6 +27,16 @@ export function CreativeMaker({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  const pick = async (file: File | undefined, set: (dataUrl: string) => void) => {
+    if (!file) return;
+    try {
+      set(await readFile(file));
+      setMessage(null);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not read the file');
+    }
+  };
+
   const make = async () => {
     setBusy(true);
     setMessage(null);
@@ -56,7 +66,7 @@ export function CreativeMaker({
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            onChange={e => e.target.files?.[0] && void readFile(e.target.files[0]).then(setPhoto)}
+            onChange={e => void pick(e.target.files?.[0], setPhoto)}
           />
         </label>
         <label>
@@ -64,12 +74,13 @@ export function CreativeMaker({
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            onChange={e => e.target.files?.[0] && void readFile(e.target.files[0]).then(setLogo)}
+            onChange={e => void pick(e.target.files?.[0], setLogo)}
           />
         </label>
         <input
           className="form-input"
           maxLength={80}
+          aria-label="Headline"
           placeholder="Headline"
           value={headline}
           onChange={e => setHeadline(e.target.value)}
@@ -77,6 +88,7 @@ export function CreativeMaker({
         <input
           className="form-input"
           maxLength={120}
+          aria-label="Second line (optional)"
           placeholder="Second line (optional)"
           value={subline}
           onChange={e => setSubline(e.target.value)}

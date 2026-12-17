@@ -1,30 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { socialAutomationApi } from '../../services/api';
 import type { AgentSettings, SocialAccount } from '../../types/socialAutomation';
+import { LoadError } from '../LoadError';
+import { errText, platformName } from './socialLogic';
+import { useLoad } from './useLoad';
 
 /** Per-account comment agent switch, reply mode, knowledge base and lead replies. */
 export function CommentAgentSettings({ accounts }: { accounts: SocialAccount[] }) {
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
-  const [settings, setSettings] = useState<AgentSettings>({});
-  const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMessage(null);
-    socialAutomationApi
-      .agentSettings(accountId)
-      .then(setSettings)
-      .catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Could not load settings'));
-  }, [accountId]);
-
-  const save = async () => {
-    try {
-      setSettings(await socialAutomationApi.saveAgentSettings(accountId, settings));
-      setMessage('Saved.');
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not save');
-    }
-  };
-
   return (
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
       <h3 style={{ margin: 0, fontSize: '1rem' }}>Comment agent settings</h3>
@@ -32,11 +15,49 @@ export function CommentAgentSettings({ accounts }: { accounts: SocialAccount[] }
         <select value={accountId} onChange={e => setAccountId(e.target.value)} aria-label="Account">
           {accounts.map(a => (
             <option key={a.id} value={a.id}>
-              {a.accountName} ({a.platform})
+              {a.accountName} ({platformName(a.platform)})
             </option>
           ))}
         </select>
       )}
+      <SettingsForm key={accountId} accountId={accountId} />
+    </div>
+  );
+}
+
+/** One account's form; keyed by account, so one account's answers never show or save on another. */
+function SettingsForm({ accountId }: { accountId: string }) {
+  const {
+    data: settings,
+    setData: setSettings,
+    error,
+    reload,
+  } = useLoad<AgentSettings>(
+    useCallback(() => socialAutomationApi.agentSettings(accountId), [accountId]),
+    'Could not load the settings',
+  );
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!settings) {
+    return error ? <LoadError message={error} onRetry={() => void reload()} /> : <p className="sa-help">Loading…</p>;
+  }
+
+  const save = async () => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      setSettings(await socialAutomationApi.saveAgentSettings(accountId, settings));
+      setMessage('Saved.');
+    } catch (err) {
+      setMessage(errText(err, 'Could not save'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
       <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
         <input
           type="checkbox"
@@ -125,11 +146,15 @@ export function CommentAgentSettings({ accounts }: { accounts: SocialAccount[] }
         settings. Questions the knowledge base can't answer come to you too.
       </p>
       <div className="sa-actions">
-        <button className="btn btn-primary" onClick={() => void save()}>
-          Save
+        <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+          {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
-      {message && <p className="sa-help">{message}</p>}
-    </div>
+      {message && (
+        <p className="sa-help" role="status">
+          {message}
+        </p>
+      )}
+    </>
   );
 }

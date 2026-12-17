@@ -7,6 +7,7 @@ import type {
   SocialPost,
 } from '../../types/socialAutomation';
 import { explainError, timeAgo } from './explainError';
+import { platformName } from './socialLogic';
 
 type Level = 'ok' | 'warn' | 'error' | 'wait';
 export type HealthAction = 'connect' | 'accounts' | 'rules' | 'activity' | 'guide';
@@ -45,7 +46,7 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
   if (accounts.length === 0) {
     checks.push({
       level: 'error',
-      title: 'No Instagram account connected yet',
+      title: 'No account connected yet',
       detail: 'Nothing can be posted or answered until an account is connected.',
       action: { label: 'Connect account', to: 'connect' },
     });
@@ -75,14 +76,14 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
         action: { label: 'Open accounts', to: 'accounts' },
       });
     } else {
-      checks.push({ level: 'ok', title: `${acc.accountName} is connected (${acc.platform})` });
+      checks.push({ level: 'ok', title: `${acc.accountName} is connected (${platformName(acc.platform)})` });
     }
   }
   const hook = overview?.webhook;
   if (hook?.lastUnmatched) {
     checks.push({
       level: 'error',
-      title: `Meta sent a ${hook.lastUnmatched.platform} message for an account that isn't connected here (${timeAgo(hook.lastUnmatched.at)})`,
+      title: `Meta sent a ${platformName(hook.lastUnmatched.platform)} message for an account that isn't connected here (${timeAgo(hook.lastUnmatched.at)})`,
       detail: `It was for ID ${hook.lastUnmatched.accountId}. Connect that account, or fix the Instagram Business Account ID / Page ID on the existing one (Connected Accounts → Edit).`,
       action: { label: 'Open accounts', to: 'accounts' },
     });
@@ -124,7 +125,7 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
     checks.push({
       level: 'warn',
       title: 'No auto-reply rule is turned on',
-      detail: 'Comments are recorded, but nobody gets a reply.',
+      detail: 'Comments are recorded, but nobody gets a reply unless the Comment Agent is on.',
       action: { label: 'Add a rule', to: 'rules' },
     });
   }
@@ -147,6 +148,15 @@ function healthChecks({ overview, accounts, rules, logs, posts }: Omit<HealthPan
       level: 'warn',
       title: `${failed} post${failed > 1 ? 's' : ''} failed to publish`,
       detail: 'Activity shows the reason and how to fix it.',
+      action: { label: 'See activity', to: 'activity' },
+    });
+  }
+  const unknown = posts.filter(p => p.status === 'unknown').length;
+  if (unknown > 0) {
+    checks.push({
+      level: 'warn',
+      title: `${unknown} post${unknown > 1 ? 's' : ''} may or may not be live`,
+      detail: 'Look at the account, then tell Artha in Activity whether the post is there.',
       action: { label: 'See activity', to: 'activity' },
     });
   }

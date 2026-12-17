@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { socialAutomationApi } from '../../services/api';
 import type { ContentLanguage, ContentProfile } from '../../types/socialAutomation';
+import { LoadError } from '../LoadError';
 import { CONTENT_LANGUAGES } from './contentLanguages';
+import { errText } from './socialLogic';
+import { useLoad } from './useLoad';
 
 const FIELDS: { key: 'businessInfo' | 'goals' | 'audience' | 'brandVoice'; label: string; hint: string }[] = [
   { key: 'businessInfo', label: 'Business info', hint: 'What you sell, where, prices or offers the AI may mention' },
@@ -12,22 +15,36 @@ const FIELDS: { key: 'businessInfo' | 'goals' | 'audience' | 'brandVoice'; label
 
 /** The brand profile every AI tool on this tab writes from. */
 export function ContentProfileForm({ accountId }: { accountId: string }) {
-  const [profile, setProfile] = useState<ContentProfile>({});
+  const {
+    data: profile,
+    setData: setProfile,
+    error,
+    reload,
+  } = useLoad<ContentProfile>(
+    useCallback(() => socialAutomationApi.contentProfile(accountId), [accountId]),
+    'Could not load the brand profile',
+  );
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    socialAutomationApi
-      .contentProfile(accountId)
-      .then(setProfile)
-      .catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Could not load the profile'));
-  }, [accountId]);
+  if (!profile) {
+    return (
+      <div className="sa-panel">
+        {error ? <LoadError message={error} onRetry={() => void reload()} /> : <p className="sa-help">Loading…</p>}
+      </div>
+    );
+  }
 
   const save = async () => {
+    setSaving(true);
+    setMessage(null);
     try {
       setProfile(await socialAutomationApi.saveContentProfile(accountId, profile));
       setMessage('Brand profile saved.');
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not save');
+      setMessage(errText(err, 'Could not save'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -91,11 +108,15 @@ export function ContentProfileForm({ accountId }: { accountId: string }) {
           />
         </label>
         <div className="sa-actions">
-          <button className="btn btn-primary" onClick={() => void save()}>
-            Save profile
+          <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+            {saving ? 'Saving…' : 'Save profile'}
           </button>
         </div>
-        {message && <p className="sa-help">{message}</p>}
+        {message && (
+          <p className="sa-help" role="status">
+            {message}
+          </p>
+        )}
       </div>
     </details>
   );

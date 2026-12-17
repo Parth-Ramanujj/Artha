@@ -13,6 +13,12 @@ test('explains the errors users actually hit', () => {
   assert.match(explainError('Media fetch failed with status 403').title, /download/);
 });
 
+test("explains Artha's own reasons", () => {
+  assert.match(explainError('Not published: My Shop is paused').title, /paused/);
+  assert.match(explainError('Not sent: Daily cap reached (50/50)').title, /limit/);
+  assert.match(explainError('The LinkedIn sign-in expired (60 days); sign in again').title, /LinkedIn/);
+});
+
 test('falls back to a generic explanation', () => {
   assert.equal(explainError('something odd').title, 'Meta returned an error');
   assert.equal(explainError(null).title, 'Meta returned an error');

@@ -5,6 +5,35 @@ export interface Explained {
 }
 
 const RULES: [RegExp, Explained][] = [
+  // Artha's own reasons first: an account name inside them could match a Meta rule below.
+  [
+    /^(not (published|sent): )?.*\bis paused\b|AGENT_PAUSED/i,
+    {
+      title: 'Sending is paused',
+      fix: 'Press Resume on the account in Connected Accounts, then try again.',
+    },
+  ],
+  [
+    /daily cap reached/i,
+    {
+      title: "Today's limit of automatic replies is used up",
+      fix: 'Automatic replies start again tomorrow. Answer this one by hand.',
+    },
+  ],
+  [
+    /more than a day ago/i,
+    {
+      title: 'The time for this post passed',
+      fix: 'Press Edit in Scheduled Posts and pick a new time.',
+    },
+  ],
+  [
+    /linkedin sign-in expired/i,
+    {
+      title: 'The LinkedIn sign-in expired',
+      fix: 'Connected Accounts → Connect Account → LinkedIn, and sign in again.',
+    },
+  ],
   [
     /aspect ratio/i,
     {
@@ -79,7 +108,7 @@ const RULES: [RegExp, Explained][] = [
     /does not allow liking comments/i,
     {
       title: "Instagram doesn't let apps like comments",
-      fix: 'Nothing to fix. Auto-like works on Facebook Page comments only.',
+      fix: 'Nothing to fix. Artha does not like comments.',
     },
   ],
 ];

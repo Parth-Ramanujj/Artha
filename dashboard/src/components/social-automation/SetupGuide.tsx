@@ -712,10 +712,6 @@ const TROUBLES: [string, ReactNode[]][] = [
     ],
   ],
   [
-    'Auto-like Instagram પર નથી થતું',
-    ['Instagram ના API માં comment like કરવાની સગવડ જ નથી. Auto-like ફક્ત Facebook Page ના comments પર ચાલે છે.'],
-  ],
-  [
     'Auto-DM નથી જતું',
     [
       <>
