@@ -105,7 +105,9 @@ export class GrowthInboundService implements OnModuleInit, OnModuleDestroy {
       return pass();
     try {
       const { businessId, settings } = await this.context(sessionId);
-      if (!settings?.voiceActionsEnabled || !takeAiUse(businessId, 'voice')) return pass();
+      if (!settings?.voiceActionsEnabled || (await this.businessService.suspendedIds()).includes(businessId))
+        return pass();
+      if (!takeAiUse(businessId, 'voice')) return pass();
       const transcript = await this.ai.transcribe(Buffer.from(msg.media.data, 'base64'), msg.media.mimetype);
       if (!transcript) return pass();
       void this.actOnVoice(businessId, sessionId, msg, transcript).catch(err =>

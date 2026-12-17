@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'crypto';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { SocialAccount, SocialPost } from './entities/social-automation.entity';
@@ -37,11 +37,14 @@ export class SocialApprovalService {
     note?: string,
     via: 'dashboard' | 'client_link' = 'dashboard',
     tokenHash?: string,
+    seenUpdatedAt?: string,
   ): Promise<SocialPost> {
     const post = await this.postRepo.findOne({ where: { id, businessId } });
     if (!post) throw new NotFoundException('Post not found');
     if (post.status === 'published' || post.status === 'publishing')
       throw new BadRequestException('This post is already published');
+    if (seenUpdatedAt && new Date(seenUpdatedAt).getTime() !== post.updatedAt.getTime())
+      throw new ConflictException('The post changed since you opened it. Read it again, then decide.');
     if (decision === 'reject' && !note?.trim()) throw new BadRequestException('Say what should change');
     const patch: Partial<SocialPost> =
       decision === 'approve'
@@ -63,6 +66,13 @@ export class SocialApprovalService {
       {
         id: post.id,
         status: In(['draft', 'scheduled', 'failed', 'unknown']),
+        // Still what was read above: another decision or an edit in between stops this one.
+        approval: post.approval,
+        caption: post.caption,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+        placement: post.placement,
+        altText: post.altText ?? IsNull(),
         ...(tokenHash ? { approvalTokenHash: tokenHash } : {}),
       },
       { ...patch, approvalTokenHash: null, approvalTokenExpiresAt: null },
@@ -72,7 +82,7 @@ export class SocialApprovalService {
       businessId,
       metadata: { postId: post.id, platform: post.platform, decision, by, via },
     });
-    return { ...post, ...patch, approvalTokenExpiresAt: null };
+    return this.postRepo.findOneByOrFail({ id: post.id }); // with its new updatedAt, for a next decision
   }
 
   /** A link the client can open without logging in to approve or reject this one post; valid 7 days, one use. */
@@ -89,7 +99,11 @@ export class SocialApprovalService {
     if (!base) throw new BadRequestException('Set BASE_URL on the server so the link works outside');
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(now.getTime() + LINK_DAYS * 86_400_000);
-    await this.postRepo.update(post.id, { approvalTokenHash: hash(token), approvalTokenExpiresAt: expiresAt });
+    await this.postRepo.update(post.id, {
+      approvalTokenHash: hash(token),
+      approvalTokenExpiresAt: expiresAt,
+      updatedAt: () => '"updatedAt"', // sharing does not change the post, so an open Approvals page stays valid
+    });
     return { url: `${base}/api/social-automation/webhook/approve/${token}`, expiresAt };
   }
 

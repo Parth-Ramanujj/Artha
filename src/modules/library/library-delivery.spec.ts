@@ -25,6 +25,7 @@ function setup(send: (chatId: string) => Promise<unknown>) {
     { postTextStatus: () => Promise.resolve() } as never,
     { isOptedOut: (_b: string, _s: string, id: string) => Promise.resolve(id.startsWith('910000')) } as never,
     {} as never,
+    {} as never,
   );
   return { service, saved };
 }

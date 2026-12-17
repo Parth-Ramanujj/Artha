@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'node:crypto';
-import { In, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { In, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
 import { AiService } from '../ai/ai.service';
@@ -166,13 +166,16 @@ const connectionMetadata = (check: {
       : { lastError: check.error },
   );
 
+const SAME_POST_MS = 10 * 60_000;
+const SAME_POST = 'The same post was just saved or published. Look in Scheduled Posts before you send it again.';
+
 const SERVER_STARTED_AT = new Date().toISOString();
 
 /** {username} and {comment}, plus any extra placeholders (YouTube: {video_link}, {video_id}, {whatsapp_link}). */
-const fill = (template: string, username: string, comment: string, vars: Record<string, string> = {}): string =>
+export const fill = (template: string, username: string, comment: string, vars: Record<string, string> = {}): string =>
   Object.entries(vars).reduce(
     (out, [key, value]) => out.split(`{${key}}`).join(value),
-    template.replace(/\{username\}/gi, username).replace(/\{comment\}/gi, comment),
+    template.replace(/\{username\}/gi, () => username).replace(/\{comment\}/gi, () => comment),
   );
 
 /** Rule matching, kept pure so it is unit-tested directly. The first enabled rule in order wins. */
@@ -190,7 +193,7 @@ export function findMatchingRule(
     if (rule.matchType === 'all') return rule;
 
     const keywords = parseList(rule.keywords)
-      .map(k => k.toLowerCase().trim())
+      .map(k => (rule.matchType === 'regex' ? k.trim() : k.toLowerCase().trim())) // \D is not \d
       .filter(Boolean);
     const hit = keywords.some(k => {
       if (rule.matchType === 'contains') return text.includes(k);
@@ -213,6 +216,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   private polling = false;
   private lastYoutubePoll = 0;
   private lastTokenCheck = 0;
+  private readonly creatingPosts = new Set<string>();
 
   constructor(
     @InjectRepository(SocialAccount, 'data')
@@ -797,7 +801,49 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(
         `This post needs approval before it can go out${approval.approvalNote ? ` (${approval.approvalNote})` : ''}. Save it, then approve it in Approvals.`,
       );
-    const saved = await this.postRepo.save(
+    const save = () => this.savePost(businessId, dto, creator, scheduledAt, approval);
+    if (!dto.publishNow && !scheduledAt) return save();
+    // shortcut: requests at the same moment are only seen inside this process, use a unique key in the database
+    // when posts are created on several servers.
+    const accountId = account?.id ?? null;
+    const mediaUrl = dto.mediaUrl ?? '';
+    const placement = dto.placement ?? 'feed';
+    const key = JSON.stringify([businessId, dto.platform, accountId, dto.caption, mediaUrl, placement, scheduledAt]);
+    if (this.creatingPosts.has(key)) throw new ConflictException(SAME_POST);
+    this.creatingPosts.add(key);
+    try {
+      const same = { businessId, platform: dto.platform, caption: dto.caption, mediaUrl, placement };
+      const earlier = await this.postRepo.find({
+        where: [
+          ...(accountId ? [{ ...same, accountId }] : []),
+          ...(dto.accountId ? [] : [{ ...same, accountId: IsNull() }]), // saved for the default account
+        ],
+        order: { createdAt: 'DESC' },
+        take: 50,
+      });
+      const twice = earlier.some(
+        p =>
+          Date.now() - p.createdAt.getTime() < SAME_POST_MS &&
+          (scheduledAt
+            ? p.scheduledAt?.getTime() === scheduledAt.getTime() && !['draft', 'failed'].includes(p.status)
+            : ['publishing', 'published', 'unknown'].includes(p.status)),
+      );
+      if (twice) throw new ConflictException(SAME_POST);
+      const saved = await save();
+      return dto.publishNow ? await this.publishPostNow(businessId, saved.id) : saved;
+    } finally {
+      this.creatingPosts.delete(key);
+    }
+  }
+
+  private savePost(
+    businessId: string,
+    dto: CreateSocialPostDto,
+    creator: string,
+    scheduledAt: Date | null,
+    approval: ReturnType<typeof initialApproval>,
+  ): Promise<SocialPost> {
+    return this.postRepo.save(
       this.postRepo.create({
         businessId,
         accountId: dto.accountId || null,
@@ -813,7 +859,6 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         ...approval,
       }),
     );
-    return dto.publishNow ? this.publishPostNow(businessId, saved.id) : saved;
   }
 
   async updatePost(businessId: string, id: string, dto: UpdateSocialPostDto): Promise<SocialPost> {
@@ -884,7 +929,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       },
     );
     if (!saved.affected) throw new ConflictException('This post is being published right now; it was not changed');
-    return { ...post, error: null, attempts: 0 };
+    const now = await this.postRepo.findOne({ where: { id, businessId } }); // its new updatedAt, for a next decision
+    return { ...post, error: null, attempts: 0, updatedAt: now?.updatedAt ?? post.updatedAt };
   }
 
   /** The answer to "did it go out?" for a post whose publishing was cut off. */

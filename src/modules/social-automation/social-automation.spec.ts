@@ -11,7 +11,7 @@ import {
 } from './entities/social-automation.entity';
 import { AiService } from '../ai/ai.service';
 import { MetaGraphService } from './services/meta-graph.service';
-import { findMatchingRule, SocialAutomationService } from './social-automation.service';
+import { fill, findMatchingRule, SocialAutomationService } from './social-automation.service';
 import { SocialSafetyService } from './social-safety.service';
 import { SocialCommentAgentService } from './social-comment-agent.service';
 
@@ -46,6 +46,12 @@ describe('findMatchingRule', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
+  it('keeps the capitals of a regex: \\D is not \\d', () => {
+    const noDigits = rule({ matchType: 'regex', keywords: JSON.stringify(['^\\D+$']) });
+    expect(findMatchingRule([noDigits], 'Send me the PRICE', 'instagram')?.id).toBe('r1');
+    expect(findMatchingRule([noDigits], '12345', 'instagram')).toBeNull();
+  });
+
   it('matches contains / exact / regex / all, honouring platform and post filters', () => {
     expect(findMatchingRule([rule()], 'What is the PRICE?', 'instagram')?.id).toBe('r1');
     expect(findMatchingRule([rule({ matchType: 'exact' })], 'price please', 'instagram')).toBeNull();
@@ -60,6 +66,10 @@ describe('findMatchingRule', () => {
     expect(findMatchingRule([rule({ postId: 'p1' })], 'price', 'instagram', 'p1')?.id).toBe('r1');
     expect(findMatchingRule([rule({ enabled: false })], 'price', 'instagram')).toBeNull();
   });
+});
+
+it('puts customer text in a reply as it was written', () => {
+  expect(fill('{username}: {comment}', 'a$&b', "cost $$ or $'?")).toBe("a$&b: cost $$ or $'?");
 });
 
 describe('extractComments', () => {

@@ -519,7 +519,16 @@ export class SocialAutomationController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SocialPostDecisionDto,
   ) {
-    return this.approval.decide(await this.businessId(apiKey), id, dto.decision, apiKey?.name || 'admin', dto.note);
+    return this.approval.decide(
+      await this.businessId(apiKey),
+      id,
+      dto.decision,
+      apiKey?.name || 'admin',
+      dto.note,
+      'dashboard',
+      undefined,
+      dto.updatedAt,
+    );
   }
 
   @Post('posts/:id/approval-link')

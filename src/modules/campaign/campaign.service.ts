@@ -132,7 +132,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       { status: ScheduledMessageStatus.PENDING, scheduledAt: tooLate },
       {
         status: ScheduledMessageStatus.FAILED,
-        errorMessage: 'Not sent: the WhatsApp number was offline for more than 24 hours after the scheduled time',
+        errorMessage:
+          'Not sent: for more than 24 hours after the scheduled time the WhatsApp number was offline or the business was deactivated',
       },
     );
     await this.campaignRepo.update(
@@ -797,8 +798,11 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Without a business (the owner's key) it finds every campaign, like the campaign list. */
   async getCampaignStats(campaignId: string, businessId: string) {
-    const campaign = await this.campaignRepo.findOne({ where: { id: campaignId, businessId } });
+    const campaign = await this.campaignRepo.findOne({
+      where: { id: campaignId, ...(businessId ? { businessId } : {}) },
+    });
     if (!campaign) throw new NotFoundException('Campaign not found');
 
     // Count in SQL: large campaigns have thousands of recipients, no need to load them.

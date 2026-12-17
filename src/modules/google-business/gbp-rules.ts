@@ -80,7 +80,7 @@ export function replyProblems(text: string): string[] {
 
 /** Fills {name} and {link} in the review request message. */
 export function fillTemplate(template: string, values: { name: string; link: string }): string {
-  const text = template.replace(/\{name\}/g, values.name || 'there').replace(/\{link\}/g, values.link);
+  const text = template.replace(/\{name\}/g, () => values.name || 'there').replace(/\{link\}/g, () => values.link);
   return text.includes(values.link) ? text : `${text}\n${values.link}`;
 }
 

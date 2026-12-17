@@ -34,6 +34,7 @@ describe('growth rules', () => {
     expect(cleanPhone('123')).toBeNull();
     expect(fillName('Happy birthday {name}!', 'Asha')).toBe('Happy birthday Asha!');
     expect(fillName('Hi {Name}', null)).toBe('Hi there');
+    expect(fillName('Hi {name}!', '$& Co')).toBe('Hi $& Co!');
   });
 
   it('scores sender health from failures, opt-outs and bursts', () => {

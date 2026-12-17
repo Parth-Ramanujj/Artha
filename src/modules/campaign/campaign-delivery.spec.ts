@@ -255,7 +255,7 @@ describe('campaign delivery', () => {
       expect(sends).toEqual([]);
       const row = await ds.getRepository(ScheduledMessage).findOneByOrFail({ id });
       expect(row.status).toBe(ScheduledMessageStatus.FAILED);
-      expect(row.errorMessage).toMatch(/offline/);
+      expect(row.errorMessage).toMatch(/offline or the business was deactivated/);
     });
 
     it('starts a due campaign of a live number behind offline ones, and pauses one a day late', async () => {

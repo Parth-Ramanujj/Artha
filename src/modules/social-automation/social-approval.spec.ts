@@ -114,6 +114,46 @@ describe('SocialApprovalService', () => {
     await expect(service.decide('other', post.id, 'approve', 'x')).rejects.toThrow('Post not found');
   });
 
+  it('a decision on an older version of the post is refused, and a link alone does not make it older', async () => {
+    const posts = ds.getRepository(SocialPost);
+    await posts.update(post.id, { updatedAt: new Date('2027-01-10T09:00:00.123Z') });
+    const seen = (await posts.findOneByOrFail({ id: post.id })).updatedAt.toISOString();
+    await service.createLink('b', post.id, '', NOW);
+    const older = service.decide(
+      'b',
+      post.id,
+      'approve',
+      'admin',
+      undefined,
+      'dashboard',
+      undefined,
+      '2027-01-10T08:00:00Z',
+    );
+    await expect(older).rejects.toThrow('The post changed since you opened it. Read it again, then decide.');
+    expect((await posts.findOneByOrFail({ id: post.id })).approval).toBe('pending');
+    const now = await service.decide('b', post.id, 'approve', 'admin', undefined, 'dashboard', undefined, seen);
+    expect(now.approval).toBe('approved');
+    expect(now.updatedAt).toEqual((await posts.findOneByOrFail({ id: post.id })).updatedAt); // for a next decision
+  });
+
+  it('two decisions at the same moment: the first one counts', async () => {
+    const both = await Promise.allSettled([
+      service.decide('b', post.id, 'approve', 'one'),
+      service.decide('b', post.id, 'reject', 'two', 'Other photo'),
+    ]);
+    expect(both.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+  });
+
+  it('an edit between reading the post and saving the decision stops it', async () => {
+    const posts = ds.getRepository(SocialPost);
+    jest.spyOn(posts, 'findOne').mockImplementationOnce(async () => {
+      const read = await posts.findOneByOrFail({ id: post.id });
+      await posts.update(post.id, { caption: 'Other words' });
+      return read;
+    });
+    await expect(service.decide('b', post.id, 'approve', 'admin')).rejects.toThrow('changed in the meantime');
+  });
+
   it('client link: shows the post escaped, works once, and only the hash is stored', async () => {
     const { url } = await service.createLink('b', post.id, '', NOW);
     const token = url.split('/').pop()!;

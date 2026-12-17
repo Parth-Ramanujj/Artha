@@ -26,7 +26,7 @@ export function localDayBounds(timezone: string, now: Date): { start: Date; end:
 }
 
 export function fillName(template: string, name: string | null | undefined): string {
-  return template.replace(/\{name\}/gi, (name ?? '').trim() || 'there').trim();
+  return template.replace(/\{name\}/gi, () => (name ?? '').trim() || 'there').trim();
 }
 
 /** Digits of a typed phone number, or null when it cannot be a WhatsApp number. */

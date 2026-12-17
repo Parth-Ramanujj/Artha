@@ -22,6 +22,7 @@ describe('what Growth does with an incoming message', () => {
   let hooks: Map<string, (ctx: object) => Promise<HookResult>>;
   let session: string;
   let sendText: jest.Mock;
+  let suspended: string[];
   let ai: { transcribe: jest.Mock; complete: jest.Mock };
 
   beforeEach(async () => {
@@ -34,6 +35,7 @@ describe('what Growth does with an incoming message', () => {
     await ds.initialize();
     session = (await ds.getRepository(Session).save({ name: 'n', businessId: 'mine' })).id;
     hooks = new Map();
+    suspended = [];
     sendText = jest.fn().mockResolvedValue({});
     ai = {
       transcribe: jest.fn().mockResolvedValue('The cake was broken'),
@@ -48,7 +50,7 @@ describe('what Growth does with an incoming message', () => {
       ds.getRepository(GrowthLink),
       ds.getRepository(Session),
       ds.getRepository(ContactConsent),
-      {} as never,
+      { suspendedIds: () => Promise.resolve(suspended) } as never,
       new ConversationService(
         ds.getRepository(Conversation),
         ds.getRepository(Contact),
@@ -163,6 +165,14 @@ describe('what Growth does with an incoming message', () => {
       await switchOn();
       expect(await receive('growth-voice', { body: 'hello' })).toEqual({ continue: true });
       expect(ai.transcribe).not.toHaveBeenCalled();
+    });
+
+    it('uses no AI for a deactivated business', async () => {
+      await switchOn();
+      suspended = ['mine'];
+      expect(await receive('growth-voice', voice)).toEqual({ continue: true });
+      expect(ai.transcribe).not.toHaveBeenCalled();
+      expect(ai.complete).not.toHaveBeenCalled();
     });
 
     it('lets the message through unchanged when the AI is down', async () => {

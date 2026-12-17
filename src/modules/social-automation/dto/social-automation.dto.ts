@@ -316,6 +316,11 @@ export class SocialPostDecisionDto {
   @MaxLength(1000)
   @IsOptional()
   note?: string;
+
+  @ApiPropertyOptional({ description: 'updatedAt of the post as you read it; 409 when the post changed since' })
+  @IsDateString({ strict: true })
+  @IsOptional()
+  updatedAt?: string;
 }
 
 export class SocialAgentSettingsDto {

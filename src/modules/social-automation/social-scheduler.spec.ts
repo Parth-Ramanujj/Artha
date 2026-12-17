@@ -161,6 +161,63 @@ describe('scheduled posts and approval', () => {
     expect(await stored(id)).toMatchObject({ status: 'scheduled', approval: 'pending' });
   });
 
+  describe('the same post twice', () => {
+    const at = minutes(600).toISOString();
+    const create = (over: object = {}) =>
+      service.createPost('biz', {
+        platform: 'instagram',
+        accountId: account.id,
+        caption: 'New cakes',
+        mediaUrl: 'https://cdn.example/c.jpg',
+        ...over,
+      });
+    const TWICE = 'same post was just saved or published';
+    beforeEach(() => ds.getRepository(SocialAccount).update(account.id, { requireApproval: false }));
+
+    it('is refused when it was just published or scheduled for that time', async () => {
+      await create({ publishNow: true });
+      await expect(create({ publishNow: true })).rejects.toThrow(TWICE);
+      await expect(create({ publishNow: true, accountId: undefined })).rejects.toThrow(TWICE); // the default account
+      await create({ caption: 'Later', scheduledAt: at });
+      await expect(create({ caption: 'Later', scheduledAt: at })).rejects.toThrow(TWICE);
+      expect(published).toEqual(['tok: New cakes']);
+    });
+
+    it('is fine for a draft, a failed one, another time, another text or placement, and after ten minutes', async () => {
+      const first = await create({ scheduledAt: at });
+      await create({ scheduledAt: minutes(700).toISOString() });
+      await create();
+      await create();
+      await create({ caption: 'Other', scheduledAt: at });
+      await create({ placement: 'story', scheduledAt: at });
+      const posts = ds.getRepository(SocialPost);
+      await posts.update(first.id, { status: 'failed' });
+      const second = await create({ scheduledAt: at });
+      await posts.update(second.id, { createdAt: minutes(-11) });
+      await create({ scheduledAt: at });
+      expect(await posts.count()).toBe(8);
+    });
+
+    it('may be scheduled for later right after it was published', async () => {
+      await create({ publishNow: true });
+      await create({ scheduledAt: at });
+      await ds.getRepository(SocialPost).update({ status: 'scheduled' }, { status: 'published' });
+      await expect(create({ scheduledAt: at })).rejects.toThrow(TWICE); // that one went out meanwhile
+    });
+
+    it('two requests at the same moment make one post', async () => {
+      const both = await Promise.allSettled([create({ publishNow: true }), create({ publishNow: true })]);
+      expect(both.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(published).toHaveLength(1);
+    });
+
+    it('can be tried again after the first one was refused', async () => {
+      const bad = { caption: 'Flat 20% off', publishNow: true };
+      await expect(create(bad)).rejects.toThrow('needs approval');
+      await expect(create(bad)).rejects.toThrow('needs approval');
+    });
+  });
+
   it("another business's post id is 'not found'", async () => {
     const { id } = await post('mine', { status: 'draft' });
     const calls: Array<() => Promise<unknown>> = [

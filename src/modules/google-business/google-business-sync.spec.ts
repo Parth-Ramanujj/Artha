@@ -380,6 +380,10 @@ describe('Google reviews', () => {
     const post = { summary: 'Open on Sunday', locationNames: [second.name, 'accounts/9/locations/9'] };
     expect(await gbp.createPost(me, post)).toEqual({ posted: ['Second'], failed: [] });
     expect(api.gbpCreatePost).toHaveBeenCalledTimes(1);
+    api.gbpCreatePost.mockRejectedValueOnce(new Error('quota'));
+    expect((await gbp.createPost(me, post)).failed).toEqual([
+      { name: second.name, location: 'Second', error: 'quota' },
+    ]);
     await expect(gbp.createPost(me, { summary: '' })).rejects.toThrow('Write the post text');
     await expect(gbp.createPost(me, { ...post, url: 'http://x' })).rejects.toThrow('https://');
     await expect(gbp.createPost(me, { ...post, locationNames: ['none'] })).rejects.toThrow('at least one location');

@@ -191,6 +191,7 @@ describe('campaigns and scheduled messages stay inside their own business', () =
     ];
     for (const call of calls) await expect(call()).rejects.toThrow('Not authorized');
     await expect(analytics.getCampaignStats(other as never, id)).rejects.toThrow('Campaign not found');
+    expect(await analytics.getCampaignStats({}, id)).toMatchObject({ campaign: { id }, totalRecipients: 1 }); // the owner
     expect(await campaigns.findAll(other, {})).toEqual([]);
     expect(await analytics.getSummary(other as never)).toMatchObject({ totalCampaigns: 0 });
     expect(await campaigns.findOne(id, me)).toMatchObject({ name: 'c', status: 'draft' });

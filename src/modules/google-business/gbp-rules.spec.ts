@@ -52,6 +52,7 @@ describe('gbp-rules', () => {
     expect(fillTemplate('Hi {name}, review us: {link}', { name: 'Ravi', link: 'https://g.page/r/x' })).toBe(
       'Hi Ravi, review us: https://g.page/r/x',
     );
+    expect(fillTemplate('{name}: {link}', { name: '$& Co', link: 'https://x/?a=$&' })).toBe('$& Co: https://x/?a=$&');
     expect(fillTemplate('Thanks {name}', { name: '', link: 'L' })).toBe('Thanks there\nL');
   });
 });

@@ -28,6 +28,7 @@ describe('library posts and automations', () => {
   let status: { postTextStatus: jest.Mock; postImageStatus: jest.Mock; postVideoStatus: jest.Mock };
   let messages: { sendText: jest.Mock; sendImage: jest.Mock; sendVideo: jest.Mock };
   let suspended: string[];
+  let online: boolean;
   let myNumber: string;
   let theirNumber: string;
 
@@ -57,6 +58,7 @@ describe('library posts and automations', () => {
         ds.getRepository(Conversation),
       ),
       { complete: () => Promise.resolve({ content: ' Draft ' }) } as never,
+      { get: (id: string) => ({ getStatus: () => (online && id !== 'offline' ? 'ready' : 'disconnected') }) } as never,
       { suspendedIds: () => Promise.resolve(suspended) } as never,
     );
 
@@ -73,6 +75,7 @@ describe('library posts and automations', () => {
     failFor = new Set();
     files = new Map();
     suspended = [];
+    online = true;
     const send = (kind: string) =>
       jest.fn((_session: string, m: { chatId: string; text?: string; caption?: string }) => {
         const phone = m.chatId.replace('@c.us', '');
@@ -243,6 +246,100 @@ describe('library posts and automations', () => {
     expect(await stored(id)).toMatchObject({ enabled: false, nextRunAt: null });
   });
 
+  describe('while the WhatsApp number is not connected', () => {
+    // 09:00 and later in India on 5 March 2027.
+    const ist = (h: number, m = 0) => new Date(Date.UTC(2027, 2, 5, h, m) - 5.5 * 3_600_000);
+    const dueAt = async (over: object = {}) => {
+      const { id } = await automation([(await item('One')).id], over);
+      await ds.getRepository(LibraryAutomation).update(id, { nextRunAt: ist(9) });
+      return id;
+    };
+
+    it('a daily post waits for it on the same day and goes out once', async () => {
+      const id = await dueAt();
+      online = false;
+      await finish(service.tick(ist(9)));
+      expect(await stored(id)).toMatchObject({
+        nextRunAt: ist(9),
+        cursor: 0,
+        lastError: expect.stringContaining('not connected') as string,
+      });
+      expect(await library.runs(me)).toEqual([]);
+      online = true;
+      await finish(service.tick(ist(15)));
+      await finish(service.tick(ist(16)));
+      expect(sends).toHaveLength(1);
+      expect(await stored(id)).toMatchObject({ nextRunAt: ist(33), lastError: null });
+    });
+
+    it('a pause ends the waiting and its message', async () => {
+      const id = await dueAt();
+      online = false;
+      await finish(service.tick(ist(9)));
+      await library.toggleAutomation(me, id, { enabled: false });
+      expect(await stored(id)).toMatchObject({ nextRunAt: null, lastError: null });
+      online = true;
+      await finish(service.tick(ist(10)));
+      expect(sends).toEqual([]);
+    });
+
+    it('the next day it is skipped to its next time, not sent in the night', async () => {
+      const id = await dueAt();
+      online = false;
+      await finish(service.tick(ist(9)));
+      online = true;
+      await finish(service.tick(ist(26)));
+      expect(sends).toEqual([]);
+      expect(await stored(id)).toMatchObject({
+        nextRunAt: ist(33),
+        enabled: true,
+        lastError: expect.stringContaining('did not go out') as string,
+      });
+    });
+
+    it('a weekly post of another day is skipped, also later in the day', async () => {
+      const id = await dueAt({ schedule: { ...DAILY, kind: 'weekly', days: [5] } }); // Fridays
+      online = false;
+      await finish(service.tick(ist(34)));
+      expect((await stored(id)).nextRunAt).toEqual(ist(9 + 7 * 24));
+    });
+
+    it('a post a few minutes late on a connected number still goes out after midnight', async () => {
+      const id = await dueAt({ schedule: { ...DAILY, time: '23:55' } });
+      await ds.getRepository(LibraryAutomation).update(id, { nextRunAt: ist(23, 55) });
+      await finish(service.tick(ist(24, 5)));
+      expect(sends).toHaveLength(1);
+    });
+
+    it('a one-time post waits a day at most, then fails with a reason', async () => {
+      const id = await dueAt({ schedule: { kind: 'once', at: ist(9).toISOString(), timezone: 'Asia/Kolkata' } });
+      online = false;
+      await finish(service.tick(ist(32)));
+      expect(await stored(id)).toMatchObject({ enabled: true, nextRunAt: ist(9) });
+      await finish(service.tick(ist(33, 1)));
+      online = true;
+      await finish(service.tick(ist(33, 2)));
+      expect(sends).toEqual([]);
+      expect(await stored(id)).toMatchObject({
+        enabled: false,
+        nextRunAt: null,
+        lastError: expect.stringContaining('24 hours') as string,
+      });
+    });
+
+    it('many waiting ones do not hold up a connected number', async () => {
+      const post = await item('One');
+      for (let i = 0; i < 25; i++) {
+        const { id } = await automation([post.id]);
+        await ds.getRepository(LibraryAutomation).update(id, { nextRunAt: ist(9), sessionId: 'offline' });
+      }
+      const id = (await automation([post.id])).id;
+      await ds.getRepository(LibraryAutomation).update(id, { nextRunAt: ist(10) });
+      await finish(service.tick(ist(10)));
+      expect(sends).toHaveLength(1);
+    });
+  });
+
   it('sends nothing while switched off or when the business is deactivated', async () => {
     const { id } = await automation([(await item('One')).id]);
     await library.toggleAutomation(me, id, { enabled: false });
@@ -301,6 +398,39 @@ describe('library posts and automations', () => {
     expect((await service.itemMedia('mine', id)).mimetype).toBe('image/png');
     await library.deleteItem(me, id);
     expect(files.size).toBe(0);
+  });
+
+  it('a run cut off by a restart keeps the chats still to do, without the one being sent', async () => {
+    const post = await item('One');
+    failFor.add(P1);
+    let seen: Array<string[] | null> = [];
+    let listed: LibraryRun[] = [];
+    const inDb = async () => (await ds.getRepository(LibraryRun).find())[0].failedChatIds;
+    const real = messages.sendText.getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
+    messages.sendText.mockImplementation(async (...a: unknown[]) => {
+      seen.push(await inDb());
+      listed = await library.runs(me);
+      return real(...a);
+    });
+    const run = await finish(
+      library.postNow(me, post.id, { sessionId: myNumber, postToStatus: true, chatIds: [P1, P2, P3] }),
+    );
+    expect(seen).toEqual([[`${P2}@c.us`, `${P3}@c.us`], [`${P1}@c.us`, `${P3}@c.us`], [`${P1}@c.us`]]);
+    // While it runs nobody has failed for good, so the API does not name anyone.
+    expect(listed[0]).toMatchObject({ running: true, postedToStatus: true, failedChatIds: null });
+    expect(run.failedChatIds).toEqual([`${P1}@c.us`]);
+
+    // The same after a crash at the second chat.
+    seen = [];
+    messages.sendText.mockImplementation(() => new Promise(() => undefined));
+    void library.postNow(me, post.id, { sessionId: myNumber, chatIds: [P2, P3] });
+    await jest.advanceTimersByTimeAsync(100);
+    const after = server();
+    after.onModuleInit();
+    await jest.advanceTimersByTimeAsync(10);
+    after.onModuleDestroy();
+    const cut = (await after.listRuns('mine')).find(r => r.id !== run.id);
+    expect(cut).toMatchObject({ running: false, failedChatIds: [`${P3}@c.us`] });
   });
 
   it('closes a run that a restart cut off', async () => {

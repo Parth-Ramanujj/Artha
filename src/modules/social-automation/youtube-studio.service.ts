@@ -318,7 +318,7 @@ export class YoutubeStudioService {
     if (!fresh.length) return;
     for (const v of fresh) {
       const text = settings.alerts.announceTemplate
-        .replace(/\{title\}/gi, v.title)
+        .replace(/\{title\}/gi, () => v.title)
         .replace(/\{link\}/gi, `https://youtu.be/${v.id}`);
       for (const chat of settings.alerts.announceChats) await this.send(account, settings, chat, text);
       state.seen.unshift(v.id);

@@ -34,6 +34,7 @@ describe('youtube studio helpers', () => {
 
   it('builds part titles and a schedule', () => {
     expect(partTitle('{title} | Part {part}/{total}', 'Recipe', 2, 5)).toBe('Recipe | Part 2/5');
+    expect(partTitle('{title} | {part}', "Save $& and $'", 1, 2)).toBe("Save $& and $' | 1");
     expect(partTitle('', 'x'.repeat(120), 1, 1)).toHaveLength(100);
     const times = partSchedule(new Date('2026-12-01T12:00:00Z'), 24, 3).map(d => d.toISOString());
     expect(times).toEqual(['2026-12-01T12:00:00.000Z', '2026-12-02T12:00:00.000Z', '2026-12-03T12:00:00.000Z']);

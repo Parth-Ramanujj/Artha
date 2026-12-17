@@ -638,7 +638,7 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
   async createPost(
     businessId: string,
     input: { summary?: string; url?: string; locationNames?: string[] },
-  ): Promise<{ posted: string[]; failed: Array<{ location: string; error: string }> }> {
+  ): Promise<{ posted: string[]; failed: Array<{ name: string; location: string; error: string }> }> {
     const config = await this.getConfig(businessId);
     const summary = str(input.summary, 1500);
     if (!summary) throw new BadRequestException('Write the post text');
@@ -649,13 +649,13 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
     if (!targets.length) throw new BadRequestException('Pick at least one location');
     const integration = await this.integration(config);
     const posted: string[] = [];
-    const failed: Array<{ location: string; error: string }> = [];
+    const failed: Array<{ name: string; location: string; error: string }> = [];
     for (const l of targets) {
       try {
         await this.google.gbpCreatePost(integration, l.name, { summary, url: url || undefined });
         posted.push(l.title || l.name);
       } catch (err) {
-        failed.push({ location: l.title || l.name, error: errMsg(err) });
+        failed.push({ name: l.name, location: l.title || l.name, error: errMsg(err) });
       }
     }
     return { posted, failed };

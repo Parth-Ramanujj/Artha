@@ -73,7 +73,7 @@ export function metaTemplateComponents(
 ): Array<Record<string, unknown>> | undefined {
   // Meta rejects an empty parameter, so a missing name falls back to the campaign's chosen word.
   const name = contactName?.trim() || t.nameFallback || 'there';
-  const fill = (v: string) => v.replace(/\{\{\s*name\s*\}\}/gi, name) || name;
+  const fill = (v: string) => v.replace(/\{\{\s*name\s*\}\}/gi, () => name) || name;
   const components: Array<Record<string, unknown>> = [];
 
   const media = t.headerMedia ?? (t.headerImageId ? { type: 'image' as const, id: t.headerImageId } : undefined);

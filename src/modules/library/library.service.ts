@@ -10,11 +10,14 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
+import { EngineRegistry } from '../../engine/engine-registry.service';
+import { EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface';
 import { StorageService } from '../../common/storage/storage.service';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
 import { CampaignService } from '../campaign/campaign.service';
+import { localDayBounds } from '../growth/growth-rules';
 import { MessageService } from '../message/message.service';
 import { assertBase64WithinMediaCap, stripBase64DataUri } from '../message/media-cap.util';
 import { Session } from '../session/entities/session.entity';
@@ -36,6 +39,16 @@ const MAX_AUTOMATIONS_PER_BUSINESS = 200;
 const SEND_GAP_MS = 1500;
 /** "Post now" answers with the finished run when it is quick; a longer one goes on in the background. */
 const ANSWER_WITHIN_MS = 8_000;
+/** Automations started per tick; the rest follow a minute later. */
+const MAX_PER_TICK = 20;
+/** A daily or weekly post due just before midnight may still go out this long after its time. */
+const GRACE_MS = 60 * 60_000;
+const ONCE_WAIT_MS = 24 * 60 * 60_000;
+const OFFLINE = 'The WhatsApp number is not connected. This goes out once it is back';
+const TOO_LATE =
+  'Not sent: for more than 24 hours after its time the WhatsApp number was not connected or the server or business was off. Pick a new time.';
+const MISSED =
+  'The last post did not go out: on that day the WhatsApp number was not connected or the server or business was off.';
 const EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -70,6 +83,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
     private readonly status: StatusService,
     private readonly campaigns: CampaignService,
     private readonly ai: AiService,
+    private readonly engines: EngineRegistry,
     @Optional() private readonly businesses?: BusinessService,
   ) {}
 
@@ -178,10 +192,15 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
   private async answerSoon({ run, done }: { run: LibraryRun; done: Promise<LibraryRun> }): Promise<LibraryRun> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = new Promise<LibraryRun>(resolve => {
-      timer = setTimeout(() => resolve({ ...run }), ANSWER_WITHIN_MS);
+      timer = setTimeout(() => resolve(this.shown(run)), ANSWER_WITHIN_MS);
     });
     done.catch(err => this.logger.error(`Library run ${run.id} failed: ${errMsg(err)}`));
     return Promise.race([done, soon]).finally(() => clearTimeout(timer));
+  }
+
+  /** While a run is sending, failedChatIds also holds the chats still to do (see deliver): nobody has failed yet. */
+  private shown(run: LibraryRun): LibraryRun {
+    return run.running ? { ...run, failedChatIds: null } : run;
   }
 
   /** Saves the run and starts sending; `done` resolves when every target was tried. */
@@ -199,6 +218,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
         skipped: 0,
         error: null,
         running: true,
+        failedChatIds: target.chatIds.length ? target.chatIds : null,
       }),
     );
     return { run, done: this.deliver(run, item, target) };
@@ -233,6 +253,12 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
             run.skipped++;
             continue;
           }
+          // Saved before the send: after a restart "Try again" gets who is left, never the chat in progress twice.
+          const left = [...failedChatIds, ...target.chatIds.slice(i + 1)];
+          await this.runs.update(run.id, {
+            postedToStatus: run.postedToStatus,
+            failedChatIds: left.length ? left : null,
+          });
           if (!media) await this.messages.sendText(target.sessionId, { chatId, text: item.text });
           else if (item.type === 'video')
             await this.messages.sendVideo(target.sessionId, { chatId, ...media, caption: item.text || undefined });
@@ -258,7 +284,8 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listRuns(businessId: string): Promise<LibraryRun[]> {
-    return this.runs.find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 100 });
+    const runs = await this.runs.find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 100 });
+    return runs.map(r => this.shown(r));
   }
 
   // ── Automations ──
@@ -321,6 +348,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
   async toggleAutomation(businessId: string, id: string, enabled: boolean): Promise<LibraryAutomation> {
     const a = await this.getAutomation(businessId, id);
     a.enabled = enabled;
+    if (a.lastError?.startsWith(OFFLINE)) a.lastError = null; // it no longer waits for today's time
     a.nextRunAt = enabled ? nextRunAt(a.schedule, new Date()) : null;
     if (enabled && !a.nextRunAt)
       throw new BadRequestException('That one-time schedule has passed. Edit it to pick a new time.');
@@ -379,6 +407,17 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
     return { run, done: done.then(finish) };
   }
 
+  /** 'run' now, 'wait' for the number to come back, or 'skip' a time that is over (a one-time post then failed). */
+  private decide(a: LibraryAutomation, now: Date): 'run' | 'wait' | 'skip' {
+    const late = now.getTime() - a.nextRunAt!.getTime();
+    const ready = this.engines.get(a.sessionId)?.getStatus() === EngineStatus.READY;
+    if (a.schedule.kind === 'once') return late > ONCE_WAIT_MS ? 'skip' : ready ? 'run' : 'wait';
+    const { start } = localDayBounds(a.schedule.timezone, now);
+    const today = nextRunAt(a.schedule, new Date(start.getTime() - 1));
+    if (today && today <= now) return ready ? 'run' : 'wait';
+    return ready && late < GRACE_MS ? 'run' : 'skip';
+  }
+
   /** Fires due automations. The next run time is claimed BEFORE sending, so a slow send never double-posts. */
   async tick(now = new Date()): Promise<void> {
     if (this.ticking) return;
@@ -387,16 +426,28 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
       const due = await this.automations.find({
         where: { ...(await notSuspended(this.businesses)), enabled: true, nextRunAt: LessThanOrEqual(now) },
         order: { nextRunAt: 'ASC' },
-        take: 20,
       });
+      let started = 0;
       for (const a of due) {
+        const plan = this.decide(a, now);
+        if (plan === 'wait') {
+          const lastError = `${OFFLINE}${a.schedule.kind === 'once' ? ' within 24 hours.' : ' today.'}`;
+          if (a.lastError !== lastError)
+            await this.automations.update({ id: a.id, nextRunAt: a.nextRunAt! }, { lastError });
+          continue;
+        }
+        if (plan === 'run' && ++started > MAX_PER_TICK) break;
         const next = nextRunAt(a.schedule, now);
         // Claimed on the time it was due, so a second server finds it taken.
         const claim = await this.automations.update(
           { id: a.id, nextRunAt: a.nextRunAt! },
-          { nextRunAt: next, ...(next ? {} : { enabled: false }) },
+          {
+            nextRunAt: next,
+            ...(next ? {} : { enabled: false }),
+            ...(plan === 'skip' ? { lastError: next ? MISSED : TOO_LATE } : {}),
+          },
         );
-        if (!claim.affected) continue;
+        if (!claim.affected || plan === 'skip') continue;
         try {
           if (this.runningAutomations.has(a.id)) continue; // "Run now" is still sending this one
           await (

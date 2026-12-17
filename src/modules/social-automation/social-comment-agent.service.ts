@@ -20,7 +20,7 @@ import { unknownNumbers } from './social-report.builder';
 import { SocialSafetyService } from './social-safety.service';
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const named = (template: string, username: string) => template.replace(/\{username\}/gi, username);
+const named = (template: string, username: string) => template.replace(/\{username\}/gi, () => username);
 
 /** One incoming comment, as the webhook gives it. */
 export interface AgentComment {

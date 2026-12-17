@@ -196,7 +196,7 @@ export function spamReason(comment: string, m: YoutubeSettings['moderation']): s
 /** Fills {title}, {part} and {total} in a series template. */
 export function fillPart(template: string, title: string, part: number, total: number): string {
   return template
-    .replace(/\{title\}/gi, title)
+    .replace(/\{title\}/gi, () => title)
     .replace(/\{part\}/gi, String(part))
     .replace(/\{total\}/gi, String(total))
     .trim();
