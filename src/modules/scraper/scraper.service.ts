@@ -254,11 +254,25 @@ export class ScraperService implements OnModuleInit {
     } catch (err) {
       row.error = (signal?.aborted ? 'Stopped' : redactSsrfError(err, this.logger, 'a scrape')).slice(0, 500);
     }
-    const saved = await this.pages.save(row);
+    // Postgres refuses a NUL in text, and PDFs have them.
+    for (const k of ['url', 'title', 'markdown', 'error'] as const) if (row[k]) row[k] = row[k].replaceAll('\0', '');
+    let saved: ScrapePage;
+    try {
+      saved = await this.pages.save(row);
+    } catch (err) {
+      this.logger.error(`Could not save the page ${url}: ${(err as Error).message}`);
+      return { row: Object.assign(row, { markdown: '', data: {}, error: 'This page could not be saved.' }), links };
+    }
     if (shot) {
-      const file = this.shotPath(saved);
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, shot);
+      try {
+        const file = this.shotPath(saved);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, shot);
+      } catch (err) {
+        this.logger.error(`Could not save the picture of ${url}: ${(err as Error).message}`);
+        saved.data = { ...saved.data, screenshot: undefined };
+        await this.pages.save(saved).catch(() => undefined);
+      }
     }
     return { row: saved, links };
   }
@@ -586,12 +600,15 @@ export class ScraperService implements OnModuleInit {
     const timeout = setTimeout(() => abort.abort(), JOB_TIMEOUT_MS);
     // Counts are kept in memory while it runs and written now and then, so a restart loses little.
     const flush = setInterval(() => void this.saveProgress(job), 5000);
+    const end = (status: ScrapeStatus, error?: string) => {
+      const stopped = abort.signal.aborted;
+      abort.abort(); // a failed job's other readers stop too
+      return this.finish(job, stopped ? 'stopped' : status, stopped ? undefined : error, hook);
+    };
     void run(job, abort.signal)
-      .then(() => this.finish(job, abort.signal.aborted ? 'stopped' : 'done', undefined, hook))
-      .catch((err: unknown) =>
-        abort.signal.aborted
-          ? this.finish(job, 'stopped', undefined, hook)
-          : this.finish(job, 'failed', redactSsrfError(err, this.logger, 'a scrape job'), hook),
+      .then(
+        () => end('done'),
+        (err: unknown) => end('failed', redactSsrfError(err, this.logger, 'a scrape job')),
       )
       .catch(err => this.logger.error(`Could not close scrape job ${job.id}: ${(err as Error).message}`))
       .finally(() => {

@@ -280,14 +280,15 @@ describe('scraper service', () => {
         });
       },
     };
+    const pagesRepo = repo(saved);
     const svc = new ScraperService(
       repo(jobs) as never,
-      repo(saved) as never,
+      pagesRepo as never,
       repo() as never,
       fetcher as never,
       {} as never,
     );
-    return { svc, saved, jobs, fetched, fetcher };
+    return { svc, saved, jobs, fetched, fetcher, pagesRepo };
   }
 
   async function finished<T extends { status: string }>(job: T): Promise<T> {
@@ -427,6 +428,37 @@ describe('scraper service', () => {
     });
     await svc.scrape('b1', { url: 'https://site.test/a' }, abort.signal);
     expect(jobs[0]).toMatchObject({ status: 'stopped', error: 'Stopped' });
+  });
+
+  it('counts a page that cannot be saved as failed and goes on', async () => {
+    const { svc, pagesRepo } = makeService();
+    const save = pagesRepo.save;
+    let n = 0;
+    pagesRepo.save = x => (++n === 2 ? Promise.reject(new Error('database timeout')) : save(x));
+    const job = await finished(await svc.startCrawl('b1', { url: 'https://site.test/', maxDepth: 2, delayMs: 0 }));
+    expect(job).toMatchObject({ status: 'done', done: 3, failed: 1 });
+    n = 1;
+    expect((await svc.scrape('b1', { url: 'https://site.test/a' })).error).toMatch(/could not be saved/);
+  });
+
+  it('stops the other readers when a job fails', async () => {
+    const { svc, fetched } = makeService();
+    const readAndSave = jest.spyOn(svc as never, 'readAndSave') as unknown as jest.SpyInstance;
+    readAndSave.mockRejectedValueOnce(new Error('broken'));
+    const urls = Array.from({ length: 30 }, (_, i) => `https://site.test/p${i}`);
+    const job = await finished(await svc.startBatch('b1', { urls }));
+    expect(job.status).toBe('failed');
+    const before = fetched.length;
+    await new Promise(r => setTimeout(r, 400));
+    expect(fetched).toHaveLength(before);
+  });
+
+  it('removes NUL characters, which Postgres refuses', async () => {
+    const { svc, fetcher, saved } = makeService();
+    const pdf = { url: 'https://site.test/a', status: 200, html: '', engine: 'http', problem: null, tried: [] };
+    jest.spyOn(fetcher, 'fetch').mockResolvedValue({ ...pdf, title: 'a\0b', markdown: 'one\0two' } as never);
+    await svc.scrape('b1', { url: 'https://site.test/a' });
+    expect(saved[0]).toMatchObject({ title: 'ab', markdown: 'onetwo' });
   });
 
   it('rejects what is not a web address', async () => {
