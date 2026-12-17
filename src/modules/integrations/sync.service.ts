@@ -9,6 +9,10 @@ import { scalarToString } from '../../common/utils/scalar-string';
 import { phoneOfChat } from '../workflow/inbound-message-filter';
 import { readableBusinessIds } from './owner-scope';
 
+/** What a sync can send today; leads, deals and tickets are not built yet. */
+const SYNC_DATA_TYPES = ['contacts', 'conversations'];
+const SYNC_BATCH_SIZE = 500;
+
 @Injectable()
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
@@ -32,11 +36,20 @@ export class SyncService {
     return config;
   }
 
-  async create(businessId: string, dto: CreateSyncConfigDto) {
+  private assertSupported({ provider, dataType }: { provider?: string; dataType?: string }) {
     const validProviders = Object.values(SyncProvider);
-    if (!validProviders.includes(dto.provider as SyncProvider)) {
+    if (provider !== undefined && !validProviders.includes(provider as SyncProvider)) {
       throw new BadRequestException(`Invalid provider. Valid: ${validProviders.join(', ')}`);
     }
+    if (dataType !== undefined && !SYNC_DATA_TYPES.includes(dataType)) {
+      throw new BadRequestException(
+        `Syncing "${dataType}" is not available. Edit the sync and choose a dataType of: ${SYNC_DATA_TYPES.join(', ')}`,
+      );
+    }
+  }
+
+  async create(businessId: string, dto: CreateSyncConfigDto) {
+    this.assertSupported(dto);
     const effectiveBusinessId = businessId || 'default';
     const config = this.repo.create({
       ...dto,
@@ -50,6 +63,7 @@ export class SyncService {
 
   async update(id: string, businessId: string, dto: UpdateSyncConfigDto) {
     const config = await this.findOne(id, businessId);
+    this.assertSupported(dto);
     Object.assign(config, dto);
     return this.repo.save(config);
   }
@@ -57,6 +71,7 @@ export class SyncService {
   async triggerSync(id: string, businessId: string) {
     const config = await this.findOne(id, businessId);
     if (!config.enabled) throw new BadRequestException('Sync is disabled');
+    this.assertSupported(config);
     const effectiveBusinessId = businessId || 'default';
     const readable = await readableBusinessIds(this.repo.manager, businessId);
 
@@ -67,7 +82,6 @@ export class SyncService {
       const convs = await this.convRepo.find({
         where: { businessId: In(readable) },
         order: { updatedAt: 'DESC' },
-        take: 500,
       });
       records = convs.map(c => ({
         chatId: c.chatId,
@@ -80,11 +94,10 @@ export class SyncService {
         syncedAt: new Date().toISOString(),
       }));
     } else {
-      // Default: contacts and leads
+      // Default: contacts
       let contacts = await this.contactRepo.find({
         where: { businessId: In(readable) },
         order: { createdAt: 'DESC' },
-        take: 500,
       });
 
       // If contacts table has 0 rows, extract contacts from actual conversations!
@@ -92,7 +105,6 @@ export class SyncService {
         const convs = await this.convRepo.find({
           where: { businessId: In(readable) },
           order: { updatedAt: 'DESC' },
-          take: 500,
         });
 
         const contactsToInsert = convs.map(c => {
@@ -144,53 +156,40 @@ export class SyncService {
     const targetUrl =
       config.config?.webhookUrl || config.config?.url || config.config?.sheetUrl || config.config?.endpoint;
 
-    if (targetUrl) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      try {
-        const response = await fetch(scalarToString(targetUrl), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'User-Agent': 'Artha-SyncEngine/1.0',
-          },
-          body: JSON.stringify({
-            event: 'sync.batch',
-            provider: config.provider,
-            syncConfigId: config.id,
-            name: config.name,
-            dataType: config.dataType,
-            direction: config.direction,
-            count: records.length,
-            records,
-            timestamp: new Date().toISOString(),
-          }),
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-          throw new Error(`Target endpoint returned HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        config.lastError = null;
-        config.status = SyncStatus.ACTIVE;
-      } catch (err) {
-        clearTimeout(timeoutId);
-        config.lastError = `Dispatch failed: ${err instanceof Error ? err.message : String(err)}`;
-        config.errorCount = (config.errorCount || 0) + 1;
-        config.status = SyncStatus.ERROR;
-        await this.repo.save(config);
-        throw new BadRequestException(config.lastError);
-      }
-    } else {
-      // No external URL set: local sync snapshot is active and ready
-      config.lastError = null;
-      config.status = SyncStatus.ACTIVE;
+    if (!targetUrl) {
+      return {
+        success: false,
+        configId: config.id,
+        provider: config.provider,
+        name: config.name,
+        dataType: config.dataType,
+        recordsSynced: 0,
+        lastSyncAt: config.lastSyncAt,
+        status: config.status,
+        destination: 'No destination address is set, so nothing was sent',
+        sampleRecords: records.slice(0, 3),
+      };
     }
 
+    let sent = 0;
+    try {
+      do {
+        const batch = records.slice(sent, sent + SYNC_BATCH_SIZE);
+        await this.sendBatch(scalarToString(targetUrl), config, batch);
+        sent += batch.length;
+      } while (sent < records.length);
+    } catch (err) {
+      config.lastError = `Dispatch failed: ${err instanceof Error ? err.message : String(err)}`;
+      if (sent > 0) config.lastError += ` (${sent} of ${records.length} records were sent)`;
+      config.errorCount = (config.errorCount || 0) + 1;
+      config.syncedCount = (config.syncedCount || 0) + sent;
+      config.status = SyncStatus.ERROR;
+      await this.repo.save(config);
+      throw new BadRequestException(config.lastError);
+    }
+
+    config.lastError = null;
+    config.status = SyncStatus.ACTIVE;
     config.lastSyncAt = new Date();
     config.syncedCount = (config.syncedCount || 0) + records.length;
     await this.repo.save(config);
@@ -208,13 +207,45 @@ export class SyncService {
       recordsSynced: records.length,
       lastSyncAt: config.lastSyncAt,
       status: config.status,
-      destination: targetUrl ? scalarToString(targetUrl) : 'Local Database Snapshot Ready',
+      destination: scalarToString(targetUrl),
       sampleRecords: records.slice(0, 3),
     };
   }
 
+  private async sendBatch(targetUrl: string, config: SyncConfig, records: Array<Record<string, unknown>>) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Artha-SyncEngine/1.0',
+        },
+        body: JSON.stringify({
+          event: 'sync.batch',
+          provider: config.provider,
+          syncConfigId: config.id,
+          name: config.name,
+          dataType: config.dataType,
+          direction: config.direction,
+          count: records.length,
+          records,
+          timestamp: new Date().toISOString(),
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`Target endpoint returned HTTP ${response.status}: ${response.statusText}`);
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   async exportData(id: string, businessId: string, format: 'json' | 'csv' = 'json') {
     const config = await this.findOne(id, businessId);
+    this.assertSupported(config);
     const effectiveBusinessId = businessId || 'default';
     const readable = await readableBusinessIds(this.repo.manager, businessId);
 
@@ -316,31 +347,31 @@ export class SyncService {
       {
         provider: SyncProvider.GOOGLE_SHEETS,
         label: 'Google Sheets',
-        dataTypes: ['contacts', 'conversations', 'leads'],
+        dataTypes: ['contacts', 'conversations'],
         description: 'Real-time two-way synchronization with Google Sheets',
       },
       {
         provider: SyncProvider.ZOHO_CRM,
         label: 'Zoho CRM',
-        dataTypes: ['contacts', 'leads', 'deals'],
-        description: 'Automated contact & deal pipeline sync with Zoho CRM',
+        dataTypes: ['contacts'],
+        description: 'Automated contact sync with Zoho CRM',
       },
       {
         provider: SyncProvider.HUBSPOT,
         label: 'HubSpot',
-        dataTypes: ['contacts', 'deals', 'tickets'],
-        description: 'Full lifecycle contact and ticket synchronization with HubSpot',
+        dataTypes: ['contacts'],
+        description: 'Contact synchronization with HubSpot',
       },
       {
         provider: SyncProvider.SALESFORCE,
         label: 'Salesforce',
-        dataTypes: ['contacts', 'leads', 'opportunities'],
-        description: 'Enterprise WhatsApp lead capture and sync with Salesforce',
+        dataTypes: ['contacts'],
+        description: 'WhatsApp contact sync with Salesforce',
       },
       {
         provider: SyncProvider.WEBHOOK,
         label: 'Webhook / Zapier / Make',
-        dataTypes: ['contacts', 'conversations', 'leads'],
+        dataTypes: ['contacts', 'conversations'],
         description: 'Send live batches of contacts or chats to custom HTTP webhooks or Zapier/Make automation',
       },
     ];

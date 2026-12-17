@@ -1,0 +1,88 @@
+import { DataSource } from 'typeorm';
+import { Business } from '../business/entities/business.entity';
+import { Contact } from '../conversation/entities/contact.entity';
+import { Conversation } from '../conversation/entities/conversation.entity';
+import { SyncConfig } from './entities/sync-config.entity';
+import { SyncService } from './sync.service';
+
+describe('CRM sync', () => {
+  let ds: DataSource;
+  let sync: SyncService;
+  let fetchMock: jest.SpyInstance;
+
+  beforeEach(async () => {
+    ds = await new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [Business, SyncConfig, Contact, Conversation],
+      synchronize: true,
+    }).initialize();
+    sync = new SyncService(ds.getRepository(SyncConfig), ds.getRepository(Contact), ds.getRepository(Conversation));
+    fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(() => Promise.resolve({ ok: true, status: 200, statusText: 'OK' } as Response));
+  });
+  afterEach(async () => {
+    fetchMock.mockRestore();
+    await ds.destroy();
+  });
+
+  const addContacts = (n: number) =>
+    ds.getRepository(Contact).save(
+      Array.from({ length: n }, (_, i) => ({ businessId: 'biz', waContactId: `${i}@c.us`, name: `C${i}` })),
+      { chunk: 100 },
+    );
+  const sentBatches = () =>
+    (fetchMock.mock.calls as Array<[string, { body: string }]>).map(
+      ([, init]) => (JSON.parse(init.body) as { records: Array<{ name: string }> }).records,
+    );
+  const base = { provider: 'zoho_crm', name: 'CRM' };
+  const config = { webhookUrl: 'https://crm.example.test/hook' };
+
+  it('offers only the data it can send, and refuses anything else', async () => {
+    expect(new Set(sync.getSupportedProviders().flatMap(p => p.dataTypes))).toEqual(
+      new Set(['contacts', 'conversations']),
+    );
+    for (const dataType of ['deals', 'leads', 'tickets', 'opportunities']) {
+      await expect(sync.create('biz', { ...base, dataType })).rejects.toThrow('dataType');
+    }
+    const saved = await sync.create('biz', { ...base, config });
+    expect(saved.dataType).toBe('contacts');
+    await expect(sync.update(saved.id, 'biz', { dataType: 'deals' })).rejects.toThrow('dataType');
+  });
+
+  it('a sync saved earlier for deals says so instead of sending contacts', async () => {
+    await addContacts(1);
+    const old = await ds.getRepository(SyncConfig).save({ ...base, businessId: 'biz', dataType: 'deals', config });
+    await expect(sync.triggerSync(old.id, 'biz')).rejects.toThrow('dataType');
+    await expect(sync.exportData(old.id, 'biz')).rejects.toThrow('dataType');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await sync.update(old.id, 'biz', { dataType: 'contacts' });
+    expect(await sync.triggerSync(old.id, 'biz')).toMatchObject({ success: true, recordsSynced: 1 });
+  });
+
+  it('sends every contact, 500 at a time', async () => {
+    await addContacts(600);
+    const { id } = await sync.create('biz', { ...base, config });
+    expect(await sync.triggerSync(id, 'biz')).toMatchObject({ success: true, recordsSynced: 600 });
+    expect(sentBatches().map(b => b.length)).toEqual([500, 100]);
+    expect(new Set(sentBatches().flatMap(b => b.map(r => r.name))).size).toBe(600);
+    expect((await sync.findOne(id, 'biz')).syncedCount).toBe(600);
+  });
+
+  it('counts only what was delivered when a later batch fails', async () => {
+    await addContacts(600);
+    const { id } = await sync.create('biz', { ...base, config });
+    fetchMock.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Oops' });
+    await expect(sync.triggerSync(id, 'biz')).rejects.toThrow('500 of 600 records were sent');
+    expect(await sync.findOne(id, 'biz')).toMatchObject({ syncedCount: 500, errorCount: 1, status: 'error' });
+  });
+
+  it('reports a sync without a destination as not sent', async () => {
+    await addContacts(2);
+    const { id } = await sync.create('biz', base);
+    expect(await sync.triggerSync(id, 'biz')).toMatchObject({ success: false, recordsSynced: 0 });
+    expect(await sync.findOne(id, 'biz')).toMatchObject({ syncedCount: 0, lastSyncAt: null });
+  });
+});

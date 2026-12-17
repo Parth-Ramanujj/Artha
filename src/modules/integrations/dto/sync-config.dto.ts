@@ -28,6 +28,14 @@ export class CreateSyncConfigDto {
 export class UpdateSyncConfigDto {
   @IsOptional()
   @IsString()
+  provider?: string;
+
+  @IsOptional()
+  @IsString()
+  dataType?: string;
+
+  @IsOptional()
+  @IsString()
   name?: string;
 
   @IsOptional()

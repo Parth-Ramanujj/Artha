@@ -143,7 +143,8 @@ export function SyncManager() {
       provider: config.provider,
       name: config.name,
       direction: config.direction,
-      dataType: config.dataType,
+      // Older syncs can hold a type that cannot be sent (leads, deals); saving the form repairs them.
+      dataType: config.dataType === 'conversations' ? 'conversations' : 'contacts',
       webhookUrl: config.config?.webhookUrl || config.config?.sheetUrl || config.config?.url || '',
       apiKey: config.config?.apiKey || '',
     });
@@ -187,10 +188,14 @@ export function SyncManager() {
     setSyncingId(id);
     try {
       const res = await syncApi.trigger(id);
-      toast.success(
-        'Sync Successful',
-        `Successfully synced ${res.recordsSynced} records to ${res.destination || 'destination'}`
-      );
+      if (res.success) {
+        toast.success(
+          'Sync Successful',
+          `Successfully synced ${res.recordsSynced} records to ${res.destination || 'destination'}`
+        );
+      } else {
+        toast.warning('Nothing Sent', 'Edit this sync and add the address the records should be sent to');
+      }
       await load();
     } catch (e: unknown) {
       toast.error('Sync Error', `Sync for "${name}" failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
@@ -1104,7 +1109,7 @@ function doPost(e) {
                   value={form.dataType}
                   onChange={e => setForm(f => ({ ...f, dataType: e.target.value }))}
                 >
-                  <option value="contacts">Contacts & Leads</option>
+                  <option value="contacts">Contacts</option>
                   <option value="conversations">Conversations & Chats</option>
                 </select>
               </label>
