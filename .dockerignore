@@ -21,6 +21,13 @@ data/
 *.db
 *.sqlite
 *.sqlite3
+# Database dumps, any depth
+**/*.sql
+**/*.sql.*
+**/*.dump
+**/*.dump.*
+**/*.bak
+**/*.bak.*
 
 # VCS metadata — not a build input; keeps history/hooks out of the context
 .git/

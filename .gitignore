@@ -57,6 +57,13 @@ uploads/
 *.sqlite
 *.sqlite3
 
+# Database dumps: customer data. Migrations are .ts files; add a .sql the app needs with `git add -f`
+*.sql
+*.sql.*
+*.dump
+*.dump.*
+*.bak.*
+
 # Docker
 .docker/
 
