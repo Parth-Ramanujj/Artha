@@ -18,6 +18,7 @@ import {
   STOCK_PHRASES,
   systemPrompt,
   VoiceTone,
+  withNotice,
   voiceStyle,
 } from './call-brain';
 import { openAiCompatibleStream, speechFactoryFor } from './speech-router';
@@ -146,7 +147,7 @@ export class TwilioGatherService implements OnModuleDestroy {
     const resolved = this.providers ? await this.providers.resolve() : null;
     const activeAgent = this.applyOverrides(agent, resolved);
     const language: CallLanguage = activeAgent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN';
-    const greetingText = fillTemplate(call.greeting || activeAgent.greeting, {
+    const greetingText = fillTemplate(withNotice(call.greeting || activeAgent.greeting, language), {
       name: call.contactName,
       persona: activeAgent.personaName,
       company: activeAgent.companyName,

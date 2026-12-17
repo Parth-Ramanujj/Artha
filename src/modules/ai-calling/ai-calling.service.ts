@@ -18,6 +18,9 @@ import { createLogger } from '../../common/services/logger.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
 export const PUBLIC_URL_SETTING = 'publicUrl';
+/** Sales calls outside these hours are not placed, whoever asks for them. */
+export const PERMITTED_START = '09:00';
+export const PERMITTED_END = '21:00';
 const MAX_BATCH_CONTACTS = 10_000;
 /** Browser conversations (test calls and the public assistant) one business may have at the same time. */
 const MAX_BROWSER_CALLS = 3;
@@ -229,6 +232,12 @@ export class AiCallingService {
     // A zero-length window would keep every call waiting forever.
     if (agent.callingStart === agent.callingEnd)
       throw new BadRequestException('Calling hours must start and end at different times');
+    if (
+      agent.callingStart > agent.callingEnd ||
+      agent.callingStart < PERMITTED_START ||
+      agent.callingEnd > PERMITTED_END
+    )
+      throw new BadRequestException(`Calling hours must be between ${PERMITTED_START} and ${PERMITTED_END}`);
     return agent;
   }
 

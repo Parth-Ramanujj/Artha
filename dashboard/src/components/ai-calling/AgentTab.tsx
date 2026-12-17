@@ -85,7 +85,10 @@ export function AgentTab({ agent, onSaved }: { agent: VoiceAgent; onSaved: (a: V
   const set = <K extends keyof VoiceAgent>(key: K, value: VoiceAgent[K]) =>
     setForm(prev => ({ ...prev, [key]: value }));
   const dirty = JSON.stringify(form) !== JSON.stringify(agent);
-  const timeError = form.callingStart === form.callingEnd ? t('aiCalling.agent.timeError') : null;
+  const timeError =
+    form.callingStart >= form.callingEnd || form.callingStart < '09:00' || form.callingEnd > '21:00'
+      ? t('aiCalling.agent.timeError')
+      : null;
 
   const save = async () => {
     if (timeError) return;

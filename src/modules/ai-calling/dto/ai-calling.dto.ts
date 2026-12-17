@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  Equals,
   IsArray,
   IsBoolean,
   IsIn,
@@ -61,6 +62,14 @@ export class CreateBatchDto {
   @ApiProperty() @IsString() @MaxLength(150) name: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() agentId?: string;
   @ApiPropertyOptional() @IsOptional() @ToStrictBoolean() @IsBoolean() sendWhatsapp?: boolean;
+  @ApiProperty({
+    enum: [true],
+    description: 'Confirms that these people agreed to be called and are not on the national DND list',
+  })
+  @ToStrictBoolean()
+  @Equals(true, { message: 'Confirm that these people agreed to be called and are not on the national DND list' })
+  consentConfirmed: boolean;
+
   @ApiPropertyOptional({ enum: ['upload', 'leads'] }) @IsOptional() @IsIn(['upload', 'leads']) source?: string;
 
   @ApiProperty({ type: [BatchContactDto] })

@@ -55,6 +55,8 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 @Controller('ai-calling')
 @RequireActiveBusiness()
 export class AiCallingController {
+  private readonly logger = createLogger('AiCallingController');
+
   constructor(
     private readonly calling: AiCallingService,
     private readonly outcome: CallOutcomeService,
@@ -225,10 +227,13 @@ export class AiCallingController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Start calling a list of numbers' })
   async createBatch(@Body() dto: CreateBatchDto, @CurrentApiKey() apiKey: ApiKey) {
-    return this.calling.createBatch(await this.businessId(apiKey), {
+    const batch = await this.calling.createBatch(await this.businessId(apiKey), {
       ...dto,
       contacts: dto.contacts.map(c => ({ phone: c.phone, name: c.name ?? null })),
     });
+    // Who said these people may be called, should anyone ask later.
+    this.logger.log(`Call list ${batch.id}: permission to call confirmed with API key ${apiKey?.id}`);
+    return batch;
   }
 
   @Get('batches')

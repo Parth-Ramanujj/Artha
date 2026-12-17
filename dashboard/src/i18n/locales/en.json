@@ -1227,7 +1227,7 @@
       "recheck": "Re-check"
     },
     "agent": {
-      "timeError": "Start and end time must be different.",
+      "timeError": "Calling hours must be between 09:00 and 21:00.",
       "saved": "Agent saved",
       "saveFailed": "Could not save the agent",
       "who": "Who is calling",
@@ -1290,6 +1290,7 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "These people agreed to be called by us, and their numbers are not on the national DND list.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
       "confirmEndLive": "Also end the calls in progress now ({{count}})? OK ends them, Cancel lets them finish.",
       "updateFailed": "Could not update the list",

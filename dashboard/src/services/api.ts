@@ -2258,6 +2258,8 @@ export const aiCallingApi = {
     agentId?: string;
     contacts: CallContact[];
     sendWhatsapp?: boolean;
+    /** The person confirmed that everyone on the list agreed to be called. */
+    consentConfirmed: boolean;
     source?: 'upload' | 'leads';
   }) =>
     request<AiCallBatch & { queued: number; skipped: number }>('/ai-calling/batches', {

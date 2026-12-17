@@ -10,12 +10,14 @@ import {
   systemPrompt,
   voiceStyle,
   DEFAULT_AGENT,
+  STOCK_PHRASES,
+  withNotice,
 } from './call-brain';
 import { AiCallOutcome } from './entities/ai-call.entity';
 import { isValidTwilioSignature, streamTwiml, twilioSignature } from './twilio.client';
 import { contactsFromRows, parseContactsFile, parseCsv, toE164 } from './contacts';
 import { CallTokens } from './transports';
-import { withinCallingHours } from './dialer.service';
+import { permittedCallTime, withinCallingHours } from './dialer.service';
 
 describe('call brain', () => {
   it('fills templates and drops an unknown name cleanly', () => {
@@ -178,6 +180,33 @@ describe('asking not to be called', () => {
   });
   it('only listens to the customer', () => {
     expect(asksNotToBeCalled(said("We will not call you again. Don't call me.", 'agent'))).toBe(false);
+  });
+});
+
+describe('permitted calling hours', () => {
+  it('is 09:00 to 21:00 in India for Indian numbers, whatever time zone the agent has', () => {
+    const at = (utc: string) => permittedCallTime('+919876543210', 'America/New_York', new Date(utc));
+    expect(at('2026-10-19T03:29:00Z')).toBe(false); // 08:59 IST
+    expect(at('2026-10-19T03:30:00Z')).toBe(true); // 09:00 IST
+    expect(at('2026-10-19T15:29:00Z')).toBe(true); // 20:59 IST
+    expect(at('2026-10-19T15:30:00Z')).toBe(false); // 21:00 IST
+  });
+  it('uses the agent time zone for other countries', () => {
+    expect(permittedCallTime('+12025550123', 'America/New_York', new Date('2026-10-19T14:00:00Z'))).toBe(true);
+    expect(permittedCallTime('+12025550123', 'America/New_York', new Date('2026-10-19T04:00:00Z'))).toBe(false);
+  });
+});
+
+describe('the notice at the start of a call', () => {
+  it('comes right after the greeting sentence, once', () => {
+    const greeting = 'નમસ્તે, હું પૂજા બોલું છું. બે મિનિટ વાત થઈ શકે?';
+    const opening = withNotice(greeting, 'gu-IN');
+    expect(opening).toBe(`નમસ્તે, હું પૂજા બોલું છું. ${STOCK_PHRASES['gu-IN'].notice} બે મિનિટ વાત થઈ શકે?`);
+    expect(withNotice(opening, 'gu-IN')).toBe(opening);
+    expect(withNotice('नमस्ते', 'hi-IN')).toBe(`नमस्ते. ${STOCK_PHRASES['hi-IN'].notice}`);
+  });
+  it('no longer claims that people asked us for information', () => {
+    expect(DEFAULT_AGENT.greeting).not.toContain('માંગી હતી');
   });
 });
 

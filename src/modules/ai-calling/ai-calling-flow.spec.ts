@@ -21,6 +21,7 @@ import { DialerService } from './dialer.service';
 import { MediaGatewayService, BROWSER_STREAM_PATH } from './media-gateway.service';
 import { SpeechFactory, SttStream, TtsStream, wsText } from './sarvam';
 import { twilioSignature } from './twilio.client';
+import { STOCK_PHRASES } from './call-brain';
 
 class FakeStt extends EventEmitter implements SttStream {
   send(): void {}
@@ -756,6 +757,36 @@ describe('AI calling flow (SQLite)', () => {
       expect((await calls()).map(c => c.status)).toEqual([AiCallStatus.CANCELED, AiCallStatus.CANCELED]);
       expect(hangups()).toHaveLength(1);
     });
+  });
+
+  it('only accepts and uses calling hours inside 09:00 to 21:00', async () => {
+    const agent = await calling.getDefaultAgent(BIZ);
+    await expect(calling.updateAgent(BIZ, agent.id, { callingStart: '00:00', callingEnd: '23:59' })).rejects.toThrow(
+      /between 09:00 and 21:00/,
+    );
+    await expect(calling.updateAgent(BIZ, agent.id, { callingStart: '20:00', callingEnd: '10:00' })).rejects.toThrow(
+      /between 09:00 and 21:00/,
+    );
+    // Hours saved before this rule do not let a call out at night either.
+    await ds.getRepository(VoiceAgent).update(agent.id, { callingStart: '00:00', callingEnd: '23:59' });
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    expect(await dialer.tick(tomorrowUtc(17, 0))).toBe(0); // 22:30 IST
+    expect((await calls())[0].error).toMatch(/09:00 and 21:00/);
+    expect(await dialer.tick(NOON_IST)).toBe(1);
+  });
+
+  it('says first that it is an AI and that the call is written down', async () => {
+    const said: string[] = [];
+    runner.useSpeech({
+      stt: () => stt,
+      tts: () => Object.assign(new FakeTts(), { say: (text: string) => void said.push(text) }),
+    });
+    const call = await calling.queueCall(BIZ, { phone: '9876543210', greeting: 'નમસ્તે, અમે ઓફિસથી બોલીએ છીએ.' });
+    await dialer.tick(NOON_IST);
+    const line = Object.assign(new EventEmitter(), { playAudio() {}, clearAudio() {}, mark() {}, hangup() {} });
+    await runner.attach(runner.tokens.issue(call.id), line, 'phone');
+    expect(said.join(' ')).toContain(STOCK_PHRASES['gu-IN'].notice);
+    runner.end(call.id, 'test over');
   });
 
   it('refuses calling hours that start and end at the same time', async () => {

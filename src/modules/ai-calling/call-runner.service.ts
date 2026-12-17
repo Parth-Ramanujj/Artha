@@ -7,6 +7,7 @@ import { AiService } from '../ai/ai.service';
 import { CallSession, CallSessionResult, CallTransport, ChatMessage } from './call-session';
 import { CallOutcomeService } from './call-outcome.service';
 import { CallTokens } from './transports';
+import { withNotice } from './call-brain';
 import { sarvamSpeech, type SpeechFactory } from './sarvam';
 import { ProviderSettingsService } from './provider-settings.service';
 import { openAiCompatibleStream, speechFactoryFor } from './speech-router';
@@ -237,7 +238,10 @@ export class CallRunnerService {
     const session = new CallSession(transport, {
       agent: activeAgent,
       contactName: call.contactName,
-      greeting: call.greeting,
+      greeting: withNotice(
+        call.greeting || activeAgent.greeting,
+        agent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN',
+      ),
       briefing: call.briefing,
       sarvamApiKey: sarvamApiKey ?? '',
       speech,

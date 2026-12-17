@@ -63,6 +63,7 @@ export function BatchesTab({
   } | null>(null);
   const [name, setName] = useState('');
   const [sendWhatsapp, setSendWhatsapp] = useState(false);
+  const [consent, setConsent] = useState(false);
   const [reading, setReading] = useState(false);
   const [starting, setStarting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -100,6 +101,7 @@ export function BatchesTab({
     try {
       const parsed = await aiCallingApi.previewUpload(file);
       setPreview({ fileName: file.name, ...parsed });
+      setConsent(false);
       setName(file.name.replace(/\.(xlsx|csv|txt)$/i, ''));
     } catch (err) {
       toast.error(errorText(err, t('aiCalling.batches.readFailed')));
@@ -117,6 +119,7 @@ export function BatchesTab({
         name: name || preview.fileName,
         contacts: preview.contacts,
         sendWhatsapp,
+        consentConfirmed: consent,
         source: 'upload',
       });
       toast.success(
@@ -187,6 +190,10 @@ export function BatchesTab({
                   : ''}
               </div>
             )}
+            <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13.5, marginTop: 10 }}>
+              <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+              {t('aiCalling.batches.consent')}
+            </label>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 8 }}>
               <div style={{ flex: '1 1 240px', maxWidth: 340 }}>
                 <label style={label} htmlFor="batch-name">
@@ -207,7 +214,7 @@ export function BatchesTab({
               <button
                 className="btn-primary"
                 onClick={() => void start()}
-                disabled={starting || preview.contacts.length === 0}
+                disabled={starting || !consent || preview.contacts.length === 0}
               >
                 {starting ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}{' '}
                 {t('aiCalling.batches.startCalling')}

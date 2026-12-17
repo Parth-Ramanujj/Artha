@@ -47,8 +47,7 @@ export const DEFAULT_AGENT: Omit<
   name: 'Insurance & Mutual Fund advisor',
   personaName: 'પૂજા',
   companyName: 'Artha Financial Services',
-  greeting:
-    'નમસ્તે {name}, હું {persona} બોલું છું {company} માંથી. તમે અમારી પાસે વીમા કે રોકાણ વિશે માહિતી માંગી હતી, તો બે મિનિટ વાત થઈ શકે?',
+  greeting: 'નમસ્તે {name}, હું {persona} બોલું છું {company} માંથી. વીમા કે રોકાણ વિશે બે મિનિટ વાત થઈ શકે?',
   script: [
     'You help families in Gujarat with insurance (health, life/term, motor) and mutual fund investments (SIP, lump sum).',
     'Goal of the call: understand what the customer needs, and if they are interested, arrange a call back from a certified advisor.',
@@ -91,6 +90,17 @@ export function fillTemplate(
     .replace(/\s+([,.?!।])/g, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Every call says at the start that an AI is speaking and that the call is written down, whatever greeting the
+ * business wrote: right after the first sentence, so it still opens with a hello and ends on its question.
+ */
+export function withNotice(greeting: string, language: CallLanguage): string {
+  const { notice } = STOCK_PHRASES[language];
+  if (greeting.includes(notice)) return greeting;
+  const [, first, rest] = /^([^.।!?]*[.।!?])\s*(.*)$/su.exec(greeting.trim()) ?? [];
+  return first ? `${first} ${notice} ${rest}`.trim() : `${greeting.trim()}. ${notice}`;
 }
 
 const LANGUAGE_NAMES: Record<CallLanguage, string> = { 'gu-IN': 'Gujarati', 'hi-IN': 'Hindi' };
@@ -162,6 +172,7 @@ ${briefing}
 export const STOCK_PHRASES: Record<
   CallLanguage,
   {
+    notice: string;
     stillThere: string;
     goodbyeSilent: string;
     repeat: string;
@@ -171,6 +182,7 @@ export const STOCK_PHRASES: Record<
   }
 > = {
   'gu-IN': {
+    notice: 'હું AI આસિસ્ટન્ટ છું અને આ વાતચીત લખાણમાં નોંધાય છે.',
     stillThere: 'હેલો, મારો અવાજ આવે છે?',
     goodbyeSilent: 'લાગે છે અત્યારે વાત નથી થઈ શકતી. હું પછી ફોન કરીશ. આભાર!',
     repeat: 'માફ કરજો, ફરીથી કહેશો?',
@@ -179,6 +191,7 @@ export const STOCK_PHRASES: Record<
     thinking: ['હમ્મ...', 'જી...', 'અચ્છા...'],
   },
   'hi-IN': {
+    notice: 'मैं AI असिस्टेंट हूँ और यह बातचीत लिखित रूप में दर्ज होती है।',
     stillThere: 'हेलो, मेरी आवाज़ आ रही है?',
     goodbyeSilent: 'लगता है अभी बात नहीं हो पा रही। मैं बाद में कॉल करूँगी। धन्यवाद!',
     repeat: 'माफ़ कीजिए, फिर से बताएँगे?',

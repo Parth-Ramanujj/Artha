@@ -4,7 +4,7 @@ import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optiona
 import { AiCall, AiCallStatus, ACTIVE_CALL_STATUSES } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { VoiceAgent } from './entities/voice-agent.entity';
-import { AiCallingService } from './ai-calling.service';
+import { AiCallingService, PERMITTED_END, PERMITTED_START } from './ai-calling.service';
 import { CallRunnerService } from './call-runner.service';
 import { CallOutcomeService } from './call-outcome.service';
 import { ProviderSettingsService } from './provider-settings.service';
@@ -61,14 +61,25 @@ export function localMinutes(now: Date, timeZone: string): number {
   return hour * 60 + minute;
 }
 
+/**
+ * The hours in which anyone may be called, whatever the agent's own hours say: 09:00 to 21:00 where the person is
+ * (India for +91 numbers, else the agent's time zone).
+ */
+export function permittedCallTime(phone: string, agentTimezone: string, now: Date): boolean {
+  const zone = phone.startsWith('+91') ? 'Asia/Kolkata' : agentTimezone || 'Asia/Kolkata';
+  const minutes = localMinutes(now, zone);
+  return minutes >= minutesOf(PERMITTED_START) && minutes < minutesOf(PERMITTED_END);
+}
+
+const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
 export function withinCallingHours(
   agent: Pick<VoiceAgent, 'callingStart' | 'callingEnd' | 'callingTimezone'>,
   now: Date,
 ): boolean {
-  const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
   const minutes = localMinutes(now, agent.callingTimezone || 'Asia/Kolkata');
-  const start = toMin(agent.callingStart);
-  const end = toMin(agent.callingEnd);
+  const start = minutesOf(agent.callingStart);
+  const end = minutesOf(agent.callingEnd);
   return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
 
@@ -306,6 +317,13 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     for (const call of due) {
       if (this.accountBlocked && this.accountBlocked.until > now.getTime()) {
         await this.noteWaiting(call, this.accountBlocked.reason);
+        continue;
+      }
+      if (!permittedCallTime(call.phone, agent.callingTimezone, now)) {
+        await this.noteWaiting(
+          call,
+          `Waiting: people may only be called between ${PERMITTED_START} and ${PERMITTED_END} their time`,
+        );
         continue;
       }
       const refusal = this.refusals.get(agent.id);
