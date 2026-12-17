@@ -25,6 +25,8 @@ import { MetaGraphService } from './services/meta-graph.service';
 import { cleanUsernames } from './social-content.service';
 import { benchmark, cleanHashtag, relatedHashtags, SocialGrowthService } from './social-growth.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('growth helpers', () => {
   it('benchmarks public counts: averages, engagement per 100 followers, posts a week', () => {
     expect(

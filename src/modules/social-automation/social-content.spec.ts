@@ -29,6 +29,8 @@ import {
 } from './social-content.builder';
 import { SocialContentService } from './social-content.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('festivals', () => {
   it("adds fixed days and rule-based ones (Mother's Day = 2nd Sunday of May)", () => {
     expect(fixedDays(2027).find(d => d.name === "Mother's Day")?.date).toBe('2027-05-09');

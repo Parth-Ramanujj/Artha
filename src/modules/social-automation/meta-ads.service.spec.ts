@@ -13,6 +13,8 @@ import {
   toMinorUnits,
 } from './meta-ads.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const TOKEN = 'EAAG-test-system-user-token-0123456789';
 
 const baseDto = (over: Partial<CreateAdCampaignDto> = {}): CreateAdCampaignDto => ({

@@ -176,4 +176,56 @@ describe('YoutubeStudioService', () => {
     expect(res).toEqual({ scanned: 2, matches: [{ id: 'v1', title: 'One' }], quotaNeeded: 50 });
     expect(call).toHaveBeenCalledTimes(2);
   });
+
+  it('bulk replace changes only the matching description and stops when the quota runs out', async () => {
+    const { svc, call } = setup({});
+    const ids = ['v1', 'v2', 'v3', 'v4'];
+    const snippet = { title: 'T', categoryId: '22', tags: ['cake'], description: 'Call 111 or 111' };
+    call
+      .mockResolvedValueOnce({ items: ids.map(videoId => ({ contentDetails: { videoId } })) })
+      .mockResolvedValueOnce({
+        items: ids.map(id => ({ id, snippet: id === 'v1' ? { title: 'Other', description: 'x' } : snippet })),
+      })
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('YouTube daily quota nearly used'));
+    expect(await svc.bulkReplace('biz', 'acc', '111', '222', false)).toEqual({
+      scanned: 4,
+      updated: 1,
+      failed: [{ id: 'v3', title: 'T', error: 'YouTube daily quota nearly used' }],
+    });
+    expect(call).toHaveBeenCalledTimes(4); // v4 is not tried
+    expect(call).toHaveBeenNthCalledWith(
+      3,
+      expect.anything(),
+      'PUT',
+      'videos',
+      { part: 'snippet' },
+      { id: 'v2', snippet: { ...snippet, description: 'Call 222 or 222' } },
+    );
+  });
+
+  it("tells the owner about a competitor's next video, not about the ones already there", async () => {
+    const { svc, account, call, sendText } = setup({
+      alerts: { sessionId: 's1', ownerPhone: '919876543210', competitorAlerts: true },
+      competitors: [{ channelId: 'UC' + 'c'.repeat(22), title: 'Rival' }],
+    });
+    const HOUR = 3_600_000;
+    call.mockResolvedValueOnce(playlistPage([['old', 'public']]));
+    await svc.pollExtras(account, 1_000_000_000);
+    await svc.pollExtras(account, 1_000_000_000 + HOUR / 2); // looked at once an hour
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(sendText).not.toHaveBeenCalled();
+    call.mockResolvedValueOnce(
+      playlistPage([
+        ['new', 'public'],
+        ['old', 'public'],
+      ]),
+    );
+    await svc.pollExtras(account, 1_000_000_000 + HOUR);
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(sendText).toHaveBeenCalledWith('s1', {
+      chatId: '919876543210@c.us',
+      text: expect.stringContaining('youtu.be/new') as string,
+    });
+  });
 });

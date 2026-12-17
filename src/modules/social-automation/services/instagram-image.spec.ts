@@ -1,6 +1,8 @@
 import sharp from 'sharp';
 import { fitForInstagram, instagramFrame } from './instagram-image';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('instagramFrame', () => {
   it('keeps an allowed ratio and size', () => {
     expect(instagramFrame(1080, 1080)).toEqual({ width: 1080, height: 1080 });

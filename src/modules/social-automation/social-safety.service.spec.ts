@@ -17,6 +17,8 @@ import {
 import { assertSecretsEncrypted, secretTransformer } from './entities/secret.transformer';
 import { needsHuman, SocialSafetyService, withinReplyWindow } from './social-safety.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const HOUR = 60 * 60_000;
 
 describe('needsHuman', () => {

@@ -72,6 +72,21 @@ describe('editing Telegram and X keys', () => {
     expect((accountRepo.save.mock.calls[0][0] as { accessToken: string }).accessToken).toBe('new');
   });
 
+  it('a live server that cannot encrypt takes no replacement key', async () => {
+    const { NODE_ENV, GOOGLE_TOKEN_ENCRYPTION_KEY: key } = process.env;
+    const account = { id: 'a', businessId: 'b', platform: 'instagram', accountId: '7', accessToken: 'old' };
+    const { service, accountRepo } = setup(account);
+    process.env.NODE_ENV = 'production';
+    delete process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
+    try {
+      await expect(service.updateAccount('b', 'a', { accessToken: 'new' })).rejects.toThrow('cannot store logins');
+      expect(accountRepo.save).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = NODE_ENV;
+      if (key !== undefined) process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = key;
+    }
+  });
+
   it('refuses a token of a different Telegram bot', async () => {
     const account = { id: 'a', businessId: 'b', platform: 'telegram', accountId: '7', accessToken: 'old' };
     (telegramGetMe as jest.Mock).mockResolvedValue({ id: 8, first_name: 'Other' });

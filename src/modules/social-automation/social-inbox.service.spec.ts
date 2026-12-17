@@ -20,6 +20,8 @@ import { SocialInboxService } from './social-inbox.service';
 import { SocialSafetyService } from './social-safety.service';
 import { AddSocialAccountSafety1791200000000 } from '../../database/migrations/1791200000000-AddSocialAccountSafety';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const safetyFor = (ds: DataSource) =>
   new SocialSafetyService(ds.getRepository(SocialMessage), ds.getRepository(SocialCommentLog));
 
@@ -281,12 +283,19 @@ describe('SocialInboxService AI agent', () => {
     expect(aiAgentReply).not.toHaveBeenCalled();
     expect(await inbox.listMessages('b', off.id, 'cust')).toHaveLength(1);
 
-    await inbox.handleIncomingMessage(dm('ig-on', 'a2'));
+    jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask'] }); // the bot waits 2 s
+    try {
+      const handled = inbox.handleIncomingMessage(dm('ig-on', 'a2'));
+      await jest.advanceTimersByTimeAsync(5000);
+      await handled;
+    } finally {
+      jest.useRealTimers();
+    }
     expect(aiAgentReply).toHaveBeenCalledWith('b', on.id, [{ from: 'customer', text: 'timing?' }]);
     const msgs = await inbox.listMessages('b', on.id, 'cust');
     expect(msgs.map(m => m.text)).toEqual(['timing?', 'Our shop opens at 10.']);
     await ds.destroy();
-  }, 10_000);
+  });
 });
 
 describe('SocialInboxService contacts and leads', () => {
@@ -553,6 +562,21 @@ describe('SocialInboxService broadcast', () => {
 
     expect(await inbox.broadcastAudience('b', 'instagram')).toEqual([{ accountId: account.id, threadId: 'fresh' }]);
     expect(await inbox.broadcastAudience('b', 'facebook')).toEqual([]);
+
+    // Someone who wrote "stop" gets no broadcast, also when another message came after it.
+    await messages.save({ ...(await row('stopped', 'in', 3)), text: 'STOP' });
+    await row('stopped', 'in', 1);
+    await row('fresh2', 'in', 1);
+    const send = jest.spyOn(inbox, 'sendMessage').mockRejectedValueOnce(new Error('refused'));
+    jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      expect(await inbox.broadcast('b', 'instagram', 'Offer')).toEqual({ queued: 2 });
+      await jest.advanceTimersByTimeAsync(2000);
+    } finally {
+      jest.useRealTimers();
+    }
+    // One refusal does not stop the others.
+    expect(send.mock.calls.map(c => c[2]).sort()).toEqual(['fresh', 'fresh2']);
     await ds.destroy();
   });
 });

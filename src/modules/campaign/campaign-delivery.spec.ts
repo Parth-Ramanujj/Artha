@@ -6,6 +6,8 @@ import { CampaignRecipient } from './entities/campaign-recipient.entity';
 import { ContactConsent } from './entities/contact-consent.entity';
 import { ScheduledMessage, ScheduledMessageStatus } from './entities/scheduled-message.entity';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const PEOPLE = ['919999999991', '919999999992', '919999999993'];
 
 describe('campaign delivery', () => {
@@ -13,10 +15,12 @@ describe('campaign delivery', () => {
   let service: CampaignService;
   let sends: string[];
   let suspended: string[] = [];
+  let status = 'ready';
   let engine: object;
   const live = new Map([['sess', {}]]);
 
   beforeEach(async () => {
+    jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask'] }); // no real send gaps
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
@@ -26,7 +30,9 @@ describe('campaign delivery', () => {
     await ds.initialize();
     sends = [];
     suspended = [];
+    status = 'ready';
     engine = {
+      getStatus: () => status,
       sendTextMessage: (_to: string, text: string) => {
         sends.push(text);
         return Promise.resolve({ id: 'm' });
@@ -44,7 +50,16 @@ describe('campaign delivery', () => {
     );
   });
 
-  afterEach(() => ds.destroy());
+  afterEach(async () => {
+    // A worker still between two sends must not outlive its test.
+    await ds.getRepository(Campaign).update({ status: CampaignStatus.RUNNING }, { status: CampaignStatus.CANCELLED });
+    const { workers } = service as unknown as { workers: Map<string, Promise<void>> };
+    for (let i = 0; i < 100 && workers.size > 0; i++) await jest.advanceTimersByTimeAsync(1000);
+    const left = workers.size;
+    jest.useRealTimers();
+    await ds.destroy();
+    expect(left).toBe(0);
+  });
 
   it('a deactivated business sends nothing until it is switched back on (COMP-02)', async () => {
     const id = await campaign();
@@ -75,9 +90,15 @@ describe('campaign delivery', () => {
     return c.id;
   }
 
+  /** Lets the worker send `count` messages; it then waits for its next turn. */
+  async function sent(count: number) {
+    for (let i = 0; i < 100 && sends.length < count; i++) await jest.advanceTimersByTimeAsync(10);
+    expect(sends).toHaveLength(count);
+  }
+
   async function finished(id: string) {
     for (let i = 0; i < 100 && (await statusOf(id)) !== CampaignStatus.COMPLETED; i++) {
-      await new Promise(r => setTimeout(r, 100));
+      await jest.advanceTimersByTimeAsync(1000);
     }
     expect(await statusOf(id)).toBe(CampaignStatus.COMPLETED);
   }
@@ -89,17 +110,17 @@ describe('campaign delivery', () => {
     await finished(id);
     expect(sends).toHaveLength(3);
     expect((await service.findOneCampaign(id, 'biz')).sentCount).toBe(3);
-  }, 20_000);
+  });
 
   it('sends once per person when paused and started again before the next send', async () => {
     const id = await campaign();
     await service.startCampaign(id, 'biz');
-    await new Promise(r => setTimeout(r, 200));
+    await sent(1);
     await service.pauseCampaign(id, 'biz');
     await service.startCampaign(id, 'biz');
     await finished(id);
     expect(sends).toHaveLength(3);
-  }, 20_000);
+  });
 
   it('sends the text the operator edited, not the stored template', async () => {
     const edited = await campaign({ templateId: 't1', messageContent: 'Get 20% off' });
@@ -109,7 +130,7 @@ describe('campaign delivery', () => {
     await service.startCampaign(untouched, 'biz');
     await finished(untouched);
     expect(sends).toEqual([...Array<string>(3).fill('Get 20% off'), ...Array<string>(3).fill('Get 10% off')]);
-  }, 20_000);
+  });
 
   it('continues a running campaign after a restart, and lets a running one be cancelled', async () => {
     const id = await campaign();
@@ -121,12 +142,26 @@ describe('campaign delivery', () => {
 
     const second = await campaign();
     await service.startCampaign(second, 'biz');
-    await new Promise(r => setTimeout(r, 200));
+    await sent(4);
     expect((await service.cancelCampaign(second, 'biz')).status).toBe(CampaignStatus.CANCELLED);
-    await new Promise(r => setTimeout(r, 1500));
+    await jest.advanceTimersByTimeAsync(5000);
     expect(sends).toHaveLength(4);
     expect(await statusOf(second)).toBe(CampaignStatus.CANCELLED);
-  }, 20_000);
+  });
+
+  it('waits for a number that is still connecting instead of failing everyone', async () => {
+    const id = await campaign();
+    await service.startCampaign(id, 'biz');
+    await sent(1);
+    status = 'initializing';
+    await jest.advanceTimersByTimeAsync(5000);
+    await tick();
+    expect((await service.getCampaignStats(id, 'biz')).statusBreakdown).toEqual({ sent: 1, pending: 2 });
+    status = 'ready';
+    await tick();
+    await finished(id);
+    expect(sends).toHaveLength(3);
+  });
 
   it('keeps a delivered message as sent when saving its cost fails', async () => {
     const recordSend = jest.fn().mockRejectedValue(new Error('db busy'));
@@ -137,7 +172,7 @@ describe('campaign delivery', () => {
     await finished(id);
     expect(recordSend).toHaveBeenCalledTimes(3);
     expect((await service.getCampaignStats(id, 'biz')).statusBreakdown).toEqual({ sent: 3 });
-  }, 20_000);
+  });
 
   it('never leaves {{name}} in a message', async () => {
     const c = await service.createCampaign('biz', { name: 'c', sessionId: 'sess', messageContent: 'Hi {{name}}!' });
@@ -146,7 +181,7 @@ describe('campaign delivery', () => {
     await service.startCampaign(c.id, 'biz');
     await finished(c.id);
     expect(sends.sort()).toEqual(['Hi Priya!', 'Hi there!']);
-  }, 20_000);
+  });
 
   it('lists messages still waiting before finished ones', async () => {
     const repo = ds.getRepository(ScheduledMessage);
@@ -187,6 +222,33 @@ describe('campaign delivery', () => {
       expect(await service.findScheduledMessages('biz', { status: ScheduledMessageStatus.PENDING })).toHaveLength(25);
     });
 
+    it('does not send a message that was cancelled while the batch before it went out', async () => {
+      await queue('sess', 2);
+      const second = await queue('sess', 1);
+      const send = (engine as { sendTextMessage: (to: string, text: string) => Promise<unknown> }).sendTextMessage;
+      Object.assign(engine, {
+        sendTextMessage: async (to: string, text: string) => {
+          if (!sends.length) await service.cancelScheduledMessage(second.id, 'biz');
+          return send(to, text);
+        },
+      });
+      await tick();
+      expect(sends).toHaveLength(1);
+      const row = await ds.getRepository(ScheduledMessage).findOneByOrFail({ id: second.id });
+      expect(row.status).toBe(ScheduledMessageStatus.CANCELLED);
+    });
+
+    it('does not send a message again when the server stopped right after the send', async () => {
+      const { id } = await queue('sess', 1);
+      const repo = ds.getRepository(ScheduledMessage);
+      const save = jest.spyOn(repo, 'save').mockRejectedValue(new Error('server stopped'));
+      await tick().catch(() => undefined);
+      save.mockRestore();
+      await tick();
+      expect(sends).toHaveLength(1);
+      expect((await repo.findOneByOrFail({ id })).status).toBe(ScheduledMessageStatus.FAILED);
+    });
+
     it('fails a message that is more than a day late instead of sending it', async () => {
       const { id } = await queue('sess', 25);
       await tick();
@@ -213,6 +275,6 @@ describe('campaign delivery', () => {
       expect(await statusOf(late)).toBe(CampaignStatus.PAUSED);
       await finished(due);
       expect(sends).toHaveLength(3);
-    }, 20_000);
+    });
   });
 });

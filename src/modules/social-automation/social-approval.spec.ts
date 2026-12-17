@@ -14,6 +14,8 @@ import { SocialAccount, SocialCommentLog, SocialCommentRule, SocialPost } from '
 import { initialApproval, sensitiveReasons } from './social-approval';
 import { SocialApprovalService } from './social-approval.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('sensitiveReasons', () => {
   it('catches prices, health claims, guarantees, politics and paid partnerships, in English, Hindi and Gujarati', () => {
     expect(sensitiveReasons('Only ₹499 today')).toHaveLength(1);

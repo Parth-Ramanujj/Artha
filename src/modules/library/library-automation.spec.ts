@@ -211,6 +211,14 @@ describe('library posts and automations', () => {
     expect(sends).toEqual([`text ${P2} One`]);
   });
 
+  it('a double click on "Run now" posts once', async () => {
+    const { id } = await automation([(await item('One')).id]);
+    const clicks = [service.runAutomationNow('mine', id), service.runAutomationNow('mine', id)];
+    const results = await finish(Promise.allSettled(clicks));
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(sends).toHaveLength(1);
+  });
+
   it('"Run now" posts the next item, and a second click while it sends is refused', async () => {
     const { id } = await automation([(await item('One')).id], { chatIds: [P1, P2] });
     const before = (await stored(id)).nextRunAt;

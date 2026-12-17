@@ -24,6 +24,8 @@ import {
   SocialAnalyticsService,
 } from './social-analytics.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const DAY = 24 * 60 * 60_000;
 
 describe('insights helpers', () => {

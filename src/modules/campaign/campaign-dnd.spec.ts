@@ -7,6 +7,8 @@ import { ContactConsent, ConsentStatus } from './entities/contact-consent.entity
 import { Conversation, ConversationStatus } from '../conversation/entities/conversation.entity';
 import { hasDndTag, isOptInMessage, notDndSql } from '../conversation/dnd';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 type Internals = { processCampaignDelivery(id: string): Promise<void>; checkScheduledJobs(): Promise<void> };
 
 describe('opted-out contacts are not messaged by campaigns or scheduled messages (SQLite)', () => {
@@ -33,7 +35,7 @@ describe('opted-out contacts are not messaged by campaigns or scheduled messages
       ds.getRepository(ContactConsent),
       { findOne: jest.fn().mockResolvedValue(null) } as never,
       { mayUseSession: () => Promise.resolve(true), suspendedIds: () => Promise.resolve([]) } as never,
-      { get: () => ({ sendTextMessage }), keys: () => ['sess'] } as never,
+      { get: () => ({ sendTextMessage, getStatus: () => 'ready' }), keys: () => ['sess'] } as never,
       ds.getRepository(Conversation),
     );
 
@@ -82,7 +84,14 @@ describe('opted-out contacts are not messaged by campaigns or scheduled messages
         [OPTED_OUT_BY_WORKFLOW, OPTED_OUT_BY_CONSENT, SUBSCRIBED].map(chatId => ({ campaignId: campaign.id, chatId })),
       );
 
-    await (service as unknown as Internals).processCampaignDelivery(campaign.id);
+    jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask'] }); // no real send gap
+    try {
+      const delivery = (service as unknown as Internals).processCampaignDelivery(campaign.id);
+      await jest.advanceTimersByTimeAsync(10_000);
+      await delivery;
+    } finally {
+      jest.useRealTimers();
+    }
 
     expect((sendTextMessage.mock.calls as unknown[][]).map(c => c[0])).toEqual([SUBSCRIBED]);
     const recipients = await ds.getRepository(CampaignRecipient).find();

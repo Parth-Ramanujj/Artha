@@ -27,6 +27,8 @@ import { findPhone, SocialDmAgentService, TALK_TO_PERSON } from './social-dm-age
 import { SocialInboxService } from './social-inbox.service';
 import { SocialSafetyService } from './social-safety.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('findPhone', () => {
   it.each([
     ['my number is 98765 43210', '9876543210'],

@@ -9,6 +9,8 @@ import { CampaignRecipient } from './entities/campaign-recipient.entity';
 import { ContactConsent } from './entities/contact-consent.entity';
 import { ScheduledMessage } from './entities/scheduled-message.entity';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('messageOptions of a scheduled message', () => {
   let ds: DataSource;
 

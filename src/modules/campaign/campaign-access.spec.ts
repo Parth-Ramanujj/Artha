@@ -33,7 +33,7 @@ describe('campaigns and scheduled messages stay inside their own business', () =
   let theirNumber: string;
   let me: ApiKey;
   let other: ApiKey;
-  let engine: { sendTextMessage: jest.Mock; sendTemplateMessage?: jest.Mock };
+  let engine: { getStatus: () => string; sendTextMessage: jest.Mock; sendTemplateMessage?: jest.Mock };
   let wallet: { canAfford: jest.Mock; notify: jest.Mock };
 
   beforeEach(async () => {
@@ -70,7 +70,7 @@ describe('campaigns and scheduled messages stay inside their own business', () =
     me = { id: 'k1', businessId: mine, allowedSessions: null } as unknown as ApiKey;
     other = { id: 'k2', businessId: theirs, allowedSessions: null } as unknown as ApiKey;
 
-    engine = { sendTextMessage: jest.fn().mockResolvedValue({ id: 'm' }) };
+    engine = { getStatus: () => 'ready', sendTextMessage: jest.fn().mockResolvedValue({ id: 'm' }) };
     wallet = { canAfford: jest.fn().mockResolvedValue({ ok: true }), notify: jest.fn() };
     service = new CampaignService(
       ds.getRepository(ScheduledMessage),
@@ -109,6 +109,13 @@ describe('campaigns and scheduled messages stay inside their own business', () =
     for (let i = 0; i < 100 && (await statusOf(id)) !== status; i++) await jest.advanceTimersByTimeAsync(1000);
     expect(await statusOf(id)).toBe(status);
   }
+
+  it('counts only its own campaigns for a business, and all of them for the owner key', async () => {
+    await saveCampaign({ sentCount: 3 });
+    await saveCampaign({ businessId: theirs, sentCount: 4 });
+    expect(await analytics.getSummary(me as never)).toMatchObject({ totalCampaigns: 1, totalSent: 3 });
+    expect(await analytics.getSummary({})).toMatchObject({ totalCampaigns: 2, totalSent: 7 });
+  });
 
   describe("another business's WhatsApp number is refused", () => {
     it('when a message is scheduled', async () => {

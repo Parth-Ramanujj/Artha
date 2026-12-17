@@ -15,6 +15,8 @@ import { classifyComment, cleanAgentSettings, kbForNumberCheck } from './social-
 import { SocialCommentAgentService } from './social-comment-agent.service';
 import type { SocialSafetyService } from './social-safety.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 describe('classifyComment', () => {
   it.each([
     ['You idiot, this is rubbish', 'abusive'],

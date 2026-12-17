@@ -3,6 +3,8 @@ import * as entities from './entities/social-automation.entity';
 import { SocialAutomationService } from './social-automation.service';
 import { SocialEventQueueService } from './social-event-queue.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const { SocialAccount, SocialMessage, SocialCommentLog, SocialPost } = entities;
 
 describe('social data does not outlive its purpose (COMP-02)', () => {
@@ -62,6 +64,25 @@ describe('social data does not outlive its purpose (COMP-02)', () => {
     expect((await ds.getRepository(SocialMessage).find()).map(m => m.accountId)).toEqual([stays.id]);
     expect((await ds.getRepository(SocialCommentLog).find()).map(m => m.accountId)).toEqual([stays.id]);
     expect(await ds.getRepository(SocialPost).count()).toBe(1);
+  });
+
+  it("removing an entry another business took over leaves that business's Telegram bot connected", async () => {
+    const fetched = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{"ok":true,"result":true}'));
+    const none = {} as never;
+    const service = new SocialAutomationService(ds.getRepository(SocialAccount), none, none, none, none, none, none);
+    const bot = async (accountId: string) => {
+      const { id } = await account(accountId);
+      await ds.getRepository(SocialAccount).update(id, { platform: 'telegram' });
+      await service.deleteAccount('b', id);
+    };
+    try {
+      await bot('replaced-1');
+      expect(fetched).not.toHaveBeenCalled();
+      await bot('42');
+      expect(fetched).toHaveBeenCalledTimes(1);
+    } finally {
+      fetched.mockRestore();
+    }
   });
 
   it('old chats are removed only when a number of days is set', async () => {

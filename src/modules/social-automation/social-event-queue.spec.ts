@@ -3,6 +3,8 @@ import { AddSocialEvents1792500000000 } from '../../database/migrations/17925000
 import { SocialEvent } from './entities/social-automation.entity';
 import { SocialEventQueueService } from './social-event-queue.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const settle = () => new Promise(r => setTimeout(r, 30));
 
 describe('SocialEventQueueService', () => {

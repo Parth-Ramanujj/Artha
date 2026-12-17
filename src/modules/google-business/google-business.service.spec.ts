@@ -51,7 +51,10 @@ describe('review requests', () => {
       { isOptedOut: (_b: string, _s: string, id: string) => Promise.resolve(id === '919999999991@c.us') } as never,
     );
     const contacts = [{ phone: '919999999991' }, { phone: '919999999992' }];
-    const res = await service.requestReviews('b', { sessionId: 's', contacts });
+    jest.useFakeTimers(); // no real gap between two requests
+    const request = service.requestReviews('b', { sessionId: 's', contacts });
+    await jest.advanceTimersByTimeAsync(5000).finally(() => jest.useRealTimers());
+    const res = await request;
     expect(sent).toEqual(['919999999992@c.us']);
     expect(res).toEqual({ sent: 1, failed: [{ phone: '919999999991', error: 'Contact opted out (DND)' }] });
   });

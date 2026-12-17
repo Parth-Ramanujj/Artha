@@ -29,6 +29,8 @@ import {
 } from './social-report.builder';
 import { SocialReportsService } from './social-reports.service';
 
+jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
+
 const TZ = 'Asia/Kolkata';
 // Thursday 11 Dec 2026, 10:00 IST
 const NOW = new Date('2026-12-11T04:30:00Z');

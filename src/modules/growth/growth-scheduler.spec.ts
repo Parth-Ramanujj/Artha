@@ -6,7 +6,7 @@ const at = (h: number, m = 0) => new Date(Date.UTC(2026, 2, 5, h, m) - 5.5 * 3_6
 
 /** One birthday today at 10:00; `online` and `fail` can be changed between ticks. */
 function setup() {
-  const world = { online: true, fail: false, sent: 0 };
+  const world = { online: true, fail: false, sent: 0, ifItStopsNow: null as Date | null };
   const settings = {
     id: 'g',
     businessId: 'b',
@@ -47,7 +47,10 @@ function setup() {
     {} as never,
     {} as never,
     {
-      sendText: () => (world.fail ? Promise.reject(new Error('no connection')) : Promise.resolve(world.sent++)),
+      sendText: () => {
+        world.ifItStopsNow = settings.greetingsNextRunAt;
+        return world.fail ? Promise.reject(new Error('no connection')) : Promise.resolve(world.sent++);
+      },
     } as never,
     { isOptedOut: () => Promise.resolve(false) } as never,
     {} as never,
@@ -105,5 +108,23 @@ describe('greeting scheduler', () => {
     await tick(at(24, 5));
     expect(world.sent).toBe(0);
     expect(settings.greetingsNextRunAt).toEqual(at(34));
+  });
+
+  it('goes on the same day when the server stops half-way, and waits for tomorrow once it is done', async () => {
+    const { world, settings, tick } = setup();
+    await tick(at(10));
+    expect(world.ifItStopsNow).toEqual(at(11));
+    expect(settings.greetingsNextRunAt).toEqual(at(34));
+  });
+
+  it('a retry never falls after midnight, when it would be the next day too early', async () => {
+    const { world, settings, tick } = setup();
+    world.online = false;
+    await tick(at(10));
+    Object.assign(world, { online: true, fail: true });
+    Object.assign(settings, { greetingTime: '22:00' });
+    await tick(at(23, 30));
+    expect(settings.greetingsNextRunAt).toEqual(at(46));
+    expect(settings.greetingsLastError).not.toMatch(/in an hour/);
   });
 });
