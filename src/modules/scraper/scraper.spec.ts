@@ -7,6 +7,7 @@ import { pageState, runAgent } from './scraper-agent';
 import { decodeHtml, parseProxies, ScraperFetchService } from './scraper-fetch.service';
 import { docKind, docxToMarkdown } from './scraper-docs';
 import { changeSince, pageProblem, parseMarkdownPage, parsePage } from './scraper-html';
+import { AI_PER_DAY, takeAiUse } from '../../common/utils/ai-daily-limit';
 import { csvCell, ScraperService } from './scraper.service';
 import { jobView, maskGoal } from './scraper-secrets';
 import { ParserName, parsers } from './scraper-parsers';
@@ -281,14 +282,16 @@ describe('scraper service', () => {
       },
     };
     const pagesRepo = repo(saved);
+    const ai = { complete: jest.fn(() => Promise.resolve({ content: '{"price":1}' })) };
     const svc = new ScraperService(
       repo(jobs) as never,
       pagesRepo as never,
       repo() as never,
       fetcher as never,
-      {} as never,
+      ai as never,
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'owner' }) } as never,
     );
-    return { svc, saved, jobs, fetched, fetcher, pagesRepo };
+    return { svc, saved, jobs, fetched, fetcher, pagesRepo, ai };
   }
 
   async function finished<T extends { status: string }>(job: T): Promise<T> {
@@ -459,6 +462,21 @@ describe('scraper service', () => {
     jest.spyOn(fetcher, 'fetch').mockResolvedValue({ ...pdf, title: 'a\0b', markdown: 'one\0two' } as never);
     await svc.scrape('b1', { url: 'https://site.test/a' });
     expect(saved[0]).toMatchObject({ title: 'ab', markdown: 'onetwo' });
+  });
+
+  it('counts AI extraction in the daily allowance of the business, not of the owner', async () => {
+    const { svc, ai, saved } = makeService();
+    for (let i = 1; i < AI_PER_DAY.text; i++) takeAiUse('b-ai', 'text');
+    const urls = ['site.test/a', 'site.test/b', 'site.test/c'];
+    const options = { extractPrompt: 'the price' };
+    await finished(await svc.startBatch('b-ai', { urls, options }));
+    expect(ai.complete).toHaveBeenCalledTimes(1);
+    const data = saved.map(p => p.data as { extract?: unknown; extractError?: string });
+    expect(data.filter(d => d.extract)).toHaveLength(1);
+    expect(data.filter(d => /used all 100 AI texts/.test(d.extractError ?? ''))).toHaveLength(2);
+    for (let i = 0; i < AI_PER_DAY.text; i++) takeAiUse('owner', 'text');
+    await svc.scrape('owner', { url: 'https://site.test/a', ...options });
+    expect(ai.complete).toHaveBeenCalledTimes(2);
   });
 
   it('rejects what is not a web address', async () => {

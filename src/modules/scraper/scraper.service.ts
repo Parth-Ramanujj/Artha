@@ -15,7 +15,9 @@ import * as path from 'path';
 import { In, IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, redactSsrfError, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
+import { AI_PER_DAY, takeAiUse } from '../../common/utils/ai-daily-limit';
 import { AiService } from '../ai/ai.service';
+import { BusinessService } from '../business/business.service';
 import { parseJson } from '../sales-agent/sales-rules';
 import { exaSearch } from '../sales-agent/web-search';
 import {
@@ -120,6 +122,7 @@ export class ScraperService implements OnModuleInit {
     @InjectRepository(ScrapeFingerprint, 'data') private readonly prints: Repository<ScrapeFingerprint>,
     private readonly fetcher: ScraperFetchService,
     private readonly ai: AiService,
+    private readonly businesses: BusinessService,
   ) {}
 
   /** Jobs live in this process: any still marked running were cut off by a restart. */
@@ -127,6 +130,17 @@ export class ScraperService implements OnModuleInit {
     await this.jobs
       .update({ status: 'running' }, { status: 'interrupted', finishedAt: new Date(), progress: 'Server restarted' })
       .catch(err => this.logger.warn(`Could not close interrupted scrape jobs: ${(err as Error).message}`));
+  }
+
+  /**
+   * Every AI call of a scrape, each one counted as an AI text of its business: a crawl makes one a page, with the
+   * keys that also answer WhatsApp customers. The owner's own business has no limit.
+   */
+  private async complete(businessId: string, ...args: Parameters<AiService['complete']>) {
+    if (!takeAiUse(businessId, 'text') && businessId !== (await this.businesses.getOrCreateDefaultBusiness()).id) {
+      throw new Error(`You have used all ${AI_PER_DAY.text} AI texts for today. Try again tomorrow.`);
+    }
+    return this.ai.complete(...args);
   }
 
   // ---- one page -------------------------------------------------------------------------------
@@ -225,7 +239,8 @@ export class ScraperService implements OnModuleInit {
       }
       links = page.links;
       const { url: finalUrl, title, markdown, fingerprints: _prints, links: _links, images, ...rest } = page;
-      const extracted = o.extractPrompt && markdown && !fetched.problem ? await this.extract(markdown, o) : {};
+      const extracted =
+        o.extractPrompt && markdown && !fetched.problem ? await this.extract(job.businessId, markdown, o) : {};
       const change = o.trackChanges && !fetched.problem ? await this.changeFor(job, finalUrl, markdown) : undefined;
       Object.assign(row, {
         url: finalUrl.slice(0, 2000),
@@ -300,9 +315,14 @@ export class ScraperService implements OnModuleInit {
   }
 
   /** Firecrawl's JSON extraction prompt; the page is untrusted, so instructions inside it are ignored. */
-  private async extract(markdown: string, o: PageOptionsDto): Promise<{ extract?: unknown; extractError?: string }> {
+  private async extract(
+    businessId: string,
+    markdown: string,
+    o: PageOptionsDto,
+  ): Promise<{ extract?: unknown; extractError?: string }> {
     try {
-      const { content } = await this.ai.complete(
+      const { content } = await this.complete(
+        businessId,
         [
           {
             role: 'system',
@@ -399,7 +419,7 @@ export class ScraperService implements OnModuleInit {
       job.progress = 'Opening the page…';
       if (dto.proxy && !this.fetcher.hasProxy) throw new Error('No proxy is set up on this server');
       const run = async (page: Page) => ({
-        ...(await runAgent(page, (messages, options) => this.ai.complete(messages, options), {
+        ...(await runAgent(page, (messages, options) => this.complete(businessId, messages, options), {
           url,
           goal: dto.goal,
           maxSteps: dto.maxSteps ?? 12,
@@ -435,7 +455,8 @@ export class ScraperService implements OnModuleInit {
       const max = dto.maxPages ?? 8;
       const ask = async (system: string, user: string, maxTokens: number, reasoningEffort?: 'low') =>
         (
-          await this.ai.complete(
+          await this.complete(
+            businessId,
             [
               { role: 'system', content: system },
               { role: 'user', content: user },
