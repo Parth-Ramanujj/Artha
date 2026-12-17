@@ -20,6 +20,7 @@ import { dealsApi, crmContactApi, type CrmContact, type DealRecord } from '../se
 import { useReminders } from '../components/sales-pipeline/useReminders';
 import { RemindersPanel } from '../components/sales-pipeline/RemindersPanel';
 import { ReminderForm } from '../components/sales-pipeline/ReminderForm';
+import { escapeCsvCell } from '../utils/csv';
 import { isServerDealId } from '../utils/reminders';
 import './SalesPipeline.css';
 
@@ -29,12 +30,10 @@ export interface Deal {
   contactName: string;
   phone: string;
   contactId?: string | null;
-  company?: string;
   amount: number;
   stage: 'lead' | 'contacted' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
   priority: 'low' | 'medium' | 'high';
   assignee: string;
-  expectedClose: string;
   notes?: string;
   createdAt: string;
 }
@@ -55,12 +54,10 @@ const fromServer = (d: DealRecord): Deal => ({
   contactName: d.contactName,
   phone: d.contactPhone,
   contactId: d.contactId ?? null,
-  company: '',
   amount: d.amount,
   stage: d.stage,
   priority: d.priority,
   assignee: d.assignedTo || 'Unassigned',
-  expectedClose: new Date().toISOString().split('T')[0],
   notes: d.notes || '',
   createdAt: d.createdAt,
 });
@@ -69,7 +66,6 @@ const EMPTY_DEAL: Partial<Deal> = {
   title: '',
   contactName: '',
   phone: '',
-  company: '',
   amount: 0,
   stage: 'lead',
   priority: 'medium',
@@ -180,8 +176,7 @@ export function SalesPipeline() {
       const matchSearch =
         d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         d.contactName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.phone.includes(searchQuery) ||
-        (d.company && d.company.toLowerCase().includes(searchQuery.toLowerCase()));
+        d.phone.includes(searchQuery);
 
       const matchAssignee = assigneeFilter === 'all' || d.assignee === assigneeFilter;
       const matchPriority = priorityFilter === 'all' || d.priority === priorityFilter;
@@ -274,12 +269,11 @@ export function SalesPipeline() {
 
   // Export to CSV
   const handleExportCsv = () => {
-    const headers = ['ID,Title,Contact,Phone,Company,Amount,Stage,Priority,Assignee,ExpectedClose'];
-    const rows = deals.map(
-      d =>
-        `"${d.id}","${d.title}","${d.contactName}","${d.phone}","${d.company || ''}",${d.amount},"${d.stage}","${d.priority}","${d.assignee}","${d.expectedClose}"`,
+    const header = 'ID,Title,Contact,Phone,Amount (INR),Stage,Priority,Assignee';
+    const rows = deals.map(d =>
+      [d.id, d.title, d.contactName, d.phone, d.amount, d.stage, d.priority, d.assignee].map(escapeCsvCell).join(','),
     );
-    const blob = new Blob([[headers, ...rows].join('\n')], { type: 'text/csv' });
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -433,7 +427,6 @@ export function SalesPipeline() {
                         <div className="deal-contact-info">
                           <Users size={13} />
                           <span>{deal.contactName}</span>
-                          {deal.company && <small>({deal.company})</small>}
                           {deal.contactId && (
                             <small title="Linked CRM contact" style={{ color: 'var(--accent-color, #22c55e)' }}>
                               ● linked
@@ -634,41 +627,23 @@ export function SalesPipeline() {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Company Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Acme Corp"
-                  value={newDeal.company || ''}
-                  onChange={e => setNewDeal(prev => ({ ...prev, company: e.target.value }))}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                  Deal Amount (INR)
-                </label>
-                <input
-                  type="number"
-                  placeholder="50000"
-                  min={0}
-                  value={newDeal.amount || ''}
-                  onChange={e => setNewDeal(prev => ({ ...prev, amount: Number(e.target.value) }))}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                  }}
-                />
-              </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                Deal Amount (INR)
+              </label>
+              <input
+                type="number"
+                placeholder="50000"
+                min={0}
+                value={newDeal.amount || ''}
+                onChange={e => setNewDeal(prev => ({ ...prev, amount: Number(e.target.value) }))}
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                }}
+              />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
