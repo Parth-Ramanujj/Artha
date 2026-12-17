@@ -530,6 +530,47 @@ describe('AI calling flow (SQLite)', () => {
     expect((await calls())[0]).toMatchObject({ status: AiCallStatus.DIALING, attempts: 1, error: null });
   });
 
+  const refuse = (status: number, code: number | undefined, message: string) => () =>
+    Promise.resolve(new Response(JSON.stringify({ message, code }), { status }));
+
+  it.each([
+    [400, 21212, 'The source phone number provided is not valid'],
+    [402, undefined, 'Payment required'],
+  ])('keeps the list queued when the account setup is wrong (HTTP %i, code %s)', async (status, code, message) => {
+    const batch = await calling.createBatch(BIZ, {
+      name: 'List',
+      contacts: [{ phone: '9876543210' }, { phone: '9876543211' }, { phone: '9876543212' }] as never,
+    });
+    fetchMock.mockImplementation(refuse(status, code, message));
+    await dialer.tick(NOON_IST);
+    for (const call of await calls()) {
+      expect(call).toMatchObject({ status: AiCallStatus.QUEUED, attempts: 0 });
+      expect(call.error).toContain(message);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await ds.getRepository(AiCallBatch).findOneByOrFail({ id: batch.id })).toMatchObject({
+      status: AiCallBatchStatus.RUNNING,
+    });
+  });
+
+  it('slows a list down when every number fails for the same unknown reason, but still fails a bad number alone', async () => {
+    const phones = Array.from({ length: 10 }, (_, i) => ({ phone: `987654321${i}` }));
+    await calling.createBatch(BIZ, { name: 'List', contacts: phones as never });
+    fetchMock.mockImplementationOnce(refuse(400, 21211, "The 'To' number is not valid"));
+    await dialer.tick(NOON_IST);
+    const count = async (status: AiCallStatus) => (await calls()).filter(c => c.status === status).length;
+    expect([await count(AiCallStatus.FAILED), await count(AiCallStatus.DIALING)]).toEqual([1, 1]);
+
+    await ds.getRepository(AiCall).update({ status: AiCallStatus.DIALING }, { status: AiCallStatus.COMPLETED });
+    fetchMock.mockImplementation(refuse(400, 99999, 'Something is set up wrong'));
+    await dialer.tick(NOON_IST);
+    expect([await count(AiCallStatus.FAILED), await count(AiCallStatus.QUEUED)]).toEqual([4, 5]);
+    expect((await calls()).filter(c => c.error?.startsWith('Waiting:'))).toHaveLength(5);
+    // Later it tries one more, so a list of really bad numbers still comes to an end.
+    await dialer.tick(new Date(NOON_IST.getTime() + 6 * 60_000));
+    expect([await count(AiCallStatus.FAILED), await count(AiCallStatus.QUEUED)]).toEqual([5, 4]);
+  });
+
   it('retries a call Twilio could not take right now instead of failing it', async () => {
     fetchMock.mockImplementationOnce(() =>
       Promise.resolve(new Response(JSON.stringify({ message: 'Too many requests', code: 20429 }), { status: 429 })),

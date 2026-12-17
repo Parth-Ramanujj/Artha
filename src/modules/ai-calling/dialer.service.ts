@@ -32,6 +32,19 @@ const RECONCILE_AFTER_MS = 90 * 1000;
 const TRANSIENT_RETRY_MS = 60 * 1000;
 // Twilio refused the account itself (expired trial, wrong token): hold the queue and ask again this often.
 const ACCOUNT_RETRY_MS = 5 * 60 * 1000;
+// This many calls of one agent refused in a row with the same words: probably not the numbers. Slow down.
+const SAME_REFUSAL_LIMIT = 3;
+
+/** Twilio codes for our own From number or addresses: wrong for every call, not for this one number. */
+const TWILIO_SETUP_CODES = new Set([21205, 21209, 21210, 21212, 21213]);
+
+/** The account or its setup was refused (keys, balance, a feature, the From number), not the number dialled. */
+function isAccountRefusal(err: unknown): err is TelephonyApiError {
+  return (
+    err instanceof TelephonyApiError &&
+    ([401, 402, 403].includes(err.status) || (err.code !== undefined && TWILIO_SETUP_CODES.has(err.code)))
+  );
+}
 
 /** Minutes since local midnight in a time zone. */
 export function localMinutes(now: Date, timeZone: string): number {
@@ -81,6 +94,8 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   private accountTypeCache: { sid: string; type: string; checkedAt: number } | null = null;
   /** The phone company refused the account, not one number: nothing is dialled until then, and queued calls say why. */
   private accountBlocked: { until: number; reason: string } | null = null;
+  /** Per agent: the latest refusal, how often it came in a row, and until when its list waits because of it. */
+  private readonly refusals = new Map<string, { message: string; count: number; until: number }>();
 
   constructor(
     @InjectRepository(AiCall, 'data') private readonly callRepo: Repository<AiCall>,
@@ -245,6 +260,11 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         await this.noteWaiting(call, this.accountBlocked.reason);
         continue;
       }
+      const refusal = this.refusals.get(agent.id);
+      if (refusal && refusal.until > now.getTime()) {
+        await this.noteWaiting(call, `Waiting: the last calls were all refused (${refusal.message})`);
+        continue;
+      }
       if ((active.get(agent.id) ?? 0) >= agent.concurrency) {
         await this.noteWaiting(call, `Waiting: the agent is already on ${agent.concurrency} call(s)`);
         continue;
@@ -270,6 +290,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         });
         await this.callRepo.update(call.id, { providerCallSid: result.sid, telephonyProvider: client.name });
         dialled++;
+        this.refusals.delete(agent.id);
         this.logger.log(`Dialling ${call.phone} through ${label} (call ${call.id})`);
         aiCallingLog.info('dialer', `${label} outbound call created for ${call.phone}`, {
           callId: call.id,
@@ -281,10 +302,9 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         active.set(agent.id, (active.get(agent.id) ?? 1) - 1);
         // Rate limits, provider outages and network timeouts pass; a rejected number does not.
         const transient = !(err instanceof TelephonyApiError) || err.status === 429 || err.status >= 500;
-        // 401/403: the account (wrong keys, expired, a feature not enabled), not this number, was refused.
-        if (err instanceof TelephonyApiError && (err.status === 401 || err.status === 403)) {
+        if (isAccountRefusal(err)) {
           // The account, not this number, was refused: failing every queued call would empty the whole list.
-          const reason = `Waiting: ${label} refused the account (${message}). Fix the keys or the account in ${label}; queued calls then start by themselves`;
+          const reason = `Waiting: ${label} refused the account (${message}). Fix the keys, the phone number or the account in ${label}; queued calls then start by themselves`;
           this.accountBlocked = { until: now.getTime() + ACCOUNT_RETRY_MS, reason };
           await this.callRepo.update(call.id, { status: AiCallStatus.QUEUED, attempts: call.attempts, error: reason });
         } else if (transient) {
@@ -296,6 +316,10 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
           });
         } else {
           await this.callRepo.update(call.id, { status: AiCallStatus.FAILED, error: message, endedAt: new Date() });
+          const last = this.refusals.get(agent.id);
+          const count = last?.message === message ? last.count + 1 : 1;
+          const until = count >= SAME_REFUSAL_LIMIT ? now.getTime() + ACCOUNT_RETRY_MS : 0;
+          this.refusals.set(agent.id, { message, count, until });
         }
         this.logger.warn(`Could not dial ${call.phone}: ${message}`);
         aiCallingLog.warn('dialer', `Could not dial ${call.phone}: ${message}`, {
