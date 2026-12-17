@@ -7,7 +7,7 @@ import './RemindersPanel.css';
 export interface RemindersPanelDeal {
   id: string;
   title: string;
-  phone: string;
+  conversationId?: string | null;
 }
 
 export interface RemindersPanelProps {
@@ -15,7 +15,7 @@ export interface RemindersPanelProps {
   deals: RemindersPanelDeal[];
   canWrite: boolean;
   onAdd: () => void;
-  onOpenChat: (phone: string) => void;
+  onOpenChat: (conversationId: string) => void;
 }
 
 const REASON_LABEL: Record<ReminderRecord['reason'], string | null> = {
@@ -41,6 +41,7 @@ export function RemindersPanel({ state, deals, canWrite, onAdd, onOpenChat }: Re
   const renderItem = (r: ReminderRecord, overdue: boolean) => {
     const deal = r.dealId ? dealById.get(r.dealId) : undefined;
     const reason = REASON_LABEL[r.reason];
+    const conversationId = r.conversationId ?? deal?.conversationId;
     return (
       <li key={r.id} className={`reminder-item${overdue ? ' overdue' : ''}`}>
         <div className="reminder-main">
@@ -54,10 +55,10 @@ export function RemindersPanel({ state, deals, canWrite, onAdd, onOpenChat }: Re
           {r.notes && <span className="reminder-notes">{r.notes}</span>}
         </div>
         <div className="reminder-actions">
-          {deal?.phone && (
+          {conversationId && (
             <button
               type="button"
-              onClick={() => onOpenChat(deal.phone)}
+              onClick={() => onOpenChat(conversationId)}
               aria-label={`Open WhatsApp chat for ${r.title}`}
               title="Open chat"
             >

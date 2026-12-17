@@ -17,7 +17,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { useRole } from '../hooks/useRole';
-import { dealsApi, crmContactApi, type CrmContact, type DealRecord } from '../services/api';
+import { conversationApi, dealsApi, crmContactApi, type CrmContact, type DealRecord } from '../services/api';
 import { useReminders } from '../components/sales-pipeline/useReminders';
 import { RemindersPanel } from '../components/sales-pipeline/RemindersPanel';
 import { ReminderForm } from '../components/sales-pipeline/ReminderForm';
@@ -31,6 +31,7 @@ export interface Deal {
   contactName: string;
   phone: string;
   contactId?: string | null;
+  conversationId?: string | null;
   amount: number;
   stage: 'lead' | 'contacted' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
   priority: 'low' | 'medium' | 'high';
@@ -55,6 +56,7 @@ const fromServer = (d: DealRecord): Deal => ({
   contactName: d.contactName,
   phone: d.contactPhone,
   contactId: d.contactId ?? null,
+  conversationId: d.conversationId ?? null,
   amount: d.amount,
   stage: d.stage,
   priority: d.priority,
@@ -201,6 +203,15 @@ export function SalesPipeline() {
     } catch (e) {
       show(oldStage);
       toast.error('Deal not moved', errorText(e));
+    }
+  };
+
+  const openChat = async (conversationId: string) => {
+    try {
+      const { sessionId, chatId } = await conversationApi.get(conversationId);
+      navigate(`/chats?sessionId=${encodeURIComponent(sessionId)}&chatId=${encodeURIComponent(chatId)}`);
+    } catch (e) {
+      toast.error('Chat not opened', errorText(e));
     }
   };
 
@@ -400,7 +411,7 @@ export function SalesPipeline() {
         deals={deals}
         canWrite={canWrite}
         onAdd={() => setReminderDealId('')}
-        onOpenChat={phone => navigate(`/chats?phone=${encodeURIComponent(phone)}`)}
+        onOpenChat={conversationId => void openChat(conversationId)}
       />
 
       {/* Kanban Board */}
@@ -439,11 +450,11 @@ export function SalesPipeline() {
                             </small>
                           )}
                         </div>
-                        {deal.phone && (
+                        {deal.conversationId && (
                           <button
                             type="button"
                             className="deal-whatsapp-btn"
-                            onClick={() => navigate(`/chats?phone=${deal.phone}`)}
+                            onClick={() => void openChat(deal.conversationId!)}
                             title="Open WhatsApp Chat"
                           >
                             <Phone size={11} />
