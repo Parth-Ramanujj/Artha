@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   OnModuleDestroy,
@@ -13,6 +15,7 @@ import { HookManager } from '../../core/hooks';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import type { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 import { createLogger } from '../../common/services/logger.service';
+import { takeAiUse } from '../../common/utils/ai-daily-limit';
 import { Session } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
@@ -48,6 +51,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   /** Chats being offered right now, so two quick messages do not both get the offer. */
   private readonly offering = new Set<string>();
   private readonly voiceStarts = new Map<string, number>();
+  /** Links whose message is being answered. shortcut: one server only; claim the row if the app runs on several. */
+  private readonly answering = new Set<string>();
 
   constructor(
     @InjectRepository(AssistantLink, 'data') private readonly linkRepo: Repository<AssistantLink>,
@@ -174,13 +179,32 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     return { title: settings.ownerName || 'AI Assistant', transcript: link.transcript };
   }
 
+  /** One message at a time per link: the turn limit and the stored chat both depend on the previous answer. */
   async chat(token: string, message: string): Promise<{ reply: string; transcript: AssistantTurn[] }> {
+    if (this.answering.has(token)) {
+      throw new HttpException('Please wait for the answer to your last message', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    this.answering.add(token);
+    try {
+      return await this.answer(token, message);
+    } finally {
+      this.answering.delete(token);
+    }
+  }
+
+  private async answer(token: string, message: string): Promise<{ reply: string; transcript: AssistantTurn[] }> {
     const link = await this.open(token);
     const text = (typeof message === 'string' ? message : '').trim().slice(0, MAX_MESSAGE_CHARS);
     if (!text) throw new BadRequestException('Write a message first');
     if (link.transcript.length >= MAX_TURNS) {
       return {
         reply: 'This chat is full. Please continue on WhatsApp and we will help you there.',
+        transcript: link.transcript,
+      };
+    }
+    if (!takeAiUse(link.businessId, 'chat')) {
+      return {
+        reply: 'Our assistant is very busy today. Please continue on WhatsApp and we will help you there.',
         transcript: link.transcript,
       };
     }

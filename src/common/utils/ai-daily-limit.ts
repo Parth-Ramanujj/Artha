@@ -1,7 +1,7 @@
 import { applyDecorators, CanActivate, ExecutionContext, HttpException, HttpStatus, UseGuards } from '@nestjs/common';
 
 /** How often one business may use each kind of AI help in a day (UTC). */
-export const AI_PER_DAY = { text: 100, image: 50, video: 10, voice: 200 } as const;
+export const AI_PER_DAY = { text: 100, image: 50, video: 10, voice: 200, chat: 500 } as const;
 export type AiKind = keyof typeof AI_PER_DAY;
 
 // shortcut: counted in memory, so a restart resets it and each server counts alone; move to the DB if that is abused.

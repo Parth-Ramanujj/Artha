@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { AssistantLink } from './entities/customer-care.entity';
 import { AssistantService } from './assistant.service';
+import { takeAiUse } from '../../common/utils/ai-daily-limit';
 
 describe('public assistant', () => {
   let ds: DataSource;
@@ -66,6 +67,30 @@ describe('public assistant', () => {
     expect(ai.complete).not.toHaveBeenCalled();
     suspended = [];
     expect((await assistant.chat('t-b-off', 'hello')).reply).toBe('ok');
+  });
+
+  it('keeps the chat limit and every turn when many messages arrive together', async () => {
+    await link('b-many');
+    const assistant = service();
+    const send = (n: number) =>
+      Promise.allSettled(Array.from({ length: n }, (_, i) => assistant.chat('t-b-many', `message ${i}`)));
+    const first = await send(160);
+    expect(first.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(ai.complete).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 40; i++) await send(4);
+    const stored = await ds.getRepository(AssistantLink).findOneByOrFail({ token: 't-b-many' });
+    expect(stored.transcript).toHaveLength(60);
+    expect(ai.complete).toHaveBeenCalledTimes(30); // one AI request for each stored question and answer
+  });
+
+  it("stops at the business's daily limit, however many links it has", async () => {
+    await link('b-day');
+    const assistant = service();
+    while (takeAiUse('b-day', 'chat'));
+    const { reply, transcript } = await assistant.chat('t-b-day', 'hello');
+    expect(reply).toMatch(/WhatsApp/);
+    expect(transcript).toHaveLength(0);
+    expect(ai.complete).not.toHaveBeenCalled();
   });
 
   it('does not show customers why voice is closed, and does not use up their voice calls', async () => {

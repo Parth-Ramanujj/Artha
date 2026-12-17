@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiPropertyOptional, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentApiKey, Public, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
@@ -72,6 +73,9 @@ export class CustomerCareController {
   }
 }
 
+/** Per visitor address on the public AI routes; roomy because a mobile network shares one address among many. */
+const PUBLIC_AI_LIMIT = { medium: { limit: 60, ttl: 60_000 } };
+
 /** The customer-facing assistant page. Public: the unguessable token in the link is the only key. */
 @ApiTags('customer-care')
 @Controller('assistant')
@@ -85,6 +89,7 @@ export class AssistantPublicController {
   }
 
   @Public()
+  @Throttle(PUBLIC_AI_LIMIT)
   @Post(':token/chat')
   @HttpCode(HttpStatus.OK)
   async chat(@Param('token') token: string, @Body() dto: AssistantChatDto) {
@@ -92,6 +97,7 @@ export class AssistantPublicController {
   }
 
   @Public()
+  @Throttle(PUBLIC_AI_LIMIT)
   @Post(':token/voice')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Start a voice conversation with the assistant in the browser' })
