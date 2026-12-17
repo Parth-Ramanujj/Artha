@@ -87,6 +87,26 @@ describe('phone numbers on leads', () => {
     ]);
   });
 
+  it('messages that arrive together make one lead', async () => {
+    const chat = '919876543210@c.us';
+    const [first, second] = await Promise.all([
+      capture(chat, '919876543210'),
+      leads.captureInboundLead({ businessId: 'biz', sessionId: 's2', chatId: chat, customerPhone: '919876543210' }),
+      createLead(chat, null),
+      capture('ig:1'),
+      capture('ig:1'),
+    ]);
+    expect([first.created, second.created]).toEqual([true, false]);
+    expect((await leads.listLeads('biz')).map(l => l.mainService).sort()).toEqual(['general', 'insurance']);
+  });
+
+  it('a failed lead write does not block the next one', async () => {
+    const failed = leads.captureInboundLead({ businessId: 'biz', sessionId: 's', chatId: null as never });
+    const next = capture('ig:2');
+    await expect(failed).rejects.toThrow();
+    await expect(next).resolves.toMatchObject({ created: true });
+  });
+
   it('uses the real number when WhatsApp knows it', async () => {
     await capture(LID);
     await createLead(LID, '919876543210');

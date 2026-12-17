@@ -7,6 +7,7 @@ import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
 import { phoneOfChat } from './inbound-message-filter';
 import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
+import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 
 export type LeadWithFollowup = Lead & { followupSentAt: Date | null; followupRepliedAt: Date | null };
 
@@ -64,9 +65,21 @@ export interface CreateLeadDto {
   metadata?: Record<string, unknown>;
 }
 
+export interface InboundLead {
+  businessId: string;
+  sessionId: string;
+  chatId: string;
+  customerPhone?: string;
+  customerName?: string;
+  firstMessage?: string;
+  /** Where the chat came from; WhatsApp unless said otherwise. */
+  source?: 'whatsapp' | 'instagram' | 'facebook' | 'telegram' | 'youtube' | 'x' | 'linkedin';
+}
+
 @Injectable()
 export class LeadService {
   private readonly logger = new Logger(LeadService.name);
+  private readonly writes = new KeyedMutationQueue();
 
   constructor(
     @InjectRepository(Lead, 'data')
@@ -78,7 +91,22 @@ export class LeadService {
     private readonly attemptRepo?: Repository<FollowupAttempt>,
   ) {}
 
-  async createOrUpdateLead(dto: CreateLeadDto): Promise<Lead> {
+  /**
+   * Looks for a customer's lead and writes it one at a time per business; otherwise two messages that arrive
+   * together both find no lead and both add one.
+   * shortcut: works inside one server process, add a unique index when more than one runs.
+   */
+  private inOrder<T>(businessId: string, work: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.writes.enqueue(businessId, () => work().then(resolve, reject));
+    });
+  }
+
+  createOrUpdateLead(dto: CreateLeadDto): Promise<Lead> {
+    return this.inOrder(dto.businessId, () => this.findAndSaveLead(dto));
+  }
+
+  private async findAndSaveLead(dto: CreateLeadDto): Promise<Lead> {
     const cleanPhone = dto.customerPhone.replace(/[^0-9]/g, '');
 
     // 1. Reuse instead of duplicating: the same service asked again within 10 minutes, or the plain
@@ -178,16 +206,11 @@ export class LeadService {
     return saved;
   }
 
-  async captureInboundLead(input: {
-    businessId: string;
-    sessionId: string;
-    chatId: string;
-    customerPhone?: string;
-    customerName?: string;
-    firstMessage?: string;
-    /** Where the chat came from; WhatsApp unless said otherwise. */
-    source?: 'whatsapp' | 'instagram' | 'facebook' | 'telegram' | 'youtube' | 'x' | 'linkedin';
-  }): Promise<{ lead: Lead; created: boolean }> {
+  captureInboundLead(input: InboundLead): Promise<{ lead: Lead; created: boolean }> {
+    return this.inOrder(input.businessId, () => this.findOrAddInboundLead(input));
+  }
+
+  private async findOrAddInboundLead(input: InboundLead): Promise<{ lead: Lead; created: boolean }> {
     const source = input.source ?? 'whatsapp';
     const digits = (input.customerPhone ?? '').replace(/[^0-9]/g, '');
     // Empty when WhatsApp hides the number behind a privacy id; the chat then identifies the lead.
@@ -200,6 +223,7 @@ export class LeadService {
             { businessId: input.businessId, chatId: input.chatId },
           ]
         : { businessId: input.businessId, chatId: input.chatId },
+      order: { createdAt: 'DESC' },
     });
     if (existing) {
       let changed = false;
