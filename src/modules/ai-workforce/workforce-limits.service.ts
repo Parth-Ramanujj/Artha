@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, MoreThanOrEqual, Repository } from 'typeorm';
+import { DataSource, In, IsNull, MoreThanOrEqual, Repository } from 'typeorm';
 import { SalesCompany } from '../sales-agent/entities/sales-agent.entity';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
@@ -63,13 +63,12 @@ export class WorkforceLimitsService {
     if (metrics.includes('dailyLeads')) used.dailyLeads = await leadsSince(today);
     if (metrics.includes('cycleLeads')) used.cycleLeads = await leadsSince(cycleStart);
     if (metrics.includes('callMinutes')) {
-      const row = await this.data
-        .getRepository(AiCall)
-        .createQueryBuilder('c')
-        .select('COALESCE(SUM(c.durationSeconds), 0)', 'seconds')
-        .where('c.businessId = :businessId AND c.createdAt >= :since', { businessId, since: cycleStart })
-        .getRawOne<{ seconds: string | number }>();
-      used.callMinutes = Math.ceil(Number(row?.seconds ?? 0) / 60);
+      // By when the call was made: one queued in the last cycle and dialled in this one counts now.
+      const seconds = await this.data.getRepository(AiCall).sum('durationSeconds', [
+        { businessId, answeredAt: MoreThanOrEqual(cycleStart) },
+        { businessId, answeredAt: IsNull(), createdAt: MoreThanOrEqual(cycleStart) },
+      ]);
+      used.callMinutes = Math.ceil(Number(seconds ?? 0) / 60);
     }
     return {
       caps,

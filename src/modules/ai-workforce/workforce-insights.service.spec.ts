@@ -243,6 +243,22 @@ describe('WorkforceInsightsService', () => {
     await ds.getRepository(WorkforceHire).update(sales.id, { adminLimits: { dailyLeads: 10 } });
     expect((await insights.usage(sales.id, a)).caps).toEqual({ dailyLeads: 10 });
     expect((await insights.usage(calling.id, a)).used).toEqual({ callMinutes: 3 }); // 151 s → 3 min
+    // Minutes belong to the cycle the call was made in, not the one it was queued in.
+    const days = (n: number) => new Date(Date.now() + n * DAY);
+    const at = (phone: string, createdAt: Date, answeredAt: Date) =>
+      calls.save(
+        calls.create({
+          businessId: shop.businessId,
+          phone,
+          agentId: 'v1',
+          durationSeconds: 120,
+          createdAt,
+          answeredAt,
+        }),
+      );
+    await at('+913', days(-5), new Date());
+    await at('+914', days(-5), days(-5));
+    expect((await insights.usage(calling.id, a)).used).toEqual({ callMinutes: 5 });
     await expect(insights.usage(sales.id, b)).rejects.toThrow('Hire not found');
   });
 
