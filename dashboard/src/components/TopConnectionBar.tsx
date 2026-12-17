@@ -92,13 +92,21 @@ export function TopConnectionBar() {
             <div className="status-text-group">
               <span className="status-title">
                 {isLoading ? (
-                  'Checking WhatsApp Status...'
+                  <>
+                    Checking<span className="top-bar-extra"> WhatsApp Status</span>...
+                  </>
                 ) : isConnected ? (
-                  'WhatsApp API Connected'
+                  <>
+                    <span className="top-bar-extra">WhatsApp API </span>Connected
+                  </>
                 ) : isConnecting ? (
-                  'WhatsApp Connecting...'
+                  <>
+                    <span className="top-bar-extra">WhatsApp </span>Connecting...
+                  </>
                 ) : (
-                  'WhatsApp Disconnected'
+                  <>
+                    <span className="top-bar-extra">WhatsApp </span>Disconnected
+                  </>
                 )}
               </span>
 
@@ -134,6 +142,7 @@ export function TopConnectionBar() {
                     refetch();
                   }}
                   title="Refresh status"
+                  aria-label="Refresh status"
                   disabled={isFetching}
                 >
                   <RefreshCw size={13} className={isFetching ? 'spin' : ''} />
@@ -216,7 +225,9 @@ export function TopConnectionBar() {
           >
             <Sparkles size={13} style={{ color: '#a855f7' }} />
             <span style={{ fontWeight: 700 }}>{credits.toLocaleString()}</span>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>AI Credits</span>
+            <span className="top-bar-extra" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              AI Credits
+            </span>
           </button>
 
           {isCreditsOpen && (
@@ -270,7 +281,9 @@ export function TopConnectionBar() {
         ) : (
           <Link to="/sessions" className="connect-now-btn">
             <WifiOff size={13} />
-            <span>Connect WhatsApp</span>
+            <span>
+              Connect<span className="top-bar-extra"> WhatsApp</span>
+            </span>
           </Link>
         )}
       </div>

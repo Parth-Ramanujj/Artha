@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pause, Play, RefreshCw } from 'lucide-react';
 import { metaAdsApi } from '../../services/api';
 import type { AdCampaign, AdCampaignList, AdDateRange } from '../../types/metaAds';
+import { LoadError } from '../LoadError';
 import { AdReviewList } from './AdReviewList';
+import { budgetQuestion, parseBudget, startQuestion } from './budget';
 
 const RANGES: Array<{ id: AdDateRange; label: string }> = [
   { id: 'today', label: 'Today' },
@@ -25,17 +27,22 @@ const STATUS_LABEL: Record<string, string> = {
 
 export function CampaignsTab() {
   const [range, setRange] = useState<AdDateRange>('last_7d');
-  const [data, setData] = useState<AdCampaignList | null>(null);
+  // Kept per period, so a failed or late answer never shows one period's numbers under another.
+  const [byRange, setByRange] = useState<Partial<Record<AdDateRange, AdCampaignList>>>({});
+  const [loadError, setLoadError] = useState<{ range: AdDateRange; message: string } | null>(null);
+  const data = byRange[range] ?? null;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    setError(null);
     metaAdsApi
       .campaigns(range)
-      .then(setData)
-      .catch((err: Error) => setError(err.message));
+      .then(list => {
+        setByRange(prev => ({ ...prev, [range]: list }));
+        setLoadError(prev => (prev?.range === range ? null : prev));
+      })
+      .catch((err: Error) => setLoadError({ range, message: err.message }));
   }, [range]);
   useEffect(load, [load]);
 
@@ -45,6 +52,7 @@ export function CampaignsTab() {
       : new Intl.NumberFormat(undefined, {
           style: 'currency',
           currency: data?.currency ?? 'INR',
+          minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
           maximumFractionDigits: 2,
         }).format(n);
 
@@ -63,19 +71,19 @@ export function CampaignsTab() {
 
   const toggle = (c: AdCampaign) => {
     const start = c.status !== 'ACTIVE';
-    if (start && !window.confirm(`Start "${c.name}"? Meta will begin spending up to ${money(c.dailyBudget)} per day.`))
-      return;
+    if (start && !window.confirm(startQuestion(c, money))) return;
     void act(c.id, () => metaAdsApi.setStatus(c.id, start ? 'ACTIVE' : 'PAUSED'));
   };
 
   const editBudget = (c: AdCampaign) => {
-    const input = window.prompt(
-      `New daily budget for "${c.name}" (${data?.currency ?? ''})`,
-      String(c.dailyBudget ?? ''),
-    );
+    if (c.dailyBudget === null) return;
+    const input = window.prompt(`New daily budget for "${c.name}" (${data?.currency ?? ''})`, String(c.dailyBudget));
     if (input === null) return;
-    const value = Number(input.replace(/,/g, ''));
-    if (!Number.isFinite(value) || value <= 0) return setError('Enter a budget greater than 0, for example 500');
+    const value = parseBudget(input);
+    if (value === null) return setError('Enter the budget as a plain number of 1 or more, for example 500.');
+    setError(null);
+    if (value === c.dailyBudget) return;
+    if (!window.confirm(budgetQuestion(c.name, c.dailyBudget, value, money))) return;
     void act(c.id, () => metaAdsApi.setBudget(c.id, value));
   };
 
@@ -93,7 +101,14 @@ export function CampaignsTab() {
             ))}
           </select>
         </label>
-        <button type="button" className="btn btn-secondary" onClick={load}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            setError(null);
+            load();
+          }}
+        >
           <RefreshCw size={14} /> Refresh
         </button>
       </div>
@@ -102,7 +117,10 @@ export function CampaignsTab() {
           {error}
         </p>
       )}
-      {!data && !error && <p className="sa-help">Loading campaigns from Meta…</p>}
+      {loadError?.range === range && (
+        <LoadError message={`Could not load your campaigns. ${loadError.message}`} onRetry={load} />
+      )}
+      {!data && loadError?.range !== range && <p className="sa-help">Loading campaigns from Meta…</p>}
 
       {t && (
         <div className="sa-stats" aria-label="Totals">
@@ -203,11 +221,23 @@ function CampaignRow({ c, money, busy, open, onToggle, onBudget, onOpen }: RowPr
             )}
           </button>
           {c.dailyBudget !== null && (
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={onBudget}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={onBudget}
+              aria-label={`Change budget of ${c.name}`}
+            >
               Budget
             </button>
           )}
-          <button type="button" className="btn btn-secondary" aria-expanded={open} onClick={onOpen}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-expanded={open}
+            aria-label={`Ads in ${c.name}`}
+            onClick={onOpen}
+          >
             Ads
           </button>
         </td>

@@ -68,7 +68,7 @@ import { languageOptions, resolveSupportedLanguage, rtlLanguages, type Supported
 import { healthApi } from '../services/api';
 import { TopConnectionBar } from './TopConnectionBar';
 import { DbSwitchBanner } from './DbSwitchBanner';
-import { isRouteAllowed } from '../utils/features';
+import { canOpenPage } from '../utils/features';
 import './Layout.css';
 
 interface LayoutProps {
@@ -120,7 +120,7 @@ const allNavItems = [
   { to: '/library', icon: Library, key: 'library' as const, adminOnly: false },
   { to: '/growth', icon: Rocket, key: 'growth' as const, adminOnly: false },
   { to: '/social-automation', icon: Share2, key: 'socialAutomation' as const, adminOnly: false },
-  { to: '/meta-ads', icon: Megaphone, key: 'metaAds' as const, adminOnly: false },
+  { to: '/meta-ads', icon: Megaphone, key: 'metaAds' as const, adminOnly: true },
   { to: '/leads', icon: Target, key: 'leads' as const, adminOnly: false },
   { to: '/ai-calling', icon: PhoneCall, key: 'aiCalling' as const, adminOnly: false },
   { to: '/customer-care', icon: PhoneMissed, key: 'customerCare' as const, adminOnly: false },
@@ -132,9 +132,6 @@ const allNavItems = [
 ];
 
 type NavItemDef = (typeof allNavItems)[number];
-
-/** Routes App.tsx only mounts for admins and operators; viewers would land on a silent redirect. */
-const OPERATOR_ROUTES = new Set(['/ai', '/assignment-rules']);
 
 /** Hover help for the look-alike items, so people pick the right one. */
 const NAV_HINTS: Record<string, string> = {
@@ -245,10 +242,7 @@ export function Layout({ onLogout, userRole, allowedFeatures }: LayoutProps) {
         .map(path => allNavItems.find(item => item.to === path))
         .filter(
           (item): item is NavItemDef =>
-            !!item &&
-            (!item.adminOnly || userRole === 'admin') &&
-            !(userRole === 'viewer' && OPERATOR_ROUTES.has(item.to)) &&
-            isRouteAllowed(item.to, allowedFeatures),
+            !!item && (!item.adminOnly || userRole === 'admin') && canOpenPage(item.to, userRole, allowedFeatures),
         ),
     }))
     .filter(group => group.items.length > 0);

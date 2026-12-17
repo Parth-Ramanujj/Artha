@@ -8,6 +8,7 @@ import { ToastProvider } from './components/Toast';
 import { RoleProvider, useRole, type UserRole } from './hooks/useRole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { API_BASE_URL } from './services/api';
+import { canOpenPage } from './utils/features';
 import { clearActorState, resolveStartupValidation } from './utils/authLifecycle';
 import './App.css';
 
@@ -152,6 +153,8 @@ function AppContent() {
       });
   }, [savedKey, setRole, setAllowedFeatures, handleLogout]);
 
+  const canOpen = (route: string) => canOpenPage(route, role, allowedFeatures);
+
   const loadingFallback = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
       <Loader2 className="animate-spin" size={32} />
@@ -184,15 +187,13 @@ function AppContent() {
               <Route path="conversations" element={<Conversations />} />
               <Route path="workflows" element={<Workflows />} />
               <Route path="campaigns" element={<Campaigns />} />
-              {(role === 'admin' || role === 'operator') && <Route path="ai" element={<AiSettings />} />}
+              {canOpen('/ai') && <Route path="ai" element={<AiSettings />} />}
               {role === 'admin' && <Route path="infrastructure" element={<Infrastructure />} />}
               {role === 'admin' && <Route path="plugins" element={<Plugins />} />}
               <Route path="canned-responses" element={<CannedResponses />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="contact-segments" element={<ContactSegments />} />
-              {(role === 'admin' || role === 'operator') && (
-                <Route path="assignment-rules" element={<AssignmentRules />} />
-              )}
+              {canOpen('/assignment-rules') && <Route path="assignment-rules" element={<AssignmentRules />} />}
               <Route path="sla" element={<SlaTracking />} />
               <Route path="ab-testing" element={<AbTesting />} />
               {role === 'admin' && <Route path="integrations" element={<IntegrationsPage />} />}
@@ -218,12 +219,12 @@ function AppContent() {
               <Route path="sales-pipeline" element={<SalesPipeline />} />
               <Route path="sales-agent" element={<SalesAgent />} />
               <Route path="scraping" element={<Scraping />} />
-              <Route path="google-business" element={<GoogleBusiness />} />
-              <Route path="library" element={<Library />} />
+              {canOpen('/google-business') && <Route path="google-business" element={<GoogleBusiness />} />}
+              {canOpen('/library') && <Route path="library" element={<Library />} />}
               <Route path="customer-care" element={<CustomerCare />} />
-              <Route path="growth" element={<Growth />} />
-              <Route path="social-automation" element={<SocialAutomation />} />
-              <Route path="meta-ads" element={<MetaAds />} />
+              {canOpen('/growth') && <Route path="growth" element={<Growth />} />}
+              {canOpen('/social-automation') && <Route path="social-automation" element={<SocialAutomation />} />}
+              {canOpen('/meta-ads') && <Route path="meta-ads" element={<MetaAds />} />}
               <Route path="ai-agents" element={<AiAgents />} />
               {role === 'admin' && <Route path="ai-workforce" element={<AiWorkforce />} />}
               <Route path="commerce" element={<ShopifyCommerce />} />

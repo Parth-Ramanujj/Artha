@@ -1,3 +1,5 @@
+import type { UserRole } from '../types/role';
+
 // Mirrors FEATURE_IDS in src/modules/auth/features.ts (features.test.ts keeps them in sync).
 // The API enforces these; the dashboard only hides what a key is not approved for.
 export const FEATURE_IDS = [
@@ -69,4 +71,32 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
 export function isRouteAllowed(route: string, allowedFeatures: readonly string[] | null): boolean {
   const feature = ROUTE_FEATURE[route];
   return !feature || allowedFeatures === null || allowedFeatures.includes(feature);
+}
+
+/** Same rule as ApiKeyGuard: a customer key (approved features set) never passes a server-wide admin route. */
+export function isOwnerKey(role: UserRole | null, allowedFeatures: readonly string[] | null): boolean {
+  return role === 'admin' && allowedFeatures === null;
+}
+
+/** Routes marked @OwnBusinessAdmin() on the API (pause or cancel a campaign): the owner, or a customer key that can write. */
+export function canManageOwnBusiness(role: UserRole | null, allowedFeatures: readonly string[] | null): boolean {
+  return allowedFeatures === null ? role === 'admin' : role === 'admin' || role === 'operator';
+}
+
+/** Pages whose API refuses viewers. */
+const OPERATOR_ROUTES = new Set([
+  '/ai',
+  '/assignment-rules',
+  '/growth',
+  '/library',
+  '/social-automation',
+  '/google-business',
+]);
+
+/** Whether this key may open a page. The menu and the routes both use it, so they cannot disagree. */
+export function canOpenPage(route: string, role: UserRole | null, allowedFeatures: readonly string[] | null): boolean {
+  if (!isRouteAllowed(route, allowedFeatures)) return false;
+  // Meta Ads spends money: the API lets only the owner connect, create, start, pause or change a budget.
+  if (route === '/meta-ads') return isOwnerKey(role, allowedFeatures);
+  return !OPERATOR_ROUTES.has(route) || role === 'admin' || role === 'operator';
 }

@@ -547,3 +547,42 @@
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
 }
 
+
+/* Phones: keep every badge on screen down to 320px; the hidden words stay for screen readers. */
+@media (max-width: 560px) {
+  .top-connection-bar {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+  }
+  .top-bar-right {
+    margin-left: auto;
+  }
+  .top-bar-extra {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .connection-pill {
+    gap: 0.4rem;
+    padding: 0.4rem 0.6rem;
+  }
+  .ai-credits-topbar-pill {
+    gap: 0.3rem;
+    padding: 0.35rem 0.6rem;
+  }
+  /* The dropdowns hang from the bar itself, so they cannot run off either side. */
+  .connection-pill-wrapper,
+  .ai-credits-pill-wrapper {
+    position: static;
+  }
+  .connection-dropdown-menu,
+  .ai-credits-topbar-dropdown {
+    left: 0.75rem;
+    right: 0.75rem;
+    width: auto;
+  }
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { FEATURE_IDS, isRouteAllowed } from './features.ts';
+import { FEATURE_IDS, canManageOwnBusiness, canOpenPage, isOwnerKey, isRouteAllowed } from './features.ts';
 
 test('dashboard FEATURE_IDS match the API feature list', () => {
   const backend = readFileSync(
@@ -22,4 +22,32 @@ test('isRouteAllowed: core routes always, feature routes only when approved, nul
   assert.equal(isRouteAllowed('/campaign-analytics', ['campaigns']), true);
   assert.equal(isRouteAllowed('/ai-calling', ['campaigns']), false);
   assert.equal(isRouteAllowed('/ai-calling', null), true);
+});
+
+test('Meta Ads opens only for the owner, never for a customer or viewer key', () => {
+  assert.equal(canOpenPage('/meta-ads', 'admin', null), true);
+  assert.equal(canOpenPage('/meta-ads', 'operator', ['socialAutomation']), false);
+  assert.equal(canOpenPage('/meta-ads', 'admin', ['socialAutomation']), false);
+  assert.equal(canOpenPage('/meta-ads', 'operator', null), false);
+  assert.equal(canOpenPage('/meta-ads', 'viewer', null), false);
+});
+
+test('viewers do not get the pages the API refuses them; operators keep them', () => {
+  for (const route of ['/growth', '/library', '/social-automation', '/google-business', '/assignment-rules']) {
+    assert.equal(canOpenPage(route, 'viewer', null), false, route);
+    assert.equal(canOpenPage(route, 'operator', null), true, route);
+    assert.equal(canOpenPage(route, 'admin', null), true, route);
+  }
+  assert.equal(canOpenPage('/campaigns', 'viewer', null), true);
+  assert.equal(canOpenPage('/growth', 'operator', ['growth']), true);
+  assert.equal(canOpenPage('/growth', 'operator', ['library']), false);
+});
+
+test('button rules follow the API guard', () => {
+  assert.equal(isOwnerKey('admin', null), true);
+  assert.equal(isOwnerKey('admin', ['workflows']), false);
+  assert.equal(canManageOwnBusiness('admin', null), true);
+  assert.equal(canManageOwnBusiness('operator', ['campaigns']), true);
+  assert.equal(canManageOwnBusiness('operator', null), false);
+  assert.equal(canManageOwnBusiness('viewer', ['campaigns']), false);
 });

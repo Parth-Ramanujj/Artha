@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { metaAdsApi } from '../../services/api';
 import type { MetaAdsAccount, MetaAdsPage } from '../../types/metaAds';
+import { LoadError } from '../LoadError';
 
 interface Props {
   account: MetaAdsAccount | null;
@@ -11,19 +12,24 @@ interface Props {
 export function SetupTab({ account, onChange }: Props) {
   const [adAccountId, setAdAccountId] = useState('');
   const [token, setToken] = useState('');
-  const [pages, setPages] = useState<MetaAdsPage[]>([]);
+  const [pages, setPages] = useState<MetaAdsPage[] | null>(null);
+  const [pagesError, setPagesError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const connected = account?.connected === true;
 
-  useEffect(() => {
+  const loadPages = useCallback(() => {
     if (!connected) return;
     metaAdsApi
       .pages()
-      .then(setPages)
-      .catch((err: Error) => setError(err.message));
+      .then(list => {
+        setPages(list);
+        setPagesError(null);
+      })
+      .catch((err: Error) => setPagesError(err.message));
   }, [connected]);
+  useEffect(loadPages, [loadPages]);
 
   const run = async (action: () => Promise<MetaAdsAccount | void>, done: string) => {
     setBusy(true);
@@ -48,7 +54,7 @@ export function SetupTab({ account, onChange }: Props) {
     }, 'Connected. Your ad account is ready.');
 
   const choosePage = (pageId: string) => {
-    const page = pages.find(p => p.id === pageId);
+    const page = pages?.find(p => p.id === pageId);
     return run(() => metaAdsApi.updateSettings({ pageId, instagramUserId: page?.instagram?.id ?? '' }), 'Page saved.');
   };
 
@@ -88,7 +94,7 @@ export function SetupTab({ account, onChange }: Props) {
               onChange={e => void choosePage(e.target.value)}
             >
               <option value="">Choose a Page…</option>
-              {pages.map(p => (
+              {(pages ?? []).map(p => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                   {p.instagram ? ` (Instagram @${p.instagram.username})` : ''}
@@ -96,11 +102,16 @@ export function SetupTab({ account, onChange }: Props) {
               ))}
             </select>
           </label>
-          <p className="sa-help">
-            {pages.length === 0
-              ? 'No Pages found. In Business Settings, assign your Page to the System User, then reload.'
-              : 'If the Page has a linked Instagram account, ads on Instagram show that account.'}
-          </p>
+          {pagesError && (
+            <LoadError message={`Could not load your Facebook Pages. ${pagesError}`} onRetry={loadPages} />
+          )}
+          {pages && (
+            <p className="sa-help">
+              {pages.length === 0
+                ? 'No Pages found. In Business Settings, assign your Page to the System User, then reload.'
+                : 'If the Page has a linked Instagram account, ads on Instagram show that account.'}
+            </p>
+          )}
           <div className="sa-inline">
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={disconnect}>
               Disconnect
