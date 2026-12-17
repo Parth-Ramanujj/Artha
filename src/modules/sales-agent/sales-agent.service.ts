@@ -46,6 +46,7 @@ import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { addToThread, inOrder } from './thread';
+import { countBySlot, LEADS_DELETED } from './deleted-leads';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 import { digitsOnly, inQuietHours, normalizePhone } from './sales-rules';
 import type { DiscoverDto, LookupDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
@@ -578,12 +579,17 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         if (id) throw new BadRequestException('This search is still running. Stop it first.');
         continue;
       }
+      const foundAt: Date[] = [];
       for (;;) {
         // Batches keep each query small; the loop ends when the search has no companies left.
-        const ids = (
-          await this.companies.find({ where: { businessId, searchId: s.id }, select: { id: true }, take: 500 })
-        ).map(c => c.id);
-        if (!ids.length) break;
+        const batch = await this.companies.find({
+          where: { businessId, searchId: s.id },
+          select: { id: true, createdAt: true },
+          take: 500,
+        });
+        if (!batch.length) break;
+        const ids = batch.map(c => c.id);
+        for (const c of batch) foundAt.push(c.createdAt);
         const gone = await this.prospects.delete({
           businessId,
           companyId: In(ids),
@@ -593,6 +599,9 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         await this.prospects.update({ businessId, companyId: In(ids) }, { companyId: null });
         companies += (await this.companies.delete({ businessId, id: In(ids) })).affected ?? 0;
       }
+      // They were found and paid for: deleting them does not give the plan's lead limit back.
+      const counts = countBySlot(foundAt);
+      if (Object.keys(counts).length) await this.log(businessId, LEADS_DELETED, { counts });
       await this.activity.delete({ businessId, id: s.id });
       removed++;
     }

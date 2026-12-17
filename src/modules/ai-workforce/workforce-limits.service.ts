@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, MoreThanOrEqual, Repository } from 'typeorm';
-import { SalesCompany } from '../sales-agent/entities/sales-agent.entity';
+import { SalesActivity, SalesCompany } from '../sales-agent/entities/sales-agent.entity';
+import { deletedSince, LEADS_DELETED } from '../sales-agent/deleted-leads';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
@@ -58,8 +59,16 @@ export class WorkforceLimitsService {
     const used: HireUsage['used'] = {};
 
     // A lead is a business the sales agent found: each one cost a paid map or search lookup.
-    const leadsSince = (since: Date) =>
-      this.data.getRepository(SalesCompany).count({ where: { businessId, createdAt: MoreThanOrEqual(since) } });
+    // It counts also after the customer deleted it.
+    const leadsSince = async (since: Date) => {
+      const kept = await this.data
+        .getRepository(SalesCompany)
+        .count({ where: { businessId, createdAt: MoreThanOrEqual(since) } });
+      const deleted = await this.data
+        .getRepository(SalesActivity)
+        .find({ where: { businessId, type: LEADS_DELETED, createdAt: MoreThanOrEqual(since) } });
+      return kept + deletedSince(deleted, since);
+    };
     if (metrics.includes('dailyLeads')) used.dailyLeads = await leadsSince(today);
     if (metrics.includes('cycleLeads')) used.cycleLeads = await leadsSince(cycleStart);
     if (metrics.includes('callMinutes')) {

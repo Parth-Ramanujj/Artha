@@ -6,7 +6,7 @@ import { AiService } from '../ai/ai.service';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
 import { SocialAutomationService } from '../social-automation/social-automation.service';
 import { NO_DASHBOARD } from '../../common/utils/connect-result-page';
-import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
+import { SalesActivity, SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 import { AiWorkforceSetting } from './ai-workforce-setting.entity';
@@ -138,6 +138,7 @@ describe('WorkforceInsightsService', () => {
         WorkforceCustomer,
         WorkforceHire,
         SalesCompany,
+        SalesActivity,
         SalesProspect,
         AiCall,
         WalletTransaction,

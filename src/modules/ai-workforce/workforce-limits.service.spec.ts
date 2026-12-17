@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
-import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
+import { SalesActivity, SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
+import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { AiWorkforceSetting } from './ai-workforce-setting.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
@@ -60,6 +61,7 @@ describe('WorkforceLimitsService', () => {
         WorkforceHire,
         SalesCompany,
         SalesProspect,
+        SalesActivity,
         AiCall,
       ],
       synchronize: true,
@@ -152,6 +154,27 @@ describe('WorkforceLimitsService', () => {
     const used = await limits.allowance(biz, 'sales');
     expect(used.remaining).toEqual({ dailyLeads: 0 });
     expect(used.blocked).toMatch(/new leads per day is 3\. It resets at midnight \(IST\)/);
+  });
+
+  it('still counts leads after the customer deleted the search that found them', async () => {
+    const h = await hire('sales', { adminLimits: { dailyLeads: 3, cycleLeads: 10 } });
+    const search = await ds
+      .getRepository(SalesActivity)
+      .save({ businessId: biz, type: 'discover', details: { query: 'dentist' } });
+    const at = [0, 0, 0, 2 * DAY].map(ago => new Date(Date.now() - ago));
+    await ds
+      .getRepository(SalesCompany)
+      .save(at.map(createdAt => ({ businessId: biz, name: 'L', signals: [], searchId: search.id, createdAt })));
+    const args: unknown[] = [[], null, { jobStatus: () => null }, null, null, null, null];
+    args.push(ds.getRepository(SalesCompany), ds.getRepository(SalesProspect), null, null);
+    args.push(ds.getRepository(SalesActivity), limits);
+    const sales = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+
+    jest.spyOn(sales, 'getConfig').mockResolvedValue({} as never);
+    await expect(sales.deleteSearches(biz)).resolves.toMatchObject({ companies: 4 });
+    // The oldest one was found before this hire began.
+    expect((await limits.usageOf(h)).used).toEqual({ dailyLeads: 3, cycleLeads: 3 });
+    await expect(sales.discover(biz, { query: 'dentist' })).rejects.toThrow('new leads per day is 3');
   });
 
   it('lets a running full-team hire carry on when the single agent is used up', async () => {

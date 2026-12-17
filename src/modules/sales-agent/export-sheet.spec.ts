@@ -47,6 +47,7 @@ describe('exportSearches / deleteSearches', () => {
       findSearches: proto.findSearches,
       exportSearches: proto.exportSearches,
       deleteSearches: proto.deleteSearches,
+      log: proto.log,
     } as unknown as SalesAgentService;
 
     const s1 = await activity.save({ businessId: 'b', type: 'discover', details: { business: 'Gym', place: 'Surat' } });
@@ -76,7 +77,8 @@ describe('exportSearches / deleteSearches', () => {
 
     expect(await svc.deleteSearches('b')).toEqual({ searches: 2, companies: 2, prospects: 1 });
     expect(await companies.count()).toBe(0);
-    expect(await activity.count()).toBe(0);
+    // Only how many were found is kept, for the plan's lead limit.
+    expect(await activity.countBy({ type: 'discover' })).toBe(0);
     // A prospect already in a conversation stays, just unlinked.
     expect(await prospects.findOneBy({ id: talked.id })).toMatchObject({ companyId: null, status: 'replied' });
     await ds.destroy();
