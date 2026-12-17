@@ -34,6 +34,7 @@ export class ContactSegmentService {
     const seg = this.segmentRepo.create({
       businessId,
       ...dto,
+      filters: dto.filters && { ...dto.filters },
       createdBy: createdBy ?? null,
     });
     const saved = await this.segmentRepo.save(seg);

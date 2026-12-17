@@ -1,0 +1,134 @@
+import { CanActivate, ExecutionContext, INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { DataSource } from 'typeorm';
+import { applyGlobalValidation } from '../../config/app-validation';
+import { BusinessService } from '../business/business.service';
+import { ContactSegmentController } from './contact-segment.controller';
+import { ContactSegmentService } from './contact-segment.service';
+import { DealController } from './deal.controller';
+import { DealService } from './deal.service';
+import { ContactSegment } from './entities/contact-segment.entity';
+import { Contact } from './entities/contact.entity';
+import { Conversation } from './entities/conversation.entity';
+import { Deal } from './entities/deal.entity';
+import { Reminder } from './entities/reminder.entity';
+import { NotificationService } from './notification.service';
+import { ReminderController } from './reminder.controller';
+import { ReminderService } from './reminder.service';
+
+/** Stands in for the API key guard: the x-biz header is the key's business, none means the platform admin. */
+const asKey: CanActivate = {
+  canActivate: (ctx: ExecutionContext) => {
+    const req = ctx.switchToHttp().getRequest<{ headers: Record<string, string>; apiKey?: unknown }>();
+    req.apiKey = { id: 'key', businessId: req.headers['x-biz'] ?? null };
+    return true;
+  },
+};
+
+const ENTITIES = [Deal, Contact, Conversation, Reminder, ContactSegment];
+
+describe('deals, reminders and segments API (real SQLite)', () => {
+  let app: INestApplication<App>;
+  let ds: DataSource;
+  const deal = { title: 'Order', contactName: 'Ravi', contactPhone: '919876543210' };
+
+  beforeEach(async () => {
+    ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: ENTITIES, synchronize: true });
+    await ds.initialize();
+    const mod = await Test.createTestingModule({
+      controllers: [DealController, ReminderController, ContactSegmentController],
+      providers: [
+        DealService,
+        ReminderService,
+        ContactSegmentService,
+        ...ENTITIES.map(e => ({ provide: getRepositoryToken(e, 'data'), useValue: ds.getRepository<object>(e) })),
+        { provide: NotificationService, useValue: { notify: jest.fn() } },
+        {
+          provide: BusinessService,
+          useValue: { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default-biz' }) },
+        },
+      ],
+    }).compile();
+    app = mod.createNestApplication();
+    app.useGlobalGuards(asKey);
+    applyGlobalValidation(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await ds.destroy();
+  });
+
+  const call = async (method: 'get' | 'post' | 'put' | 'delete', path: string, body?: object, biz = 'biz') => {
+    const req = request(app.getHttpServer())[method](`/api/${path}`);
+    const res = await (biz ? req.set('x-biz', biz) : req).send(body);
+    return { status: res.status, body: res.body as Record<string, any> };
+  };
+
+  describe('input is checked', () => {
+    it.each([
+      [{ amount: -5 }],
+      [{ title: 'x'.repeat(256) }],
+      [{ contactName: 'x'.repeat(256) }],
+      [{ contactPhone: '9'.repeat(51) }],
+      [{ assignedTo: 'x'.repeat(101) }],
+      [{ tags: [{ a: 1 }] }],
+      [{ tags: 'vip' }],
+      [{ priority: null }],
+    ])('refuses a new deal with %j', async bad => {
+      expect((await call('post', 'deals', { ...deal, ...bad })).status).toBe(400);
+    });
+
+    it('refuses empty or null values a deal cannot have, and takes null for the links, notes and tags', async () => {
+      const { id } = (await call('post', 'deals', deal)).body;
+      for (const bad of [
+        { title: null },
+        { title: '' },
+        { contactName: null },
+        { contactPhone: null },
+        { amount: null },
+        { amount: -1 },
+        { stage: null },
+        { priority: null },
+        { assignedTo: null },
+      ]) {
+        expect([bad, (await call('put', `deals/${id}`, bad)).status]).toEqual([bad, 400]);
+      }
+      const cleared = { contactId: null, conversationId: null, notes: null, tags: null };
+      expect(await call('put', `deals/${id}`, cleared)).toMatchObject({ status: 200, body: cleared });
+    });
+
+    it('refuses empty or null values a reminder cannot have', async () => {
+      const dueAt = '2030-01-01T10:00:00.000Z';
+      expect((await call('post', 'reminders', { title: '', dueAt })).status).toBe(400);
+      const { id } = (await call('post', 'reminders', { title: 'Call', dueAt })).body;
+      for (const bad of [{ dueAt: null }, { title: null }, { title: '' }, { assignedTo: null }, { status: null }]) {
+        expect([bad, (await call('put', `reminders/${id}`, bad)).status]).toEqual([bad, 400]);
+      }
+      expect((await call('get', `reminders/${id}`)).body.dueAt).toBe(dueAt);
+    });
+
+    it('refuses segment filters it does not understand, which used to match every contact', async () => {
+      const segment = (filters: unknown) => call('post', 'contact-segments', { name: 'VIP', filters });
+      for (const bad of [
+        { tags: 'vip' },
+        { tags: [{ a: 1 }] },
+        { tag: ['vip'] },
+        { hasEmail: 'maybe' },
+        'vip',
+        ['vip'],
+      ]) {
+        expect([bad, (await segment(bad)).status]).toEqual([bad, 400]);
+      }
+      const good = { tags: ['vip'], hasEmail: true, nameContains: 'Ra' };
+      const { status, body } = await segment(good);
+      expect([status, body.filters]).toEqual([201, good]);
+      expect((await call('put', `contact-segments/${body.id}`, { name: null })).status).toBe(400);
+      expect((await call('put', `contact-segments/${body.id}`, { filters: null })).status).toBe(200);
+    });
+  });
+});

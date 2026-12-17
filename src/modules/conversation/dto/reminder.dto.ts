@@ -1,8 +1,10 @@
-import { IsString, IsOptional, IsDateString, IsIn, MaxLength, IsUUID } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsDateString, IsIn, MaxLength, IsUUID } from 'class-validator';
+import { OptionalNotNull } from '../../../common/utils/optional-not-null';
 import { ReminderStatus } from '../entities/reminder.entity';
 
 export class CreateReminderDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(200)
   title: string;
 
@@ -24,16 +26,17 @@ export class CreateReminderDto {
 }
 
 export class UpdateReminderDto {
-  @IsOptional()
+  @OptionalNotNull()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(200)
   title?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsDateString()
   dueAt?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsString()
   @MaxLength(100)
   assignedTo?: string;
@@ -42,7 +45,7 @@ export class UpdateReminderDto {
   @IsString()
   notes?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsIn([ReminderStatus.OPEN, ReminderStatus.DONE])
   status?: ReminderStatus;
 }
