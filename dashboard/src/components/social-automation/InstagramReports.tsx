@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useMt } from '../../i18n/marketing';
 import { socialAutomationApi } from '../../services/api';
 import type { SocialReportSettings } from '../../types/socialAutomation';
 import { LoadError } from '../LoadError';
@@ -7,13 +8,14 @@ import { useLoad } from './useLoad';
 
 /** Weekly/monthly report settings, "make it now" buttons, and past reports with View / PDF. */
 export function InstagramReports({ accountId }: { accountId: string }) {
+  const mt = useMt();
   const saved = useLoad<SocialReportSettings>(
     useCallback(() => socialAutomationApi.reportSettings(accountId), [accountId]),
-    'Could not load the report settings',
+    mt('Could not load the report settings'),
   );
   const list = useLoad(
     useCallback(() => socialAutomationApi.reports(accountId), [accountId]),
-    'Could not load the reports',
+    mt('Could not load the reports'),
   );
   const settings = saved.data;
   const setSettings = saved.setData;
@@ -28,7 +30,7 @@ export function InstagramReports({ accountId }: { accountId: string }) {
       await job();
       setMessage(done);
     } catch (err) {
-      setMessage(errText(err, 'Something went wrong'));
+      setMessage(errText(err, mt('Something went wrong')));
     } finally {
       setBusy(null);
     }
@@ -37,11 +39,11 @@ export function InstagramReports({ accountId }: { accountId: string }) {
   if (!settings) {
     return (
       <div className="sa-panel">
-        <h3 style={{ margin: 0, fontSize: '1rem' }}>Weekly and monthly reports</h3>
+        <h3 style={{ margin: 0, fontSize: '1rem' }}>{mt('Weekly and monthly reports')}</h3>
         {saved.error ? (
           <LoadError message={saved.error} onRetry={() => void saved.reload()} />
         ) : (
-          <p className="sa-help">Loading…</p>
+          <p className="sa-help">{mt('Loading…')}</p>
         )}
       </div>
     );
@@ -58,7 +60,7 @@ export function InstagramReports({ accountId }: { accountId: string }) {
         setSettings(now => (now === settings ? answer : now));
         setEmails(now => (now === typedEmails ? null : now));
       },
-      'Report settings saved.',
+      mt('Report settings saved.'),
     );
 
   const make = (period: 'week' | 'month', done: string) =>
@@ -77,16 +79,17 @@ export function InstagramReports({ accountId }: { accountId: string }) {
       window.open(url, '_blank', 'noopener');
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err) {
-      setMessage(errText(err, 'Could not open the report'));
+      setMessage(errText(err, mt('Could not open the report')));
     }
   };
 
   return (
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <h3 style={{ margin: 0, fontSize: '1rem' }}>Weekly and monthly reports</h3>
+      <h3 style={{ margin: 0, fontSize: '1rem' }}>{mt('Weekly and monthly reports')}</h3>
       <p className="sa-help">
-        Sent every Monday and on the 1st at 9:00. The summary is written by AI and checked: if it uses any number that
-        is not in your data, a plain summary is used instead.
+        {mt(
+          'Sent every Monday and on the 1st at 9:00. The summary is written by AI and checked: if it uses any number that is not in your data, a plain summary is used instead.',
+        )}
       </p>
       <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
         <input
@@ -94,20 +97,20 @@ export function InstagramReports({ accountId }: { accountId: string }) {
           checked={!!settings.enabled}
           onChange={e => setSettings({ ...settings, enabled: e.target.checked })}
         />
-        Send reports automatically
+        {mt('Send reports automatically')}
       </label>
       <label>
-        Language{' '}
+        {mt('Language')}{' '}
         <select
           value={settings.language ?? 'gu'}
           onChange={e => setSettings({ ...settings, language: e.target.value as 'gu' | 'en' })}
         >
-          <option value="gu">Gujarati (English letters)</option>
-          <option value="en">English</option>
+          <option value="gu">{mt('Gujarati (English letters)')}</option>
+          <option value="en">{mt('English')}</option>
         </select>
       </label>
       <label>
-        Email to (comma separated)
+        {mt('Email to (comma separated)')}
         <input
           className="form-input"
           value={emails}
@@ -116,7 +119,7 @@ export function InstagramReports({ accountId }: { accountId: string }) {
         />
       </label>
       <label>
-        Telegram chat id (uses your connected Telegram bot)
+        {mt('Telegram chat id (uses your connected Telegram bot)')}
         <input
           className="form-input"
           value={settings.telegramChatId ?? ''}
@@ -126,21 +129,21 @@ export function InstagramReports({ accountId }: { accountId: string }) {
       </label>
       <div className="sa-actions">
         <button className="btn btn-primary" onClick={() => void save()} disabled={!!busy}>
-          Save settings
+          {mt('Save settings')}
         </button>
         <button
           className="btn btn-secondary"
           disabled={!!busy}
-          onClick={() => void make('week', 'Weekly report made.')}
+          onClick={() => void make('week', mt('Weekly report made.'))}
         >
-          {busy === 'week' ? 'Making…' : 'Make last week’s report'}
+          {busy === 'week' ? mt('Making…') : mt('Make last week’s report')}
         </button>
         <button
           className="btn btn-secondary"
           disabled={!!busy}
-          onClick={() => void make('month', 'Monthly report made.')}
+          onClick={() => void make('month', mt('Monthly report made.'))}
         >
-          {busy === 'month' ? 'Making…' : 'Make last month’s report'}
+          {busy === 'month' ? mt('Making…') : mt('Make last month’s report')}
         </button>
       </div>
       {message && (
@@ -153,9 +156,9 @@ export function InstagramReports({ accountId }: { accountId: string }) {
         <table className="social-table">
           <thead>
             <tr>
-              <th>Report</th>
-              <th>Summary</th>
-              <th>Sent to</th>
+              <th>{mt('Report')}</th>
+              <th>{mt('Summary')}</th>
+              <th>{mt('Sent to')}</th>
               <th />
             </tr>
           </thead>
@@ -163,16 +166,16 @@ export function InstagramReports({ accountId }: { accountId: string }) {
             {list.data.map(r => (
               <tr key={r.id}>
                 <td>
-                  {r.period === 'week' ? 'Weekly' : 'Monthly'} {r.start} – {r.end}
+                  {r.period === 'week' ? mt('Weekly') : mt('Monthly')} {r.start} – {r.end}
                 </td>
-                <td>{r.narrativeSource === 'ai' ? 'AI (numbers checked)' : 'Plain (no AI)'}</td>
+                <td>{r.narrativeSource === 'ai' ? mt('AI (numbers checked)') : mt('Plain (no AI)')}</td>
                 <td>
                   {r.sentTo || '—'}
                   {r.sendError && <div className="sa-help">{r.sendError}</div>}
                 </td>
                 <td className="sa-actions">
                   <button className="btn btn-secondary btn-sm" onClick={() => void open(r.id, 'html')}>
-                    View
+                    {mt('View')}
                   </button>
                   <button className="btn btn-secondary btn-sm" onClick={() => void open(r.id, 'pdf')}>
                     PDF

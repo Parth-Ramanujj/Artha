@@ -1,4 +1,5 @@
 import { BookOpen, CheckCircle2, Edit2, Plus, Trash2 } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import type { SocialAccount } from '../../types/socialAutomation';
 import { PlatformIcon } from './PlatformIcon';
 import { isMeta, platformName } from './socialLogic';
@@ -35,6 +36,7 @@ const AVATAR = {
 } as const;
 
 function AccountRow({ acc, onEdit, onTest, onSafety, onDisconnect }: { acc: SocialAccount } & AccountActions) {
+  const mt = useMt();
   const meta = parseMeta(acc.metadata);
   const connected = acc.status === 'connected';
   const problem = connected ? meta.webhookError : meta.lastError;
@@ -76,21 +78,21 @@ function AccountRow({ acc, onEdit, onTest, onSafety, onDisconnect }: { acc: Soci
               </span>
               {acc.aiAutoReply && (
                 <span className="sa-help" style={{ fontSize: '0.7rem' }}>
-                  🤖 AI DMs
+                  {mt('🤖 AI DMs')}
                 </span>
               )}
               {acc.dryRun && (
                 <span
                   className="sa-chip warn"
                   style={{ fontSize: '0.7rem' }}
-                  title="Automated sends are logged, not sent"
+                  title={mt('Automated sends are logged, not sent')}
                 >
-                  🧪 Test mode
+                  {mt('🧪 Test mode')}
                 </span>
               )}
               {acc.paused && (
                 <span className="sa-chip warn" style={{ fontSize: '0.7rem' }}>
-                  ⏸ Paused
+                  {mt('⏸ Paused')}
                 </span>
               )}
             </div>
@@ -103,22 +105,25 @@ function AccountRow({ acc, onEdit, onTest, onSafety, onDisconnect }: { acc: Soci
       <td>{isMeta(acc.platform) && acc.pageId ? <code>{acc.pageId}</code> : '—'}</td>
       <td>
         <span className={`sa-chip ${connected ? 'whatsapp' : 'warn'}`}>
-          {connected ? 'Connected' : 'Not connected'}
+          {connected ? mt('Connected') : mt('Not connected')}
         </span>
         {problem ? (
           <div className="sa-help" title={problem} style={{ marginTop: '0.25rem', maxWidth: 260 }}>
-            {connected ? 'Webhooks off: ' : ''}
-            {problem}
+            {connected ? mt('Webhooks off: {{reason}}', { reason: problem }) : problem}
           </div>
         ) : null}
       </td>
       <td>
         <div className="sa-actions">
-          <button className="btn btn-secondary btn-sm" onClick={() => onEdit(acc)} title="Edit / Update credentials">
-            <Edit2 size={12} /> Edit
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => onEdit(acc)}
+            title={mt('Edit / Update credentials')}
+          >
+            <Edit2 size={12} /> {mt('Edit')}
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => onTest(acc)} title="Test the connection">
-            <CheckCircle2 size={12} /> Test
+          <button className="btn btn-secondary btn-sm" onClick={() => onTest(acc)} title={mt('Test the connection')}>
+            <CheckCircle2 size={12} /> {mt('Test')}
           </button>
           {isMeta(acc.platform) && (
             <>
@@ -127,33 +132,33 @@ function AccountRow({ acc, onEdit, onTest, onSafety, onDisconnect }: { acc: Soci
                 onClick={() => onSafety(acc, { dryRun: !acc.dryRun })}
                 title={
                   acc.dryRun
-                    ? 'Start really sending automated replies and posts'
-                    : 'Log automated sends instead of sending them'
+                    ? mt('Start really sending automated replies and posts')
+                    : mt('Log automated sends instead of sending them')
                 }
               >
-                {acc.dryRun ? 'Go live' : 'Test mode'}
+                {acc.dryRun ? mt('Go live') : mt('Test mode')}
               </button>
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => onSafety(acc, { requireApproval: acc.requireApproval === false })}
-                title="When on, every post waits in Approvals until a person approves it"
+                title={mt('When on, every post waits in Approvals until a person approves it')}
               >
-                {acc.requireApproval === false ? 'Approval: off' : 'Approval: on'}
+                {acc.requireApproval === false ? mt('Approval: off') : mt('Approval: on')}
               </button>
             </>
           )}
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => onSafety(acc, { paused: !acc.paused })}
-            title={acc.paused ? 'Allow sending again' : 'Stop every send and publish on this account'}
+            title={acc.paused ? mt('Allow sending again') : mt('Stop every send and publish on this account')}
           >
-            {acc.paused ? 'Resume' : 'Pause'}
+            {acc.paused ? mt('Resume') : mt('Pause')}
           </button>
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => onDisconnect(acc)}
-            aria-label={`Disconnect ${acc.accountName}`}
-            title="Disconnect account"
+            aria-label={mt('Disconnect {{name}}', { name: acc.accountName })}
+            title={mt('Disconnect account')}
           >
             <Trash2 size={12} color="#ef4444" aria-hidden="true" />
           </button>
@@ -177,32 +182,33 @@ export function AccountsTab({
   onGuide: () => void;
   onPauseAll: (paused: boolean) => void;
 } & AccountActions) {
+  const mt = useMt();
   const allPaused = accounts.every(a => a.paused);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div className="sa-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '1rem' }}>Connected Accounts ({accounts.length})</h3>
+            <h3 style={{ margin: 0, fontSize: '1rem' }}>{mt('Connected Accounts ({{n}})', { n: accounts.length })}</h3>
             <p className="sa-help" style={{ marginTop: '0.2rem' }}>
-              Your Instagram, Facebook, Telegram, YouTube, X and LinkedIn accounts.
+              {mt('Your Instagram, Facebook, Telegram, YouTube, X and LinkedIn accounts.')}
             </p>
           </div>
           <div className="sa-actions">
             <button className="btn btn-secondary" onClick={onGuide}>
-              <BookOpen size={14} /> Setup Guide
+              <BookOpen size={14} /> {mt('Setup Guide')}
             </button>
             {accounts.length > 0 && (
               <button
                 className="btn btn-secondary"
                 onClick={() => onPauseAll(!allPaused)}
-                title="Kill switch: stop or restart every send, reply and publish"
+                title={mt('Kill switch: stop or restart every send, reply and publish')}
               >
-                {allPaused ? '▶ Resume all' : '⏸ Pause all'}
+                {allPaused ? mt('▶ Resume all') : mt('⏸ Pause all')}
               </button>
             )}
             <button className="btn btn-primary" onClick={onConnect}>
-              <Plus size={14} /> Connect Account
+              <Plus size={14} /> {mt('Connect Account')}
             </button>
           </div>
         </div>
@@ -210,15 +216,15 @@ export function AccountsTab({
         {accounts.length === 0 ? (
           <div className="social-empty">
             <PlatformIcon platform="instagram" size={36} />
-            <h3>No social accounts connected</h3>
-            <p>Connect your Instagram Professional / Business Account or Facebook Page.</p>
-            <p>First time? The Setup Guide walks you through every step on Instagram, Facebook and Meta.</p>
+            <h3>{mt('No social accounts connected')}</h3>
+            <p>{mt('Connect your Instagram Professional / Business Account or Facebook Page.')}</p>
+            <p>{mt('First time? The Setup Guide walks you through every step on Instagram, Facebook and Meta.')}</p>
             <div className="sa-actions" style={{ justifyContent: 'center' }}>
               <button className="btn btn-secondary btn-sm" onClick={onGuide}>
-                <BookOpen size={14} /> Open Setup Guide
+                <BookOpen size={14} /> {mt('Open Setup Guide')}
               </button>
               <button className="btn btn-primary btn-sm" onClick={onConnect}>
-                <Plus size={14} /> Connect Account
+                <Plus size={14} /> {mt('Connect Account')}
               </button>
             </div>
           </div>
@@ -227,11 +233,11 @@ export function AccountsTab({
             <table className="social-table">
               <thead>
                 <tr>
-                  <th>Account</th>
-                  <th>Account ID</th>
-                  <th>Linked Page ID</th>
-                  <th>Status</th>
-                  <th>Actions</th>
+                  <th>{mt('Account')}</th>
+                  <th>{mt('Account ID')}</th>
+                  <th>{mt('Linked Page ID')}</th>
+                  <th>{mt('Status')}</th>
+                  <th>{mt('Actions')}</th>
                 </tr>
               </thead>
               <tbody>

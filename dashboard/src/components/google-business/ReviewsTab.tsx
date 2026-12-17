@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCheck } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
+import type { Mt } from '../../i18n/plainMt';
 import { googleBusinessApi } from '../../services/api';
 import type { GbpLocation, GbpReview } from '../../types/googleBusiness';
 import { LoadError } from '../LoadError';
 import { ReviewCard } from './ReviewCard';
 
-const FILTERS = [
-  { value: 'pending_review', label: 'Waiting for approval' },
-  { value: 'new', label: 'Not answered' },
-  { value: 'failed', label: 'Failed to publish' },
-  { value: 'replied', label: 'Answered' },
-  { value: 'skipped', label: 'Skipped' },
-  { value: '', label: 'All' },
+const statusFilters = (mt: Mt) => [
+  { value: 'pending_review', label: mt('Waiting for approval') },
+  { value: 'new', label: mt('Not answered') },
+  { value: 'failed', label: mt('Failed to publish') },
+  { value: 'replied', label: mt('Answered') },
+  { value: 'skipped', label: mt('Skipped') },
+  { value: '', label: mt('All') },
 ];
 
 export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; onChange: () => void }) {
+  const mt = useMt();
   const [status, setStatus] = useState('pending_review');
   const [stars, setStars] = useState(0);
   const [location, setLocation] = useState('');
@@ -40,7 +43,7 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
         setRowsFor(filters);
         setLoadError(null);
       })
-      .catch((err: Error) => wanted.current === filters && setLoadError(`Could not load the reviews: ${err.message}`));
+      .catch((err: Error) => wanted.current === filters && setLoadError(err.message));
   }, [status, stars, location, search, filters]);
   // An action that ends after the filters changed reloads the list on screen, not the one it started from.
   const latestLoad = useRef(load);
@@ -51,7 +54,7 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
 
   const current = rowsFor === filters;
   // After a failed load, old rows stay only when they match the filters.
-  const shown = current || !loadError ? rows : null;
+  const shown = current || loadError === null ? rows : null;
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -60,7 +63,7 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
       latestLoad.current();
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed');
+      setError(err instanceof Error ? err.message : mt('Action failed'));
     }
   };
 
@@ -76,8 +79,8 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
     const textOf = (r: GbpReview) => texts.current.get(r.id) ?? r.draft;
     const replies = (rows ?? []).slice(0, 100).filter(r => textOf(r).trim());
     const ids = replies.map(r => r.id);
-    if (!ids.length) return setError('There is no reply text to publish.');
-    if (!window.confirm(`Publish the ${ids.length} replies shown here on Google?`)) return;
+    if (!ids.length) return setError(mt('There is no reply text to publish.'));
+    if (!window.confirm(mt('Publish the {{n}} replies shown here on Google?', { n: ids.length }))) return;
     setPublishing(true);
     setNotice(null);
     await run(async () => {
@@ -85,7 +88,12 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
       for (const r of replies) if (textOf(r) !== r.draft) await googleBusinessApi.saveDraft(r.id, textOf(r));
       const { published, failed } = await googleBusinessApi.publishAll(ids);
       setNotice(
-        `${published} published${failed ? `, ${failed} not published. See "Failed to publish", or edit the reply` : ''}.`,
+        failed
+          ? mt('{{published}} published, {{failed}} not published. See "Failed to publish", or edit the reply.', {
+              published,
+              failed,
+            })
+          : mt('{{n}} published.', { n: published }),
       );
     });
     setPublishing(false);
@@ -96,11 +104,11 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
       <div className="sa-toolbar">
         <select
           className="input"
-          aria-label="Filter by status"
+          aria-label={mt('Filter by status')}
           value={status}
           onChange={e => setStatus(e.target.value)}
         >
-          {FILTERS.map(f => (
+          {statusFilters(mt).map(f => (
             <option key={f.value} value={f.value}>
               {f.label}
             </option>
@@ -108,25 +116,25 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
         </select>
         <select
           className="input"
-          aria-label="Filter by rating"
+          aria-label={mt('Filter by rating')}
           value={stars}
           onChange={e => setStars(Number(e.target.value))}
         >
-          <option value={0}>All ratings</option>
+          <option value={0}>{mt('All ratings')}</option>
           {[5, 4, 3, 2, 1].map(s => (
             <option key={s} value={s}>
-              {s} star{s > 1 ? 's' : ''}
+              {s > 1 ? mt('{{n}} stars', { n: s }) : mt('1 star')}
             </option>
           ))}
         </select>
         {locations.length > 1 && (
           <select
             className="input"
-            aria-label="Filter by location"
+            aria-label={mt('Filter by location')}
             value={location}
             onChange={e => setLocation(e.target.value)}
           >
-            <option value="">All locations</option>
+            <option value="">{mt('All locations')}</option>
             {locations.map(l => (
               <option key={l.name} value={l.name}>
                 {l.title}
@@ -137,14 +145,15 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
         <input
           className="input sa-grow"
           type="search"
-          aria-label="Search reviews"
-          placeholder="Search text or name"
+          aria-label={mt('Search reviews')}
+          placeholder={mt('Search text or name')}
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
         {status === 'pending_review' && current && !!rows?.length && (
           <button className="btn btn-primary" disabled={publishing} onClick={() => void publishShown()}>
-            <CheckCheck size={14} /> {publishing ? 'Publishing…' : `Publish these ${Math.min(rows.length, 100)}`}
+            <CheckCheck size={14} />{' '}
+            {publishing ? mt('Publishing…') : mt('Publish these {{n}}', { n: Math.min(rows.length, 100) })}
           </button>
         )}
       </div>
@@ -154,9 +163,11 @@ export function ReviewsTab({ locations, onChange }: { locations: GbpLocation[]; 
           {error}
         </p>
       )}
-      {loadError && <LoadError message={loadError} onRetry={load} />}
-      {!rows && !loadError && <p className="sa-help">Loading…</p>}
-      {shown?.length === 0 && <p className="sa-help">No reviews here.</p>}
+      {loadError !== null && (
+        <LoadError message={mt('Could not load the reviews: {{reason}}', { reason: loadError })} onRetry={load} />
+      )}
+      {!rows && loadError === null && <p className="sa-help">{mt('Loading…')}</p>}
+      {shown?.length === 0 && <p className="sa-help">{mt('No reviews here.')}</p>}
       <ul className="sa-list">
         {shown?.map(r => (
           <ReviewCard key={r.id} review={r} run={run} onText={onText} />

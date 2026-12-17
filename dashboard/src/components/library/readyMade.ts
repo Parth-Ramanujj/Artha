@@ -3,6 +3,9 @@
  * Wording stays general on purpose (no prices, returns or benefit promises): the agent adds product facts.
  */
 
+// mt here only marks titles and categories for the catalogs; the gallery translates them when it shows them.
+import { plainMt as mt } from '../../i18n/plainMt';
+
 export type Lang = 'English' | 'Hindi' | 'Gujarati';
 
 export interface MessageTemplate {
@@ -17,8 +20,8 @@ export const MESSAGE_TEMPLATES: MessageTemplate[] = [
   // ── English ──
   {
     id: 'en-intro',
-    title: 'Introduce yourself',
-    category: 'Agent branding',
+    title: mt('Introduce yourself'),
+    category: mt('Agent branding'),
     lang: 'English',
     text: `Namaste 🙏
 
@@ -32,8 +35,8 @@ Have a question about your current policy, or want to check if your family is co
   },
   {
     id: 'en-followup',
-    title: 'Follow-up after enquiry',
-    category: 'Follow-up',
+    title: mt('Follow-up after enquiry'),
+    category: mt('Follow-up'),
     lang: 'English',
     text: `Hello 🙂
 
@@ -45,8 +48,8 @@ If you have any questions about cover, premium or documents, reply here and I'll
   },
   {
     id: 'en-renewal',
-    title: 'Renewal reminder',
-    category: 'Policy renewal',
+    title: mt('Renewal reminder'),
+    category: mt('Policy renewal'),
     lang: 'English',
     text: `Hello 🙏
 
@@ -58,8 +61,8 @@ Renewing before the due date keeps your cover active without a break. Reply *REN
   },
   {
     id: 'en-health',
-    title: 'Health insurance awareness',
-    category: 'Health insurance',
+    title: mt('Health insurance awareness'),
+    category: mt('Health insurance'),
     lang: 'English',
     text: `🏥 One hospital stay can use up years of savings.
 
@@ -71,8 +74,8 @@ Reply *HEALTH* to talk to me.`,
   },
   {
     id: 'en-term',
-    title: 'Term insurance awareness',
-    category: 'Life insurance',
+    title: mt('Term insurance awareness'),
+    category: mt('Life insurance'),
     lang: 'English',
     text: `👨‍👩‍👧 If something happens to you, will your family manage?
 
@@ -84,8 +87,8 @@ Reply *TERM* to know more.`,
   },
   {
     id: 'en-claim',
-    title: 'Claim help',
-    category: 'Claim assistance',
+    title: mt('Claim help'),
+    category: mt('Claim assistance'),
     lang: 'English',
     text: `Need to make an insurance claim? Don't worry, I'll guide you step by step. 🤝
 
@@ -101,8 +104,8 @@ Message me and I'll tell you exactly what your insurer needs.
   },
   {
     id: 'en-review',
-    title: 'Ask for a referral',
-    category: 'Lead generation',
+    title: mt('Ask for a referral'),
+    category: mt('Lead generation'),
     lang: 'English',
     text: `Thank you for trusting me with your insurance 🙏
 
@@ -115,7 +118,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'hi-intro',
     title: 'अपना परिचय',
-    category: 'Agent branding',
+    category: mt('Agent branding'),
     lang: 'Hindi',
     text: `नमस्ते 🙏
 
@@ -130,7 +133,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'hi-renewal',
     title: 'रिन्यूअल रिमाइंडर',
-    category: 'Policy renewal',
+    category: mt('Policy renewal'),
     lang: 'Hindi',
     text: `नमस्ते 🙏
 
@@ -143,7 +146,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'hi-health',
     title: 'स्वास्थ्य बीमा जागरूकता',
-    category: 'Health insurance',
+    category: mt('Health insurance'),
     lang: 'Hindi',
     text: `🏥 अस्पताल का एक बिल सालों की बचत खत्म कर सकता है।
 
@@ -156,7 +159,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'hi-diwali',
     title: 'दिवाली की शुभकामनाएँ',
-    category: 'Festivals',
+    category: mt('Festivals'),
     lang: 'Hindi',
     text: `🪔 आपको और आपके परिवार को दिवाली की हार्दिक शुभकामनाएँ! 🪔
 
@@ -168,7 +171,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'hi-claim',
     title: 'क्लेम में मदद',
-    category: 'Claim assistance',
+    category: mt('Claim assistance'),
     lang: 'Hindi',
     text: `क्लेम करना है? चिंता न करें, मैं हर कदम पर साथ हूँ। 🤝
 
@@ -187,7 +190,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-intro',
     title: 'પોતાનો પરિચય',
-    category: 'Agent branding',
+    category: mt('Agent branding'),
     lang: 'Gujarati',
     text: `નમસ્તે 🙏
 
@@ -202,7 +205,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-followup',
     title: 'પૂછપરછ પછી ફોલો-અપ',
-    category: 'Follow-up',
+    category: mt('Follow-up'),
     lang: 'Gujarati',
     text: `નમસ્તે 🙂
 
@@ -215,7 +218,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-renewal',
     title: 'રિન્યુઅલ રિમાઇન્ડર',
-    category: 'Policy renewal',
+    category: mt('Policy renewal'),
     lang: 'Gujarati',
     text: `નમસ્તે 🙏
 
@@ -228,7 +231,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-term',
     title: 'ટર્મ વીમા જાગૃતિ',
-    category: 'Life insurance',
+    category: mt('Life insurance'),
     lang: 'Gujarati',
     text: `👨‍👩‍👧 તમને કંઈ થાય તો તમારો પરિવાર કેવી રીતે સંભાળશે?
 
@@ -241,7 +244,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-diwali',
     title: 'દિવાળીની શુભેચ્છા',
-    category: 'Festivals',
+    category: mt('Festivals'),
     lang: 'Gujarati',
     text: `🪔 આપને અને આપના પરિવારને દિવાળી અને નૂતન વર્ષની હાર્દિક શુભેચ્છાઓ! 🪔
 
@@ -253,7 +256,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-birthday',
     title: 'જન્મદિવસની શુભેચ્છા',
-    category: 'Customer relationship',
+    category: mt('Customer relationship'),
     lang: 'Gujarati',
     text: `🎂 જન્મદિવસની હાર્દિક શુભેચ્છાઓ! 🎉
 
@@ -264,7 +267,7 @@ If you know a friend or family member who has questions about life, health or mo
   {
     id: 'gu-claim',
     title: 'ક્લેમમાં મદદ',
-    category: 'Claim assistance',
+    category: mt('Claim assistance'),
     lang: 'Gujarati',
     text: `ક્લેમ કરવો છે? ચિંતા ન કરો, હું દરેક પગલે સાથે છું. 🤝
 
@@ -302,8 +305,8 @@ const BRAND: [string, string] = ['#134f7a', '#17705a'];
 export const POSTER_TEMPLATES: PosterTemplate[] = [
   {
     id: 'p-advisor',
-    title: 'Your neighbourhood advisor',
-    category: 'Agent branding',
+    title: mt('Your neighbourhood advisor'),
+    category: mt('Agent branding'),
     tag: 'PADOSI AGENT',
     emoji: '🤝',
     headline: 'Your Neighbourhood Insurance Advisor',
@@ -313,8 +316,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-term',
-    title: 'Term insurance',
-    category: 'Life insurance',
+    title: mt('Term insurance'),
+    category: mt('Life insurance'),
     tag: 'TERM INSURANCE',
     emoji: '👨‍👩‍👧',
     headline: "Protect Your Family's Tomorrow, Today",
@@ -324,8 +327,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-health',
-    title: 'Health insurance',
-    category: 'Health insurance',
+    title: mt('Health insurance'),
+    category: mt('Health insurance'),
     tag: 'HEALTH INSURANCE',
     emoji: '🏥',
     headline: "Medical Bills Shouldn't Eat Your Savings",
@@ -335,8 +338,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-motor',
-    title: 'Motor insurance renewal',
-    category: 'Motor insurance',
+    title: mt('Motor insurance renewal'),
+    category: mt('Motor insurance'),
     tag: 'MOTOR INSURANCE',
     emoji: '🚗',
     headline: 'Is Your Vehicle Insurance Up To Date?',
@@ -346,8 +349,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-renewal',
-    title: 'Policy renewal reminder',
-    category: 'Policy renewal',
+    title: mt('Policy renewal reminder'),
+    category: mt('Policy renewal'),
     tag: 'RENEWAL REMINDER',
     emoji: '⏰',
     headline: "Don't Let Your Policy Lapse",
@@ -357,8 +360,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-claim',
-    title: 'Claim help',
-    category: 'Claim assistance',
+    title: mt('Claim help'),
+    category: mt('Claim assistance'),
     tag: 'CLAIM SUPPORT',
     emoji: '🛟',
     headline: "Need Help With a Claim? I'm Here.",
@@ -368,19 +371,19 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-child',
-    title: 'Child future planning',
-    category: 'Life insurance',
+    title: mt('Child future planning'),
+    category: mt('Life insurance'),
     tag: 'CHILD PLANNING',
     emoji: '🎓',
-    headline: "Plan Today For Their Dreams Tomorrow",
+    headline: 'Plan Today For Their Dreams Tomorrow',
     sub: "Secure your child's education goals.",
     colors: ['#14557a', '#2a8fbd'],
     caption: "Your child's dreams deserve a plan. Let's talk about securing their future goals.",
   },
   {
     id: 'p-retire',
-    title: 'Retirement planning',
-    category: 'Life insurance',
+    title: mt('Retirement planning'),
+    category: mt('Life insurance'),
     tag: 'RETIREMENT',
     emoji: '🌅',
     headline: 'Retire With Peace of Mind',
@@ -390,8 +393,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-myth',
-    title: 'Myth vs fact',
-    category: 'Customer education',
+    title: mt('Myth vs fact'),
+    category: mt('Customer education'),
     tag: 'MYTH vs FACT',
     emoji: '💡',
     headline: 'Myth: "Insurance is only for older people."',
@@ -402,7 +405,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   {
     id: 'p-hindi',
     title: 'पड़ोसी बीमा सलाहकार (Hindi)',
-    category: 'Agent branding',
+    category: mt('Agent branding'),
     tag: 'PADOSI AGENT',
     emoji: '🤝',
     headline: 'आपका पड़ोसी, आपका बीमा सलाहकार',
@@ -413,7 +416,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   {
     id: 'p-gujarati',
     title: 'પાડોશી વીમા સલાહકાર (Gujarati)',
-    category: 'Agent branding',
+    category: mt('Agent branding'),
     tag: 'PADOSI AGENT',
     emoji: '🤝',
     headline: 'તમારો પાડોશી, તમારો વીમા સલાહકાર',
@@ -423,8 +426,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-diwali',
-    title: 'Happy Diwali (Gujarati)',
-    category: 'Festivals',
+    title: mt('Happy Diwali (Gujarati)'),
+    category: mt('Festivals'),
     tag: 'DIWALI',
     emoji: '🪔',
     headline: 'શુભ દીપાવલી',
@@ -435,8 +438,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-newyear',
-    title: 'Nutan Varsh (Gujarati)',
-    category: 'Festivals',
+    title: mt('Nutan Varsh (Gujarati)'),
+    category: mt('Festivals'),
     tag: 'NEW YEAR',
     emoji: '✨',
     headline: 'નૂતન વર્ષાભિનંદન',
@@ -447,8 +450,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-uttarayan',
-    title: 'Happy Uttarayan',
-    category: 'Festivals',
+    title: mt('Happy Uttarayan'),
+    category: mt('Festivals'),
     tag: 'UTTARAYAN',
     emoji: '🪁',
     headline: 'Happy Uttarayan!',
@@ -459,12 +462,12 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   },
   {
     id: 'p-thanks',
-    title: 'Thank you customers',
-    category: 'Customer relationship',
+    title: mt('Thank you customers'),
+    category: mt('Customer relationship'),
     tag: 'THANK YOU',
     emoji: '🙏',
     headline: 'Thank You For Your Trust',
-    sub: "Protecting your family is my\nresponsibility and my pride.",
+    sub: 'Protecting your family is my\nresponsibility and my pride.',
     colors: BRAND,
     greeting: true,
     caption: 'Thank you for trusting me with your family’s protection 🙏',

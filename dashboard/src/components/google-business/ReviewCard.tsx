@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import { EyeOff, Send, Sparkles, Trash2, Undo2 } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
+import type { Mt } from '../../i18n/plainMt';
 import { googleBusinessApi } from '../../services/api';
 import type { GbpReview } from '../../types/googleBusiness';
 
-const STATUS_LABEL: Record<GbpReview['status'], string> = {
-  new: 'not answered',
-  pending_review: 'draft ready',
-  replied: 'answered',
-  failed: 'failed',
-  skipped: 'skipped',
-};
+const statusLabels = (mt: Mt): Record<GbpReview['status'], string> => ({
+  new: mt('not answered'),
+  pending_review: mt('draft ready'),
+  replied: mt('answered'),
+  failed: mt('failed'),
+  skipped: mt('skipped'),
+});
 
 /** One review with its draft (editable) or the live answer. */
 export function ReviewCard({
@@ -22,6 +24,7 @@ export function ReviewCard({
   /** Tells the list what the reply box holds now; null when the card goes away. */
   onText: (id: string, text: string | null) => void;
 }) {
+  const mt = useMt();
   const [text, setText] = useState(r.draft);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -38,26 +41,25 @@ export function ReviewCard({
   return (
     <li className="sa-card">
       <div className="sa-card-head">
-        <strong>{r.reviewerName || 'Google user'}</strong>
-        <span aria-label={`${r.stars} of 5 stars`} style={{ color: '#f5a623', letterSpacing: 1 }}>
+        <strong>{r.reviewerName || mt('Google user')}</strong>
+        <span aria-label={mt('{{n}} of 5 stars', { n: r.stars })} style={{ color: '#f5a623', letterSpacing: 1 }}>
           {'★'.repeat(r.stars)}
           {'☆'.repeat(5 - r.stars)}
         </span>
-        <span className="sa-chip">{STATUS_LABEL[r.status]}</span>
+        <span className="sa-chip">{statusLabels(mt)[r.status]}</span>
         {r.locationTitle && <span className="sa-chip">{r.locationTitle}</span>}
         {r.reviewedAt && <span className="sa-muted">{new Date(r.reviewedAt).toLocaleString()}</span>}
       </div>
-      <p className="sa-body">{r.comment || <em className="sa-muted">Rating only, no text</em>}</p>
+      <p className="sa-body">{r.comment || <em className="sa-muted">{mt('Rating only, no text')}</em>}</p>
 
       {r.status === 'replied' && (
         <>
           <p className="sa-subject">
-            Your reply
             {r.repliedBy === 'autopilot'
-              ? ' (sent automatically)'
+              ? mt('Your reply (sent automatically)')
               : r.repliedBy === 'google'
-                ? ' (sent outside this app)'
-                : ''}
+                ? mt('Your reply (sent outside this app)')
+                : mt('Your reply')}
           </p>
           <p className="sa-body">{r.replyText}</p>
           <div className="sa-row-actions">
@@ -65,12 +67,12 @@ export function ReviewCard({
               className="btn btn-danger btn-sm"
               disabled={busy}
               onClick={() => {
-                if (window.confirm('Remove this reply from Google? It is kept here as a draft.')) {
+                if (window.confirm(mt('Remove this reply from Google? It is kept here as a draft.'))) {
                   void act(() => googleBusinessApi.deleteReply(r.id));
                 }
               }}
             >
-              <Trash2 size={14} /> Remove reply
+              <Trash2 size={14} /> {mt('Remove reply')}
             </button>
           </div>
         </>
@@ -79,12 +81,12 @@ export function ReviewCard({
       {open && r.status !== 'skipped' && (
         <>
           <label className="sa-form">
-            <span className="sa-subject">Reply</span>
+            <span className="sa-subject">{mt('Reply')}</span>
             <textarea
               className="input"
               rows={4}
               value={text}
-              placeholder="Write a reply, or let the AI draft one"
+              placeholder={mt('Write a reply, or let the AI draft one')}
               onChange={e => setText(e.target.value)}
             />
           </label>
@@ -95,7 +97,7 @@ export function ReviewCard({
               disabled={busy || !text.trim()}
               onClick={() => void act(() => googleBusinessApi.publish(r.id, text))}
             >
-              <Send size={14} /> Publish on Google
+              <Send size={14} /> {mt('Publish on Google')}
             </button>
             <button
               className="btn btn-secondary btn-sm"
@@ -107,7 +109,7 @@ export function ReviewCard({
                 })
               }
             >
-              <Sparkles size={14} /> {text.trim() ? 'Rewrite with AI' : 'Draft with AI'}
+              <Sparkles size={14} /> {text.trim() ? mt('Rewrite with AI') : mt('Draft with AI')}
             </button>
             {text !== r.draft && text.trim() && (
               <button
@@ -115,7 +117,7 @@ export function ReviewCard({
                 disabled={busy}
                 onClick={() => void act(() => googleBusinessApi.saveDraft(r.id, text))}
               >
-                Save draft
+                {mt('Save draft')}
               </button>
             )}
             <button
@@ -123,7 +125,7 @@ export function ReviewCard({
               disabled={busy}
               onClick={() => void act(() => googleBusinessApi.skip(r.id, true))}
             >
-              <EyeOff size={14} /> Skip
+              <EyeOff size={14} /> {mt('Skip')}
             </button>
           </div>
         </>
@@ -136,7 +138,7 @@ export function ReviewCard({
             disabled={busy}
             onClick={() => void act(() => googleBusinessApi.skip(r.id, false))}
           >
-            <Undo2 size={14} /> Answer after all
+            <Undo2 size={14} /> {mt('Answer after all')}
           </button>
         </div>
       )}

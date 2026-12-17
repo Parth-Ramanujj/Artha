@@ -1,3 +1,4 @@
+import { plainMt, type Mt } from '../../i18n/plainMt.ts';
 import type {
   SocialAccount,
   SocialAccountInput,
@@ -12,7 +13,6 @@ import type {
 } from '../../types/socialAutomation';
 
 const PLATFORM_NAMES: Record<string, string> = {
-  all: 'All platforms',
   instagram: 'Instagram',
   facebook: 'Facebook',
   telegram: 'Telegram',
@@ -20,23 +20,25 @@ const PLATFORM_NAMES: Record<string, string> = {
   x: 'X',
   linkedin: 'LinkedIn',
 };
-export const platformName = (platform: string): string => PLATFORM_NAMES[platform] ?? platform;
+export const platformName = (platform: string, mt: Mt = plainMt): string =>
+  platform === 'all' ? mt('All platforms') : (PLATFORM_NAMES[platform] ?? platform);
 
-export const POST_STATUS_LABEL: Record<SocialPostStatus, string> = {
-  draft: 'Draft',
-  scheduled: 'Scheduled',
-  publishing: 'Being published',
-  published: 'Published',
-  failed: 'Not published',
-  unknown: 'Needs your check',
-};
+export const postStatusLabels = (mt: Mt): Record<SocialPostStatus, string> => ({
+  draft: mt('Draft'),
+  scheduled: mt('Scheduled'),
+  publishing: mt('Being published'),
+  published: mt('Published'),
+  failed: mt('Not published'),
+  unknown: mt('Needs your check'),
+});
 
-export const MATCH_LABEL: Record<string, string> = {
-  contains: 'Contains a keyword',
-  exact: 'Exact match',
-  regex: 'Regex',
-  all: 'Every comment',
-};
+export const matchLabels = (mt: Mt): Record<string, string> => ({
+  contains: mt('Contains a keyword'),
+  exact: mt('Exact match'),
+  regex: mt('Regex'),
+  all: mt('Every comment'),
+});
+export const MATCH_LABEL = matchLabels(plainMt);
 
 export const errText = (err: unknown, fallback: string): string =>
   err instanceof Error && err.message ? err.message : fallback;
@@ -89,45 +91,59 @@ export interface Outcome {
 const isDryRun = (error: string | null | undefined) => /^Dry run/i.test(error ?? '');
 
 /** What really happened to a post the server returned after saving, scheduling or publishing it. */
-export function postOutcome(p: SocialPost): Outcome {
+export function postOutcome(p: SocialPost, mt: Mt = plainMt): Outcome {
   const where = platformName(p.platform);
   switch (p.status) {
     case 'published':
       return {
         ok: true,
-        text: p.error ? `Post published on ${where}, but: ${p.error}` : `Post published on ${where}.`,
+        text: p.error
+          ? mt('Post published on {{platform}}, but: {{reason}}', { platform: where, reason: p.error })
+          : mt('Post published on {{platform}}.', { platform: where }),
       };
     case 'publishing':
-      return { ok: true, text: `The post is being published on ${where}. This page updates by itself.` };
+      return {
+        ok: true,
+        text: mt('The post is being published on {{platform}}. This page updates by itself.', { platform: where }),
+      };
     case 'unknown':
       return {
         ok: false,
-        text: `Artha could not tell whether the post went out. Look at your ${where} account first, then press "It is live" or "It is not live" on the post.`,
+        text: mt(
+          'Artha could not tell whether the post went out. Look at your {{platform}} account first, then press "It is live" or "It is not live" on the post.',
+          { platform: where },
+        ),
       };
     case 'scheduled':
-      if (p.error) return { ok: false, text: `Not published yet. The post stays scheduled. ${p.error}` };
+      if (p.error) return { ok: false, text: `${mt('Not published yet. The post stays scheduled.')} ${p.error}` };
       return {
         ok: true,
         text:
-          `Post scheduled for ${p.scheduledAt ? new Date(p.scheduledAt).toLocaleString() : 'later'}.` +
-          (p.approval === 'pending' ? ' It goes out only after someone approves it in Approvals.' : ''),
+          (p.scheduledAt
+            ? mt('Post scheduled for {{time}}.', { time: new Date(p.scheduledAt).toLocaleString() })
+            : mt('Post scheduled for later.')) +
+          (p.approval === 'pending' ? ` ${mt('It goes out only after someone approves it in Approvals.')}` : ''),
       };
     case 'draft':
       if (isDryRun(p.error)) {
         return {
           ok: true,
-          text: 'Test mode is on for this account, so the post was not published. It is saved as a draft. Press Go live in Connected Accounts to publish for real.',
+          text: mt(
+            'Test mode is on for this account, so the post was not published. It is saved as a draft. Press Go live in Connected Accounts to publish for real.',
+          ),
         };
       }
-      if (p.error) return { ok: false, text: `The post is still a draft. ${p.error}` };
+      if (p.error) return { ok: false, text: `${mt('The post is still a draft.')} ${p.error}` };
       return {
         ok: true,
-        text: p.approval === 'pending' ? 'Saved as a draft. It is waiting in Approvals.' : 'Draft saved.',
+        text: p.approval === 'pending' ? mt('Saved as a draft. It is waiting in Approvals.') : mt('Draft saved.'),
       };
     default:
       return {
         ok: false,
-        text: p.error?.startsWith('Not published') ? p.error : `Publishing failed: ${p.error || 'no reason given'}`,
+        text: p.error?.startsWith('Not published')
+          ? p.error
+          : mt('Publishing failed: {{reason}}', { reason: p.error || mt('no reason given') }),
       };
   }
 }
@@ -150,15 +166,15 @@ export const postEditForm = (p: SocialPost): PostEdit => ({
   scheduledAt: toLocalInput(p.scheduledAt),
 });
 
-export function postEditError(p: SocialPost, f: PostEdit, now = Date.now()): string | null {
-  if (!f.caption.trim()) return 'Write a caption.';
+export function postEditError(p: SocialPost, f: PostEdit, now = Date.now(), mt: Mt = plainMt): string | null {
+  if (!f.caption.trim()) return mt('Write a caption.');
   const mediaUrl = f.mediaUrl.trim();
   // An unchanged link is fine as it is: split YouTube parts live in Artha's own storage (storage:…).
   if (!isTextOnly(p.platform) && mediaUrl !== p.mediaUrl && !/^https:\/\/\S+$/i.test(mediaUrl)) {
-    return 'Add a public link to the photo or video. It must start with https://';
+    return mt('Add a public link to the photo or video. It must start with https://');
   }
   if (f.scheduledAt && !(new Date(f.scheduledAt).getTime() > now)) {
-    return 'This time has passed. Pick a later time, or clear it to keep the post as a draft.';
+    return mt('This time has passed. Pick a later time, or clear it to keep the post as a draft.');
   }
   return null;
 }
@@ -293,15 +309,15 @@ export function ruleInput(f: RuleForm): SocialRuleInput {
   };
 }
 
-export function ruleError(r: SocialRuleInput): string | null {
-  if (!r.name) return 'Give the rule a name.';
-  if (r.matchType !== 'all' && !r.keywords.length) return 'Add at least one keyword, or choose Match All Comments.';
-  if (r.autoDm && !r.autoDmTemplate) return 'Write the private message (DM) text, or turn the DM off.';
+export function ruleError(r: SocialRuleInput, mt: Mt = plainMt): string | null {
+  if (!r.name) return mt('Give the rule a name.');
+  if (r.matchType !== 'all' && !r.keywords.length) return mt('Add at least one keyword, or choose Match All Comments.');
+  if (r.autoDm && !r.autoDmTemplate) return mt('Write the private message (DM) text, or turn the DM off.');
   if (!r.useAi && !r.autoDm && !r.replyTemplates.length) {
-    return 'This rule would do nothing yet. Write a reply or turn on AI.';
+    return mt('This rule would do nothing yet. Write a reply or turn on AI.');
   }
   if (!Number.isInteger(r.delaySeconds) || r.delaySeconds < 0 || r.delaySeconds > 10) {
-    return 'The delay must be a whole number from 0 to 10 seconds.';
+    return mt('The delay must be a whole number from 0 to 10 seconds.');
   }
   return null;
 }
@@ -318,32 +334,44 @@ export interface ActivityText {
   error: string | null;
 }
 
-export function postEvent(p: SocialPost): ActivityText {
+export function postEvent(p: SocialPost, mt: Mt = plainMt): ActivityText {
   const where = platformName(p.platform);
   const lines = p.caption ? [`"${clip(p.caption)}"`] : [];
   switch (p.status) {
     case 'published':
       return {
         tone: p.error ? 'warn' : 'ok',
-        title: `Post published on ${where}`,
-        lines: p.error ? [...lines, `Note: ${p.error}`] : lines,
+        title: mt('Post published on {{platform}}', { platform: where }),
+        lines: p.error ? [...lines, mt('Note: {{note}}', { note: p.error })] : lines,
         error: null,
       };
     case 'failed':
-      return { tone: 'error', title: `Post could not be published on ${where}`, lines, error: p.error };
+      return {
+        tone: 'error',
+        title: mt('Post could not be published on {{platform}}', { platform: where }),
+        lines,
+        error: p.error,
+      };
     case 'unknown':
       return {
         tone: 'warn',
-        title: `Please check: Artha could not tell whether this post went out on ${where}`,
+        title: mt('Please check: Artha could not tell whether this post went out on {{platform}}', { platform: where }),
         lines,
         error: null,
       };
     case 'publishing':
-      return { tone: 'info', title: `Publishing to ${where}… (videos can take up to 3 minutes)`, lines, error: null };
+      return {
+        tone: 'info',
+        title: mt('Publishing to {{platform}}… (videos can take up to 3 minutes)', { platform: where }),
+        lines,
+        error: null,
+      };
     case 'scheduled':
       return {
         tone: p.error ? 'warn' : 'info',
-        title: `Post scheduled for ${p.scheduledAt ? new Date(p.scheduledAt).toLocaleString() : 'later'}`,
+        title: p.scheduledAt
+          ? mt('Post scheduled for {{time}}', { time: new Date(p.scheduledAt).toLocaleString() })
+          : mt('Post scheduled for later'),
         lines: p.error ? [...lines, p.error] : lines,
         error: null,
       };
@@ -351,14 +379,14 @@ export function postEvent(p: SocialPost): ActivityText {
       if (isDryRun(p.error)) {
         return {
           tone: 'info',
-          title: `Test mode: the post was not published on ${where}`,
-          lines: [...lines, 'It is saved as a draft. Press Go live in Connected Accounts to publish for real.'],
+          title: mt('Test mode: the post was not published on {{platform}}', { platform: where }),
+          lines: [...lines, mt('It is saved as a draft. Press Go live in Connected Accounts to publish for real.')],
           error: null,
         };
       }
       return {
         tone: p.error ? 'warn' : 'info',
-        title: 'Draft saved (not published)',
+        title: mt('Draft saved (not published)'),
         lines: p.error ? [...lines, p.error] : lines,
         error: null,
       };
@@ -371,93 +399,149 @@ const DM_PROBLEM = /(?:DM|private reply) (?:failed|not sent)/i;
  * One customer comment in plain words, from what the server wrote on the log. The log records when a private
  * message was NOT sent, but has no field that proves one was, so this never says a DM went out.
  */
-export function commentEvent(l: SocialCommentLog, rules: SocialCommentRule[]): ActivityText {
-  const who = `@${l.fromUserName || 'someone'}`;
+export function commentEvent(l: SocialCommentLog, rules: SocialCommentRule[], mt: Mt = plainMt): ActivityText {
+  const who = l.fromUserName ? `@${l.fromUserName}` : mt('@someone');
+  const platform = platformName(l.platform);
   const raw = l.error ?? '';
   const lines = [`"${clip(l.commentText)}"`];
   const rule = l.ruleId ? rules.find(r => r.id === l.ruleId) : undefined;
-  if (rule) lines.push(`Rule used: ${rule.name}`);
+  if (rule) lines.push(mt('Rule used: {{name}}', { name: rule.name }));
   const testMode = l.status === 'ignored' && (isDryRun(raw) || (!!l.ruleId && !raw));
   if (l.replyText) {
-    const label = l.replied
-      ? 'Reply'
-      : l.status === 'pending'
-        ? 'Suggested reply, not sent yet'
-        : testMode
-          ? 'Would have replied'
-          : 'Reply, not sent';
-    lines.push(`${label}: "${clip(l.replyText)}"`);
+    const text = clip(l.replyText);
+    lines.push(
+      l.replied
+        ? mt('Reply: "{{text}}"', { text })
+        : l.status === 'pending'
+          ? mt('Suggested reply, not sent yet: "{{text}}"', { text })
+          : testMode
+            ? mt('Would have replied: "{{text}}"', { text })
+            : mt('Reply, not sent: "{{text}}"', { text }),
+    );
   }
   if (DM_PROBLEM.test(raw)) {
-    const why = /(?:DM|private reply) not sent: ([^;]+)/i.exec(raw)?.[1];
-    lines.push(why ? `Private message (DM): not sent. ${why}` : 'Private message (DM): not sent');
+    const reason = /(?:DM|private reply) not sent: ([^;]+)/i.exec(raw)?.[1];
+    lines.push(
+      reason ? mt('Private message (DM): not sent. {{reason}}', { reason }) : mt('Private message (DM): not sent'),
+    );
   }
-  if (l.liked) lines.push('Comment liked');
+  if (l.liked) lines.push(mt('Comment liked'));
 
   const say = (tone: Tone, title: string, extra?: string, error: string | null = null): ActivityText => ({
     tone,
-    title: `${who} ${title}`,
+    title,
     lines: extra ? [...lines, extra] : lines,
     error,
   });
+  /** The server's note, with its English prefix said in the person's language. */
+  const reasonAfter = (prefix: string) =>
+    raw.startsWith(prefix) ? mt('Reason: {{reason}}', { reason: raw.slice(prefix.length) }) : raw;
   const answerHere =
-    l.platform === 'youtube' ? 'Answer it in YouTube Studio or on YouTube.' : 'Answer it in the Comment Agent tab.';
+    l.platform === 'youtube'
+      ? mt('Answer it in YouTube Studio or on YouTube.')
+      : mt('Answer it in the Comment Agent tab.');
 
   switch (l.status) {
     case 'pending':
-      return say('warn', 'commented. A reply is waiting for your OK', 'Approve it in the Comment Agent tab.');
+      return say(
+        'warn',
+        mt('{{who}} commented. A reply is waiting for your OK', { who }),
+        mt('Approve it in the Comment Agent tab.'),
+      );
     case 'sending':
-      return say('info', 'commented. Artha is answering now');
+      return say('info', mt('{{who}} commented. Artha is answering now', { who }));
     case 'escalated':
-      return say('warn', 'commented and needs an answer from a person', raw ? `${raw}. ${answerHere}` : answerHere);
+      return say(
+        'warn',
+        mt('{{who}} commented and needs an answer from a person', { who }),
+        raw ? `${raw}. ${answerHere}` : answerHere,
+      );
     case 'moderated':
-      return say('ok', 'commented. The comment was hidden', raw.replace(/^Hidden: /, 'Reason: ') || undefined);
+      return say('ok', mt('{{who}} commented. The comment was hidden', { who }), reasonAfter('Hidden: ') || undefined);
     case 'ignored': {
       const wouldHide = /^Dry run: would hide \((.+)\)/.exec(raw)?.[1];
-      if (wouldHide) return say('info', 'commented. Test mode: the comment was not hidden', `Looks like: ${wouldHide}`);
+      if (wouldHide) {
+        return say(
+          'info',
+          mt('{{who}} commented. Test mode: the comment was not hidden', { who }),
+          mt('Looks like: {{reason}}', { reason: wouldHide }),
+        );
+      }
       if (testMode) {
-        return say('info', 'commented. Test mode: nothing was sent', 'Press Go live in Connected Accounts to send.');
+        return say(
+          'info',
+          mt('{{who}} commented. Test mode: nothing was sent', { who }),
+          mt('Press Go live in Connected Accounts to send.'),
+        );
       }
       if (raw.startsWith('Held for a person')) {
         return say(
           'warn',
-          'commented. It was held for a person, so no reply was sent',
-          `${raw.replace(/^Held for a person: /, 'Reason: ')}. Answer it on ${platformName(l.platform)}.`,
+          mt('{{who}} commented. It was held for a person, so no reply was sent', { who }),
+          `${reasonAfter('Held for a person: ')}. ${mt('Answer it on {{platform}}.', { platform })}`,
         );
       }
-      if (raw === 'Dismissed') return say('info', 'commented. It was dismissed without a reply');
+      if (raw === 'Dismissed') return say('info', mt('{{who}} commented. It was dismissed without a reply', { who }));
       if (raw.startsWith('Not hidden: ')) {
-        return say('warn', 'commented. The comment looks bad but was not hidden', raw.slice('Not hidden: '.length));
+        return say(
+          'warn',
+          mt('{{who}} commented. The comment looks bad but was not hidden', { who }),
+          raw.slice('Not hidden: '.length),
+        );
       }
       if (raw.endsWith('hiding is off')) {
-        return say('info', 'commented. The comment looks bad, and hiding is turned off', raw);
+        return say('info', mt('{{who}} commented. The comment looks bad, and hiding is turned off', { who }), raw);
       }
-      if (raw) return say('info', 'commented. No reply was sent', raw);
-      if (l.category) return say('info', 'commented. The Comment Agent saw nothing to answer');
+      if (raw) return say('info', mt('{{who}} commented. No reply was sent', { who }), raw);
+      if (l.category) {
+        return say('info', mt('{{who}} commented. The Comment Agent saw nothing to answer', { who }));
+      }
       return say(
         'warn',
-        `commented on ${platformName(l.platform)}. No rule matched, so no reply was sent`,
-        'Add these words to a rule if you want to answer comments like this.',
+        mt('{{who}} commented on {{platform}}. No rule matched, so no reply was sent', { who, platform }),
+        mt('Add these words to a rule if you want to answer comments like this.'),
       );
     }
     case 'failed':
       if (raw.startsWith('Could not hide'))
-        return say('error', 'commented, but hiding the comment failed', undefined, raw);
-      if (raw.startsWith('Interrupted')) return say('warn', 'commented. Answering was cut off', raw);
+        return say('error', mt('{{who}} commented, but hiding the comment failed', { who }), undefined, raw);
+      if (raw.startsWith('Interrupted')) {
+        return say('warn', mt('{{who}} commented. Answering was cut off', { who }), raw);
+      }
       if (raw.startsWith('Not sent: ')) {
-        return say('error', 'commented, but the reply was not sent', raw.slice('Not sent: '.length), raw);
+        return say(
+          'error',
+          mt('{{who}} commented, but the reply was not sent', { who }),
+          raw.slice('Not sent: '.length),
+          raw,
+        );
       }
       if (DM_PROBLEM.test(raw) && !raw.includes('Reply failed')) {
-        return say('error', 'commented, but the private message (DM) was not sent', undefined, raw);
+        return say(
+          'error',
+          mt('{{who}} commented, but the private message (DM) was not sent', { who }),
+          undefined,
+          raw,
+        );
       }
-      return say('error', 'commented, but the reply failed', undefined, raw || null);
+      return say('error', mt('{{who}} commented, but the reply failed', { who }), undefined, raw || null);
     default:
       if (l.replied) {
-        if (!raw) return say('ok', 'commented and got a reply');
-        return DM_PROBLEM.test(raw)
-          ? say('warn', 'commented and got a reply, but the private message (DM) was not sent', undefined, raw)
-          : say('warn', 'commented and got a reply, with a problem', undefined, raw);
+        if (!raw) return say('ok', mt('{{who}} commented and got a reply', { who }));
+        return say(
+          'warn',
+          DM_PROBLEM.test(raw)
+            ? mt('{{who}} commented and got a reply, but the private message (DM) was not sent', { who })
+            : mt('{{who}} commented and got a reply, with a problem', { who }),
+          undefined,
+          raw,
+        );
       }
-      return say(raw ? 'warn' : 'ok', 'commented. A rule ran, without a public reply', undefined, raw || null);
+      return say(
+        raw ? 'warn' : 'ok',
+        mt('{{who}} commented. A rule ran, without a public reply', { who }),
+        undefined,
+        raw || null,
+      );
   }
 }

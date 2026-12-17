@@ -3776,10 +3776,13 @@ export const googleBusinessApi = {
   writePost: (topic: string) =>
     request<{ summary: string }>('/google-business/posts/write', { method: 'POST', body: JSON.stringify({ topic }) }),
   createPost: (input: { summary: string; url?: string; locationNames?: string[] }) =>
-    request<{ posted: string[]; failed: Array<{ location: string; error: string }> }>('/google-business/posts', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
+    request<{ posted: string[]; failed: Array<{ name?: string; location: string; error: string }> }>(
+      '/google-business/posts',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    ),
 };
 
 export const growthApi = {
@@ -4171,10 +4174,11 @@ export const socialAutomationApi = {
     request<SocialReportSummary>(socialId('reports', accountId), { method: 'POST', body: JSON.stringify({ period }) }),
   reportFile: (id: string, kind: 'html' | 'pdf') => requestBlob(socialId('report', id, `/${kind}`)),
   approvals: () => request<SocialPost[]>(social('/approvals')),
-  decidePost: (id: string, decision: 'approve' | 'reject', note?: string) =>
+  /** `updatedAt` is the post as the person saw it: the server answers 409 when it changed since. */
+  decidePost: (id: string, decision: 'approve' | 'reject', note?: string, updatedAt?: string) =>
     request<SocialPost>(socialId('posts', id, '/decision'), {
       method: 'POST',
-      body: JSON.stringify({ decision, note }),
+      body: JSON.stringify({ decision, note, updatedAt }),
     }),
   approvalLink: (id: string) =>
     request<{ url: string; expiresAt: string }>(socialId('posts', id, '/approval-link'), { method: 'POST' }),

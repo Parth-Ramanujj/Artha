@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { metaAdsApi } from '../../services/api';
 import type { AdLocation } from '../../types/metaAds';
 
@@ -10,6 +11,7 @@ interface Props {
 
 /** Search Meta's city list and pick several. Empty = all of India. */
 export function CityPicker({ value, onChange }: Props) {
+  const mt = useMt();
   const [q, setQ] = useState('');
   const [results, setResults] = useState<AdLocation[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -41,10 +43,10 @@ export function CityPicker({ value, onChange }: Props) {
   return (
     <div>
       <label>
-        Cities (leave empty for all of India)
+        {mt('Cities (leave empty for all of India)')}
         <input
           className="input"
-          placeholder="Type a city, e.g. Ahmedabad"
+          placeholder={mt('Type a city, e.g. Ahmedabad')}
           value={q}
           onChange={e => setQ(e.target.value)}
         />
@@ -55,7 +57,7 @@ export function CityPicker({ value, onChange }: Props) {
         </p>
       )}
       {results.length > 0 && (
-        <ul className="sa-list" role="listbox" aria-label="Matching cities">
+        <ul className="sa-list" role="listbox" aria-label={mt('Matching cities')}>
           {results.map(l => (
             <li key={l.key}>
               <button type="button" className="btn btn-secondary" onClick={() => add(l)}>
@@ -72,7 +74,7 @@ export function CityPicker({ value, onChange }: Props) {
               {c.name}{' '}
               <button
                 type="button"
-                aria-label={`Remove ${c.name}`}
+                aria-label={mt('Remove {{name}}', { name: c.name })}
                 onClick={() => onChange(value.filter(x => x.key !== c.key))}
               >
                 <X size={12} />

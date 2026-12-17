@@ -1,3 +1,4 @@
+import { plainMt, type Mt } from '../../i18n/plainMt.ts';
 import type { CreateAdCampaignInput } from '../../types/metaAds';
 import { parseBudget } from './budget.ts';
 
@@ -46,18 +47,19 @@ export const EMPTY_AD_FORM: AdForm = {
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /** Checks the form and turns it into the API body. Returns a plain-language error instead when something is missing. */
-export function toCreateInput(f: AdForm): { input: CreateAdCampaignInput } | { error: string } {
+export function toCreateInput(f: AdForm, mt: Mt = plainMt): { input: CreateAdCampaignInput } | { error: string } {
   const budget = parseBudget(f.dailyBudget);
-  if (!f.name.trim()) return { error: 'Give the campaign a name (only you see it).' };
-  if (budget === null) return { error: 'Enter the daily budget as a plain number of 1 or more, for example 300.' };
+  if (!f.name.trim()) return { error: mt('Give the campaign a name (only you see it).') };
+  if (budget === null) return { error: mt('Enter the daily budget as a plain number of 1 or more, for example 300.') };
   if (f.goal === 'website' && !/^https:\/\/\S+$/i.test(f.websiteUrl.trim())) {
-    return { error: 'Enter the website link starting with https://' };
+    return { error: mt('Enter the website link starting with https://') };
   }
-  if (f.ageMin > f.ageMax) return { error: 'Minimum age must be lower than maximum age.' };
-  if (f.startDate && f.endDate && f.endDate <= f.startDate) return { error: 'End date must be after the start date.' };
-  if (!f.primaryText.trim()) return { error: 'Write the ad text people will read.' };
-  if (!f.headline.trim()) return { error: 'Write a short headline.' };
-  if (!f.imageBase64) return { error: 'Choose an image (JPG or PNG).' };
+  if (f.ageMin > f.ageMax) return { error: mt('Minimum age must be lower than maximum age.') };
+  if (f.startDate && f.endDate && f.endDate <= f.startDate)
+    return { error: mt('End date must be after the start date.') };
+  if (!f.primaryText.trim()) return { error: mt('Write the ad text people will read.') };
+  if (!f.headline.trim()) return { error: mt('Write a short headline.') };
+  if (!f.imageBase64) return { error: mt('Choose an image (JPG or PNG).') };
 
   return {
     input: {

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useMt } from '../../../i18n/marketing';
+import type { Mt } from '../../../i18n/plainMt';
 import type { SocialAccount } from '../../../types/socialAutomation';
 import { CommentsTab } from './CommentsTab';
 import { InsightsTab } from './InsightsTab';
@@ -6,14 +8,15 @@ import { SettingsTab } from './SettingsTab';
 import { SplitTab } from './SplitTab';
 import { ToolsTab } from './ToolsTab';
 
-const SECTIONS = [
-  { id: 'series', label: 'Split & schedule' },
-  { id: 'comments', label: 'Unanswered comments' },
-  { id: 'insights', label: 'Insights' },
-  { id: 'tools', label: 'Tools' },
-  { id: 'settings', label: 'Settings' },
-] as const;
-type Section = (typeof SECTIONS)[number]['id'];
+const sections = (mt: Mt) =>
+  [
+    { id: 'series', label: mt('Split & schedule') },
+    { id: 'comments', label: mt('Unanswered comments') },
+    { id: 'insights', label: mt('Insights') },
+    { id: 'tools', label: mt('Tools') },
+    { id: 'settings', label: mt('Settings') },
+  ] as const;
+type Section = ReturnType<typeof sections>[number]['id'];
 
 interface YouTubeStudioProps {
   accounts: SocialAccount[];
@@ -22,6 +25,7 @@ interface YouTubeStudioProps {
 }
 
 export function YouTubeStudio({ accounts, onPostsChanged, onConnect }: YouTubeStudioProps) {
+  const mt = useMt();
   const channels = accounts.filter(a => a.platform === 'youtube');
   const [accountId, setAccountId] = useState(channels[0]?.id ?? '');
   const [section, setSection] = useState<Section>('series');
@@ -30,10 +34,10 @@ export function YouTubeStudio({ accounts, onPostsChanged, onConnect }: YouTubeSt
   if (!current) {
     return (
       <div className="social-empty">
-        <h3>No YouTube channel connected</h3>
-        <p>Connect your channel first, then split videos, schedule series and automate comments here.</p>
+        <h3>{mt('No YouTube channel connected')}</h3>
+        <p>{mt('Connect your channel first, then split videos, schedule series and automate comments here.')}</p>
         <button className="btn btn-primary btn-sm" onClick={onConnect}>
-          Connect YouTube
+          {mt('Connect YouTube')}
         </button>
       </div>
     );
@@ -42,8 +46,8 @@ export function YouTubeStudio({ accounts, onPostsChanged, onConnect }: YouTubeSt
   return (
     <div className="sa-panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-        <nav className="sa-tabs" aria-label="YouTube studio sections">
-          {SECTIONS.map(s => (
+        <nav className="sa-tabs" aria-label={mt('YouTube studio sections')}>
+          {sections(mt).map(s => (
             <button
               key={s.id}
               className={`sa-tab ${section === s.id ? 'active' : ''}`}
@@ -58,7 +62,7 @@ export function YouTubeStudio({ accounts, onPostsChanged, onConnect }: YouTubeSt
           <select
             className="input"
             style={{ maxWidth: 220 }}
-            aria-label="YouTube channel"
+            aria-label={mt('YouTube channel')}
             value={current.id}
             onChange={e => setAccountId(e.target.value)}
           >

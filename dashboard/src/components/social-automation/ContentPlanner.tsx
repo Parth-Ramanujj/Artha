@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { useMt } from '../../i18n/marketing';
+import type { Mt } from '../../i18n/plainMt';
 import { socialAutomationApi } from '../../services/api';
 import { LoadError } from '../LoadError';
 import { errText } from './socialLogic';
@@ -11,10 +13,11 @@ const nextMonth = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const TYPE_LABEL = { FEED: 'Post', REELS: 'Reel', STORY: 'Story' } as const;
+const typeLabels = (mt: Mt) => ({ FEED: mt('Post'), REELS: mt('Reel'), STORY: mt('Story') });
 
 /** Monthly content calendar: AI plan from the profile, festival days and what worked before. */
 export function ContentPlanner({ accountId, onPick }: { accountId: string; onPick: (topic: string) => void }) {
+  const mt = useMt();
   const [month, setMonth] = useState(nextMonth);
   const [perWeek, setPerWeek] = useState(4);
   const [busy, setBusy] = useState(false);
@@ -27,7 +30,7 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
     reload,
   } = useLoad(
     useCallback(() => socialAutomationApi.contentPlan(accountId, month), [accountId, month]),
-    'Could not load the plan',
+    mt('Could not load the plan'),
   );
   const plan = data?.month === month ? data : null; // never last month's plan under this month's name
 
@@ -37,7 +40,7 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
     try {
       setPlan(await socialAutomationApi.makeContentPlan(accountId, month, perWeek));
     } catch (err) {
-      setMessage(errText(err, 'Could not make the plan'));
+      setMessage(errText(err, mt('Could not make the plan')));
     } finally {
       setBusy(false);
     }
@@ -45,17 +48,17 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
 
   return (
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <h3 style={{ margin: 0, fontSize: '1rem' }}>Monthly content calendar</h3>
+      <h3 style={{ margin: 0, fontSize: '1rem' }}>{mt('Monthly content calendar')}</h3>
       <div className="sa-actions" style={{ alignItems: 'center' }}>
         <input
           type="month"
           value={month}
           disabled={busy} // the plan being made belongs to this month
           onChange={e => setMonth(e.target.value)}
-          aria-label="Month"
+          aria-label={mt('Month')}
         />
         <label>
-          Posts and reels a week{' '}
+          {mt('Posts and reels a week')}{' '}
           <input
             type="number"
             min={1}
@@ -66,11 +69,13 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
           />
         </label>
         <button className="btn btn-primary" onClick={() => void make()} disabled={busy}>
-          {busy ? 'Planning…' : plan?.items.length ? 'Plan again' : 'Make the plan'}
+          {busy ? mt('Planning…') : plan?.items.length ? mt('Plan again') : mt('Make the plan')}
         </button>
       </div>
       {plan && plan.festivals.length > 0 && (
-        <p className="sa-help">Special days this month: {plan.festivals.map(f => `${f.date} ${f.name}`).join(', ')}</p>
+        <p className="sa-help">
+          {mt('Special days this month: {{days}}', { days: plan.festivals.map(f => `${f.date} ${f.name}`).join(', ') })}
+        </p>
       )}
       {loadError && <LoadError message={loadError} onRetry={() => void reload()} />}
       {message && (
@@ -82,9 +87,9 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
         <table className="social-table">
           <thead>
             <tr>
-              <th>When</th>
-              <th>Type</th>
-              <th>Idea</th>
+              <th>{mt('When')}</th>
+              <th>{mt('Type')}</th>
+              <th>{mt('Idea')}</th>
               <th />
             </tr>
           </thead>
@@ -95,14 +100,14 @@ export function ContentPlanner({ accountId, onPick }: { accountId: string; onPic
                   {item.date} {item.time}
                   {item.festival && <div className="sa-help">🎉 {item.festival}</div>}
                 </td>
-                <td>{TYPE_LABEL[item.productType]}</td>
+                <td>{typeLabels(mt)[item.productType]}</td>
                 <td>
                   <strong>{item.topic}</strong>
                   <div className="sa-help">{item.idea}</div>
                 </td>
                 <td>
                   <button className="btn btn-secondary btn-sm" onClick={() => onPick(`${item.topic}. ${item.idea}`)}>
-                    Write caption
+                    {mt('Write caption')}
                   </button>
                 </td>
               </tr>

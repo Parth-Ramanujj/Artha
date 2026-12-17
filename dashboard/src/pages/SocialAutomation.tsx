@@ -38,6 +38,8 @@ import {
 import { StatCards } from '../components/social-automation/StatCards';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
+import { useMt } from '../i18n/marketing';
+import type { Mt } from '../i18n/plainMt';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { API_BASE_URL, socialAutomationApi } from '../services/api';
 import type {
@@ -66,21 +68,22 @@ const SetupGuide = lazy(() =>
   import('../components/social-automation/SetupGuide').then(m => ({ default: m.SetupGuide })),
 );
 
-const TABS = [
-  { id: 'overview', label: 'Overview', icon: Calendar },
-  { id: 'activity', label: 'Activity & Logs', icon: Radio },
-  { id: 'posts', label: 'Scheduled Posts', icon: Send },
-  { id: 'analytics', label: 'Instagram Analytics', icon: BarChart3 },
-  { id: 'content', label: 'Content Studio', icon: Wand2 },
-  { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
-  { id: 'rules', label: 'Auto-Reply Rules', icon: Sparkles },
-  { id: 'comment-agent', label: 'Comment Agent', icon: MessageCircle },
-  { id: 'youtube', label: 'YouTube Studio', icon: Play },
-  { id: 'accounts', label: 'Connected Accounts', icon: Share2 },
-  { id: 'simulator', label: 'Comment Simulator', icon: Bot },
-  { id: 'guide', label: 'Setup Guide', icon: BookOpen },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
+const tabs = (mt: Mt) =>
+  [
+    { id: 'overview', label: mt('Overview'), icon: Calendar },
+    { id: 'activity', label: mt('Activity & Logs'), icon: Radio },
+    { id: 'posts', label: mt('Scheduled Posts'), icon: Send },
+    { id: 'analytics', label: mt('Instagram Analytics'), icon: BarChart3 },
+    { id: 'content', label: mt('Content Studio'), icon: Wand2 },
+    { id: 'approvals', label: mt('Approvals'), icon: ShieldCheck },
+    { id: 'rules', label: mt('Auto-Reply Rules'), icon: Sparkles },
+    { id: 'comment-agent', label: mt('Comment Agent'), icon: MessageCircle },
+    { id: 'youtube', label: mt('YouTube Studio'), icon: Play },
+    { id: 'accounts', label: mt('Connected Accounts'), icon: Share2 },
+    { id: 'simulator', label: mt('Comment Simulator'), icon: Bot },
+    { id: 'guide', label: mt('Setup Guide'), icon: BookOpen },
+  ] as const;
+type TabId = ReturnType<typeof tabs>[number]['id'];
 
 /** Each list is absent until it loaded once: "nothing here" is then never said by mistake. */
 interface PageData {
@@ -98,36 +101,45 @@ const LOADERS: { [K in keyof Required<PageData>]: () => Promise<Required<PageDat
   rules: socialAutomationApi.rules,
   logs: () => socialAutomationApi.logs(100),
 };
-const LOADER_NAMES: Record<string, string> = {
-  overview: 'the numbers',
-  accounts: 'accounts',
-  posts: 'posts',
-  rules: 'rules',
-  logs: 'comments',
-};
+const loaderNames = (mt: Mt): Record<keyof PageData, string> => ({
+  overview: mt('the numbers'),
+  accounts: mt('accounts'),
+  posts: mt('posts'),
+  rules: mt('rules'),
+  logs: mt('comments'),
+});
 
 const NO_ACCOUNTS: SocialAccount[] = [];
 
 /** What a sign-in redirect (Instagram, LinkedIn) left in the address bar. */
-function signInOutcome(): Outcome | null {
+function readSignIn() {
   const params = new URLSearchParams(window.location.search);
-  const name = params.has('instagram') ? 'Instagram' : 'LinkedIn';
+  const platform = params.has('instagram') ? 'Instagram' : 'LinkedIn';
   const result = params.get('instagram') ?? params.get('linkedin');
-  if (!result) return null;
-  return result === 'connected'
-    ? { ok: true, text: `${name} account connected.` }
-    : { ok: false, text: `${name} sign-in failed: ${params.get('message') || 'no reason given'}` };
+  return result ? { platform, ok: result === 'connected', reason: params.get('message') } : null;
 }
 
+const signInOutcome = ({ platform, ok, reason }: NonNullable<ReturnType<typeof readSignIn>>, mt: Mt): Outcome =>
+  ok
+    ? { ok, text: mt('{{platform}} account connected.', { platform }) }
+    : {
+        ok,
+        text: mt('{{platform}} sign-in failed: {{reason}}', { platform, reason: reason || mt('no reason given') }),
+      };
+
 export function SocialAutomation() {
-  useDocumentTitle('Social Automation');
+  const mt = useMt();
+  useDocumentTitle(mt('Social Automation'));
 
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<PageData>({});
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ lists: (keyof PageData)[]; reason: unknown } | null>(null);
   // The result of the last thing the person did. A background refresh never touches it.
-  const [outcome, setOutcome] = useState<Outcome | null>(signInOutcome);
+  const [actionOutcome, setOutcome] = useState<Outcome | null>(null);
+  // Kept raw: the translations are not loaded yet on the first render.
+  const [signIn, setSignIn] = useState(readSignIn);
+  const outcome = actionOutcome ?? (signIn && signInOutcome(signIn, mt));
   const [showPost, setShowPost] = useState(false);
   const [showRule, setShowRule] = useState(false);
   const [editingPost, setEditingPost] = useState<SocialPost | null>(null);
@@ -144,25 +156,23 @@ export function SocialAutomation() {
     const results = await Promise.allSettled(keys.map(k => LOADERS[k]()));
     if (mine !== latestLoad.current) return; // a newer load is on its way
     const fresh: Record<string, unknown> = {};
-    const failed: string[] = [];
-    let reason = '';
+    const failed: (keyof PageData)[] = [];
+    let reason: unknown;
     results.forEach((r, i) => {
       if (r.status === 'fulfilled') fresh[keys[i]] = r.value;
       else {
-        failed.push(LOADER_NAMES[keys[i]]);
-        reason ||= errText(r.reason, 'no answer from the server');
+        failed.push(keys[i]);
+        reason ??= r.reason;
       }
     });
     setData(old => ({ ...old, ...fresh }));
-    setLoadError(
-      failed.length ? `Could not load ${failed.join(', ')}: ${reason}. What you see may be old or missing.` : null,
-    );
+    setFailure(failed.length ? { lists: failed, reason } : null);
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    if (signInOutcome()) window.history.replaceState(null, '', window.location.pathname);
-  }, []);
+    if (signIn) window.history.replaceState(null, '', window.location.pathname);
+  }, [signIn]);
 
   useEffect(() => {
     void loadData();
@@ -175,6 +185,7 @@ export function SocialAutomation() {
 
   /** Runs one action of the person, then says what happened and shows the new state. */
   const act = async (job: () => Promise<Outcome | null>, failed: string) => {
+    setSignIn(null);
     setOutcome(null);
     try {
       setOutcome(await job());
@@ -196,9 +207,12 @@ export function SocialAutomation() {
   const publishNow = (id: string) => {
     const post = posts?.find(p => p.id === id);
     void act(async () => {
-      setOutcome({ ok: true, text: `Publishing${post ? ` to ${platformName(post.platform)}` : ''}…` });
-      return postOutcome(await socialAutomationApi.publishPostNow(id));
-    }, 'Publishing failed');
+      setOutcome({
+        ok: true,
+        text: post ? mt('Publishing to {{platform}}…', { platform: platformName(post.platform) }) : mt('Publishing…'),
+      });
+      return postOutcome(await socialAutomationApi.publishPostNow(id), mt);
+    }, mt('Publishing failed'));
   };
 
   const resolvePost = (post: SocialPost, live: boolean) =>
@@ -206,9 +220,9 @@ export function SocialAutomation() {
       await socialAutomationApi.resolvePost(post.id, live);
       return {
         ok: true,
-        text: live ? 'Marked as published.' : 'The post is a draft again. You can edit it or publish it.',
+        text: live ? mt('Marked as published.') : mt('The post is a draft again. You can edit it or publish it.'),
       };
-    }, 'Could not save your answer');
+    }, mt('Could not save your answer'));
 
   const deletePost = (id: string) => {
     const post = posts?.find(p => p.id === id);
@@ -216,50 +230,68 @@ export function SocialAutomation() {
     if (
       !window.confirm(
         where
-          ? `Delete this post from Artha? This does not remove it from ${where}: delete it there too if you want it gone.`
-          : 'Delete this post?',
+          ? mt(
+              'Delete this post from Artha? This does not remove it from {{platform}}: delete it there too if you want it gone.',
+              { platform: where },
+            )
+          : mt('Delete this post?'),
       )
     )
       return;
     void act(async () => {
       await socialAutomationApi.deletePost(id);
-      return { ok: true, text: 'Post deleted from Artha' };
-    }, 'Delete failed');
+      return { ok: true, text: mt('Post deleted from Artha') };
+    }, mt('Delete failed'));
   };
 
   const toggleRule = (rule: SocialCommentRule) =>
     void act(async () => {
       await socialAutomationApi.toggleRule(rule.id, !rule.enabled);
       return null;
-    }, 'Could not change the rule');
+    }, mt('Could not change the rule'));
 
   const deleteRule = (id: string) => {
-    if (!window.confirm('Delete this auto-reply rule?')) return;
+    if (!window.confirm(mt('Delete this auto-reply rule?'))) return;
     void act(async () => {
       await socialAutomationApi.deleteRule(id);
-      return { ok: true, text: 'Rule deleted' };
-    }, 'Delete failed');
+      return { ok: true, text: mt('Rule deleted') };
+    }, mt('Delete failed'));
   };
 
   const testAccount = (acc: SocialAccount) =>
     void act(async () => {
       const res = await socialAutomationApi.testAccount(acc.id);
       const name = res.name || acc.accountName;
-      if (!res.valid) return { ok: false, text: `The test failed: ${res.error || 'the key was refused'}` };
+      if (!res.valid)
+        return {
+          ok: false,
+          text: mt('The test failed: {{reason}}', { reason: res.error || mt('the key was refused') }),
+        };
       if (res.webhookError) {
         return {
           ok: false,
-          text: `Connected as ${name}, but comment webhooks could not be turned on: ${res.webhookError}`,
+          text: mt('Connected as {{name}}, but comment webhooks could not be turned on: {{reason}}', {
+            name,
+            reason: res.webhookError,
+          }),
         };
       }
       if (res.messagesError) {
-        return { ok: false, text: `Connected as ${name}, but DMs cannot reach Artha: ${res.messagesError}` };
+        return {
+          ok: false,
+          text: mt('Connected as {{name}}, but DMs cannot reach Artha: {{reason}}', {
+            name,
+            reason: res.messagesError,
+          }),
+        };
       }
       return {
         ok: true,
-        text: `Connected as ${name}.${isMeta(acc.platform) ? ' Posting and comment webhooks are ready.' : ''}`,
+        text: isMeta(acc.platform)
+          ? mt('Connected as {{name}}. Posting and comment webhooks are ready.', { name })
+          : mt('Connected as {{name}}.', { name }),
       };
-    }, 'The test did not work');
+    }, mt('The test did not work'));
 
   /** Test mode / pause switches; going live asks first because sends become real. */
   const changeSafety = (
@@ -269,14 +301,16 @@ export function SocialAutomation() {
     if (
       patch.dryRun === false &&
       !window.confirm(
-        `Switch ${acc.accountName} to Live? Automated replies, DMs and scheduled posts will really be sent.`,
+        mt('Switch {{name}} to Live? Automated replies, DMs and scheduled posts will really be sent.', {
+          name: acc.accountName,
+        }),
       )
     )
       return;
     void act(async () => {
       await socialAutomationApi.updateAccount(acc.id, patch);
       return null;
-    }, 'Could not change the account');
+    }, mt('Could not change the account'));
   };
 
   const pauseAll = (paused: boolean) =>
@@ -285,31 +319,41 @@ export function SocialAutomation() {
       return {
         ok: true,
         text: paused
-          ? `Paused ${res.accounts} account(s): nothing will be sent.`
-          : `Resumed ${res.accounts} account(s).`,
+          ? mt('Paused {{n}} account(s): nothing will be sent.', { n: res.accounts })
+          : mt('Resumed {{n}} account(s).', { n: res.accounts }),
       };
-    }, 'Could not change the pause');
+    }, mt('Could not change the pause'));
 
   const disconnect = (acc: SocialAccount) => {
     if (
       !window.confirm(
-        `Disconnect ${acc.accountName}?\n\nThis also deletes its chats, comment history, statistics and reports from Artha. You cannot undo this. Your posts stay.`,
+        mt(
+          'Disconnect {{name}}?\n\nThis also deletes its chats, comment history, statistics and reports from Artha. You cannot undo this. Your posts stay.',
+          { name: acc.accountName },
+        ),
       )
     )
       return;
     void act(async () => {
       await socialAutomationApi.deleteAccount(acc.id);
-      return { ok: true, text: 'Account disconnected' };
-    }, 'Disconnect failed');
+      return { ok: true, text: mt('Account disconnected') };
+    }, mt('Disconnect failed'));
   };
 
   const saved = (result: Outcome) => {
+    setSignIn(null);
     setOutcome(result);
     void loadData();
   };
 
   const webhookUrl = new URL(`${API_BASE_URL}/social-automation/webhook`, window.location.origin).href;
-  const waiting = loadError ? null : <p className="sa-help">Loading…</p>;
+  const loadError =
+    failure &&
+    mt('Could not load {{lists}}: {{reason}}. What you see may be old or missing.', {
+      lists: failure.lists.map(k => loaderNames(mt)[k]).join(', '),
+      reason: errText(failure.reason, mt('no answer from the server')),
+    });
+  const waiting = loadError ? null : <p className="sa-help">{mt('Loading…')}</p>;
   const feed = (limit?: number) =>
     posts && logs && rules ? (
       <ActivityFeed
@@ -344,10 +388,11 @@ export function SocialAutomation() {
       case 'activity':
         return (
           <div className="sa-panel">
-            <h3 style={{ margin: 0, fontSize: '1rem' }}>Activity &amp; Logs</h3>
+            <h3 style={{ margin: 0, fontSize: '1rem' }}>{mt('Activity & Logs')}</h3>
             <p className="sa-help">
-              Every post and every customer comment, newest first, with what Artha did and how to fix anything that
-              failed.
+              {mt(
+                'Every post and every customer comment, newest first, with what Artha did and how to fix anything that failed.',
+              )}
             </p>
             {feed()}
           </div>
@@ -425,15 +470,15 @@ export function SocialAutomation() {
   return (
     <div className="sa-page social-page">
       <PageHeader
-        title="Social Automation"
-        subtitle="Publish and schedule posts, and answer comments and messages automatically"
+        title={mt('Social Automation')}
+        subtitle={mt('Publish and schedule posts, and answer comments and messages automatically')}
         actions={
           <div className="sa-actions">
             <button className="btn btn-secondary" onClick={() => void loadData()} disabled={loading}>
-              <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
+              <RefreshCw size={14} className={loading ? 'spin' : ''} /> {mt('Refresh')}
             </button>
             <button className="btn btn-primary" onClick={openPost}>
-              <Plus size={14} /> New Post
+              <Plus size={14} /> {mt('New Post')}
             </button>
           </div>
         }
@@ -459,8 +504,8 @@ export function SocialAutomation() {
 
       <StatCards overview={overview} />
 
-      <nav className="sa-tabs" aria-label="Social automation navigation">
-        {TABS.map(({ id, label, icon: Icon }) => (
+      <nav className="sa-tabs" aria-label={mt('Social automation navigation')}>
+        {tabs(mt).map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             className={`sa-tab ${activeTab === id ? 'active' : ''}`}
@@ -480,7 +525,7 @@ export function SocialAutomation() {
         ))}
       </nav>
 
-      <Suspense fallback={<p className="sa-help">Loading…</p>}>{tab()}</Suspense>
+      <Suspense fallback={<p className="sa-help">{mt('Loading…')}</p>}>{tab()}</Suspense>
 
       <PostWindow
         open={showPost}
@@ -488,7 +533,7 @@ export function SocialAutomation() {
         onClose={() => setShowPost(false)}
         onSaved={post => {
           setShowPost(false);
-          saved(postOutcome(post));
+          saved(postOutcome(post, mt));
         }}
       />
       {editingPost && (
@@ -498,7 +543,7 @@ export function SocialAutomation() {
           onClose={() => setEditingPost(null)}
           onSaved={post => {
             setEditingPost(now => (now === editingPost ? null : now)); // another post may be open by now
-            saved(postOutcome(post));
+            saved(postOutcome(post, mt));
           }}
         />
       )}
@@ -507,7 +552,7 @@ export function SocialAutomation() {
         onClose={() => setShowRule(false)}
         onSaved={() => {
           setShowRule(false);
-          saved({ ok: true, text: 'The rule is saved and turned on.' });
+          saved({ ok: true, text: mt('The rule is saved and turned on.') });
         }}
       />
       {accountWindow && (

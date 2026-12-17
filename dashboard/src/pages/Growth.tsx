@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useMt } from '../i18n/marketing';
 import { growthApi } from '../services/api';
 import type { GrowthSettings, GrowthSettingsInput } from '../types/growth';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -12,19 +13,13 @@ import { ComplianceTab } from '../components/growth/ComplianceTab';
 import { VoiceTab } from '../components/growth/VoiceTab';
 import './SalesAgent.css';
 
-const TABS = [
-  { id: 'links', label: 'QR & website widget' },
-  { id: 'greetings', label: 'Greetings' },
-  { id: 'summary', label: 'Daily summary' },
-  { id: 'compliance', label: 'Compliance' },
-  { id: 'voice', label: 'Voice notes' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
+type TabId = 'links' | 'greetings' | 'summary' | 'compliance' | 'voice';
 
 export type SaveSettings = (patch: GrowthSettingsInput) => Promise<void>;
 
 export function Growth() {
-  useDocumentTitle('Growth');
+  const mt = useMt();
+  useDocumentTitle(mt('Growth'));
   const [tab, setTab] = useState<TabId>('links');
   const [settings, setSettings] = useState<GrowthSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,15 +38,25 @@ export function Growth() {
   // Tabs show their own error/notice; this just keeps the shared settings row current.
   const save = useCallback<SaveSettings>(async patch => setSettings(await growthApi.saveSettings(patch)), []);
 
+  const tabs: { id: TabId; label: string }[] = [
+    { id: 'links', label: mt('QR & website widget') },
+    { id: 'greetings', label: mt('Greetings') },
+    { id: 'summary', label: mt('Daily summary') },
+    { id: 'compliance', label: mt('Compliance') },
+    { id: 'voice', label: mt('Voice notes') },
+  ];
+
   return (
     <div className="sa-page">
       <PageHeader
-        title="Growth"
-        subtitle="Bring in new chats, keep customers coming back, and stay safe from WhatsApp bans"
+        title={mt('Growth')}
+        subtitle={mt('Bring in new chats, keep customers coming back, and stay safe from WhatsApp bans')}
       />
-      {error && <LoadError message={`Could not load your settings: ${error}`} onRetry={load} />}
+      {error !== null && (
+        <LoadError message={mt('Could not load your settings: {{reason}}', { reason: error })} onRetry={load} />
+      )}
 
-      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Growth" />
+      <PageTabs tabs={tabs} value={tab} onChange={setTab} label={mt('Growth')} />
 
       <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'links' && <LinksTab />}
@@ -59,7 +64,9 @@ export function Growth() {
         {settings && tab === 'greetings' && <GreetingsTab settings={settings} onSave={save} />}
         {settings && tab === 'summary' && <SummaryTab settings={settings} onSave={save} />}
         {settings && tab === 'voice' && <VoiceTab settings={settings} onSave={save} />}
-        {!settings && !error && tab !== 'links' && tab !== 'compliance' && <p className="sa-help">Loading…</p>}
+        {!settings && error === null && tab !== 'links' && tab !== 'compliance' && (
+          <p className="sa-help">{mt('Loading…')}</p>
+        )}
       </div>
     </div>
   );

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Modal } from '../Modal';
+import { useMt } from '../../i18n/marketing';
 import { libraryApi } from '../../services/api';
 import type { LibraryAutomation, LibraryItem, LibrarySchedule, LibraryTarget } from '../../types/library';
 import { TargetFields } from './TargetFields';
-import { DAYS, isFinished, parseChats } from './format';
+import { dayNames, isFinished, parseChats } from './format';
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
@@ -25,6 +26,7 @@ interface Props {
 
 /** Create/edit an automation: which posts, where, and when (once, daily or weekly). */
 export function AutomationModal({ automation, items, initialItemIds, onClose, onSaved }: Props) {
+  const mt = useMt();
   const a = automation;
   const [name, setName] = useState(a?.name ?? '');
   const [itemIds, setItemIds] = useState<string[]>(a?.itemIds ?? initialItemIds ?? []);
@@ -44,12 +46,14 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
   // A finished one-time automation starts again with its new time; one paused on purpose stays paused.
   const enabled = !a || a.enabled || isFinished(a);
 
+  const typeNames = { text: mt('text'), image: mt('image'), video: mt('video') };
+
   const toggleItem = (id: string) => setItemIds(ids => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]));
   const toggleDay = (d: number) => setDays(ds => (ds.includes(d) ? ds.filter(x => x !== d) : [...ds, d]));
 
   const save = async () => {
     // "not after now" also catches an empty or half-typed date
-    if (kind === 'once' && !(new Date(at) > new Date())) return setError('Pick a date and time in the future.');
+    if (kind === 'once' && !(new Date(at) > new Date())) return setError(mt('Pick a date and time in the future.'));
     setBusy(true);
     setError(null);
     const schedule: LibrarySchedule =
@@ -63,36 +67,36 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
       );
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save');
+      setError(err instanceof Error ? err.message : mt('Could not save'));
       setBusy(false);
     }
   };
 
   return (
     <Modal
-      title={a ? 'Edit automation' : 'New automation'}
+      title={a ? mt('Edit automation') : mt('New automation')}
       onClose={onClose}
       footer={
         <>
           <button className="btn btn-secondary" onClick={onClose}>
-            Cancel
+            {mt('Cancel')}
           </button>
           <button
             className="btn btn-primary"
             disabled={busy || !name.trim() || !itemIds.length || !target.sessionId}
             onClick={() => void save()}
           >
-            {busy ? 'Saving…' : 'Save automation'}
+            {busy ? mt('Saving…') : mt('Save automation')}
           </button>
         </>
       }
     >
       <div className="sa-form">
         <label>
-          Name
+          {mt('Name')}
           <input
             className="input"
-            placeholder="e.g. Good morning status"
+            placeholder={mt('e.g. Good morning status')}
             value={name}
             maxLength={200}
             onChange={e => setName(e.target.value)}
@@ -100,8 +104,8 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
         </label>
 
         <fieldset>
-          <legend>Posts ({itemIds.length} picked)</legend>
-          <p className="sa-help">Pick one, or several to rotate: each run posts the next one in the list.</p>
+          <legend>{mt('Posts ({{n}} picked)', { n: itemIds.length })}</legend>
+          <p className="sa-help">{mt('Pick one, or several to rotate: each run posts the next one in the list.')}</p>
           {items.length ? (
             <ul className="lib-pick">
               {items.map(item => (
@@ -109,45 +113,45 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
                   <label className="sa-check">
                     <input type="checkbox" checked={itemIds.includes(item.id)} onChange={() => toggleItem(item.id)} />
                     <span className="sa-ellipsis">{item.title}</span>
-                    <span className="sa-chip">{item.type}</span>
-                    {item.category && <span className="sa-chip">{item.category}</span>}
+                    <span className="sa-chip">{typeNames[item.type]}</span>
+                    {item.category && <span className="sa-chip">{mt(item.category)}</span>}
                   </label>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="sa-warn">Create a post first.</p>
+            <p className="sa-warn">{mt('Create a post first.')}</p>
           )}
         </fieldset>
 
         <TargetFields value={target} chatsText={chats} onChange={setTarget} onChatsText={setChats} />
 
         <fieldset>
-          <legend>When</legend>
+          <legend>{mt('When')}</legend>
           <div className="sa-grid">
             <label>
-              Repeat
+              {mt('Repeat')}
               <select className="input" value={kind} onChange={e => setKind(e.target.value as LibrarySchedule['kind'])}>
-                <option value="once">Once</option>
-                <option value="daily">Every day</option>
-                <option value="weekly">Some days of the week</option>
+                <option value="once">{mt('Once')}</option>
+                <option value="daily">{mt('Every day')}</option>
+                <option value="weekly">{mt('Some days of the week')}</option>
               </select>
             </label>
             {kind === 'once' ? (
               <label>
-                Date and time
+                {mt('Date and time')}
                 <input className="input" type="datetime-local" value={at} onChange={e => setAt(e.target.value)} />
               </label>
             ) : (
               <label>
-                Time
+                {mt('Time')}
                 <input className="input" type="time" value={time} onChange={e => setTime(e.target.value)} />
               </label>
             )}
           </div>
           {kind === 'weekly' && (
-            <div className="sa-row-actions" role="group" aria-label="Days of the week">
-              {DAYS.map((d, i) => (
+            <div className="sa-row-actions" role="group" aria-label={mt('Days of the week')}>
+              {dayNames(mt).map((d, i) => (
                 <button
                   key={d}
                   type="button"
@@ -160,9 +164,11 @@ export function AutomationModal({ automation, items, initialItemIds, onClose, on
               ))}
             </div>
           )}
-          <p className="sa-help">Times are in {timezone}.</p>
+          <p className="sa-help">{mt('Times are in {{timezone}}.', { timezone })}</p>
           {!enabled && (
-            <p className="sa-help">This automation is paused and stays paused. Press Resume in the list to start it.</p>
+            <p className="sa-help">
+              {mt('This automation is paused and stays paused. Press Resume in the list to start it.')}
+            </p>
           )}
         </fieldset>
 

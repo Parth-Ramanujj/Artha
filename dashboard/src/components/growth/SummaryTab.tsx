@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Eye, Save, Send } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { growthApi } from '../../services/api';
 import type { GrowthSettings, SummaryPreview } from '../../types/growth';
 import type { SaveSettings } from '../../pages/Growth';
@@ -8,6 +9,7 @@ import { useSaver } from './useSaver';
 
 /** The owner's end-of-day WhatsApp summary: leads, deals, complaints and who to follow up. */
 export function SummaryTab({ settings, onSave }: { settings: GrowthSettings; onSave: SaveSettings }) {
+  const mt = useMt();
   const [draft, setDraft] = useState(settings);
   const [preview, setPreview] = useState<SummaryPreview | null>(null);
   const { busy, run, messages } = useSaver();
@@ -17,32 +19,32 @@ export function SummaryTab({ settings, onSave }: { settings: GrowthSettings; onS
     run(async () => {
       const { sessionId, timezone, summaryEnabled, ownerPhone, summaryTime } = draft;
       await onSave({ sessionId, timezone, summaryEnabled, ownerPhone, summaryTime });
-      return 'Saved.';
+      return mt('Saved.');
     });
 
   return (
     <section className="sa-panel sa-form">
       {messages}
       <fieldset>
-        <legend>Daily summary on WhatsApp</legend>
+        <legend>{mt('Daily summary on WhatsApp')}</legend>
         <label className="sa-check">
           <input
             type="checkbox"
             checked={draft.summaryEnabled}
             onChange={e => set({ summaryEnabled: e.target.checked })}
           />
-          Send me a summary every day at
+          {mt('Send me a summary every day at')}
           <input
             className="input"
             type="time"
             style={{ width: 120 }}
             value={draft.summaryTime}
-            aria-label="Summary time"
+            aria-label={mt('Summary time')}
             onChange={e => set({ summaryTime: e.target.value })}
           />
         </label>
         <label>
-          Owner's WhatsApp number (with country code)
+          {mt("Owner's WhatsApp number (with country code)")}
           <input
             className="input"
             maxLength={20}
@@ -53,20 +55,22 @@ export function SummaryTab({ settings, onSave }: { settings: GrowthSettings; onS
         </label>
         <SessionPicker value={draft.sessionId} onChange={sessionId => set({ sessionId: sessionId || null })} />
         <label>
-          Timezone
+          {mt('Timezone')}
           <input className="input" value={draft.timezone} onChange={e => set({ timezone: e.target.value })} />
         </label>
-        {settings.summaryLastError && <p className="sa-warn">Last send problem: {settings.summaryLastError}</p>}
+        {settings.summaryLastError && (
+          <p className="sa-warn">{mt('Last send problem: {{reason}}', { reason: settings.summaryLastError })}</p>
+        )}
         <div className="sa-inline">
           <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-            <Save size={14} /> Save
+            <Save size={14} /> {mt('Save')}
           </button>
           <button
             className="btn btn-secondary"
             disabled={busy}
             onClick={() => void run(async () => setPreview(await growthApi.previewSummary()))}
           >
-            <Eye size={14} /> Preview today
+            <Eye size={14} /> {mt('Preview today')}
           </button>
           <button
             className="btn btn-secondary"
@@ -74,18 +78,18 @@ export function SummaryTab({ settings, onSave }: { settings: GrowthSettings; onS
             onClick={() =>
               void run(async () => {
                 await growthApi.sendSummary();
-                return 'Sent to the owner.';
+                return mt('Sent to the owner.');
               })
             }
           >
-            <Send size={14} /> Send now
+            <Send size={14} /> {mt('Send now')}
           </button>
         </div>
       </fieldset>
 
       {preview && (
         <fieldset>
-          <legend>Today's summary {preview.ai ? '' : '(plain, AI unavailable)'}</legend>
+          <legend>{preview.ai ? mt("Today's summary") : mt("Today's summary (plain, AI unavailable)")}</legend>
           <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{preview.text}</pre>
         </fieldset>
       )}

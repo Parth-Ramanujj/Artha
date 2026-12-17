@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useMt } from '../i18n/marketing';
 import { libraryApi } from '../services/api';
 import type { LibraryAutomation, LibraryItem, LibraryOverview, LibraryRun } from '../types/library';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -15,13 +16,7 @@ import { AutomationModal } from '../components/library/AutomationModal';
 import './SalesAgent.css';
 import './Library.css';
 
-const TABS = [
-  { id: 'posts', label: 'My posts' },
-  { id: 'ready', label: 'Ready-made' },
-  { id: 'automations', label: 'Automations' },
-  { id: 'history', label: 'History' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
+type TabId = 'posts' | 'ready' | 'automations' | 'history';
 
 type Dialog =
   | { kind: 'post'; item: LibraryItem | null; draft?: PostDraft }
@@ -30,7 +25,8 @@ type Dialog =
   | null;
 
 export function Library() {
-  useDocumentTitle('Library');
+  const mt = useMt();
+  useDocumentTitle(mt('Library'));
   const [tab, setTab] = useState<TabId>('posts');
   const [overview, setOverview] = useState<LibraryOverview | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -64,30 +60,44 @@ export function Library() {
     refresh();
   };
 
+  const tabs: { id: TabId; label: string }[] = [
+    { id: 'posts', label: mt('My posts') },
+    { id: 'ready', label: mt('Ready-made') },
+    { id: 'automations', label: mt('Automations') },
+    { id: 'history', label: mt('History') },
+  ];
   const o = overview;
   return (
     <div className="sa-page">
       <PageHeader
-        title="Library"
-        subtitle="Keep your posts in one place, post them to WhatsApp Status or chats, and schedule them to go out automatically"
+        title={mt('Library')}
+        subtitle={mt(
+          'Keep your posts in one place, post them to WhatsApp Status or chats, and schedule them to go out automatically',
+        )}
       />
-      {error && <LoadError message={`Could not load your library: ${error}`} onRetry={refresh} />}
+      {error !== null && (
+        <LoadError message={mt('Could not load your library: {{reason}}', { reason: error })} onRetry={refresh} />
+      )}
 
       {o && (
-        <section className="sa-stats" aria-label="Library stats">
-          <Stat label="Posts" value={o.items} />
-          <Stat label="Photos / videos" value={`${o.byType.image} / ${o.byType.video}`} />
-          <Stat label="Active automations" value={o.activeAutomations} tone={o.activeAutomations ? 'ok' : 'muted'} />
-          <Stat label="Next post" value={o.nextRunAt ? new Date(o.nextRunAt).toLocaleString() : '–'} />
-          <Stat label="Messages sent (7 days)" value={o.sentThisWeek} />
-          <Stat label="Status posts (7 days)" value={o.statusPostsThisWeek} />
+        <section className="sa-stats" aria-label={mt('Library stats')}>
+          <Stat label={mt('Posts')} value={o.items} />
+          <Stat label={mt('Photos / videos')} value={`${o.byType.image} / ${o.byType.video}`} />
+          <Stat
+            label={mt('Active automations')}
+            value={o.activeAutomations}
+            tone={o.activeAutomations ? 'ok' : 'muted'}
+          />
+          <Stat label={mt('Next post')} value={o.nextRunAt ? new Date(o.nextRunAt).toLocaleString() : '–'} />
+          <Stat label={mt('Messages sent (7 days)')} value={o.sentThisWeek} />
+          <Stat label={mt('Status posts (7 days)')} value={o.statusPostsThisWeek} />
         </section>
       )}
 
-      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Library" />
+      <PageTabs tabs={tabs} value={tab} onChange={setTab} label={mt('Library')} />
 
       <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
-        {!o && !error && tab !== 'ready' && <p className="sa-help">Loading…</p>}
+        {!o && error === null && tab !== 'ready' && <p className="sa-help">{mt('Loading…')}</p>}
         {o && tab === 'posts' && (
           <PostsTab
             items={items}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useMt } from '../i18n/marketing';
+import type { Mt } from '../i18n/plainMt';
 import { googleBusinessApi } from '../services/api';
 import type { GbpOverview } from '../types/googleBusiness';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -12,15 +14,16 @@ import { PostsTab } from '../components/google-business/PostsTab';
 import { SettingsTab } from '../components/google-business/SettingsTab';
 import './SalesAgent.css';
 
-const TABS = [
-  { id: 'reviews', label: 'Reviews' },
-  { id: 'requests', label: 'Ask for reviews' },
-  { id: 'posts', label: 'Posts' },
-  { id: 'settings', label: 'Settings' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
+type TabId = 'reviews' | 'requests' | 'posts' | 'settings';
+const tabs = (mt: Mt): Array<{ id: TabId; label: string }> => [
+  { id: 'reviews', label: mt('Reviews') },
+  { id: 'requests', label: mt('Ask for reviews') },
+  { id: 'posts', label: mt('Posts') },
+  { id: 'settings', label: mt('Settings') },
+];
 
 export function GoogleBusiness() {
+  const mt = useMt();
   useDocumentTitle('Google Business');
   const [tab, setTab] = useState<TabId>('reviews');
   const [overview, setOverview] = useState<GbpOverview | null>(null);
@@ -38,7 +41,7 @@ export function GoogleBusiness() {
         setLoadError(null);
         if (!o.connected || !o.locations.length) setTab(t => (t === 'reviews' ? 'settings' : t));
       })
-      .catch((err: Error) => setLoadError(`Could not load your Google Business overview: ${err.message}`));
+      .catch((err: Error) => setLoadError(err.message));
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -47,34 +50,56 @@ export function GoogleBusiness() {
     setError(null);
     try {
       const s = await googleBusinessApi.sync();
+      const numbers = {
+        fetched: s.fetched,
+        newReviews: s.newReviews,
+        drafted: s.drafted,
+        published: s.published,
+        alerted: s.alerted,
+      };
       setNotice(
-        `Synced: ${s.fetched} checked, ${s.newReviews} new, ${s.drafted} drafted, ${s.published} auto-replied, ${s.alerted} alerts` +
-          (s.errors.length ? `. Problems: ${s.errors.join('; ')}` : ''),
+        s.errors.length
+          ? mt(
+              'Synced: {{fetched}} checked, {{newReviews}} new, {{drafted}} drafted, {{published}} auto-replied, {{alerted}} alerts. Problems: {{problems}}',
+              { ...numbers, problems: s.errors.join('; ') },
+            )
+          : mt(
+              'Synced: {{fetched}} checked, {{newReviews}} new, {{drafted}} drafted, {{published}} auto-replied, {{alerted}} alerts',
+              numbers,
+            ),
       );
       setVersion(v => v + 1);
       refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sync failed');
+      setError(err instanceof Error ? err.message : mt('Sync failed'));
     } finally {
       setBusy(false);
     }
   };
 
   const o = overview;
+  const stars = (o?.byStars ?? []).map((n, i) => `${i + 1}★ ${n}`).join(' · ');
   const ready = !!o?.connected && !!o.locations.length;
   return (
     <div className="sa-page">
       <PageHeader
         title="Google Business"
-        subtitle="Reply to Google reviews with AI, get alerts for low ratings, ask customers for reviews and publish posts"
+        subtitle={mt(
+          'Reply to Google reviews with AI, get alerts for low ratings, ask customers for reviews and publish posts',
+        )}
         actions={
           <button className="btn btn-primary" disabled={busy || !ready} onClick={() => void sync()}>
-            <RefreshCw size={14} /> {busy ? 'Syncing…' : 'Sync reviews now'}
+            <RefreshCw size={14} /> {busy ? mt('Syncing…') : mt('Sync reviews now')}
           </button>
         }
       />
 
-      {loadError && <LoadError message={loadError} onRetry={refresh} />}
+      {loadError !== null && (
+        <LoadError
+          message={mt('Could not load your Google Business overview: {{reason}}', { reason: loadError })}
+          onRetry={refresh}
+        />
+      )}
       {error && (
         <p className="sa-error" role="alert">
           {error}
@@ -87,36 +112,42 @@ export function GoogleBusiness() {
       )}
 
       {o && ready && (
-        <section className="sa-stats" aria-label="Review stats">
-          <Stat label="Average rating" value={o.average ? `${o.average} ★` : '–'} />
-          <Stat label="Reviews" value={o.total} />
-          <Stat label="Last 30 days" value={o.last30Days} />
-          <Stat label="Waiting for you" value={o.waiting} tone={o.waiting ? 'warn' : 'muted'} />
-          <Stat label="Unanswered" value={o.unanswered} tone={o.unanswered ? 'warn' : 'muted'} />
-          <Stat label="Response rate" value={`${o.responseRate}%`} />
-          <Stat label="Auto-replied" value={o.autoReplied} />
-          <Stat label="Avg reply time" value={o.avgResponseHours === null ? '–' : `${o.avgResponseHours} h`} />
-          <Stat label="Sync" value={o.enabled ? 'On' : 'Off'} tone={o.enabled ? 'ok' : 'muted'} />
+        <section className="sa-stats" aria-label={mt('Review stats')}>
+          <Stat label={mt('Average rating')} value={o.average ? `${o.average} ★` : '–'} />
+          <Stat label={mt('Reviews')} value={o.total} />
+          <Stat label={mt('Last 30 days')} value={o.last30Days} />
+          <Stat label={mt('Waiting for you')} value={o.waiting} tone={o.waiting ? 'warn' : 'muted'} />
+          <Stat label={mt('Unanswered')} value={o.unanswered} tone={o.unanswered ? 'warn' : 'muted'} />
+          <Stat label={mt('Response rate')} value={`${o.responseRate}%`} />
+          <Stat label={mt('Auto-replied')} value={o.autoReplied} />
+          <Stat
+            label={mt('Avg reply time')}
+            value={o.avgResponseHours === null ? '–' : mt('{{n}} h', { n: o.avgResponseHours })}
+          />
+          <Stat label={mt('Sync')} value={o.enabled ? mt('On') : mt('Off')} tone={o.enabled ? 'ok' : 'muted'} />
         </section>
       )}
       {o && ready && o.total > 0 && (
         <p className="sa-help">
-          Stars: {o.byStars.map((n, i) => `${i + 1}★ ${n}`).join(' · ')}
-          {o.lastSyncAt ? ` · last sync ${new Date(o.lastSyncAt).toLocaleString()}` : ''}
+          {o.lastSyncAt
+            ? mt('Stars: {{stars}} · last sync {{time}}', { stars, time: new Date(o.lastSyncAt).toLocaleString() })
+            : mt('Stars: {{stars}}', { stars })}
         </p>
       )}
-      {o?.lastError && <p className="sa-banner">Last sync had problems: {o.lastError}</p>}
+      {o?.lastError && (
+        <p className="sa-banner">{mt('Last sync had problems: {{problems}}', { problems: o.lastError })}</p>
+      )}
       {o && !ready && (
         <p className="sa-banner">
-          Start in Settings: connect your Google Business Profile account and pick the locations to manage.
+          {mt('Start in Settings: connect your Google Business Profile account and pick the locations to manage.')}
         </p>
       )}
 
-      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Google Business" />
+      <PageTabs tabs={tabs(mt)} value={tab} onChange={setTab} label="Google Business" />
 
       <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'reviews' && <ReviewsTab key={version} locations={o?.locations ?? []} onChange={refresh} />}
-        {!o && !loadError && (tab === 'requests' || tab === 'posts') && <p className="sa-help">Loading…</p>}
+        {!o && !loadError && (tab === 'requests' || tab === 'posts') && <p className="sa-help">{mt('Loading…')}</p>}
         {o && tab === 'requests' && <RequestReviewsTab locations={o.locations} />}
         {o && tab === 'posts' && <PostsTab locations={o.locations} />}
         {tab === 'settings' && <SettingsTab onChange={refresh} />}

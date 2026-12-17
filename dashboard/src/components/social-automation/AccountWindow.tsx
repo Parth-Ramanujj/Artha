@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMt } from '../../i18n/marketing';
 import { integrationApi, socialAutomationApi } from '../../services/api';
 import type { SocialAccount, SocialPlatform } from '../../types/socialAutomation';
 import { LoadError } from '../LoadError';
@@ -16,19 +17,18 @@ import {
 } from './socialLogic';
 import { useLoad } from './useLoad';
 
-const KEEP = 'Leave empty to keep the saved key';
-
 const loadYoutube = async () => (await integrationApi.list('google_youtube')) as Array<{ id: string; name: string }>;
 
 /** Picks the Google connection of a new YouTube account. */
 function YoutubeConnection({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const mt = useMt();
   const id = useId();
-  const list = useLoad(loadYoutube, 'Could not load your YouTube connections');
+  const list = useLoad(loadYoutube, mt('Could not load your YouTube connections'));
   return (
     <div className="social-form-group">
-      <label htmlFor={id}>YouTube connection</label>
+      <label htmlFor={id}>{mt('YouTube connection')}</label>
       <select id={id} className="input" required value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">Select a connection…</option>
+        <option value="">{mt('Select a connection…')}</option>
         {(list.data ?? []).map(c => (
           <option key={c.id} value={c.id}>
             {c.name}
@@ -40,14 +40,14 @@ function YoutubeConnection({ value, onChange }: { value: string; onChange: (id: 
         <span className="sa-help">
           {list.data.length === 0 ? (
             <>
-              No YouTube connection yet. Add one under <Link to="/integrations">Integrations → YouTube</Link> and sign
-              in with Google, then come back.
+              {mt('No YouTube connection yet. Add one under')}{' '}
+              <Link to="/integrations">{mt('Integrations → YouTube')}</Link>{' '}
+              {mt('and sign in with Google, then come back.')}
             </>
           ) : (
-            <>
-              Comments posted after you connect are checked every 5 minutes and answered by your comment rules. Each
-              reply uses 50 of YouTube's 10,000 free daily quota units.
-            </>
+            mt(
+              "Comments posted after you connect are checked every 5 minutes and answered by your comment rules. Each reply uses 50 of YouTube's 10,000 free daily quota units.",
+            )
           )}
         </span>
       )}
@@ -69,6 +69,7 @@ export function AccountWindow({
   onSaved: (outcome: Outcome) => void;
   onOpenGuide: () => void;
 }) {
+  const mt = useMt();
   const [form, setForm] = useState<AccountForm>(() => accountForm(editing));
   const [addLinkedPage, setAddLinkedPage] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -80,11 +81,14 @@ export function AccountWindow({
 
   const update = async (acc: SocialAccount): Promise<Outcome> => {
     const payload = accountUpdatePayload(acc, form);
-    if (!Object.keys(payload).length) return { ok: true, text: 'Nothing was changed.' };
+    if (!Object.keys(payload).length) return { ok: true, text: mt('Nothing was changed.') };
     const saved = await socialAutomationApi.updateAccount(acc.id, payload);
     return saved.status === 'connected'
-      ? { ok: true, text: `${saved.accountName} was saved.` }
-      : { ok: false, text: `${saved.accountName} was saved, but it is not connected. Press Test to see why.` };
+      ? { ok: true, text: mt('{{name}} was saved.', { name: saved.accountName }) }
+      : {
+          ok: false,
+          text: mt('{{name}} was saved, but it is not connected. Press Test to see why.', { name: saved.accountName }),
+        };
   };
 
   const create = async (): Promise<Outcome> => {
@@ -106,10 +110,10 @@ export function AccountWindow({
       ...(hasDms(platform) ? { aiAutoReply: form.aiAutoReply } : {}),
     });
     const testMode = isMeta(platform)
-      ? ' It starts in test mode: press Go live in Connected Accounts when you are ready.'
+      ? ` ${mt('It starts in test mode: press Go live in Connected Accounts when you are ready.')}`
       : '';
     if (!(addLinkedPage && platform === 'instagram' && pageId && !linkedPageConnected)) {
-      return { ok: true, text: `${platformName(platform)} account connected.${testMode}` };
+      return { ok: true, text: mt('{{platform}} account connected.', { platform: platformName(platform) }) + testMode };
     }
     // The same Page token publishes and replies on the Page, so one form connects both.
     try {
@@ -120,11 +124,14 @@ export function AccountWindow({
         aiAutoReply: form.aiAutoReply,
         accountName: name ? `${name} (Facebook)` : undefined,
       });
-      return { ok: true, text: `Instagram and its Facebook Page are both connected.${testMode}` };
+      return { ok: true, text: mt('Instagram and its Facebook Page are both connected.') + testMode };
     } catch (err) {
       return {
         ok: false,
-        text: `Instagram is connected, but the Facebook Page could not be added: ${errText(err, 'no reason given')}. Add it with Connect Account → Facebook Page.`,
+        text: mt(
+          'Instagram is connected, but the Facebook Page could not be added: {{reason}}. Add it with Connect Account → Facebook Page.',
+          { reason: errText(err, mt('no reason given')) },
+        ),
       };
     }
   };
@@ -141,7 +148,7 @@ export function AccountWindow({
       }
       onSaved(await (editing ? update(editing) : create()));
     } catch (err) {
-      setError(errText(err, 'Could not save the account'));
+      setError(errText(err, mt('Could not save the account')));
     } finally {
       setSaving(false);
     }
@@ -152,21 +159,25 @@ export function AccountWindow({
     try {
       window.location.href = (await socialAutomationApi.instagramConnect()).url;
     } catch (err) {
-      setError(errText(err, 'Could not open the Instagram sign-in'));
+      setError(errText(err, mt('Could not open the Instagram sign-in')));
     }
   };
 
   return (
     <Modal
       onClose={onClose}
-      title={editing ? `Update ${platformName(editing.platform)} Account` : 'Connect Account'}
+      title={
+        editing
+          ? mt('Update {{platform}} Account', { platform: platformName(editing.platform) })
+          : mt('Connect Account')
+      }
       footer={
         <div className="sa-actions" style={{ justifyContent: 'flex-end', width: '100%' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
+            {mt('Cancel')}
           </button>
           <button type="submit" form={`${id}-form`} className="btn btn-primary" disabled={saving}>
-            {saving ? 'Saving…' : editing ? 'Save Changes' : 'Connect Account'}
+            {saving ? mt('Saving…') : editing ? mt('Save Changes') : mt('Connect Account')}
           </button>
         </div>
       }
@@ -178,26 +189,26 @@ export function AccountWindow({
           </p>
         )}
         <p className="sa-help" style={{ margin: 0 }}>
-          Not sure where to find the IDs or the token?{' '}
+          {mt('Not sure where to find the IDs or the token?')}{' '}
           <button type="button" className="sg-link" onClick={onOpenGuide}>
-            Open the Setup Guide
+            {mt('Open the Setup Guide')}
           </button>
         </p>
         {!editing && (
           <div className="social-form-group">
-            <label htmlFor={`${id}-platform`}>Platform</label>
+            <label htmlFor={`${id}-platform`}>{mt('Platform')}</label>
             <select
               id={`${id}-platform`}
               className="input"
               value={platform}
               onChange={e => set({ platform: e.target.value as SocialPlatform })}
             >
-              <option value="instagram">Instagram Business / Creator</option>
-              <option value="facebook">Facebook Page</option>
-              <option value="telegram">Telegram Bot</option>
-              <option value="x">X (Twitter, text posts)</option>
-              <option value="linkedin">LinkedIn profile (sign in, text posts)</option>
-              <option value="youtube">YouTube Channel (comment replies)</option>
+              <option value="instagram">{mt('Instagram Business / Creator')}</option>
+              <option value="facebook">{mt('Facebook Page')}</option>
+              <option value="telegram">{mt('Telegram Bot')}</option>
+              <option value="x">{mt('X (Twitter, text posts)')}</option>
+              <option value="linkedin">{mt('LinkedIn profile (sign in, text posts)')}</option>
+              <option value="youtube">{mt('YouTube Channel (comment replies)')}</option>
             </select>
           </div>
         )}
@@ -210,24 +221,25 @@ export function AccountWindow({
               style={{ background: 'linear-gradient(45deg,#f58529,#dd2a7b,#8134af)', border: 0 }}
               onClick={() => void signInWithInstagram()}
             >
-              Continue with Instagram
+              {mt('Continue with Instagram')}
             </button>
             <span className="sa-help">
-              One click: log in to Instagram and allow access. Needs a Business or Creator account. Or fill in the IDs
-              below by hand.
+              {mt(
+                'One click: log in to Instagram and allow access. Needs a Business or Creator account. Or fill in the IDs below by hand.',
+              )}
             </span>
           </div>
         )}
 
         {(editing || platform !== 'linkedin') && (
           <div className="social-form-group">
-            <label htmlFor={`${id}-name`}>Account Label / Display Name</label>
+            <label htmlFor={`${id}-name`}>{mt('Account Label / Display Name')}</label>
             <input
               id={`${id}-name`}
               className="input"
               maxLength={150}
               required={!!editing}
-              placeholder="e.g. My Brand Instagram"
+              placeholder={mt('e.g. My Brand Instagram')}
               value={form.accountName}
               onChange={e => set({ accountName: e.target.value })}
             />
@@ -237,7 +249,7 @@ export function AccountWindow({
         {platform === 'youtube' &&
           (editing ? (
             <p className="sa-help" style={{ margin: 0 }}>
-              To use another YouTube channel, connect it as a new account.
+              {mt('To use another YouTube channel, connect it as a new account.')}
             </p>
           ) : (
             <YoutubeConnection value={form.integrationId} onChange={integrationId => set({ integrationId })} />
@@ -246,7 +258,7 @@ export function AccountWindow({
         {isMeta(platform) && (
           <div className="social-form-group">
             <label htmlFor={`${id}-account`}>
-              {platform === 'instagram' ? 'Instagram Business Account ID' : 'Facebook Page ID'}
+              {platform === 'instagram' ? mt('Instagram Business Account ID') : mt('Facebook Page ID')}
             </label>
             <input
               id={`${id}-account`}
@@ -261,12 +273,12 @@ export function AccountWindow({
 
         {platform === 'instagram' && (
           <div className="social-form-group">
-            <label htmlFor={`${id}-page`}>Linked Facebook Page ID</label>
+            <label htmlFor={`${id}-page`}>{mt('Linked Facebook Page ID')}</label>
             <input
               id={`${id}-page`}
               className="input"
               required
-              placeholder="e.g. 1092837465019"
+              placeholder={mt('e.g. 1092837465019')}
               value={form.pageId}
               onChange={e => set({ pageId: e.target.value })}
             />
@@ -282,12 +294,12 @@ export function AccountWindow({
                 disabled={linkedPageConnected}
                 onChange={e => setAddLinkedPage(e.target.checked)}
               />
-              Also connect this Facebook Page (posts and comment auto-replies on Facebook too)
+              {mt('Also connect this Facebook Page (posts and comment auto-replies on Facebook too)')}
             </label>
             <span className="sa-help">
               {linkedPageConnected
-                ? 'This Facebook Page is already connected.'
-                : 'Uses the same Page ID and token, so nothing else to fill in.'}
+                ? mt('This Facebook Page is already connected.')
+                : mt('Uses the same Page ID and token, so nothing else to fill in.')}
             </span>
           </div>
         )}
@@ -295,46 +307,46 @@ export function AccountWindow({
         {platform === 'x' && (
           <>
             <div className="social-form-group">
-              <label htmlFor={`${id}-key`}>API Key</label>
+              <label htmlFor={`${id}-key`}>{mt('API Key')}</label>
               <input
                 id={`${id}-key`}
                 className="input"
                 autoComplete="off"
                 required={!editing}
-                placeholder={editing ? KEEP : undefined}
+                placeholder={editing ? mt('Leave empty to keep the saved key') : undefined}
                 value={form.apiKey}
                 onChange={e => set({ apiKey: e.target.value })}
               />
             </div>
             <div className="social-form-group">
-              <label htmlFor={`${id}-secret`}>API Key Secret</label>
+              <label htmlFor={`${id}-secret`}>{mt('API Key Secret')}</label>
               <input
                 id={`${id}-secret`}
                 className="input"
                 type="password"
                 autoComplete="off"
                 required={!editing}
-                placeholder={editing ? KEEP : undefined}
+                placeholder={editing ? mt('Leave empty to keep the saved key') : undefined}
                 value={form.apiSecret}
                 onChange={e => set({ apiSecret: e.target.value })}
               />
             </div>
             <div className="social-form-group">
-              <label htmlFor={`${id}-token-secret`}>Access Token Secret</label>
+              <label htmlFor={`${id}-token-secret`}>{mt('Access Token Secret')}</label>
               <input
                 id={`${id}-token-secret`}
                 className="input"
                 type="password"
                 autoComplete="off"
                 required={!editing}
-                placeholder={editing ? KEEP : undefined}
+                placeholder={editing ? mt('Leave empty to keep the saved key') : undefined}
                 value={form.accessTokenSecret}
                 onChange={e => set({ accessTokenSecret: e.target.value })}
               />
               <span className="sa-help">
-                Copy the four keys from your app on console.x.com (Keys and tokens). They are stored on the server and
-                never shown again. Each post costs $0.015 on X's pay-per-use API ($0.20 if it contains a link), and
-                connecting reads your profile once ($0.010).
+                {mt(
+                  "Copy the four keys from your app on console.x.com (Keys and tokens). They are stored on the server and never shown again. Each post costs $0.015 on X's pay-per-use API ($0.20 if it contains a link), and connecting reads your profile once ($0.010).",
+                )}
               </span>
             </div>
           </>
@@ -343,8 +355,10 @@ export function AccountWindow({
         {platform === 'linkedin' && (
           <p className="sa-help" style={{ margin: 0 }}>
             {editing
-              ? 'LinkedIn sign-ins last 60 days. To sign in again, use Connect Account → LinkedIn.'
-              : "Connect opens LinkedIn's sign-in page. After you allow access you come back here and your profile is connected for text posts. LinkedIn sign-ins last 60 days; sign in again when it expires."}
+              ? mt('LinkedIn sign-ins last 60 days. To sign in again, use Connect Account → LinkedIn.')
+              : mt(
+                  "Connect opens LinkedIn's sign-in page. After you allow access you come back here and your profile is connected for text posts. LinkedIn sign-ins last 60 days; sign in again when it expires.",
+                )}
           </p>
         )}
 
@@ -352,10 +366,10 @@ export function AccountWindow({
           <div className="social-form-group">
             <label htmlFor={`${id}-token`}>
               {platform === 'telegram'
-                ? 'Telegram Bot Token'
+                ? mt('Telegram Bot Token')
                 : platform === 'x'
-                  ? 'Access Token'
-                  : 'Meta Long-Lived Access Token'}
+                  ? mt('Access Token')
+                  : mt('Meta Long-Lived Access Token')}
             </label>
             <textarea
               id={`${id}-token`}
@@ -364,7 +378,7 @@ export function AccountWindow({
               required={!editing}
               placeholder={
                 editing
-                  ? 'Leave empty to keep the saved token'
+                  ? mt('Leave empty to keep the saved token')
                   : platform === 'telegram'
                     ? '123456789:AAH...'
                     : platform === 'x'
@@ -377,15 +391,18 @@ export function AccountWindow({
             <span className="sa-help">
               {platform === 'telegram' ? (
                 <>
-                  Create a bot with @BotFather and paste its token. The webhook is set automatically; the server needs a
-                  public https <code>BASE_URL</code>. Customers must press Start in your bot first.
+                  {mt(
+                    'Create a bot with @BotFather and paste its token. The webhook is set automatically; the server needs a public https',
+                  )}{' '}
+                  <code>BASE_URL</code>
+                  {mt('. Customers must press Start in your bot first.')}
                 </>
               ) : platform === 'x' ? (
-                'Stored on the server and never shown again.'
+                mt('Stored on the server and never shown again.')
               ) : (
                 <>
-                  Stored on the server and never shown again. Outside production, <code>mock_token</code> tests the flow
-                  without calling Meta.
+                  {mt('Stored on the server and never shown again. Outside production,')} <code>mock_token</code>{' '}
+                  {mt('tests the flow without calling Meta.')}
                 </>
               )}
             </span>
@@ -400,11 +417,12 @@ export function AccountWindow({
                 checked={form.aiAutoReply}
                 onChange={e => set({ aiAutoReply: e.target.checked })}
               />
-              AI Agent answers direct messages automatically
+              {mt('AI Agent answers direct messages automatically')}
             </label>
             <span className="sa-help">
-              When no auto-reply rule matches a DM, your AI chatbot (Chatbot Training: knowledge, tone, hand-off words)
-              replies in the chat. It needs the chatbot turned on in Chatbot Training.
+              {mt(
+                'When no auto-reply rule matches a DM, your AI chatbot (Chatbot Training: knowledge, tone, hand-off words) replies in the chat. It needs the chatbot turned on in Chatbot Training.',
+              )}
             </span>
           </div>
         )}

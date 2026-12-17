@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useMt } from '../../i18n/marketing';
 import { socialAutomationApi } from '../../services/api';
 
 const readFile = (file: File) =>
@@ -19,6 +20,7 @@ export function CreativeMaker({
   shape: 'portrait' | 'story';
   onMade: (url: string) => void;
 }) {
+  const mt = useMt();
   const [photo, setPhoto] = useState('');
   const [logo, setLogo] = useState('');
   const [headline, setHeadline] = useState('');
@@ -32,8 +34,8 @@ export function CreativeMaker({
     try {
       set(await readFile(file));
       setMessage(null);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not read the file');
+    } catch {
+      setMessage(mt('Could not read the file'));
     }
   };
 
@@ -51,7 +53,7 @@ export function CreativeMaker({
       setUrl(made.url);
       onMade(made.url);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not make the image');
+      setMessage(err instanceof Error ? err.message : mt('Could not make the image'));
     } finally {
       setBusy(false);
     }
@@ -59,10 +61,10 @@ export function CreativeMaker({
 
   return (
     <details>
-      <summary style={{ cursor: 'pointer' }}>Make an image from your own photo</summary>
+      <summary style={{ cursor: 'pointer' }}>{mt('Make an image from your own photo')}</summary>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
         <label>
-          Photo (yours or the client's){' '}
+          {mt("Photo (yours or the client's)")}{' '}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -70,7 +72,7 @@ export function CreativeMaker({
           />
         </label>
         <label>
-          Logo (optional){' '}
+          {mt('Logo (optional)')}{' '}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -80,16 +82,16 @@ export function CreativeMaker({
         <input
           className="form-input"
           maxLength={80}
-          aria-label="Headline"
-          placeholder="Headline"
+          aria-label={mt('Headline')}
+          placeholder={mt('Headline')}
           value={headline}
           onChange={e => setHeadline(e.target.value)}
         />
         <input
           className="form-input"
           maxLength={120}
-          aria-label="Second line (optional)"
-          placeholder="Second line (optional)"
+          aria-label={mt('Second line (optional)')}
+          placeholder={mt('Second line (optional)')}
           value={subline}
           onChange={e => setSubline(e.target.value)}
         />
@@ -99,7 +101,7 @@ export function CreativeMaker({
             onClick={() => void make()}
             disabled={busy || !photo || !headline.trim()}
           >
-            {busy ? 'Making…' : 'Make image'}
+            {busy ? mt('Making…') : mt('Make image')}
           </button>
         </div>
         {message && <p className="sa-help">{message}</p>}

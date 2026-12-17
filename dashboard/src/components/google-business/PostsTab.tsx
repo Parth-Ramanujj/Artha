@@ -1,10 +1,16 @@
 import { useState } from 'react';
 import { Send, Sparkles } from 'lucide-react';
+import { useRole } from '../../hooks/useRole';
+import { useMt } from '../../i18n/marketing';
 import { googleBusinessApi } from '../../services/api';
 import type { GbpLocation } from '../../types/googleBusiness';
+import { canManageOwnBusiness } from '../../utils/features';
 
 /** Writes (optionally with AI) and publishes a "What's new" post on the chosen locations. */
 export function PostsTab({ locations }: { locations: GbpLocation[] }) {
+  const mt = useMt();
+  const { role, allowedFeatures } = useRole();
+  const canPublish = canManageOwnBusiness(role, allowedFeatures);
   const [topic, setTopic] = useState('');
   const [summary, setSummary] = useState('');
   const [url, setUrl] = useState('');
@@ -21,24 +27,24 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(err instanceof Error ? err.message : mt('Something went wrong'));
     } finally {
       setBusy(false);
     }
   };
 
-  if (!locations.length) return <p className="sa-help">Pick your locations in Settings first.</p>;
+  if (!locations.length) return <p className="sa-help">{mt('Pick your locations in Settings first.')}</p>;
   const targets = chosen ?? locations.map(l => l.name);
 
   return (
     <section className="sa-panel sa-form">
       <fieldset>
-        <legend>Write with AI (optional)</legend>
+        <legend>{mt('Write with AI (optional)')}</legend>
         <div className="sa-inline">
           <input
             className="input sa-grow"
-            aria-label="What is the post about"
-            placeholder="e.g. Diwali opening hours, new menu item, weekend offer"
+            aria-label={mt('What is the post about')}
+            placeholder={mt('e.g. Diwali opening hours, new menu item, weekend offer')}
             value={topic}
             onChange={e => setTopic(e.target.value)}
           />
@@ -47,12 +53,12 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
             disabled={busy || !topic.trim()}
             onClick={() => void act(async () => setSummary((await googleBusinessApi.writePost(topic)).summary))}
           >
-            <Sparkles size={14} /> Write
+            <Sparkles size={14} /> {mt('Write')}
           </button>
         </div>
       </fieldset>
       <label>
-        Post text
+        {mt('Post text')}
         <textarea
           className="input"
           rows={6}
@@ -62,12 +68,12 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
         />
       </label>
       <label>
-        &quot;Learn more&quot; button link (optional)
+        {mt('"Learn more" button link (optional)')}
         <input className="input" placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} />
       </label>
       {locations.length > 1 && (
         <fieldset>
-          <legend>Post on</legend>
+          <legend>{mt('Post on')}</legend>
           {locations.map(l => (
             <label key={l.name} className="sa-check">
               <input
@@ -91,32 +97,45 @@ export function PostsTab({ locations }: { locations: GbpLocation[] }) {
         </p>
       )}
       <div className="sa-row-actions">
-        <button
-          className="btn btn-primary"
-          disabled={busy || !summary.trim() || !targets.length}
-          onClick={() =>
-            window.confirm(`Publish this post on ${targets.length} Google location(s)?`) &&
-            void act(async () => {
-              const res = await googleBusinessApi.createPost({
-                summary,
-                url: url.trim() || undefined,
-                locationNames: targets,
-              });
-              setNotice(
-                (res.posted.length ? `Posted on ${res.posted.join(', ')}.` : '') +
-                  (res.failed.length ? ` Failed: ${res.failed.map(f => `${f.location} (${f.error})`).join(', ')}` : ''),
-              );
-              if (!res.failed.length) setSummary('');
-              // Next press: only where it did not go through.
-              else
-                setChosen(
-                  locations.filter(l => res.failed.some(f => f.location === (l.title || l.name))).map(l => l.name),
+        {canPublish ? (
+          <button
+            className="btn btn-primary"
+            disabled={busy || !summary.trim() || !targets.length}
+            onClick={() =>
+              window.confirm(mt('Publish this post on {{n}} Google location(s)?', { n: targets.length })) &&
+              void act(async () => {
+                const res = await googleBusinessApi.createPost({
+                  summary,
+                  url: url.trim() || undefined,
+                  locationNames: targets,
+                });
+                const failed = res.failed.map(f => `${f.location} (${f.error})`).join(', ');
+                setNotice(
+                  [
+                    res.posted.length ? mt('Posted on {{places}}.', { places: res.posted.join(', ') }) : '',
+                    failed && mt('Failed: {{list}}', { list: failed }),
+                  ]
+                    .filter(Boolean)
+                    .join(' '),
                 );
-            })
-          }
-        >
-          <Send size={14} /> Publish post
-        </button>
+                if (!res.failed.length) setSummary('');
+                // Next press: only where it did not go through. Two locations can share a title, so by name when given.
+                else
+                  setChosen(
+                    locations
+                      .filter(l =>
+                        res.failed.some(f => (f.name ? f.name === l.name : f.location === (l.title || l.name))),
+                      )
+                      .map(l => l.name),
+                  );
+              })
+            }
+          >
+            <Send size={14} /> {mt('Publish post')}
+          </button>
+        ) : (
+          <p className="sa-help">{mt('Only an admin can publish posts.')}</p>
+        )}
       </div>
     </section>
   );

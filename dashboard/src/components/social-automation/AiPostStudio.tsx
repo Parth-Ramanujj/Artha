@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Loader2, Sparkles } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { socialAutomationApi } from '../../services/api';
 import type { SocialPlatform } from '../../types/socialAutomation';
 
@@ -14,6 +15,7 @@ const textOnly = (p: SocialPlatform) => p === 'x' || p === 'linkedin';
 
 /** One idea in, caption + image or video out, filled straight into the post form. */
 export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps) {
+  const mt = useMt();
   const [idea, setIdea] = useState('');
   const [language, setLanguage] = useState('English');
   const [busy, setBusy] = useState<'caption' | 'image' | 'video' | null>(null);
@@ -37,7 +39,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
     try {
       await job();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'AI could not do this');
+      setError(err instanceof Error ? err.message : mt('AI could not do this'));
       setNote(null);
       setBusy(null);
     }
@@ -47,7 +49,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
     run('caption', async () => {
       const res = await socialAutomationApi.aiCaption({ platform, topic: idea, language });
       onCaption(res.text);
-      setNote(`Written by ${res.provider}`);
+      setNote(mt('Written by {{name}}', { name: res.provider }));
       setBusy(null);
     });
 
@@ -55,13 +57,13 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
     run('image', async () => {
       setNote(
         imageProvider
-          ? `Drawing the image with ${imageProvider}, about 10 to 40 seconds…`
-          : 'Drawing the image (Auto: tries each platform in turn until one works), about 10 to 40 seconds…',
+          ? mt('Drawing the image with {{name}}, about 10 to 40 seconds…', { name: imageProvider })
+          : mt('Drawing the image (Auto: tries each platform in turn until one works), about 10 to 40 seconds…'),
       );
       const shape = platform === 'instagram' ? 'portrait' : 'square';
       const res = await socialAutomationApi.aiImage({ prompt: idea, shape, provider: imageProvider || undefined });
       onMedia(res.url, 'IMAGE');
-      setNote(`✓ Image made by ${res.provider}`);
+      setNote(mt('✓ Image made by {{name}}', { name: res.provider }));
       setBusy(null);
     });
 
@@ -72,7 +74,9 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
         aspectRatio: platform === 'youtube' ? '16:9' : '9:16',
       });
       setNote(
-        'Making the video, usually under a minute (free mode) or 1 to 5 minutes with a paid AI video key. You can keep editing the post.',
+        mt(
+          'Making the video, usually under a minute (free mode) or 1 to 5 minutes with a paid AI video key. You can keep editing the post.',
+        ),
       );
       const poll = async () => {
         try {
@@ -82,9 +86,9 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
             return;
           }
           if (st.status === 'done' && st.url) onMedia(st.url, 'VIDEO');
-          else setError(st.error ?? 'The video could not be made');
+          else setError(st.error ?? mt('The video could not be made'));
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Lost track of the video job');
+          setError(err instanceof Error ? err.message : mt('Lost track of the video job'));
         }
         setNote(null);
         setBusy(null);
@@ -95,14 +99,14 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
   return (
     <fieldset className="social-form-group">
       <legend>
-        <Sparkles size={14} /> AI studio
+        <Sparkles size={14} /> {mt('AI studio')}
       </legend>
       <textarea
         className="input"
         rows={2}
         maxLength={1000}
-        placeholder="Describe the post, e.g. Diwali sale on silk sarees, warm festive lights"
-        aria-label="Describe the post for AI"
+        placeholder={mt('Describe the post, e.g. Diwali sale on silk sarees, warm festive lights')}
+        aria-label={mt('Describe the post for AI')}
         value={idea}
         onChange={e => setIdea(e.target.value)}
       />
@@ -110,13 +114,13 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
         <select
           className="input"
           style={{ width: 'auto' }}
-          aria-label="Caption language"
+          aria-label={mt('Caption language')}
           value={language}
           onChange={e => setLanguage(e.target.value)}
         >
-          <option>English</option>
-          <option>Hindi</option>
-          <option>Gujarati</option>
+          <option value="English">{mt('English')}</option>
+          <option value="Hindi">{mt('Hindi')}</option>
+          <option value="Gujarati">{mt('Gujarati')}</option>
         </select>
         <button
           type="button"
@@ -124,22 +128,21 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
           disabled={!!busy || !idea.trim()}
           onClick={() => void caption()}
         >
-          <Sparkles size={14} /> {busy === 'caption' ? 'Writing…' : 'Write caption'}
+          <Sparkles size={14} /> {busy === 'caption' ? mt('Writing…') : mt('Write caption')}
         </button>
         {!textOnly(platform) && platform !== 'youtube' && (
           <select
             className="input"
             style={{ width: 'auto' }}
-            aria-label="Image platform"
+            aria-label={mt('Image platform')}
             value={imageProvider}
             disabled={!!busy}
             onChange={e => setImageProvider(e.target.value)}
           >
-            <option value="">Image: Auto</option>
+            <option value="">{mt('Image: Auto')}</option>
             {providers.map(p => (
               <option key={p.name} value={p.name} disabled={!p.ready}>
-                {p.name}
-                {p.ready ? '' : ' (not set up)'}
+                {p.ready ? p.name : mt('{{name}} (not set up)', { name: p.name })}
               </option>
             ))}
           </select>
@@ -151,7 +154,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
             disabled={!!busy || !idea.trim()}
             onClick={() => void image()}
           >
-            <ImageIcon size={14} /> {busy === 'image' ? 'Drawing…' : 'Make image'}
+            <ImageIcon size={14} /> {busy === 'image' ? mt('Drawing…') : mt('Make image')}
           </button>
         )}
         {!textOnly(platform) && (
@@ -161,7 +164,7 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
             disabled={!!busy || !idea.trim()}
             onClick={() => void video()}
           >
-            <Film size={14} /> {busy === 'video' ? 'Making video…' : 'Make video'}
+            <Film size={14} /> {busy === 'video' ? mt('Making video…') : mt('Make video')}
           </button>
         )}
       </div>
@@ -175,7 +178,9 @@ export function AiPostStudio({ platform, onCaption, onMedia }: AiPostStudioProps
           {error}
         </span>
       )}
-      <span className="sa-help">Check AI text and images before posting: no prices or promises you do not offer.</span>
+      <span className="sa-help">
+        {mt('Check AI text and images before posting: no prices or promises you do not offer.')}
+      </span>
     </fieldset>
   );
 }

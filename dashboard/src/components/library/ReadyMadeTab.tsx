@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, Download, Plus } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import type { PostDraft } from './PostEditorModal';
 import { MESSAGE_TEMPLATES, POSTER_TEMPLATES, type Lang } from './readyMade';
 import { renderPoster, type AgentBrand } from './poster';
@@ -18,6 +19,7 @@ function readBrand(): AgentBrand {
 
 /** Ready-made posters (Padosi Agent branded) and messages; each opens in the editor before saving. */
 export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
+  const mt = useMt();
   const [view, setView] = useState<'posters' | 'messages'>('posters');
   const [brand, setBrand] = useState<AgentBrand>(readBrand);
   const [lang, setLang] = useState<'' | Lang>('');
@@ -34,7 +36,7 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      Promise.all(POSTER_TEMPLATES.map(async t => [t.id, await renderPoster(t, brand)] as const))
+      Promise.all(POSTER_TEMPLATES.map(async t => [t.id, await renderPoster(t, brand, mt)] as const))
         .then(pairs => !cancelled && setImages(Object.fromEntries(pairs)))
         .catch((err: Error) => !cancelled && setError(err.message));
     }, 300);
@@ -42,7 +44,7 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [brand]);
+  }, [brand, mt]);
 
   const messages = useMemo(() => MESSAGE_TEMPLATES.filter(m => !lang || m.lang === lang), [lang]);
   const fill = (text: string) =>
@@ -56,67 +58,67 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
       setCopied(id);
       setTimeout(() => setCopied(c => (c === id ? null : c)), 1500);
     } catch {
-      setError('Copy is blocked in this browser. Use "Add to library" instead.');
+      setError(mt('Copy is blocked in this browser. Use "Add to library" instead.'));
     }
   };
 
   return (
     <section className="sa-panel">
       <fieldset className="sa-form lib-brand">
-        <legend>Your details on posters and messages</legend>
+        <legend>{mt('Your details on posters and messages')}</legend>
         <div className="sa-grid">
           <label>
-            Your name
+            {mt('Your name')}
             <input
               className="input"
-              placeholder="e.g. Ravi Shah"
+              placeholder={mt('e.g. Ravi Shah')}
               maxLength={40}
               value={brand.name}
               onChange={e => setBrand(b => ({ ...b, name: e.target.value }))}
             />
           </label>
           <label>
-            Your WhatsApp / phone number
+            {mt('Your WhatsApp / phone number')}
             <input
               className="input"
-              placeholder="e.g. +91 98765 43210"
+              placeholder={mt('e.g. +91 98765 43210')}
               maxLength={20}
               value={brand.phone}
               onChange={e => setBrand(b => ({ ...b, phone: e.target.value }))}
             />
           </label>
         </div>
-        <p className="sa-help">Saved in this browser only. Leave empty to show padosiagent.com instead.</p>
+        <p className="sa-help">{mt('Saved in this browser only. Leave empty to show padosiagent.com instead.')}</p>
       </fieldset>
 
       <div className="sa-toolbar">
-        <div className="sa-row-actions" role="group" aria-label="Show">
+        <div className="sa-row-actions" role="group" aria-label={mt('Show')}>
           <button
             className={view === 'posters' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
             aria-pressed={view === 'posters'}
             onClick={() => setView('posters')}
           >
-            Posters ({POSTER_TEMPLATES.length})
+            {mt('Posters ({{n}})', { n: POSTER_TEMPLATES.length })}
           </button>
           <button
             className={view === 'messages' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
             aria-pressed={view === 'messages'}
             onClick={() => setView('messages')}
           >
-            Messages ({MESSAGE_TEMPLATES.length})
+            {mt('Messages ({{n}})', { n: MESSAGE_TEMPLATES.length })}
           </button>
         </div>
         {view === 'messages' && (
           <select
             className="input lib-filter"
-            aria-label="Language"
+            aria-label={mt('Language')}
             value={lang}
             onChange={e => setLang(e.target.value as '' | Lang)}
           >
-            <option value="">All languages</option>
-            <option>English</option>
-            <option>Hindi</option>
-            <option>Gujarati</option>
+            <option value="">{mt('All languages')}</option>
+            <option value="English">{mt('English')}</option>
+            <option value="Hindi">{mt('Hindi')}</option>
+            <option value="Gujarati">{mt('Gujarati')}</option>
           </select>
         )}
       </div>
@@ -135,12 +137,12 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
                 {src ? (
                   <img className="lib-thumb lib-square" src={src} alt={t.headline} />
                 ) : (
-                  <div className="lib-thumb lib-square" aria-label="Drawing poster" />
+                  <div className="lib-thumb lib-square" aria-label={mt('Drawing poster')} />
                 )}
                 <div className="lib-card-body">
-                  <strong className="sa-ellipsis">{t.title}</strong>
+                  <strong className="sa-ellipsis">{mt(t.title)}</strong>
                   <div>
-                    <span className="sa-chip">{t.category}</span>
+                    <span className="sa-chip">{mt(t.category)}</span>
                   </div>
                 </div>
                 <div className="sa-row-actions">
@@ -150,7 +152,7 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
                     onClick={() =>
                       src &&
                       onUse({
-                        title: t.title,
+                        title: mt(t.title),
                         category: t.category,
                         tags: ['padosi-agent', 'ready-made'],
                         text: t.caption,
@@ -158,14 +160,14 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
                       })
                     }
                   >
-                    <Plus size={14} /> Add to library
+                    <Plus size={14} /> {mt('Add to library')}
                   </button>
                   {src && (
                     <a
                       className="btn btn-secondary btn-sm"
                       href={src}
                       download={`${t.id}.jpg`}
-                      aria-label={`Download ${t.title}`}
+                      aria-label={mt('Download {{name}}', { name: mt(t.title) })}
                     >
                       <Download size={14} />
                     </a>
@@ -182,22 +184,27 @@ export function ReadyMadeTab({ onUse }: { onUse: (draft: PostDraft) => void }) {
             return (
               <li key={m.id} className="sa-card">
                 <div className="sa-card-head">
-                  <strong>{m.title}</strong>
-                  <span className="sa-chip">{m.lang}</span>
-                  <span className="sa-chip">{m.category}</span>
+                  <strong>{mt(m.title)}</strong>
+                  <span className="sa-chip">{mt(m.lang)}</span>
+                  <span className="sa-chip">{mt(m.category)}</span>
                 </div>
                 <p className="sa-body">{text}</p>
                 <div className="sa-row-actions">
                   <button
                     className="btn btn-primary btn-sm"
                     onClick={() =>
-                      onUse({ title: m.title, category: m.category, tags: [m.lang.toLowerCase(), 'ready-made'], text })
+                      onUse({
+                        title: mt(m.title),
+                        category: m.category,
+                        tags: [m.lang.toLowerCase(), 'ready-made'],
+                        text,
+                      })
                     }
                   >
-                    <Plus size={14} /> Add to library
+                    <Plus size={14} /> {mt('Add to library')}
                   </button>
                   <button className="btn btn-secondary btn-sm" onClick={() => void copy(m.id, text)}>
-                    <Copy size={14} /> {copied === m.id ? 'Copied' : 'Copy'}
+                    <Copy size={14} /> {copied === m.id ? mt('Copied') : mt('Copy')}
                   </button>
                 </div>
               </li>

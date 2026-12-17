@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, Download, Plus, Trash2 } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { growthApi } from '../../services/api';
 import type { GrowthLink } from '../../types/growth';
 import { LoadError } from '../LoadError';
@@ -11,6 +12,7 @@ const snippet = (l: GrowthLink) => `<script src="${origin}/api/g/${l.ref}/widget
 
 /** Trackable click-to-chat links: one per poster, shop counter or website, each with a QR and a widget snippet. */
 export function LinksTab() {
+  const mt = useMt();
   const [links, setLinks] = useState<GrowthLink[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', phone: '', prefillText: '' });
@@ -24,7 +26,7 @@ export function LinksTab() {
           setLinks(list);
           setLoadError(null);
         })
-        .catch((err: Error) => setLoadError(`Could not load your links: ${err.message}`)),
+        .catch((err: Error) => setLoadError(err.message)),
     [],
   );
   useEffect(() => void refresh(), [refresh]);
@@ -34,13 +36,13 @@ export function LinksTab() {
       await growthApi.saveLink(form);
       setForm({ name: '', phone: '', prefillText: '' });
       await refresh();
-      return 'Link created.';
+      return mt('Link created.');
     });
 
   const copy = (text: string) =>
     run(async () => {
       await navigator.clipboard.writeText(text);
-      return 'Copied.';
+      return mt('Copied.');
     });
 
   const downloadQr = (l: GrowthLink) =>
@@ -54,7 +56,7 @@ export function LinksTab() {
     });
 
   const remove = (l: GrowthLink) => {
-    if (!window.confirm(`Delete "${l.name}"? Its QR code and widget will stop working.`)) return;
+    if (!window.confirm(mt('Delete "{{name}}"? Its QR code and widget will stop working.', { name: l.name }))) return;
     void run(async () => {
       await growthApi.deleteLink(l.id);
       await refresh();
@@ -64,9 +66,10 @@ export function LinksTab() {
   return (
     <section className="sa-panel">
       <p className="sa-help">
-        Make one link per place: a shop poster, a pamphlet, your website. Each gets a QR code and a website chat button,
-        and every chat it starts is tagged with its name so you can see which place brings customers. Open this
-        dashboard on your public address before downloading QR codes, since they point at {origin}.
+        {mt(
+          'Make one link per place: a shop poster, a pamphlet, your website. Each gets a QR code and a website chat button, and every chat it starts is tagged with its name so you can see which place brings customers. Open this dashboard on your public address before downloading QR codes, since they point at {{address}}.',
+          { address: origin },
+        )}
       </p>
       {messages}
 
@@ -78,18 +81,18 @@ export function LinksTab() {
         }}
       >
         <label>
-          Name
+          {mt('Name')}
           <input
             className="input"
             required
             maxLength={100}
-            placeholder="Shop counter"
+            placeholder={mt('Shop counter')}
             value={form.name}
             onChange={e => setForm({ ...form, name: e.target.value })}
           />
         </label>
         <label>
-          WhatsApp number (with country code)
+          {mt('WhatsApp number (with country code)')}
           <input
             className="input"
             required
@@ -100,35 +103,40 @@ export function LinksTab() {
           />
         </label>
         <label>
-          First message the customer sends
+          {mt('First message the customer sends')}
           <input
             className="input"
             maxLength={400}
-            placeholder="Hi, I saw your poster"
+            placeholder={mt('Hi, I saw your poster')}
             value={form.prefillText}
             onChange={e => setForm({ ...form, prefillText: e.target.value })}
           />
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          <Plus size={14} /> Create link
+          <Plus size={14} /> {mt('Create link')}
         </button>
       </form>
 
-      {loadError && <LoadError message={loadError} onRetry={() => void refresh()} />}
+      {loadError !== null && (
+        <LoadError
+          message={mt('Could not load your links: {{reason}}', { reason: loadError })}
+          onRetry={() => void refresh()}
+        />
+      )}
       {!links ? (
-        !loadError && <p className="sa-help">Loading…</p>
+        loadError === null && <p className="sa-help">{mt('Loading…')}</p>
       ) : !links.length ? (
-        <p className="sa-help">No links yet.</p>
+        <p className="sa-help">{mt('No links yet.')}</p>
       ) : (
         <div className="sa-table-wrap">
           <table className="sa-table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Scans / clicks</th>
-                <th>Chats started</th>
-                <th>Share</th>
-                <th aria-label="Actions" />
+                <th>{mt('Name')}</th>
+                <th>{mt('Scans / clicks')}</th>
+                <th>{mt('Chats started')}</th>
+                <th>{mt('Share')}</th>
+                <th aria-label={mt('Actions')} />
               </tr>
             </thead>
             <tbody>
@@ -142,17 +150,21 @@ export function LinksTab() {
                   <td>{l.chats}</td>
                   <td className="sa-row-actions">
                     <button className="btn btn-secondary" onClick={() => void downloadQr(l)}>
-                      <Download size={14} /> QR code
+                      <Download size={14} /> {mt('QR code')}
                     </button>
                     <button className="btn btn-secondary" onClick={() => void copy(snippet(l))}>
-                      <Copy size={14} /> Website widget
+                      <Copy size={14} /> {mt('Website widget')}
                     </button>
                     <button className="btn btn-secondary" onClick={() => void copy(shortUrl(l))}>
-                      <Copy size={14} /> Link
+                      <Copy size={14} /> {mt('Link')}
                     </button>
                   </td>
                   <td>
-                    <button className="btn btn-icon" aria-label={`Delete ${l.name}`} onClick={() => remove(l)}>
+                    <button
+                      className="btn btn-icon"
+                      aria-label={mt('Delete {{name}}', { name: l.name })}
+                      onClick={() => remove(l)}
+                    >
                       <Trash2 size={14} />
                     </button>
                   </td>

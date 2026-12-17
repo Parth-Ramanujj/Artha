@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pause, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { libraryApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { LibraryAutomation, LibraryItem } from '../../types/library';
@@ -16,11 +17,12 @@ interface Props {
 
 /** Scheduled posting: pause/resume, run now, edit, delete. */
 export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: Props) {
+  const mt = useMt();
   const { data: sessions, isError: sessionsFailed, refetch: reloadSessions } = useSessionsQuery();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const titleOf = (id: string) => items.find(i => i.id === id)?.title ?? '(deleted post)';
+  const titleOf = (id: string) => items.find(i => i.id === id)?.title ?? mt('(deleted post)');
 
   const act = async (id: string, fn: () => Promise<string | void>) => {
     setBusyId(id);
@@ -31,7 +33,7 @@ export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: 
       if (msg) setNotice(msg);
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(err instanceof Error ? err.message : mt('Something went wrong'));
     } finally {
       setBusyId(null);
     }
@@ -41,10 +43,12 @@ export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: 
     <section className="sa-panel">
       <div className="sa-toolbar">
         <p className="sa-help sa-grow">
-          Post to your Status or send to chats automatically. Several posts in one automation rotate, one per run.
+          {mt(
+            'Post to your Status or send to chats automatically. Several posts in one automation rotate, one per run.',
+          )}
         </p>
         <button className="btn btn-primary" disabled={!items.length} onClick={onNew}>
-          <Plus size={14} /> New automation
+          <Plus size={14} /> {mt('New automation')}
         </button>
       </div>
       {error && (
@@ -58,36 +62,45 @@ export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: 
         </p>
       )}
       {sessionsFailed && !sessions && (
-        <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void reloadSessions()} />
+        <LoadError message={mt('Could not load your WhatsApp numbers.')} onRetry={() => void reloadSessions()} />
       )}
       {!automations.length ? (
         <p className="sa-help">
-          {items.length ? 'No automations yet.' : 'Create a post in the My posts tab first, then schedule it here.'}
+          {items.length
+            ? mt('No automations yet.')
+            : mt('Create a post in the My posts tab first, then schedule it here.')}
         </p>
       ) : (
         <ul className="sa-list">
           {automations.map(a => {
             const next = a.itemIds[a.cursor % Math.max(1, a.itemIds.length)];
             const session = sessions?.find(s => s.id === a.sessionId);
-            const where = describeTarget(a.postToStatus, a.chatIds.length);
+            const where = describeTarget(a.postToStatus, a.chatIds.length, mt);
             return (
               <li key={a.id} className={a.lastError ? 'sa-card attention' : 'sa-card'}>
                 <div className="sa-card-head">
                   <strong>{a.name}</strong>
                   <span className={a.enabled ? 'sa-chip whatsapp' : 'sa-chip'}>
-                    {a.enabled ? 'Active' : isFinished(a) ? 'Finished' : 'Paused'}
+                    {a.enabled ? mt('Active') : isFinished(a) ? mt('Finished') : mt('Paused')}
                   </span>
-                  <span className="sa-chip">{describeSchedule(a.schedule)}</span>
+                  <span className="sa-chip">{describeSchedule(a.schedule, mt)}</span>
                 </div>
                 <p className="sa-help">
-                  To {where} from {session?.name ?? (sessions ? 'a removed number' : 'your number')} ·{' '}
-                  {a.itemIds.length} post(s), next: <em>{titleOf(next)}</em>
+                  {mt('To {{where}} from {{from}} · {{n}} post(s), next:', {
+                    where,
+                    from: session?.name ?? (sessions ? mt('a removed number') : mt('your number')),
+                    n: a.itemIds.length,
+                  })}{' '}
+                  <em>{titleOf(next)}</em>
                 </p>
                 <p className="sa-muted">
-                  {a.nextRunAt ? `Next run ${new Date(a.nextRunAt).toLocaleString()}` : 'No upcoming run'}
-                  {a.lastRunAt ? ` · last run ${new Date(a.lastRunAt).toLocaleString()}` : ''} · {a.runCount} run(s)
+                  {a.nextRunAt
+                    ? mt('Next run {{when}}', { when: new Date(a.nextRunAt).toLocaleString() })
+                    : mt('No upcoming run')}
+                  {a.lastRunAt ? ` · ${mt('last run {{when}}', { when: new Date(a.lastRunAt).toLocaleString() })}` : ''}{' '}
+                  · {mt('{{n}} run(s)', { n: a.runCount })}
                 </p>
-                {a.lastError && <p className="sa-warn">Last run: {a.lastError}</p>}
+                {a.lastError && <p className="sa-warn">{mt('Last run: {{reason}}', { reason: a.lastError })}</p>}
                 <div className="sa-row-actions">
                   <button
                     className="btn btn-secondary btn-sm"
@@ -96,28 +109,32 @@ export function AutomationsTab({ automations, items, onNew, onEdit, onChange }: 
                       void act(a.id, () => libraryApi.toggleAutomation(a.id, !a.enabled).then(() => undefined))
                     }
                   >
-                    {a.enabled ? <Pause size={14} /> : <Play size={14} />} {a.enabled ? 'Pause' : 'Resume'}
+                    {a.enabled ? <Pause size={14} /> : <Play size={14} />} {a.enabled ? mt('Pause') : mt('Resume')}
                   </button>
                   <button
                     className="btn btn-secondary btn-sm"
                     disabled={busyId === a.id}
                     onClick={() => {
-                      if (window.confirm(`Post "${titleOf(next)}" to ${where} now?`)) {
-                        void act(a.id, () => libraryApi.runAutomation(a.id).then(runSummary));
+                      if (window.confirm(mt('Post "{{title}}" to {{where}} now?', { title: titleOf(next), where }))) {
+                        void act(a.id, () => libraryApi.runAutomation(a.id).then(r => runSummary(r, mt)));
                       }
                     }}
                   >
-                    <Zap size={14} /> {busyId === a.id ? 'Running…' : 'Run now'}
+                    <Zap size={14} /> {busyId === a.id ? mt('Running…') : mt('Run now')}
                   </button>
-                  <button className="btn btn-secondary btn-sm" aria-label={`Edit ${a.name}`} onClick={() => onEdit(a)}>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    aria-label={mt('Edit {{name}}', { name: a.name })}
+                    onClick={() => onEdit(a)}
+                  >
                     <Pencil size={14} />
                   </button>
                   <button
                     className="btn btn-secondary btn-sm"
-                    aria-label={`Delete ${a.name}`}
+                    aria-label={mt('Delete {{name}}', { name: a.name })}
                     disabled={busyId === a.id}
                     onClick={() => {
-                      if (window.confirm(`Delete automation "${a.name}"?`)) {
+                      if (window.confirm(mt('Delete automation "{{name}}"?', { name: a.name }))) {
                         void act(a.id, () => libraryApi.deleteAutomation(a.id));
                       }
                     }}

@@ -1,3 +1,4 @@
+import { plainMt, type Mt } from '../../i18n/plainMt';
 import type { PosterTemplate } from './readyMade';
 
 export interface AgentBrand {
@@ -11,13 +12,13 @@ const FONT = "'Segoe UI', 'Nirmala UI', 'Noto Sans Gujarati', 'Noto Sans Devanag
 const LOGO_URL = `${import.meta.env.BASE_URL}branding/padosi-agent-logo.png`;
 
 let logo: Promise<HTMLImageElement> | null = null;
-function loadLogo(): Promise<HTMLImageElement> {
+function loadLogo(mt: Mt): Promise<HTMLImageElement> {
   logo ??= new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => {
       logo = null;
-      reject(new Error('Could not load the Padosi Agent logo'));
+      reject(new Error(mt('Could not load the Padosi Agent logo')));
     };
     img.src = LOGO_URL;
   });
@@ -44,7 +45,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
 }
 
 /** Shrinks the font until the text fits in `maxLines` lines. */
-function fit(ctx: CanvasRenderingContext2D, text: string, weight: number, start: number, maxWidth: number, maxLines: number) {
+function fit(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  weight: number,
+  start: number,
+  maxWidth: number,
+  maxLines: number,
+) {
   let size = start;
   let lines: string[];
   do {
@@ -56,12 +64,12 @@ function fit(ctx: CanvasRenderingContext2D, text: string, weight: number, start:
 }
 
 /** Draws a 1080×1080 Padosi Agent branded poster and returns it as a JPEG data URL. */
-export async function renderPoster(t: PosterTemplate, brand: AgentBrand): Promise<string> {
+export async function renderPoster(t: PosterTemplate, brand: AgentBrand, mt: Mt = plainMt): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas is not available in this browser');
+  if (!ctx) throw new Error(mt('Canvas is not available in this browser'));
 
   // Background gradient with soft circles.
   const bg = ctx.createLinearGradient(0, 0, SIZE, SIZE - FOOTER);
@@ -123,7 +131,7 @@ export async function renderPoster(t: PosterTemplate, brand: AgentBrand): Promis
   ctx.fillRect(0, top, SIZE, FOOTER);
   ctx.fillStyle = t.colors[1];
   ctx.fillRect(0, top, SIZE, 8);
-  const img = await loadLogo();
+  const img = await loadLogo(mt);
   const logoH = 96;
   const logoW = (img.width / img.height) * logoH;
   ctx.drawImage(img, 50, top + 34, logoW, logoH);

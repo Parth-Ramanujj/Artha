@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Search } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { businessContactApi, type BusinessContact } from '../../services/api';
 import { LoadError } from '../LoadError';
 
@@ -17,18 +18,23 @@ function DateField({
   saved: string | null | undefined;
   onSave: (value: string | null) => Promise<void>;
 }) {
+  const mt = useMt();
   const [error, setError] = useState<string | null>(null);
 
   const save = async (input: HTMLInputElement) => {
     // A half-typed date reads as empty, which would erase the saved one.
-    if (input.validity.badInput) return setError('Not saved yet: fill in the day, month and any year.');
+    if (input.validity.badInput) return setError(mt('Not saved yet: fill in the day, month and any year.'));
     const next = fromInput(input.value);
     setError(null);
     if (next === (saved || null)) return;
     try {
       await onSave(next);
     } catch (err) {
-      setError(`Not saved: ${err instanceof Error ? err.message : 'something went wrong'}. Press Enter to try again.`);
+      setError(
+        mt('Not saved: {{reason}}. Press Enter to try again.', {
+          reason: err instanceof Error ? err.message : mt('something went wrong'),
+        }),
+      );
     }
   };
 
@@ -53,6 +59,7 @@ function DateField({
 
 /** Find contacts and set their birthday / anniversary. */
 export function ContactDates() {
+  const mt = useMt();
   const [query, setQuery] = useState('');
   const [contacts, setContacts] = useState<BusinessContact[] | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -64,7 +71,11 @@ export function ContactDates() {
       setContacts(await businessContactApi.list({ search: query, limit: 25 }));
       setSearchError(null);
     } catch (err) {
-      setSearchError(`Could not search your contacts: ${err instanceof Error ? err.message : 'something went wrong'}`);
+      setSearchError(
+        mt('Could not search your contacts: {{reason}}', {
+          reason: err instanceof Error ? err.message : mt('something went wrong'),
+        }),
+      );
     }
   };
 
@@ -72,12 +83,12 @@ export function ContactDates() {
     setNotice(null);
     await businessContactApi.update(c.id, patch);
     setContacts(list => list && list.map(x => (x.id === c.id ? { ...x, ...patch } : x)));
-    setNotice(`Saved for ${c.name || c.phone}.`);
+    setNotice(mt('Saved for {{name}}.', { name: `${c.name || c.phone}` }));
   };
 
   return (
     <fieldset>
-      <legend>Customer dates</legend>
+      <legend>{mt('Customer dates')}</legend>
       <form
         className="sa-inline"
         onSubmit={e => {
@@ -87,13 +98,13 @@ export function ContactDates() {
       >
         <input
           className="input"
-          placeholder="Search name or number"
+          placeholder={mt('Search name or number')}
           value={query}
-          aria-label="Search contacts"
+          aria-label={mt('Search contacts')}
           onChange={e => setQuery(e.target.value)}
         />
         <button className="btn btn-secondary" type="submit">
-          <Search size={14} /> Search
+          <Search size={14} /> {mt('Search')}
         </button>
       </form>
       {searchError && <LoadError message={searchError} onRetry={() => void search()} />}
@@ -102,15 +113,15 @@ export function ContactDates() {
           {notice}
         </p>
       )}
-      {contacts?.length === 0 && <p className="sa-help">No contacts found.</p>}
+      {contacts?.length === 0 && <p className="sa-help">{mt('No contacts found.')}</p>}
       {!!contacts?.length && (
         <div className="sa-table-wrap">
           <table className="sa-table">
             <thead>
               <tr>
-                <th>Contact</th>
-                <th>Birthday</th>
-                <th>Anniversary</th>
+                <th>{mt('Contact')}</th>
+                <th>{mt('Birthday')}</th>
+                <th>{mt('Anniversary')}</th>
               </tr>
             </thead>
             <tbody>
@@ -122,14 +133,14 @@ export function ContactDates() {
                   </td>
                   <td>
                     <DateField
-                      label={`Birthday of ${c.name || c.phone}`}
+                      label={mt('Birthday of {{name}}', { name: `${c.name || c.phone}` })}
                       saved={c.birthday}
                       onSave={birthday => update(c, { birthday })}
                     />
                   </td>
                   <td>
                     <DateField
-                      label={`Anniversary of ${c.name || c.phone}`}
+                      label={mt('Anniversary of {{name}}', { name: `${c.name || c.phone}` })}
                       saved={c.anniversary}
                       onSave={anniversary => update(c, { anniversary })}
                     />
@@ -141,7 +152,9 @@ export function ContactDates() {
         </div>
       )}
       <p className="sa-help">
-        A date is saved when you leave the field or press Enter. Only the day and month are used; the year is ignored.
+        {mt(
+          'A date is saved when you leave the field or press Enter. Only the day and month are used; the year is ignored.',
+        )}
       </p>
     </fieldset>
   );

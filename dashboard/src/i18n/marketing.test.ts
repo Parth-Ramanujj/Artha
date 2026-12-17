@@ -21,8 +21,14 @@ const tokens = (s: string) => (s.match(/\{\{[^}]+\}\}/g) ?? []).map(x => x.repla
 
 for (const lang of readdirSync(CATALOGS)) {
   const catalog: Record<string, string> = {};
+  const twoWays: string[] = []; // which one shows would depend on the order the files arrive in
   for (const file of readdirSync(join(CATALOGS, lang)))
-    Object.assign(catalog, JSON.parse(readFileSync(join(CATALOGS, lang, file), 'utf8')));
+    for (const [key, text] of Object.entries<string>(JSON.parse(readFileSync(join(CATALOGS, lang, file), 'utf8')))) {
+      if (key in catalog && catalog[key] !== text) twoWays.push(key);
+      catalog[key] = text;
+    }
+
+  test(`${lang}: a text used on several pages is translated the same everywhere`, () => assert.deepEqual(twoWays, []));
 
   test(`${lang}: every Marketing text is translated and keeps its {{values}}`, () => {
     assert.deepEqual(

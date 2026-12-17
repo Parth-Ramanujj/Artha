@@ -1,23 +1,25 @@
+import { useMt } from '../../i18n/marketing';
 import type { LibraryAutomation, LibraryRun } from '../../types/library';
 
 /** The last 100 deliveries, scheduled or manual. */
 export function HistoryTab({ runs, automations }: { runs: LibraryRun[]; automations: LibraryAutomation[] }) {
-  if (!runs.length) return <p className="sa-help">Nothing posted yet.</p>;
+  const mt = useMt();
+  if (!runs.length) return <p className="sa-help">{mt('Nothing posted yet.')}</p>;
   const nameOf = (id: string | null) =>
-    id ? (automations.find(a => a.id === id)?.name ?? 'Deleted automation') : 'Manual';
+    id ? (automations.find(a => a.id === id)?.name ?? mt('Deleted automation')) : mt('Manual');
   return (
     <section className="sa-panel sa-table-wrap">
       <table className="sa-table">
         <thead>
           <tr>
-            <th>When</th>
-            <th>Post</th>
-            <th>From</th>
-            <th>Status</th>
-            <th>Sent</th>
-            <th>Skipped</th>
-            <th>Failed</th>
-            <th>Problems</th>
+            <th>{mt('When')}</th>
+            <th>{mt('Post')}</th>
+            <th>{mt('From')}</th>
+            <th>{mt('Status')}</th>
+            <th>{mt('Sent')}</th>
+            <th>{mt('Skipped')}</th>
+            <th>{mt('Failed')}</th>
+            <th>{mt('Problems')}</th>
           </tr>
         </thead>
         <tbody>
@@ -28,11 +30,11 @@ export function HistoryTab({ runs, automations }: { runs: LibraryRun[]; automati
                 {r.itemTitle || '–'}
               </td>
               <td>{nameOf(r.automationId)}</td>
-              <td>{r.postedToStatus ? 'Posted' : '–'}</td>
+              <td>{r.postedToStatus ? mt('Posted') : '–'}</td>
               <td>{r.sent}</td>
               <td>{r.skipped}</td>
               <td>{r.failed}</td>
-              <td className="lib-error-cell">{r.running ? 'Still sending…' : (r.error ?? '')}</td>
+              <td className="lib-error-cell">{r.running ? mt('Still sending…') : (r.error ?? '')}</td>
             </tr>
           ))}
         </tbody>

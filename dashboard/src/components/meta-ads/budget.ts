@@ -1,3 +1,4 @@
+import { plainMt, type Mt } from '../../i18n/plainMt.ts';
 import type { AdCampaign } from '../../types/metaAds';
 
 type Money = (n: number) => string;
@@ -16,20 +17,34 @@ export function parseBudget(text: string): number | null {
   return value >= 1 && value <= MAX_DAILY_BUDGET ? value : null;
 }
 
-export function budgetQuestion(name: string, from: number, to: number, money: Money): string {
-  const question = `Change the daily budget of "${name}" from ${money(from)} to ${money(to)}?`;
+export function budgetQuestion(name: string, from: number, to: number, money: Money, mt: Mt = plainMt): string {
+  const question = mt('Change the daily budget of "{{name}}" from {{from}} to {{to}}?', {
+    name,
+    from: money(from),
+    to: money(to),
+  });
   if (from <= 0 || to < from * BIG_JUMP) return question;
   const times = Math.round((to / from) * 10) / 10;
-  return `${question}\n\nWARNING: this is ${times} times the budget you have now. Check that you did not type an extra zero.`;
+  const warning = mt(
+    'WARNING: this is {{times}} times the budget you have now. Check that you did not type an extra zero.',
+    { times },
+  );
+  return `${question}\n\n${warning}`;
 }
 
 /** Says what starting will cost, also when the budget is a total or sits on the ad sets. */
-export function startQuestion(c: Pick<AdCampaign, 'name' | 'dailyBudget' | 'lifetimeBudget'>, money: Money): string {
+export function startQuestion(
+  c: Pick<AdCampaign, 'name' | 'dailyBudget' | 'lifetimeBudget'>,
+  money: Money,
+  mt: Mt = plainMt,
+): string {
   const cost =
     c.dailyBudget !== null
-      ? `Meta will begin spending about ${money(c.dailyBudget)} per day.`
+      ? mt('Meta will begin spending about {{amount}} per day.', { amount: money(c.dailyBudget) })
       : c.lifetimeBudget !== null
-        ? `Meta will begin spending, up to ${money(c.lifetimeBudget)} in total.`
-        : 'Meta will begin spending. The budget of this campaign is set on its ad sets, so check the amount in Meta Ads Manager first.';
-  return `Start "${c.name}"? ${cost}`;
+        ? mt('Meta will begin spending, up to {{amount}} in total.', { amount: money(c.lifetimeBudget) })
+        : mt(
+            'Meta will begin spending. The budget of this campaign is set on its ad sets, so check the amount in Meta Ads Manager first.',
+          );
+  return `${mt('Start "{{name}}"?', { name: c.name })} ${cost}`;
 }

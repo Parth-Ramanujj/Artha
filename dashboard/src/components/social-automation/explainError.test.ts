@@ -22,6 +22,7 @@ test("explains Artha's own reasons", () => {
 test('falls back to a generic explanation', () => {
   assert.equal(explainError('something odd').title, 'Meta returned an error');
   assert.equal(explainError(null).title, 'Meta returned an error');
+  assert.equal(explainError('something odd', undefined, 'Telegram').title, 'Telegram returned an error');
 });
 
 test('timeAgo', () => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, Send } from 'lucide-react';
 import { googleBusinessApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
+import { useMt } from '../../i18n/marketing';
 import type { GbpLocation } from '../../types/googleBusiness';
 import { LoadError } from '../LoadError';
 import { parseContacts } from './reviewContacts';
@@ -11,6 +12,7 @@ const BATCH = 5;
 
 /** Sends customers the Google "write a review" link over WhatsApp. */
 export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
+  const mt = useMt();
   const { data: allSessions, isError: sessionsFailed, refetch: reloadSessions } = useSessionsQuery();
   const sessions = (allSessions ?? []).filter(s => s.status === 'ready');
   const [sessionId, setSessionId] = useState('');
@@ -30,7 +32,7 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
         setMessage(m => m || res.config.reviewRequestTemplate);
         setLoadError(null);
       })
-      .catch((err: Error) => setLoadError(`Could not load your saved message: ${err.message}`));
+      .catch((err: Error) => setLoadError(err.message));
   }, [setMessage]);
   useEffect(loadMessage, [loadMessage]);
 
@@ -41,7 +43,11 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
     const from = sessions.find(s => s.id === sessionId)?.name;
     if (
       !window.confirm(
-        `Ask ${contacts.length} customer(s) on WhatsApp for a Google review of ${location?.title}, from ${from}?`,
+        mt('Ask {{n}} customer(s) on WhatsApp for a Google review of {{place}}, from {{from}}?', {
+          n: contacts.length,
+          place: location?.title ?? '',
+          from: from ?? '',
+        }),
       )
     )
       return;
@@ -66,33 +72,35 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
         const bad = new Set(res.failed.map(f => f.phone));
         keep.push(...batch.filter(c => bad.has(c.phone.replace(/\D/g, ''))).map(c => c.line));
         setList([...keep, ...contacts.slice(i + BATCH).map(c => c.line)].join('\n'));
-        setNotice(`Sent ${sent} of ${contacts.length} request(s).`);
+        setNotice(mt('Sent {{sent}} of {{total}} request(s).', { sent, total: contacts.length }));
       }
       setNotice(
-        `Sent ${sent} request(s).` +
-          (failed.length ? ` Failed: ${failed.map(f => `${f.phone} (${f.error})`).join(', ')}` : ''),
+        mt('Sent {{n}} request(s).', { n: sent }) +
+          (failed.length
+            ? ` ${mt('Failed: {{list}}', { list: failed.map(f => `${f.phone} (${f.error})`).join(', ') })}`
+            : ''),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send');
+      setError(err instanceof Error ? err.message : mt('Could not send'));
     } finally {
       setBusy(false);
     }
   };
 
-  if (!locations.length) return <p className="sa-help">Pick your locations in Settings first.</p>;
+  if (!locations.length) return <p className="sa-help">{mt('Pick your locations in Settings first.')}</p>;
 
   return (
     <section className="sa-panel sa-form">
       {location?.reviewUrl ? (
         <p className="sa-help">
-          Review link for {location.title}:{' '}
+          {mt('Review link for {{place}}:', { place: location.title })}{' '}
           <a href={location.reviewUrl} target="_blank" rel="noreferrer">
             {location.reviewUrl}
           </a>{' '}
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            aria-label="Copy review link"
+            aria-label={mt('Copy review link')}
             onClick={() => void navigator.clipboard?.writeText(location.reviewUrl)}
           >
             <Copy size={14} />
@@ -100,14 +108,14 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
         </p>
       ) : (
         <p className="sa-warn">
-          Google gave no review link for this location yet. Pick it again in Settings to refresh it.
+          {mt('Google gave no review link for this location yet. Pick it again in Settings to refresh it.')}
         </p>
       )}
       <div className="sa-grid">
         <label>
-          Send from
+          {mt('Send from')}
           <select className="input" value={sessionId} onChange={e => setSessionId(e.target.value)}>
-            <option value="">Choose a connected WhatsApp number</option>
+            <option value="">{mt('Choose a connected WhatsApp number')}</option>
             {sessions.map(s => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -117,7 +125,7 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
         </label>
         {locations.length > 1 && (
           <label>
-            Location
+            {mt('Location')}
             <select className="input" value={location?.name} onChange={e => setLocationName(e.target.value)}>
               {locations.map(l => (
                 <option key={l.name} value={l.name}>
@@ -129,28 +137,36 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
         )}
       </div>
       {sessionsFailed && !allSessions && (
-        <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void reloadSessions()} />
+        <LoadError message={mt('Could not load your WhatsApp numbers.')} onRetry={() => void reloadSessions()} />
       )}
-      {loadError && <LoadError message={loadError} onRetry={loadMessage} />}
+      {loadError !== null && (
+        <LoadError
+          message={mt('Could not load your saved message: {{reason}}', { reason: loadError })}
+          onRetry={loadMessage}
+        />
+      )}
       <label>
-        Message ({'{name}'} and {'{link}'} are filled in)
+        {mt('Message ({name} and {link} are filled in)')}
         <textarea className="input" rows={3} value={message} onChange={e => setMessage(e.target.value)} />
       </label>
       <label>
-        Customers, one per line: name, phone with country code
+        {mt('Customers, one per line: name, phone with country code')}
         <textarea
           className="input"
           rows={6}
           readOnly={busy}
-          placeholder={'Ravi Shah, 919876543210\n919812345678'}
+          placeholder={mt('Ravi Shah, 919876543210\n919812345678')}
           value={list}
           onChange={e => setList(e.target.value)}
         />
       </label>
       <p className="sa-help">
-        {contacts.length} customer(s).
-        {unread.length > 0 && ` ${unread.length} line(s) have no valid phone number and are not sent.`} Only message
-        people who bought from you; messages go out a couple of seconds apart. Keep this page open until it is done.
+        {mt('{{n}} customer(s).', { n: contacts.length })}{' '}
+        {unread.length > 0 &&
+          `${mt('{{n}} line(s) have no valid phone number and are not sent.', { n: unread.length })} `}
+        {mt(
+          'Only message people who bought from you; messages go out a couple of seconds apart. Keep this page open until it is done.',
+        )}
       </p>
       {error && (
         <p className="sa-error" role="alert">
@@ -168,7 +184,12 @@ export function RequestReviewsTab({ locations }: { locations: GbpLocation[] }) {
           disabled={busy || !sessionId || !contacts.length || !location?.reviewUrl}
           onClick={() => void send()}
         >
-          <Send size={14} /> {busy ? 'Sending…' : `Send ${contacts.length || ''} request(s)`}
+          <Send size={14} />{' '}
+          {busy
+            ? mt('Sending…')
+            : contacts.length
+              ? mt('Send {{n}} request(s)', { n: contacts.length })
+              : mt('Send request(s)')}
         </button>
       </div>
     </section>

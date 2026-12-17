@@ -11,7 +11,8 @@ const NS = 'marketing';
 const loading = new Set<string>();
 
 function load(i18n: ReturnType<typeof useTranslation>['i18n']) {
-  const lang = i18n.resolvedLanguage ?? i18n.language;
+  // Not resolvedLanguage: the i18n of useTranslation() keeps its old value when a lazily fetched catalog arrives.
+  const lang = i18n.language;
   if (!lang || loading.has(lang)) return;
   loading.add(lang);
   for (const [path, read] of Object.entries(loaders)) {

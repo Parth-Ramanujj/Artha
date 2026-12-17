@@ -2,11 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Save } from 'lucide-react';
 import { googleApi, googleBusinessApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
+import { useRole } from '../../hooks/useRole';
+import { useMt } from '../../i18n/marketing';
+import type { Mt } from '../../i18n/plainMt';
 import type { GbpConfig } from '../../types/googleBusiness';
+import { canManageOwnBusiness } from '../../utils/features';
 import { LoadError } from '../LoadError';
 import { LocationPicker } from './LocationPicker';
 
+/** Server states of a Google connection, shown only when it is not connected. */
+const connectionStatus = (status: string, mt: Mt) =>
+  ({ disconnected: mt('disconnected'), error: mt('error'), pending: mt('pending') })[status] ?? status;
+
 export function SettingsTab({ onChange }: { onChange: () => void }) {
+  const mt = useMt();
+  const { role, allowedFeatures } = useRole();
+  const canSave = canManageOwnBusiness(role, allowedFeatures);
   const { data: sessions = [], isError: sessionsFailed, refetch: reloadSessions } = useSessionsQuery();
   const [cfg, setCfg] = useState<GbpConfig | null>(null);
   const [connections, setConnections] = useState<Array<{ id: string; name: string; status: string }>>([]);
@@ -25,12 +36,16 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
         const only = res.connections.length === 1 ? res.connections[0].id : '';
         setCfg({ ...res.config, integrationId: res.config.integrationId || only });
       })
-      .catch((err: Error) => setLoadError(`Could not load the settings: ${err.message}`));
+      .catch((err: Error) => setLoadError(err.message));
   }, []);
   useEffect(load, [load]);
 
   if (!cfg)
-    return loadError ? <LoadError message={loadError} onRetry={load} /> : <p className="sa-help">Loading settings…</p>;
+    return loadError !== null ? (
+      <LoadError message={mt('Could not load the settings: {{reason}}', { reason: loadError })} onRetry={load} />
+    ) : (
+      <p className="sa-help">{mt('Loading settings…')}</p>
+    );
   // On the newest settings: the location list answers late and must not undo what was typed meanwhile.
   const set = (patch: Partial<GbpConfig>) => setCfg(now => now && { ...now, ...patch });
 
@@ -39,7 +54,7 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
       const { url } = await googleApi.start({ services: ['business'] });
       window.location.href = url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start Google sign-in');
+      setError(err instanceof Error ? err.message : mt('Could not start Google sign-in'));
     }
   };
 
@@ -50,10 +65,10 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
     try {
       // The server only reads the settings fields; id and sync status are ignored.
       setCfg(await googleBusinessApi.updateConfig(cfg));
-      setNotice('Saved.');
+      setNotice(mt('Saved.'));
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save');
+      setError(err instanceof Error ? err.message : mt('Could not save'));
     } finally {
       setSaving(false);
     }
@@ -61,32 +76,36 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
 
   return (
     <section className="sa-panel sa-form">
+      {!canSave && <p className="sa-help">{mt('Only an admin can change these settings.')}</p>}
       <fieldset>
-        <legend>Google account</legend>
+        <legend>{mt('Google account')}</legend>
         {connections.length > 0 && (
           <label>
-            Connection
+            {mt('Connection')}
             <select
               className="input"
               value={cfg.integrationId}
               onChange={e => set({ integrationId: e.target.value, accountName: '', locations: [] })}
             >
-              <option value="">Choose…</option>
+              <option value="">{mt('Choose…')}</option>
               {connections.map(c => (
                 <option key={c.id} value={c.id}>
-                  {c.name} {c.status !== 'connected' ? `(${c.status})` : ''}
+                  {c.name} {c.status !== 'connected' ? `(${connectionStatus(c.status, mt)})` : ''}
                 </option>
               ))}
             </select>
           </label>
         )}
-        <div className="sa-inline">
-          <button type="button" className="btn btn-secondary" onClick={() => void connect()}>
-            <ExternalLink size={14} /> {connections.length ? 'Connect another Google account' : 'Connect with Google'}
-          </button>
-          <span className="sa-help">Use the Google account that owns or manages your Business Profile.</span>
-        </div>
-        {cfg.integrationId && (
+        {canSave && (
+          <div className="sa-inline">
+            <button type="button" className="btn btn-secondary" onClick={() => void connect()}>
+              <ExternalLink size={14} />{' '}
+              {connections.length ? mt('Connect another Google account') : mt('Connect with Google')}
+            </button>
+            <span className="sa-help">{mt('Use the Google account that owns or manages your Business Profile.')}</span>
+          </div>
+        )}
+        {canSave && cfg.integrationId && (
           <LocationPicker
             key={cfg.integrationId}
             integrationId={cfg.integrationId}
@@ -98,38 +117,38 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
       </fieldset>
 
       <fieldset>
-        <legend>Automation</legend>
+        <legend>{mt('Automation')}</legend>
         <label className="sa-check">
           <input type="checkbox" checked={cfg.enabled} onChange={e => set({ enabled: e.target.checked })} />
-          Check for new reviews every
+          {mt('Check for new reviews every')}
           <input
             className="input"
             type="number"
             min={10}
             max={1440}
             style={{ width: 80 }}
-            aria-label="Minutes between checks"
+            aria-label={mt('Minutes between checks')}
             value={cfg.syncMinutes}
             onChange={e => set({ syncMinutes: Number(e.target.value) })}
           />
-          minutes
+          {mt('minutes')}
         </label>
         <label className="sa-check">
           <input type="checkbox" checked={cfg.autoDraft} onChange={e => set({ autoDraft: e.target.checked })} />
-          Draft an AI reply for every new review
+          {mt('Draft an AI reply for every new review')}
         </label>
         <label>
-          Publish replies without my approval for
+          {mt('Publish replies without my approval for')}
           <select
             className="input"
             value={cfg.autoPublishMinStars}
             onChange={e => set({ autoPublishMinStars: Number(e.target.value) })}
           >
-            <option value={0}>No reviews (I approve every reply)</option>
-            <option value={5}>5-star reviews</option>
-            <option value={4}>4 and 5-star reviews</option>
-            <option value={3}>3 stars and up</option>
-            <option value={1}>All reviews (not recommended)</option>
+            <option value={0}>{mt('No reviews (I approve every reply)')}</option>
+            <option value={5}>{mt('5-star reviews')}</option>
+            <option value={4}>{mt('4 and 5-star reviews')}</option>
+            <option value={3}>{mt('3 stars and up')}</option>
+            <option value={1}>{mt('All reviews (not recommended)')}</option>
           </select>
         </label>
         {cfg.autoPublishMinStars > 0 && (
@@ -139,34 +158,34 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
               checked={cfg.autoPublishRequiresText}
               onChange={e => set({ autoPublishRequiresText: e.target.checked })}
             />
-            Only when the review has written text
+            {mt('Only when the review has written text')}
           </label>
         )}
       </fieldset>
 
       <fieldset>
-        <legend>How replies sound</legend>
+        <legend>{mt('How replies sound')}</legend>
         <div className="sa-grid">
           <label>
-            Tone
+            {mt('Tone')}
             <input className="input" value={cfg.tone} onChange={e => set({ tone: e.target.value })} />
           </label>
           <label>
-            Signature
+            {mt('Signature')}
             <input
               className="input"
-              placeholder="e.g. Team Sharma Sweets"
+              placeholder={mt('e.g. Team Sharma Sweets')}
               value={cfg.signature}
               onChange={e => set({ signature: e.target.value })}
             />
           </label>
         </div>
         <label>
-          About your business (the AI only uses these facts)
+          {mt('About your business (the AI only uses these facts)')}
           <textarea
             className="input"
             rows={4}
-            placeholder="What you sell, opening hours, how an unhappy customer can reach you (phone or email)…"
+            placeholder={mt('What you sell, opening hours, how an unhappy customer can reach you (phone or email)…')}
             value={cfg.instructions}
             onChange={e => set({ instructions: e.target.value })}
           />
@@ -174,19 +193,19 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
       </fieldset>
 
       <fieldset>
-        <legend>WhatsApp alert for low ratings</legend>
+        <legend>{mt('WhatsApp alert for low ratings')}</legend>
         {sessionsFailed && !sessions.length && (
-          <LoadError message="Could not load your WhatsApp numbers." onRetry={() => void reloadSessions()} />
+          <LoadError message={mt('Could not load your WhatsApp numbers.')} onRetry={() => void reloadSessions()} />
         )}
         <div className="sa-grid">
           <label>
-            Send from
+            {mt('Send from')}
             <select
               className="input"
               value={cfg.alertSessionId}
               onChange={e => set({ alertSessionId: e.target.value })}
             >
-              <option value="">No alerts</option>
+              <option value="">{mt('No alerts')}</option>
               {sessions.map(s => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -195,7 +214,7 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
             </select>
           </label>
           <label>
-            To (with country code)
+            {mt('To (with country code)')}
             <input
               className="input"
               placeholder="919876543210"
@@ -204,34 +223,32 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
             />
           </label>
           <label>
-            Alert for reviews of
+            {mt('Alert for reviews of')}
             <select
               className="input"
               value={cfg.alertMaxStars}
               onChange={e => set({ alertMaxStars: Number(e.target.value) })}
             >
-              <option value={0}>Never</option>
-              <option value={1}>1 star</option>
-              <option value={2}>2 stars or less</option>
-              <option value={3}>3 stars or less</option>
-              <option value={4}>4 stars or less</option>
+              <option value={0}>{mt('Never')}</option>
+              <option value={1}>{mt('1 star')}</option>
+              <option value={2}>{mt('2 stars or less')}</option>
+              <option value={3}>{mt('3 stars or less')}</option>
+              <option value={4}>{mt('4 stars or less')}</option>
             </select>
           </label>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Review request message</legend>
+        <legend>{mt('Review request message')}</legend>
         <textarea
           className="input"
           rows={3}
-          aria-label="Review request message"
+          aria-label={mt('Review request message')}
           value={cfg.reviewRequestTemplate}
           onChange={e => set({ reviewRequestTemplate: e.target.value })}
         />
-        <p className="sa-help">
-          {'{name}'} becomes the customer&apos;s first name and {'{link}'} your Google review link.
-        </p>
+        <p className="sa-help">{mt("{name} becomes the customer's first name and {link} your Google review link.")}</p>
       </fieldset>
 
       {error && (
@@ -244,11 +261,13 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
           {notice}
         </p>
       )}
-      <div className="sa-row-actions">
-        <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
-          <Save size={14} /> Save settings
-        </button>
-      </div>
+      {canSave && (
+        <div className="sa-row-actions">
+          <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+            <Save size={14} /> {mt('Save settings')}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

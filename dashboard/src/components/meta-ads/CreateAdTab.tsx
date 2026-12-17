@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useMt } from '../../i18n/marketing';
 import { metaAdsApi } from '../../services/api';
 import { CityPicker } from './CityPicker';
 import { AdContentFields } from './AdContentFields';
@@ -14,13 +15,14 @@ export function CreateAdTab({
   hasPage: boolean;
   onCreated: () => void;
 }) {
+  const mt = useMt();
   const [f, setF] = useState<AdForm>(EMPTY_AD_FORM);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<AdForm>) => setF(prev => ({ ...prev, ...patch }));
 
   const submit = async () => {
-    const r = toCreateInput(f);
+    const r = toCreateInput(f, mt);
     if ('error' in r) return setError(r.error);
     setBusy(true);
     setError(null);
@@ -29,38 +31,39 @@ export function CreateAdTab({
       setF(EMPTY_AD_FORM);
       onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the ad');
+      setError(err instanceof Error ? err.message : mt('Could not create the ad'));
     } finally {
       setBusy(false);
     }
   };
 
-  if (!hasPage) return <p className="sa-banner">First choose the Facebook Page your ads run as, in the Setup tab.</p>;
+  if (!hasPage)
+    return <p className="sa-banner">{mt('First choose the Facebook Page your ads run as, in the Setup tab.')}</p>;
   return (
-    <section className="sa-panel sa-form" aria-label="Create an ad">
+    <section className="sa-panel sa-form" aria-label={mt('Create an ad')}>
       <fieldset>
-        <legend>1. Goal</legend>
+        <legend>{mt('1. Goal')}</legend>
         <label>
-          Campaign name (only you see it)
+          {mt('Campaign name (only you see it)')}
           <input
             className="input"
             maxLength={200}
             value={f.name}
             onChange={e => set({ name: e.target.value })}
-            placeholder="Diwali offer – Ahmedabad"
+            placeholder={mt('Diwali offer – Ahmedabad')}
           />
         </label>
         <label className="sa-check">
           <input type="radio" name="goal" checked={f.goal === 'whatsapp'} onChange={() => set({ goal: 'whatsapp' })} />
-          Get WhatsApp chats (people tap the ad and a WhatsApp chat with you opens)
+          {mt('Get WhatsApp chats (people tap the ad and a WhatsApp chat with you opens)')}
         </label>
         <label className="sa-check">
           <input type="radio" name="goal" checked={f.goal === 'website'} onChange={() => set({ goal: 'website' })} />
-          Send people to my website
+          {mt('Send people to my website')}
         </label>
         {f.goal === 'website' && (
           <label>
-            Website link
+            {mt('Website link')}
             <input
               className="input"
               type="url"
@@ -73,38 +76,40 @@ export function CreateAdTab({
       </fieldset>
 
       <fieldset>
-        <legend>2. Who sees it</legend>
+        <legend>{mt('2. Who sees it')}</legend>
         <CityPicker value={f.cities} onChange={cities => set({ cities })} />
         {f.cities.length > 0 && (
           <label>
-            Also reach people within
+            {mt('Also reach people within')}
             <select className="input" value={f.radiusKm} onChange={e => set({ radiusKm: Number(e.target.value) })}>
               {[17, 25, 40, 60, 80].map(km => (
                 <option key={km} value={km}>
-                  {km} km of each city
+                  {mt('{{km}} km of each city', { km })}
                 </option>
               ))}
             </select>
           </label>
         )}
         <label>
-          Is this ad about insurance, loans, jobs or housing?
+          {mt('Is this ad about insurance, loans, jobs or housing?')}
           <select
             className="input"
             value={f.specialAdCategory}
             onChange={e => set({ specialAdCategory: e.target.value as AdForm['specialAdCategory'] })}
           >
-            <option value="NONE">No</option>
-            <option value="FINANCIAL_PRODUCTS_SERVICES">Yes – insurance / investments / financial services</option>
-            <option value="CREDIT">Yes – loans or credit cards</option>
-            <option value="EMPLOYMENT">Yes – jobs</option>
-            <option value="HOUSING">Yes – housing / property</option>
+            <option value="NONE">{mt('No')}</option>
+            <option value="FINANCIAL_PRODUCTS_SERVICES">
+              {mt('Yes – insurance / investments / financial services')}
+            </option>
+            <option value="CREDIT">{mt('Yes – loans or credit cards')}</option>
+            <option value="EMPLOYMENT">{mt('Yes – jobs')}</option>
+            <option value="HOUSING">{mt('Yes – housing / property')}</option>
           </select>
         </label>
         {f.specialAdCategory === 'NONE' ? (
           <div className="sa-grid">
             <label>
-              Age from
+              {mt('Age from')}
               <input
                 className="input"
                 type="number"
@@ -115,7 +120,7 @@ export function CreateAdTab({
               />
             </label>
             <label>
-              Age to
+              {mt('Age to')}
               <input
                 className="input"
                 type="number"
@@ -126,43 +131,45 @@ export function CreateAdTab({
               />
             </label>
             <label>
-              Gender
+              {mt('Gender')}
               <select
                 className="input"
                 value={f.gender}
                 onChange={e => set({ gender: e.target.value as AdForm['gender'] })}
               >
-                <option value="all">Everyone</option>
-                <option value="male">Men</option>
-                <option value="female">Women</option>
+                <option value="all">{mt('Everyone')}</option>
+                <option value="male">{mt('Men')}</option>
+                <option value="female">{mt('Women')}</option>
               </select>
             </label>
           </div>
         ) : (
           <p className="sa-help">
-            Meta does not allow choosing age or gender for these ads, so everyone 18+ in the area can see them.
+            {mt('Meta does not allow choosing age or gender for these ads, so everyone 18+ in the area can see them.')}
           </p>
         )}
         <label>
-          Where to show
+          {mt('Where to show')}
           <select
             className="input"
             value={f.placements}
             onChange={e => set({ placements: e.target.value as AdForm['placements'] })}
           >
-            <option value="automatic">Automatic – Facebook, Instagram, Messenger, WhatsApp Status (recommended)</option>
-            <option value="facebook_instagram">Facebook and Instagram</option>
-            <option value="facebook">Facebook only</option>
-            <option value="instagram">Instagram only</option>
+            <option value="automatic">
+              {mt('Automatic – Facebook, Instagram, Messenger, WhatsApp Status (recommended)')}
+            </option>
+            <option value="facebook_instagram">{mt('Facebook and Instagram')}</option>
+            <option value="facebook">{mt('Facebook only')}</option>
+            <option value="instagram">{mt('Instagram only')}</option>
           </select>
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>3. Budget and dates</legend>
+        <legend>{mt('3. Budget and dates')}</legend>
         <div className="sa-grid">
           <label>
-            Daily budget ({currency})
+            {mt('Daily budget ({{currency}})', { currency })}
             <input
               className="input"
               inputMode="decimal"
@@ -171,7 +178,7 @@ export function CreateAdTab({
             />
           </label>
           <label>
-            Start date (optional)
+            {mt('Start date (optional)')}
             <input
               className="input"
               type="date"
@@ -180,12 +187,12 @@ export function CreateAdTab({
             />
           </label>
           <label>
-            End date (optional)
+            {mt('End date (optional)')}
             <input className="input" type="date" value={f.endDate} onChange={e => set({ endDate: e.target.value })} />
           </label>
         </div>
         <p className="sa-help">
-          Meta spends about this much per day while the ad runs. With no end date it runs until you pause it.
+          {mt('Meta spends about this much per day while the ad runs. With no end date it runs until you pause it.')}
         </p>
       </fieldset>
 
@@ -197,11 +204,12 @@ export function CreateAdTab({
         </p>
       )}
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
-        {busy ? 'Creating on Meta…' : 'Create ad (paused)'}
+        {busy ? mt('Creating on Meta…') : mt('Create ad (paused)')}
       </button>
       <p className="sa-help">
-        Nothing is spent yet. Press Start on the Campaigns tab when you are ready. Meta reviews every ad before it
-        shows.
+        {mt(
+          'Nothing is spent yet. Press Start on the Campaigns tab when you are ready. Meta reviews every ad before it shows.',
+        )}
       </p>
     </section>
   );

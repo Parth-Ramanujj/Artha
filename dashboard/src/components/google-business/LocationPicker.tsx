@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { googleBusinessApi } from '../../services/api';
 import type { GbpLocation } from '../../types/googleBusiness';
 import { LoadError } from '../LoadError';
@@ -13,6 +14,7 @@ interface LocationPickerProps {
 
 /** Picks the Business Profile account, then the locations whose reviews this app manages. */
 export function LocationPicker({ integrationId, accountName, locations, onChange }: LocationPickerProps) {
+  const mt = useMt();
   const [accounts, setAccounts] = useState<Array<{ name: string; accountName: string }> | null>(null);
   const [available, setAvailable] = useState<GbpLocation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function LocationPicker({ integrationId, accountName, locations, onChange
         setAccountsError(null);
         if (!accountName && list.length === 1) onChange(list[0].name, []);
       })
-      .catch((err: Error) => setAccountsError(`Could not load your Business Profile accounts: ${err.message}`));
+      .catch((err: Error) => setAccountsError(err.message));
   };
   useEffect(() => {
     loadAccounts();
@@ -53,7 +55,7 @@ export function LocationPicker({ integrationId, accountName, locations, onChange
           list.filter(l => chosen.has(l.name)),
         );
       })
-      .catch((err: Error) => wanted.current === accountName && setError(`Could not load the locations: ${err.message}`))
+      .catch((err: Error) => wanted.current === accountName && setError(err.message))
       .finally(() => wanted.current === accountName && setLoading(false));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,14 +66,26 @@ export function LocationPicker({ integrationId, accountName, locations, onChange
 
   return (
     <>
-      {accountsError && <LoadError message={accountsError} onRetry={loadAccounts} />}
-      {error && <LoadError message={error} onRetry={loadLocations} />}
+      {accountsError !== null && (
+        <LoadError
+          message={mt('Could not load your Business Profile accounts: {{reason}}', { reason: accountsError })}
+          onRetry={loadAccounts}
+        />
+      )}
+      {error !== null && (
+        <LoadError
+          message={mt('Could not load the locations: {{reason}}', { reason: error })}
+          onRetry={loadLocations}
+        />
+      )}
       {accounts && accounts.length === 0 && (
-        <p className="sa-warn">This Google account manages no Business Profile. Connect the account that does.</p>
+        <p className="sa-warn">
+          {mt('This Google account manages no Business Profile. Connect the account that does.')}
+        </p>
       )}
       {accounts && accounts.length > 0 && (
         <label>
-          Business Profile account
+          {mt('Business Profile account')}
           <select
             className="input"
             value={accountName}
@@ -82,7 +96,7 @@ export function LocationPicker({ integrationId, accountName, locations, onChange
               onChange(e.target.value, []);
             }}
           >
-            <option value="">Choose…</option>
+            <option value="">{mt('Choose…')}</option>
             {accounts.map(a => (
               <option key={a.name} value={a.name}>
                 {a.accountName}
@@ -94,13 +108,13 @@ export function LocationPicker({ integrationId, accountName, locations, onChange
       {accountName && (
         <div>
           <div className="sa-inline">
-            <strong>Locations to manage</strong>
+            <strong>{mt('Locations to manage')}</strong>
             <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={loadLocations}>
-              <RefreshCw size={14} /> Reload
+              <RefreshCw size={14} /> {mt('Reload')}
             </button>
           </div>
-          {loading && <p className="sa-help">Loading locations…</p>}
-          {available?.length === 0 && <p className="sa-help">No locations in this account.</p>}
+          {loading && <p className="sa-help">{mt('Loading locations…')}</p>}
+          {available?.length === 0 && <p className="sa-help">{mt('No locations in this account.')}</p>}
           {available?.map(l => (
             <label key={l.name} className="sa-check">
               <input

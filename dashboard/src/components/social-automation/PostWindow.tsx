@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { useMt } from '../../i18n/marketing';
 import { socialAutomationApi } from '../../services/api';
 import type { SocialAccount, SocialMediaType, SocialPost } from '../../types/socialAutomation';
 import { Modal } from '../Modal';
@@ -30,6 +31,7 @@ export function PostWindow({
   onClose: () => void;
   onSaved: (post: SocialPost) => void;
 }) {
+  const mt = useMt();
   const [post, setPost] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,20 +53,22 @@ export function PostWindow({
       setPost({ ...post, accountId: '' });
       setError(
         account
-          ? `The account you picked is not connected any more. Press again to use ${account.accountName}.`
-          : 'The account you picked is not connected any more.',
+          ? mt('The account you picked is not connected any more. Press again to use {{name}}.', {
+              name: account.accountName,
+            })
+          : mt('The account you picked is not connected any more.'),
       );
       return;
     }
     const publishNow = post.publishNow && !asDraft;
     if (!publishNow && !asDraft && !post.scheduledAt) {
-      setError('Pick a date and time, or press Save draft.');
+      setError(mt('Pick a date and time, or press Save draft.'));
       return;
     }
     // datetime-local is the viewer's local time; send an absolute ISO instant.
     const scheduled = asDraft || publishNow ? undefined : new Date(post.scheduledAt);
     if (scheduled && !(scheduled.getTime() > Date.now())) {
-      setError('Pick a time in the future, or tick Publish Immediately.');
+      setError(mt('Pick a time in the future, or tick Publish Immediately.'));
       return;
     }
     setError(null);
@@ -86,8 +90,10 @@ export function PostWindow({
       const status = (err as { status?: number }).status;
       setError(
         status && status < 500
-          ? errText(err, 'Could not save the post')
-          : 'No clear answer from the server. The post may already be saved or published: look in Scheduled Posts before you try again.',
+          ? errText(err, mt('Could not save the post'))
+          : mt(
+              'No clear answer from the server. The post may already be saved or published: look in Scheduled Posts before you try again.',
+            ),
       );
     } finally {
       setSaving(false);
@@ -98,17 +104,17 @@ export function PostWindow({
     <Modal
       open={open}
       onClose={close}
-      title="Create & Schedule Social Post"
+      title={mt('Create & Schedule Social Post')}
       footer={
         <div className="sa-actions" style={{ justifyContent: 'flex-end', width: '100%' }}>
           <button type="button" className="btn btn-secondary" onClick={close}>
-            Cancel
+            {mt('Cancel')}
           </button>
           <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => void save(true)}>
-            Save draft
+            {mt('Save draft')}
           </button>
           <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save(false)}>
-            {saving ? 'Saving…' : post.publishNow ? 'Publish Immediately' : 'Schedule Post'}
+            {saving ? mt('Saving…') : post.publishNow ? mt('Publish Immediately') : mt('Schedule Post')}
           </button>
         </div>
       }
@@ -121,7 +127,7 @@ export function PostWindow({
         )}
         <div className="social-form-row">
           <div className="social-form-group">
-            <label htmlFor={`${id}-platform`}>Target Platform</label>
+            <label htmlFor={`${id}-platform`}>{mt('Target Platform')}</label>
             <select
               id={`${id}-platform`}
               className="input"
@@ -139,13 +145,13 @@ export function PostWindow({
             >
               <option value="instagram">Instagram</option>
               <option value="facebook">Facebook</option>
-              <option value="youtube">YouTube (video upload)</option>
-              <option value="x">X (text post)</option>
-              <option value="linkedin">LinkedIn (text post)</option>
+              <option value="youtube">{mt('YouTube (video upload)')}</option>
+              <option value="x">{mt('X (text post)')}</option>
+              <option value="linkedin">{mt('LinkedIn (text post)')}</option>
             </select>
           </div>
           <div className="social-form-group">
-            <label htmlFor={`${id}-type`}>Media Format</label>
+            <label htmlFor={`${id}-type`}>{mt('Media Format')}</label>
             <select
               id={`${id}-type`}
               className="input"
@@ -153,15 +159,15 @@ export function PostWindow({
               disabled={post.platform === 'youtube' || isTextOnly(post.platform)}
               onChange={e => setPost({ ...post, mediaType: e.target.value as SocialMediaType })}
             >
-              <option value="IMAGE">Photo / Image</option>
-              <option value="VIDEO">Video / Reel</option>
+              <option value="IMAGE">{mt('Photo / Image')}</option>
+              <option value="VIDEO">{mt('Video / Reel')}</option>
             </select>
           </div>
         </div>
 
         {choices.length > 1 && (
           <div className="social-form-group">
-            <label htmlFor={`${id}-account`}>Account to post from</label>
+            <label htmlFor={`${id}-account`}>{mt('Account to post from')}</label>
             <select
               id={`${id}-account`}
               className="input"
@@ -189,7 +195,7 @@ export function PostWindow({
         {!isTextOnly(post.platform) && (
           <div className="social-form-group">
             <label htmlFor={`${id}-media`}>
-              {post.platform === 'youtube' ? 'Public HTTPS Video URL' : 'Public HTTPS Media URL'}
+              {post.platform === 'youtube' ? mt('Public HTTPS Video URL') : mt('Public HTTPS Media URL')}
             </label>
             <input
               id={`${id}-media`}
@@ -201,9 +207,9 @@ export function PostWindow({
             />
             {post.platform === 'youtube' && (
               <span className="sa-help">
-                The server downloads this video (up to 50 MB by default) and uploads it publicly to your channel. The
-                first line of the caption becomes the title, the rest the description. YouTube allows 100 uploads a day
-                per project.
+                {mt(
+                  'The server downloads this video (up to 50 MB by default) and uploads it publicly to your channel. The first line of the caption becomes the title, the rest the description. YouTube allows 100 uploads a day per project.',
+                )}
               </span>
             )}
             <MediaPreview url={post.mediaUrl} video={post.mediaType === 'VIDEO'} />
@@ -211,25 +217,27 @@ export function PostWindow({
         )}
 
         <div className="social-form-group">
-          <label htmlFor={`${id}-caption`}>Caption & Hashtags</label>
+          <label htmlFor={`${id}-caption`}>{mt('Caption & Hashtags')}</label>
           <textarea
             id={`${id}-caption`}
             className="input"
             rows={4}
             required
             maxLength={2200}
-            placeholder="Write your engaging caption..."
+            placeholder={mt('Write your engaging caption...')}
             value={post.caption}
             onChange={e => setPost({ ...post, caption: e.target.value })}
           />
           {post.platform === 'x' && (
             <span className="sa-help">
-              X allows 280 characters (more with X Premium). Text only for now: no photos or videos.
+              {mt('X allows 280 characters (more with X Premium). Text only for now: no photos or videos.')}
             </span>
           )}
           {post.platform === 'linkedin' && (
             <span className="sa-help">
-              Posts publicly on your LinkedIn profile. Text only for now. LinkedIn allows 150 posting calls a day.
+              {mt(
+                'Posts publicly on your LinkedIn profile. Text only for now. LinkedIn allows 150 posting calls a day.',
+              )}
             </span>
           )}
         </div>
@@ -240,12 +248,12 @@ export function PostWindow({
             checked={post.publishNow}
             onChange={e => setPost({ ...post, publishNow: e.target.checked })}
           />
-          <span>Publish Immediately (uncheck to schedule for future)</span>
+          <span>{mt('Publish Immediately (uncheck to schedule for future)')}</span>
         </label>
 
         {!post.publishNow && (
           <div className="social-form-group">
-            <label htmlFor={`${id}-time`}>Schedule Date & Time</label>
+            <label htmlFor={`${id}-time`}>{mt('Schedule Date & Time')}</label>
             <input
               id={`${id}-time`}
               type="datetime-local"

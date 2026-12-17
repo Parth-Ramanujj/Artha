@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import { growthApi } from '../../services/api';
 import { escapeCsvCell } from '../../utils/csv';
 import type { ComplianceReport, GrowthSettings } from '../../types/growth';
@@ -7,11 +8,11 @@ import type { SaveSettings } from '../../pages/Growth';
 import { LoadError } from '../LoadError';
 import { useSaver } from './useSaver';
 
-const LEVEL = { good: 'Healthy', watch: 'Needs care', risk: 'At risk' } as const;
 const when = (d: string | null) => (d ? new Date(d).toLocaleString() : '');
 
 /** Estimated sender health plus the opt-in proof you would need if a number gets reported. */
 export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings | null; onSave: SaveSettings }) {
+  const mt = useMt();
   const [days, setDays] = useState(30);
   const [report, setReport] = useState<ComplianceReport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
         setReport(r);
         setLoadError(null);
       })
-      .catch((err: Error) => !stale && setLoadError(`Could not load the report: ${err.message}`));
+      .catch((err: Error) => !stale && setLoadError(err.message));
     return () => {
       stale = true;
     };
@@ -35,6 +36,7 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
 
   const exportCsv = () => {
     if (!report) return;
+    // The file stays in English: it is proof for WhatsApp, not a screen.
     const rows = [
       ['Contact', 'Status', 'Source', 'Opted in', 'Opted out'],
       ...report.proof.map(p => [p.waContactId, p.status, p.source ?? '', when(p.consentedAt), when(p.revokedAt)]),
@@ -50,12 +52,17 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
   };
 
   const r = report;
+  const levels = {
+    good: mt('Estimated health: Healthy'),
+    watch: mt('Estimated health: Needs care'),
+    risk: mt('Estimated health: At risk'),
+  };
   return (
     <section className="sa-panel">
       {messages}
       <div className="sa-toolbar">
         <label className="sa-grow">
-          Period{' '}
+          {mt('Period')}{' '}
           <select
             className="input"
             value={days}
@@ -67,9 +74,9 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
             }}
             style={{ width: 140 }}
           >
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
+            <option value={7}>{mt('Last 7 days')}</option>
+            <option value={30}>{mt('Last 30 days')}</option>
+            <option value={90}>{mt('Last 90 days')}</option>
           </select>
         </label>
         {settings && (
@@ -81,32 +88,37 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
               onChange={e =>
                 void run(async () => {
                   await onSave({ autoStopEnabled: e.target.checked });
-                  return 'Saved.';
+                  return mt('Saved.');
                 })
               }
             />
-            Auto opt-out when a customer replies STOP (bandh, રદ…)
+            {mt('Auto opt-out when a customer replies STOP (bandh, રદ…)')}
           </label>
         )}
       </div>
 
-      {loadError && <LoadError message={loadError} onRetry={() => setAttempt(n => n + 1)} />}
-      {!r && !loadError && <p className="sa-help">Loading…</p>}
+      {loadError !== null && (
+        <LoadError
+          message={mt('Could not load the report: {{reason}}', { reason: loadError })}
+          onRetry={() => setAttempt(n => n + 1)}
+        />
+      )}
+      {!r && loadError === null && <p className="sa-help">{mt('Loading…')}</p>}
       {r && (
         <>
-          <section className="sa-stats" aria-label="Sender health">
+          <section className="sa-stats" aria-label={mt('Sender health')}>
             <div className={`sa-stat ${r.health.level === 'good' ? 'ok' : ''}`}>
               <span className="sa-stat-value">{r.health.score}/100</span>
-              <span className="sa-stat-label">Estimated health: {LEVEL[r.health.level]}</span>
+              <span className="sa-stat-label">{levels[r.health.level]}</span>
             </div>
-            <Stat label="Messages sent" value={r.sent} />
+            <Stat label={mt('Messages sent')} value={r.sent} />
             <Stat
-              label="Failed"
+              label={mt('Failed')}
               value={r.sent ? `${r.failed} (${((r.failed / r.sent) * 100).toFixed(1)}%)` : r.failed}
             />
-            <Stat label="New opt-ins" value={r.optIns} />
-            <Stat label="Opt-outs" value={r.optOuts} />
-            <Stat label="Most sent in 1 hour" value={r.peakPerHour} />
+            <Stat label={mt('New opt-ins')} value={r.optIns} />
+            <Stat label={mt('Opt-outs')} value={r.optOuts} />
+            <Stat label={mt('Most sent in 1 hour')} value={r.peakPerHour} />
           </section>
           {r.health.warnings.map(w => (
             <p key={w} className="sa-warn">
@@ -114,37 +126,40 @@ export function ComplianceTab({ settings, onSave }: { settings: GrowthSettings |
             </p>
           ))}
           <p className="sa-help">
-            An estimate from your own sending data, not Meta's official quality rating. {r.dndChats} chats are on
-            do-not-disturb.{r.truncated ? ' Very high volume: only the most recent messages were counted.' : ''}
+            {mt(
+              "An estimate from your own sending data, not Meta's official quality rating. {{n}} chats are on do-not-disturb.",
+              { n: r.dndChats },
+            )}
+            {r.truncated ? ` ${mt('Very high volume: only the most recent messages were counted.')}` : ''}
           </p>
 
           <div className="sa-toolbar">
-            <h3 className="sa-grow">Opt-in proof ({r.proof.length})</h3>
+            <h3 className="sa-grow">{mt('Opt-in proof ({{n}})', { n: r.proof.length })}</h3>
             <button className="btn btn-secondary" disabled={!r.proof.length} onClick={exportCsv}>
-              <Download size={14} /> Export CSV
+              <Download size={14} /> {mt('Export CSV')}
             </button>
           </div>
           {!r.proof.length ? (
             <p className="sa-help">
-              No recorded opt-ins with a source yet. Forms and campaigns that collect consent fill this.
+              {mt('No recorded opt-ins with a source yet. Forms and campaigns that collect consent fill this.')}
             </p>
           ) : (
             <div className="sa-table-wrap">
               <table className="sa-table">
                 <thead>
                   <tr>
-                    <th>Contact</th>
-                    <th>Status</th>
-                    <th>Source</th>
-                    <th>Opted in</th>
-                    <th>Opted out</th>
+                    <th>{mt('Contact')}</th>
+                    <th>{mt('Status')}</th>
+                    <th>{mt('Source')}</th>
+                    <th>{mt('Opted in')}</th>
+                    <th>{mt('Opted out')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {r.proof.slice(0, 100).map(p => (
                     <tr key={p.waContactId}>
                       <td>{p.waContactId.replace(/@.*$/, '')}</td>
-                      <td>{p.status === 'opted_in' ? 'Opted in' : 'Opted out'}</td>
+                      <td>{p.status === 'opted_in' ? mt('Opted in') : mt('Opted out')}</td>
                       <td>{p.source}</td>
                       <td>{when(p.consentedAt)}</td>
                       <td>{when(p.revokedAt)}</td>

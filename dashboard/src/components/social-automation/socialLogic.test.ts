@@ -197,3 +197,11 @@ test('post events', () => {
   assert.match(postEvent(post({ error: 'Dry run: not published.' })).title, /Test mode/);
   assert.equal(postEvent(post({ status: 'scheduled', error: 'Waiting: Shop is paused' })).tone, 'warn');
 });
+
+test('every text goes through the translation, and the server notes are still understood', () => {
+  const mt = (text: string) => `[${text}]`;
+  assert.equal(postOutcome(post({ status: 'published' }), mt).text, '[Post published on {{platform}}.]');
+  const held = commentEvent(log({ status: 'ignored', error: 'Held for a person: complaint' }), [], mt);
+  assert.equal(held.title, '[{{who}} commented. It was held for a person, so no reply was sent]');
+  assert.deepEqual(held.lines, ['"price?"', '[Reason: {{reason}}]. [Answer it on {{platform}}.]']);
+});

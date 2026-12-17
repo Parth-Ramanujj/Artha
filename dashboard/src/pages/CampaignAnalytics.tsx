@@ -16,6 +16,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { LoadError } from '../components/LoadError';
 import { useRole } from '../hooks/useRole';
+import { useMt } from '../i18n/marketing';
 import { campaignAnalyticsApi } from '../services/api';
 
 interface AnalyticsSummary {
@@ -30,6 +31,7 @@ interface AnalyticsSummary {
 }
 
 export function CampaignAnalytics() {
+  const mt = useMt();
   const navigate = useNavigate();
   const { canWrite } = useRole();
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
@@ -44,7 +46,7 @@ export function CampaignAnalytics() {
         setSummary(res);
         setError(null);
       })
-      .catch(err => setError((err instanceof Error && err.message) || 'Please try again.'))
+      .catch(err => setError(err instanceof Error ? err.message : ''))
       .finally(() => setLoading(false));
   };
 
@@ -60,13 +62,16 @@ export function CampaignAnalytics() {
     );
   }
 
-  const loadError = error && (
-    <LoadError message={`Could not load the campaign numbers. ${error}`} onRetry={loadSummary} />
+  const loadError = error !== null && (
+    <LoadError
+      message={mt('Could not load the campaign numbers. {{reason}}', { reason: error || mt('Please try again.') })}
+      onRetry={loadSummary}
+    />
   );
   if (!summary) {
     return (
       <div style={{ padding: '24px 32px', maxWidth: 1200, margin: '0 auto' }}>
-        <PageHeader title="Campaign Analytics" />
+        <PageHeader title={mt('Campaign Analytics')} />
         {loadError}
       </div>
     );
@@ -79,56 +84,56 @@ export function CampaignAnalytics() {
 
   const statCards = [
     {
-      label: 'Total Campaigns',
+      label: mt('Total Campaigns'),
       value: s.totalCampaigns,
       icon: <BarChart3 size={20} />,
       color: 'var(--color-text)',
       bg: 'rgba(59, 130, 246, 0.1)',
     },
     {
-      label: 'Active In-Flight',
+      label: mt('Active In-Flight'),
       value: s.active,
       icon: <Flame size={20} />,
       color: '#3b82f6',
       bg: 'rgba(59, 130, 246, 0.1)',
     },
     {
-      label: 'Completed',
+      label: mt('Completed'),
       value: s.completed,
       icon: <CheckCircle2 size={20} />,
       color: '#22c55e',
       bg: 'rgba(34, 197, 94, 0.1)',
     },
     {
-      label: 'Cancelled Campaigns',
+      label: mt('Cancelled Campaigns'),
       value: s.failed,
       icon: <XCircle size={20} />,
       color: '#ef4444',
       bg: 'rgba(239, 68, 68, 0.1)',
     },
     {
-      label: 'Sent',
+      label: mt('Sent'),
       value: s.totalSent.toLocaleString(),
       icon: <Send size={20} />,
       color: 'var(--color-text)',
       bg: 'rgba(168, 85, 247, 0.1)',
     },
     {
-      label: 'Delivered',
-      value: hasDelivery ? s.totalDelivered.toLocaleString() : 'No data yet',
+      label: mt('Delivered'),
+      value: hasDelivery ? s.totalDelivered.toLocaleString() : mt('No data yet'),
       icon: <CheckCircle2 size={20} />,
       color: '#22c55e',
       bg: 'rgba(34, 197, 94, 0.1)',
     },
     {
-      label: 'Delivery Rate',
-      value: hasDelivery ? `${s.deliveryRate}%` : 'No data yet',
+      label: mt('Delivery Rate'),
+      value: hasDelivery ? `${s.deliveryRate}%` : mt('No data yet'),
       icon: <TrendingUp size={20} />,
       color: hasDelivery ? rateColor : 'var(--color-text)',
       bg: s.deliveryRate >= 90 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(245, 158, 11, 0.1)',
     },
     {
-      label: 'Failed messages',
+      label: mt('Failed messages'),
       value: s.totalFailed.toLocaleString(),
       icon: <AlertTriangle size={20} />,
       color: '#ef4444',
@@ -139,11 +144,11 @@ export function CampaignAnalytics() {
   return (
     <div style={{ padding: '24px 32px', maxWidth: 1200, margin: '0 auto' }}>
       <PageHeader
-        title="Campaign Analytics"
-        subtitle="End-to-end delivery funnel, throughput, and broadcast performance"
+        title={mt('Campaign Analytics')}
+        subtitle={mt('End-to-end delivery funnel, throughput, and broadcast performance')}
         action={
           canWrite
-            ? { label: 'Create Campaign', onClick: () => navigate('/campaigns'), icon: <Plus size={16} /> }
+            ? { label: mt('Create Campaign'), onClick: () => navigate('/campaigns'), icon: <Plus size={16} /> }
             : undefined
         }
       />
@@ -204,9 +209,9 @@ export function CampaignAnalytics() {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <div>
-            <h3 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px 0' }}>WhatsApp Delivery Funnel</h3>
+            <h3 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px 0' }}>{mt('WhatsApp Delivery Funnel')}</h3>
             <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: 0 }}>
-              Messages sent, delivered and failed. WhatsApp reports delivery only for official API numbers.
+              {mt('Messages sent, delivered and failed. WhatsApp reports delivery only for official API numbers.')}
             </p>
           </div>
           {hasDelivery && (
@@ -220,7 +225,7 @@ export function CampaignAnalytics() {
                 color: s.deliveryRate >= 95 ? '#22c55e' : '#f59e0b',
               }}
             >
-              {s.deliveryRate}% delivered
+              {mt('{{n}}% delivered', { n: s.deliveryRate })}
             </span>
           )}
         </div>
@@ -229,8 +234,8 @@ export function CampaignAnalytics() {
           {/* Stage 1 */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-              <span style={{ fontWeight: 500 }}>1. Sent</span>
-              <span style={{ fontWeight: 600 }}>{s.totalSent} Recipients</span>
+              <span style={{ fontWeight: 500 }}>{mt('1. Sent')}</span>
+              <span style={{ fontWeight: 600 }}>{mt('{{n}} Recipients', { n: s.totalSent })}</span>
             </div>
             <div style={{ height: 10, background: 'var(--color-border)', borderRadius: 5, overflow: 'hidden' }}>
               <div
@@ -242,9 +247,9 @@ export function CampaignAnalytics() {
           {/* Stage 2 */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-              <span style={{ fontWeight: 500 }}>2. Delivered to the phone (two grey ticks)</span>
+              <span style={{ fontWeight: 500 }}>{mt('2. Delivered to the phone (two grey ticks)')}</span>
               <span style={{ fontWeight: 600, color: '#22c55e' }}>
-                {hasDelivery ? `${s.totalDelivered} Recipients` : 'No data yet'}
+                {hasDelivery ? mt('{{n}} Recipients', { n: s.totalDelivered }) : mt('No data yet')}
               </span>
             </div>
             <div style={{ height: 10, background: 'var(--color-border)', borderRadius: 5, overflow: 'hidden' }}>
@@ -262,9 +267,9 @@ export function CampaignAnalytics() {
           {/* Stage 3 */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-              <span style={{ fontWeight: 500 }}>3. Failed (for example, not on WhatsApp)</span>
+              <span style={{ fontWeight: 500 }}>{mt('3. Failed (for example, not on WhatsApp)')}</span>
               <span style={{ fontWeight: 600, color: s.totalFailed > 0 ? '#ef4444' : 'var(--color-text-secondary)' }}>
-                {s.totalFailed} Recipients
+                {mt('{{n}} Recipients', { n: s.totalFailed })}
               </span>
             </div>
             <div style={{ height: 10, background: 'var(--color-border)', borderRadius: 5, overflow: 'hidden' }}>
@@ -299,13 +304,13 @@ export function CampaignAnalytics() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
             <Sparkles size={18} style={{ color: '#3b82f6' }} />
-            <span style={{ fontWeight: 600, fontSize: 14 }}>Broadcast Optimization Tips</span>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>{mt('Broadcast Optimization Tips')}</span>
           </div>
           <ul
             style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: 0, paddingLeft: 18 }}
           >
-            <li>Greet people by their name.</li>
-            <li>Maintain pacing to keep WhatsApp anti-spam filters satisfied.</li>
+            <li>{mt('Greet people by their name.')}</li>
+            <li>{mt('Maintain pacing to keep WhatsApp anti-spam filters satisfied.')}</li>
           </ul>
         </div>
 
@@ -321,9 +326,9 @@ export function CampaignAnalytics() {
           }}
         >
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>Manage Active Campaigns</div>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>{mt('Manage Active Campaigns')}</div>
             <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: 0 }}>
-              Launch scheduled campaigns, track live message queues, and inspect individual delivery logs.
+              {mt('Launch scheduled campaigns, track live message queues, and inspect individual delivery logs.')}
             </p>
           </div>
           <button
@@ -331,7 +336,7 @@ export function CampaignAnalytics() {
             onClick={() => navigate('/campaigns')}
             style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }}
           >
-            Open Campaign Manager <ArrowRight size={14} />
+            {mt('Open Campaign Manager')} <ArrowRight size={14} />
           </button>
         </div>
       </div>

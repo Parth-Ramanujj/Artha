@@ -10,6 +10,8 @@ import {
   Send,
   XCircle,
 } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
+import type { Mt } from '../../i18n/plainMt';
 import type { SocialAccount, SocialCommentLog, SocialCommentRule, SocialPost } from '../../types/socialAutomation';
 import { explainError, timeAgo } from './explainError';
 import { ResolvePost } from './ResolvePost';
@@ -21,15 +23,17 @@ interface Event extends ActivityText {
   at: string;
   platform: string;
   post?: SocialPost;
+  liked?: boolean;
 }
 
-const FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'post', label: 'Posts' },
-  { id: 'comment', label: 'Comments' },
-  { id: 'problem', label: 'Problems' },
-] as const;
-type Filter = (typeof FILTERS)[number]['id'];
+const filters = (mt: Mt) =>
+  [
+    { id: 'all', label: mt('All') },
+    { id: 'post', label: mt('Posts') },
+    { id: 'comment', label: mt('Comments') },
+    { id: 'problem', label: mt('Problems') },
+  ] as const;
+type Filter = ReturnType<typeof filters>[number]['id'];
 
 const postTime = (p: SocialPost) => {
   if (p.status === 'published') return p.publishedAt || p.updatedAt;
@@ -38,7 +42,12 @@ const postTime = (p: SocialPost) => {
 };
 
 const TONE_ICON = { ok: CheckCircle2, warn: AlertCircle, error: XCircle, info: Clock };
-const TONE_LABEL = { ok: 'Done', warn: 'Needs attention', error: 'Problem', info: 'Information' };
+const toneLabels = (mt: Mt) => ({
+  ok: mt('Done'),
+  warn: mt('Needs attention'),
+  error: mt('Problem'),
+  info: mt('Information'),
+});
 
 interface ActivityFeedProps {
   posts: SocialPost[];
@@ -52,10 +61,11 @@ interface ActivityFeedProps {
 }
 
 export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolve, limit }: ActivityFeedProps) {
+  const mt = useMt();
   const [filter, setFilter] = useState<Filter>('all');
   const all: Event[] = [
     ...posts.map(p => ({
-      ...postEvent(p),
+      ...postEvent(p, mt),
       id: `p-${p.id}`,
       kind: 'post' as const,
       at: postTime(p),
@@ -63,11 +73,12 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
       post: p,
     })),
     ...logs.map(l => ({
-      ...commentEvent(l, rules),
+      ...commentEvent(l, rules, mt),
       id: `c-${l.id}`,
       kind: 'comment' as const,
       at: l.createdAt,
       platform: l.platform,
+      liked: l.liked,
     })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const shown = (
@@ -81,8 +92,8 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
   return (
     <div className="sa-activity">
       {!limit && (
-        <div className="sa-activity-filters" role="group" aria-label="Filter activity">
-          {FILTERS.map(f => (
+        <div className="sa-activity-filters" role="group" aria-label={mt('Filter activity')}>
+          {filters(mt).map(f => (
             <button
               key={f.id}
               type="button"
@@ -98,28 +109,29 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
       {shown.length === 0 ? (
         <p className="sa-help sa-activity-empty">
           {filter === 'problem'
-            ? 'No problems. Everything that ran went through fine.'
-            : 'Nothing has happened yet. Publish a post or wait for a comment, and it will show up here within seconds.'}
+            ? mt('No problems. Everything that ran went through fine.')
+            : mt(
+                'Nothing has happened yet. Publish a post or wait for a comment, and it will show up here within seconds.',
+              )}
         </p>
       ) : (
         <ol className="sa-activity-list">
           {shown.map(e => {
             const Icon = TONE_ICON[e.tone];
-            const KindIcon =
-              e.kind === 'post' ? Send : e.lines.some(x => x === 'Comment liked') ? Heart : MessageCircle;
+            const KindIcon = e.kind === 'post' ? Send : e.liked ? Heart : MessageCircle;
             const post = e.post;
             const link = post?.status === 'published' ? post.permalink : null;
             const retry = !!post && canPublishPost(post);
-            const help = e.error ? explainError(e.error) : null;
+            const help = e.error ? explainError(e.error, mt, platformName(e.platform)) : null;
             return (
               <li key={e.id} className={`sa-event ${e.tone}`}>
-                <Icon size={18} className="sa-event-icon" aria-label={TONE_LABEL[e.tone]} />
+                <Icon size={18} className="sa-event-icon" aria-label={toneLabels(mt)[e.tone]} />
                 <div className="sa-event-body">
                   <div className="sa-event-head">
                     <KindIcon size={13} aria-hidden="true" />
                     <strong>{e.title}</strong>
                     <time dateTime={e.at} title={new Date(e.at).toLocaleString()}>
-                      {timeAgo(e.at)}
+                      {timeAgo(e.at, undefined, mt)}
                     </time>
                   </div>
                   {e.lines.map(line => (
@@ -127,10 +139,9 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
                   ))}
                   {help && (
                     <div className="sa-event-fix">
-                      <strong>{help.title.replace(/^Meta returned/, `${platformName(e.platform)} returned`)}.</strong>{' '}
-                      {help.fix}
+                      <strong>{help.title}.</strong> {help.fix}
                       <details>
-                        <summary>Technical details</summary>
+                        <summary>{mt('Technical details')}</summary>
                         <code>{e.error}</code>
                       </details>
                     </div>
@@ -146,12 +157,12 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
                     <div className="sa-actions">
                       {link && (
                         <a href={link} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
-                          <ExternalLink size={12} /> View post
+                          <ExternalLink size={12} /> {mt('View post')}
                         </a>
                       )}
                       {retry && (
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => onPublish(post.id)}>
-                          <Play size={12} /> {e.tone === 'error' ? 'Try again' : 'Publish now'}
+                          <Play size={12} /> {e.tone === 'error' ? mt('Try again') : mt('Publish now')}
                         </button>
                       )}
                     </div>
@@ -164,7 +175,7 @@ export function ActivityFeed({ posts, logs, rules, accounts, onPublish, onResolv
       )}
       {!limit && (
         <p className="sa-help sa-activity-foot">
-          Shows the latest posts and the latest 100 comments. Updates by itself every 20 seconds.
+          {mt('Shows the latest posts and the latest 100 comments. Updates by itself every 20 seconds.')}
         </p>
       )}
     </div>

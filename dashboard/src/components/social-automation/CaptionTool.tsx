@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { useMt } from '../../i18n/marketing';
 import { socialAutomationApi } from '../../services/api';
 import type { CaptionPack, ContentLanguage, ContentProductType } from '../../types/socialAutomation';
-import { CONTENT_LANGUAGES } from './contentLanguages';
+import { contentLanguages } from './contentLanguages';
 import { CreativeMaker } from './CreativeMaker';
 import { postOutcome } from './socialLogic';
 
@@ -15,6 +16,7 @@ export function CaptionTool({
   topic: string;
   onTopic: (t: string) => void;
 }) {
+  const mt = useMt();
   const [type, setType] = useState<ContentProductType>('FEED');
   const [language, setLanguage] = useState<ContentLanguage | ''>('');
   const [pack, setPack] = useState<CaptionPack | null>(null);
@@ -36,7 +38,7 @@ export function CaptionTool({
       setPack(p);
       setText(p.full);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not write the caption');
+      setMessage(err instanceof Error ? err.message : mt('Could not write the caption'));
     } finally {
       setBusy(false);
     }
@@ -54,9 +56,11 @@ export function CaptionTool({
         placement: type === 'STORY' ? 'story' : 'feed',
         altText: type === 'FEED' ? (pack?.altText ?? undefined) : undefined,
       });
-      setMessage(`${postOutcome(saved).text} Nothing goes out until you publish or schedule it in Scheduled Posts.`);
+      setMessage(
+        `${postOutcome(saved, mt).text} ${mt('Nothing goes out until you publish or schedule it in Scheduled Posts.')}`,
+      );
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not save the draft');
+      setMessage(err instanceof Error ? err.message : mt('Could not save the draft'));
     } finally {
       setSaving(false);
     }
@@ -64,44 +68,46 @@ export function CaptionTool({
 
   return (
     <div className="sa-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <h3 style={{ margin: 0, fontSize: '1rem' }}>Caption, hashtags and reel script</h3>
+      <h3 style={{ margin: 0, fontSize: '1rem' }}>{mt('Caption, hashtags and reel script')}</h3>
       <textarea
         className="form-input"
         rows={2}
-        aria-label="What is the post about?"
-        placeholder="What is the post about?"
+        aria-label={mt('What is the post about?')}
+        placeholder={mt('What is the post about?')}
         value={topic}
         onChange={e => onTopic(e.target.value)}
       />
       <div className="sa-actions" style={{ alignItems: 'center' }}>
-        <select value={type} onChange={e => setType(e.target.value as ContentProductType)} aria-label="Post type">
-          <option value="FEED">Image post</option>
-          <option value="REELS">Reel</option>
-          <option value="STORY">Story</option>
+        <select value={type} onChange={e => setType(e.target.value as ContentProductType)} aria-label={mt('Post type')}>
+          <option value="FEED">{mt('Image post')}</option>
+          <option value="REELS">{mt('Reel')}</option>
+          <option value="STORY">{mt('Story')}</option>
         </select>
         <select
           value={language}
           onChange={e => setLanguage(e.target.value as ContentLanguage | '')}
-          aria-label="Language"
+          aria-label={mt('Language')}
         >
-          <option value="">Profile language</option>
-          {CONTENT_LANGUAGES.map(l => (
+          <option value="">{mt('Profile language')}</option>
+          {contentLanguages(mt).map(l => (
             <option key={l.value} value={l.value}>
               {l.label}
             </option>
           ))}
         </select>
         <button className="btn btn-primary" onClick={() => void write()} disabled={busy || !topic.trim()}>
-          {busy ? 'Writing…' : 'Write it'}
+          {busy ? mt('Writing…') : mt('Write it')}
         </button>
       </div>
       {pack && (
         <>
           <label>
-            Caption ({text.length}/2200, edit freely)
+            {mt('Caption ({{n}}/2200, edit freely)', { n: text.length })}
             <textarea className="form-input" rows={8} value={text} onChange={e => setText(e.target.value)} />
           </label>
-          {pack.altText && <p className="sa-help">Alt text (for blind users): {pack.altText}</p>}
+          {pack.altText && (
+            <p className="sa-help">{mt('Alt text (for blind users): {{text}}', { text: pack.altText })}</p>
+          )}
           {pack.notes.map(n => (
             <p key={n} className="sa-help">
               ⚠ {n}
@@ -109,22 +115,28 @@ export function CaptionTool({
           ))}
           {pack.reelScript && (
             <div>
-              <strong>Reel script</strong> <span className="sa-help">Hook: {pack.reelScript.hook}</span>
+              <strong>{mt('Reel script')}</strong>{' '}
+              <span className="sa-help">{mt('Hook: {{text}}', { text: pack.reelScript.hook })}</span>
               <ol>
                 {pack.reelScript.scenes.map((s, i) => (
                   <li key={i}>
-                    <b>{s.seconds}s</b> {s.shot}. Text: “{s.onScreenText}”. Say: “{s.voiceover}”
+                    <b>{mt('{{n}}s', { n: s.seconds })}</b>{' '}
+                    {mt('{{shot}}. Text: “{{text}}”. Say: “{{voice}}”', {
+                      shot: s.shot,
+                      text: s.onScreenText,
+                      voice: s.voiceover,
+                    })}
                   </li>
                 ))}
               </ol>
-              <span className="sa-help">End: {pack.reelScript.cta}</span>
+              <span className="sa-help">{mt('End: {{text}}', { text: pack.reelScript.cta })}</span>
             </div>
           )}
           {type !== 'REELS' && (
             <CreativeMaker accountId={accountId} shape={type === 'STORY' ? 'story' : 'portrait'} onMade={setMediaUrl} />
           )}
           <label>
-            Image or video link (https)
+            {mt('Image or video link (https)')}
             <input
               className="form-input"
               value={mediaUrl}
@@ -138,7 +150,7 @@ export function CaptionTool({
               onClick={() => void saveDraft()}
               disabled={saving || !mediaUrl || !text.trim()}
             >
-              {saving ? 'Saving…' : 'Save as draft'}
+              {saving ? mt('Saving…') : mt('Save as draft')}
             </button>
           </div>
         </>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Clock, MessageCircle, Share2 } from 'lucide-react';
+import { useMt } from '../../i18n/marketing';
 import type { SocialOverview } from '../../types/socialAutomation';
 import { PlatformIcon } from './PlatformIcon';
 import { platformName } from './socialLogic';
@@ -27,18 +28,19 @@ function Stat({
 
 /** The numbers on top of the page; a dash until they are loaded, never a made-up zero. */
 export function StatCards({ overview }: { overview: SocialOverview | undefined }) {
+  const mt = useMt();
   return (
-    <section className="sa-stats" aria-label="Social Automation Stats">
-      <Stat label="Connected Accounts">
+    <section className="sa-stats" aria-label={mt('Social Automation Stats')}>
+      <Stat label={mt('Connected Accounts')}>
         <Share2 size={16} aria-hidden="true" /> {overview?.connectedAccounts ?? '—'}
       </Stat>
-      <Stat label="Published Posts" className="ok">
+      <Stat label={mt('Published Posts')} className="ok">
         {overview?.publishedPosts ?? '—'}
       </Stat>
-      <Stat label="Scheduled in Queue">
+      <Stat label={mt('Scheduled in Queue')}>
         <Clock size={16} aria-hidden="true" /> {overview?.scheduledPosts ?? '—'}
       </Stat>
-      <Stat label="Comment Replies Sent">
+      <Stat label={mt('Comment Replies Sent')}>
         <MessageCircle size={16} aria-hidden="true" /> {overview?.autoRepliesSent ?? '—'}
       </Stat>
       {(['instagram', 'facebook', 'telegram'] as const).map(p => {
@@ -47,8 +49,12 @@ export function StatCards({ overview }: { overview: SocialOverview | undefined }
         return (
           <Stat
             key={p}
-            title="Direct messages in the last 30 days"
-            label={`${platformName(p)} chats, 30 days (${m.received} in, ${m.sent} out)`}
+            title={mt('Direct messages in the last 30 days')}
+            label={mt('{{platform}} chats, 30 days ({{received}} in, {{sent}} out)', {
+              platform: platformName(p),
+              received: m.received,
+              sent: m.sent,
+            })}
           >
             <PlatformIcon platform={p} size={16} /> {m.customers}
           </Stat>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useMt } from '../../i18n/marketing';
 import { metaAdsApi } from '../../services/api';
 import type { MetaAdsAccount, MetaAdsPage } from '../../types/metaAds';
 import { LoadError } from '../LoadError';
@@ -10,6 +11,7 @@ interface Props {
 
 /** Connect the ad account with a System User token, then choose the Page the ads run as. */
 export function SetupTab({ account, onChange }: Props) {
+  const mt = useMt();
   const [adAccountId, setAdAccountId] = useState('');
   const [token, setToken] = useState('');
   const [pages, setPages] = useState<MetaAdsPage[] | null>(null);
@@ -40,7 +42,7 @@ export function SetupTab({ account, onChange }: Props) {
       if (res) onChange(res);
       setNotice(res && res.connected && res.warning ? res.warning : done);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(err instanceof Error ? err.message : mt('Something went wrong'));
     } finally {
       setBusy(false);
     }
@@ -52,23 +54,26 @@ export function SetupTab({ account, onChange }: Props) {
       setToken(''); // never keep the token in the page after it is saved
       loadPages(); // a new token can see other Pages
       return res;
-    }, 'Connected. Your ad account is ready.');
+    }, mt('Connected. Your ad account is ready.'));
 
   const choosePage = (pageId: string) => {
     const page = pages?.find(p => p.id === pageId);
-    return run(() => metaAdsApi.updateSettings({ pageId, instagramUserId: page?.instagram?.id ?? '' }), 'Page saved.');
+    return run(
+      () => metaAdsApi.updateSettings({ pageId, instagramUserId: page?.instagram?.id ?? '' }),
+      mt('Page saved.'),
+    );
   };
 
   const disconnect = () => {
-    if (!window.confirm('Disconnect the ad account? Ads already running on Meta keep running.')) return;
+    if (!window.confirm(mt('Disconnect the ad account? Ads already running on Meta keep running.'))) return;
     void run(async () => {
       await metaAdsApi.disconnect();
       return { connected: false };
-    }, 'Disconnected.');
+    }, mt('Disconnected.'));
   };
 
   return (
-    <section className="sa-panel sa-form" aria-label="Meta Ads setup">
+    <section className="sa-panel sa-form" aria-label={mt('Meta Ads setup')}>
       {error && (
         <p className="sa-error" role="alert">
           {error}
@@ -82,19 +87,19 @@ export function SetupTab({ account, onChange }: Props) {
 
       {connected && (
         <fieldset>
-          <legend>Connected ad account</legend>
+          <legend>{mt('Connected ad account')}</legend>
           <p>
-            <b>{account.accountName}</b> ({account.adAccountId}) · currency {account.currency}
+            <b>{account.accountName}</b> ({account.adAccountId}) · {mt('currency {{code}}', { code: account.currency })}
           </p>
           <label>
-            Facebook Page your ads run as
+            {mt('Facebook Page your ads run as')}
             <select
               className="input"
               value={account.pageId ?? ''}
               disabled={busy}
               onChange={e => void choosePage(e.target.value)}
             >
-              <option value="">Choose a Page…</option>
+              <option value="">{mt('Choose a Page…')}</option>
               {(pages ?? []).map(p => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -104,27 +109,30 @@ export function SetupTab({ account, onChange }: Props) {
             </select>
           </label>
           {pagesError && (
-            <LoadError message={`Could not load your Facebook Pages. ${pagesError}`} onRetry={loadPages} />
+            <LoadError
+              message={mt('Could not load your Facebook Pages. {{reason}}', { reason: pagesError })}
+              onRetry={loadPages}
+            />
           )}
           {pages && (
             <p className="sa-help">
               {pages.length === 0
-                ? 'No Pages found. In Business Settings, assign your Page to the System User, then reload.'
-                : 'If the Page has a linked Instagram account, ads on Instagram show that account.'}
+                ? mt('No Pages found. In Business Settings, assign your Page to the System User, then reload.')
+                : mt('If the Page has a linked Instagram account, ads on Instagram show that account.')}
             </p>
           )}
           <div className="sa-inline">
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={disconnect}>
-              Disconnect
+              {mt('Disconnect')}
             </button>
           </div>
         </fieldset>
       )}
 
       <fieldset>
-        <legend>{connected ? 'Replace the connection' : 'Connect your Meta ad account'}</legend>
+        <legend>{connected ? mt('Replace the connection') : mt('Connect your Meta ad account')}</legend>
         <label>
-          Ad account ID
+          {mt('Ad account ID')}
           <input
             className="input"
             inputMode="numeric"
@@ -134,7 +142,7 @@ export function SetupTab({ account, onChange }: Props) {
           />
         </label>
         <label>
-          System User access token
+          {mt('System User access token')}
           <input
             className="input"
             type="password"
@@ -145,7 +153,7 @@ export function SetupTab({ account, onChange }: Props) {
           />
         </label>
         <p className="sa-help">
-          The token is checked with Meta, stored encrypted on your server, and never shown again.
+          {mt('The token is checked with Meta, stored encrypted on your server, and never shown again.')}
         </p>
         <button
           type="button"
@@ -153,7 +161,7 @@ export function SetupTab({ account, onChange }: Props) {
           disabled={busy || !adAccountId.trim() || !token.trim()}
           onClick={() => void connect()}
         >
-          {busy ? 'Checking with Meta…' : 'Connect'}
+          {busy ? mt('Checking with Meta…') : mt('Connect')}
         </button>
       </fieldset>
     </section>
