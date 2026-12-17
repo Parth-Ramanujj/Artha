@@ -403,6 +403,7 @@ export class ScraperService implements OnModuleInit {
           url,
           goal: dto.goal,
           maxSteps: dto.maxSteps ?? 12,
+          limits: { allowOtherSites: dto.allowOtherSites, allowActions: dto.allowActions },
           visionModel: dto.vision ? process.env.SCRAPER_VISION_MODEL || 'qwen/qwen3.8-27b' : undefined,
           signal,
           open: (p, u) => this.fetcher.open(p, u),

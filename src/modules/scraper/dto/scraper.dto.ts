@@ -15,6 +15,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
 
 export const ENGINE_CHOICES = ['auto', 'http', 'browser', 'reader'] as const;
 export const PROXY_CHOICES = ['auto', 'always', 'never'] as const;
@@ -256,5 +257,17 @@ export class AgentDto extends JobDto {
   @IsOptional()
   @IsBoolean()
   vision?: boolean;
+  @ApiPropertyOptional({ description: 'Let it open and type on sites other than the start site and those in the goal' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  allowOtherSites?: boolean;
+  @ApiPropertyOptional({
+    description: 'Let it press pay, order, delete and send buttons even if the goal names no such step',
+  })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  allowActions?: boolean;
   @ApiPropertyOptional({ description: 'Browse through the server’s proxy' }) @IsOptional() @IsBoolean() proxy?: boolean;
 }
