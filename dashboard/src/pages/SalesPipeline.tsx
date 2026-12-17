@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   TrendingUp,
-  DollarSign,
+  IndianRupee,
   Plus,
   Search,
   Users,
@@ -92,7 +92,6 @@ export function SalesPipeline() {
   const [searchQuery, setSearchQuery] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
-  const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -148,12 +147,7 @@ export function SalesPipeline() {
   }, [searchParams]);
 
   // Calculations
-  const formatAmount = (amt: number) => {
-    if (currency === 'INR') {
-      return `₹${amt.toLocaleString('en-IN')}`;
-    }
-    return `$${Math.round(amt / 85).toLocaleString('en-US')}`;
-  };
+  const formatAmount = (amt: number) => `₹${amt.toLocaleString('en-IN')}`;
 
   const totalPipelineValue = useMemo(() => {
     return deals.filter(d => d.stage !== 'lost').reduce((acc, curr) => acc + curr.amount, 0);
@@ -317,7 +311,7 @@ export function SalesPipeline() {
 
         <div className="pipeline-kpi-card">
           <div className="kpi-icon-box green">
-            <DollarSign />
+            <IndianRupee />
           </div>
           <div className="kpi-details">
             <span className="kpi-label">Closed Won Revenue</span>
@@ -379,15 +373,6 @@ export function SalesPipeline() {
             <option value="medium">Medium Priority</option>
             <option value="low">Low Priority</option>
           </select>
-
-          <button
-            type="button"
-            className="pipeline-select"
-            style={{ cursor: 'pointer', fontWeight: 600 }}
-            onClick={() => setCurrency(currency === 'INR' ? 'USD' : 'INR')}
-          >
-            Currency: {currency}
-          </button>
         </div>
 
         <div className="pipeline-actions-right">
@@ -668,7 +653,7 @@ export function SalesPipeline() {
 
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                  Deal Amount ({currency}) *
+                  Deal Amount (INR)
                 </label>
                 <input
                   type="number"

@@ -29,7 +29,7 @@ export class CreateDealDto {
   @IsOptional()
   contactPhone?: string;
 
-  @ApiPropertyOptional({ description: 'Estimated deal value in INR / USD' })
+  @ApiPropertyOptional({ description: 'Estimated deal value in INR' })
   @ToStrictNumber()
   @IsNumber()
   @IsOptional()
