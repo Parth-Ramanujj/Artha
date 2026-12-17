@@ -447,25 +447,6 @@ export class MetaGraphService {
     }
   }
 
-  /** Likes a comment. Only Facebook Page comments support likes; Instagram's API has no comment-like endpoint. */
-  async likeComment(
-    platform: SocialPlatform,
-    commentId: string,
-    accessToken: string,
-  ): Promise<{ success: boolean; error?: string }> {
-    if (platform === 'instagram') {
-      return { success: false, error: 'Instagram does not allow liking comments through its API' };
-    }
-    if (this.isTestToken(accessToken)) return { success: true };
-    try {
-      await this.graph('POST', `${encodeURIComponent(commentId)}/likes`, accessToken);
-      return { success: true };
-    } catch (err) {
-      this.logger.warn(`Like comment ${commentId} failed: ${errMsg(err)}`);
-      return { success: false, error: errMsg(err) };
-    }
-  }
-
   async replyToComment(
     platform: SocialPlatform,
     commentId: string,

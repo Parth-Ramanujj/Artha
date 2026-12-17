@@ -1,11 +1,6 @@
 import { nextRunAt } from '../library/library-rules';
 
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-const MONTH_DAY_RE = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const REF_RE = /\[ref:([a-z0-9]{4,12})\]/i;
-
-export const isValidTime = (v: string): boolean => TIME_RE.test(v);
-export const isValidMonthDay = (v: string): boolean => MONTH_DAY_RE.test(v);
 
 /** Next daily fire of `time` in `timezone` strictly after `after`. */
 export function nextDaily(time: string, timezone: string, after: Date): Date | null {

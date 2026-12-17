@@ -26,6 +26,7 @@ export class CreateScheduledMessageDto {
   @MaxLength(5000)
   content: string;
 
+  /** Accepted so old clients are not refused, but not stored: a scheduled message is sent as plain text. */
   @IsOptional()
   @IsObject()
   messageOptions?: Record<string, unknown>;

@@ -161,7 +161,6 @@ describe('SocialAutomationService', () => {
     publishToInstagram: jest.fn(),
     publishToFacebook: jest.fn(),
     containerState: jest.fn(),
-    likeComment: jest.fn().mockResolvedValue({ success: true }),
     replyToComment: jest.fn().mockResolvedValue({ success: true, replyId: 'r' }),
     sendPrivateReply: jest.fn().mockResolvedValue({ success: true }),
   };
@@ -210,7 +209,6 @@ describe('SocialAutomationService', () => {
   it('never likes a comment, even when an old rule has auto-like on (spec rule 0.2)', async () => {
     account!.platform = 'facebook';
     await service.handleIncomingComment({ ...comment, platform: 'facebook' });
-    expect(meta.likeComment).not.toHaveBeenCalled();
     expect(meta.replyToComment).toHaveBeenCalled();
   });
 
@@ -226,7 +224,6 @@ describe('SocialAutomationService', () => {
   it('replies to a matching comment with the business token, and skips the like on Instagram', async () => {
     const log = await service.handleIncomingComment(comment);
     expect(meta.replyToComment).toHaveBeenCalledWith('instagram', 'c1', 'Hi pooja, check your DM!', 'tok');
-    expect(meta.likeComment).not.toHaveBeenCalled();
     expect(log).toMatchObject({ businessId: 'biz-1', replied: true, status: 'success' });
     expect(ruleRepo.increment).toHaveBeenCalledWith({ id: 'r1' }, 'triggerCount', 1);
   });

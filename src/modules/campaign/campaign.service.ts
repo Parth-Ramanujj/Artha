@@ -250,7 +250,6 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       sessionId: dto.sessionId,
       chatId: dto.chatId,
       content: dto.content,
-      messageOptions: dto.messageOptions ?? null,
       scheduledAt,
       status: ScheduledMessageStatus.PENDING,
       createdBy: apiKeyId ?? null,
@@ -282,33 +281,6 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
     msg.status = ScheduledMessageStatus.CANCELLED;
     return this.scheduledRepo.save(msg);
-  }
-
-  async getDueMessages(batchSize: number = 50): Promise<ScheduledMessage[]> {
-    return this.scheduledRepo.find({
-      where: {
-        status: ScheduledMessageStatus.PENDING,
-        scheduledAt: LessThanOrEqual(new Date()),
-      },
-      order: { scheduledAt: 'ASC' },
-      take: batchSize,
-    });
-  }
-
-  async markMessageSent(id: string): Promise<void> {
-    await this.scheduledRepo.update(id, {
-      status: ScheduledMessageStatus.SENT,
-      sentAt: new Date(),
-    });
-  }
-
-  async markMessageFailed(id: string, error: string): Promise<void> {
-    const msg = await this.scheduledRepo.findOne({ where: { id } });
-    if (!msg) return;
-    msg.status = ScheduledMessageStatus.FAILED;
-    msg.errorMessage = error;
-    msg.retryCount += 1;
-    await this.scheduledRepo.save(msg);
   }
 
   // ── Campaigns ──
@@ -720,14 +692,6 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     return qb.getMany();
   }
 
-  async removeRecipients(campaignId: string, businessId: string | null, chatIds: string[]): Promise<void> {
-    const campaign = await this.findOneCampaign(campaignId, businessId);
-    if (campaign.status !== CampaignStatus.DRAFT) {
-      throw new BadRequestException('Recipients can only be removed from draft campaigns');
-    }
-    await this.recipientRepo.delete({ campaignId, chatId: In(chatIds) });
-  }
-
   // ── Consent ──
 
   async getConsent(
@@ -779,27 +743,6 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
 
     return this.consentRepo.save(consent);
-  }
-
-  async checkConsent(businessId: string, waContactId: string, channel: string = 'whatsapp'): Promise<boolean> {
-    const consent = await this.getConsent(businessId, waContactId, channel);
-    return consent?.status === ConsentStatus.OPTED_IN;
-  }
-
-  async filterConsentedRecipients(businessId: string, chatIds: string[]): Promise<string[]> {
-    if (chatIds.length === 0) return [];
-
-    const consents = await this.consentRepo.find({
-      where: {
-        businessId,
-        waContactId: In(chatIds),
-        status: ConsentStatus.OPTED_IN,
-      },
-      select: { waContactId: true },
-    });
-
-    const consentedSet = new Set(consents.map(c => c.waContactId));
-    return chatIds.filter(id => consentedSet.has(id));
   }
 
   // ── Analytics ──
