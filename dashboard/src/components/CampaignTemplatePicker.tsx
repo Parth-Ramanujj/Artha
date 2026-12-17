@@ -3,6 +3,7 @@ import { Loader2, CheckCircle2 } from 'lucide-react';
 import { messageStudioApi, type Campaign } from '../services/api';
 import type { StudioTemplate } from '../types/messageStudio';
 import { HeaderImagePicker, type PickedImage } from './message-studio/HeaderImagePicker';
+import { useMt } from '../i18n/marketing';
 import { templatePrice } from '../utils/templatePricing';
 
 export type CampaignMetaTemplate = NonNullable<NonNullable<Campaign['messageOptions']>['metaTemplate']>;
@@ -35,6 +36,7 @@ export function CampaignTemplatePicker({
   lockTemplate?: boolean;
   onChange: (template: CampaignMetaTemplate | null, selected: boolean) => void;
 }) {
+  const mt = useMt();
   const [templates, setTemplates] = useState<StudioTemplate[]>([]);
   const [key, setKey] = useState('');
   const [params, setParams] = useState<string[]>([]);
@@ -64,7 +66,8 @@ export function CampaignTemplatePicker({
   const needsName = params.some(usesName) || usesName(headerParam);
   const lat = Number(location.latitude);
   const lng = Number(location.longitude);
-  const locationOk = location.latitude !== '' && location.longitude !== '' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const locationOk =
+    location.latitude !== '' && location.longitude !== '' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
   useEffect(() => {
     if (!selected) return onChange(null, false);
@@ -146,7 +149,7 @@ export function CampaignTemplatePicker({
       const res = await messageStudioApi.uploadImage({ sessionId, base64, mimetype, filename });
       setMediaId(res.id);
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : 'Upload failed');
+      setUploadError(e instanceof Error ? e.message : mt('Upload failed'));
     } finally {
       setUploading(false);
     }
@@ -159,33 +162,49 @@ export function CampaignTemplatePicker({
       const v = values[keys.indexOf(k)]?.trim();
       return v ? v.replace(/\{\{\s*name\s*\}\}/gi, 'Ravi') : m;
     });
-  const price = selected ? templatePrice(selected.category, recipientsCount) : null;
+  const price = selected ? templatePrice(selected.category, recipientsCount, mt) : null;
 
   return (
     <div className="form-group">
       {!lockTemplate && (
         <>
           <label className="form-label" htmlFor="campaign-meta-template">
-            Approved WhatsApp template
+            {mt('Approved WhatsApp template')}
           </label>
-          <select id="campaign-meta-template" className="form-select" value={key} onChange={e => choose(e.target.value)}>
-            <option value="">None — plain text (only reaches people who messaged you in the last 24 hours)</option>
+          <select
+            id="campaign-meta-template"
+            className="form-select"
+            value={key}
+            onChange={e => choose(e.target.value)}
+          >
+            <option value="">
+              {mt('None — plain text (only reaches people who messaged you in the last 24 hours)')}
+            </option>
             {templates.map(t => (
               <option key={keyOf(t)} value={keyOf(t)}>
-                {t.name} · {t.language} · {t.category.toLowerCase()} · {templatePrice(t.category).perMessage}
+                {t.name} · {t.language} · {mt(t.category.toLowerCase())} · {templatePrice(t.category, 0, mt).perMessage}
               </option>
             ))}
           </select>
-          {!selected && <span style={muted}>To message new people, pick an approved template.</span>}
+          {!selected && <span style={muted}>{mt('To message new people, pick an approved template.')}</span>}
         </>
       )}
 
       {selected && price && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.75rem' }}>
-          <div style={{ padding: '0.6rem 0.75rem', borderRadius: 8, border: '1px solid var(--border, #e5e7eb)', fontSize: '0.85rem' }}>
-            <strong>Cost: {price.perMessage}</strong>
+          <div
+            style={{
+              padding: '0.6rem 0.75rem',
+              borderRadius: 8,
+              border: '1px solid var(--border, #e5e7eb)',
+              fontSize: '0.85rem',
+            }}
+          >
+            <strong>{mt('Cost: {{price}}', { price: price.perMessage })}</strong>
             {price.total && <> · {price.total}</>}
-            <div style={muted}>{price.free} Approx. Meta rate for +91 numbers.</div>
+            <div style={muted}>
+              {price.free} {mt('Approx. Meta rate for +91 numbers.')}
+            </div>
           </div>
 
           {isMediaHeader(headerFormat) && (
@@ -194,17 +213,17 @@ export function CampaignTemplatePicker({
                 kind={headerFormat}
                 value={media}
                 onChange={p => void pickMedia(p)}
-                label={`Header ${headerFormat === 'DOCUMENT' ? 'PDF' : headerFormat.toLowerCase()} *`}
+                label={`${{ IMAGE: mt('Header image'), VIDEO: mt('Header video'), DOCUMENT: mt('Header PDF') }[headerFormat]} *`}
                 labelClassName="form-label"
               />
               {uploading && (
                 <span style={muted}>
-                  <Loader2 size={13} className="animate-spin" /> Uploading to WhatsApp…
+                  <Loader2 size={13} className="animate-spin" /> {mt('Uploading to WhatsApp…')}
                 </span>
               )}
               {mediaId && (
                 <span style={{ ...muted, color: 'var(--color-success, #16a34a)' }}>
-                  <CheckCircle2 size={13} /> Ready
+                  <CheckCircle2 size={13} /> {mt('Ready')}
                 </span>
               )}
               {uploadError && <span style={{ ...muted, color: 'var(--color-danger, #dc2626)' }}>{uploadError}</span>}
@@ -213,54 +232,67 @@ export function CampaignTemplatePicker({
 
           {headerFormat === 'LOCATION' && (
             <fieldset style={{ border: '1px solid var(--border, #e5e7eb)', borderRadius: 8, padding: '0.75rem' }}>
-              <legend className="form-label">Header location *</legend>
-              <div style={{ display: 'grid', gap: '0.5rem', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+              <legend className="form-label">{mt('Header location')} *</legend>
+              <div
+                style={{ display: 'grid', gap: '0.5rem', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}
+              >
                 {(['latitude', 'longitude', 'name', 'address'] as const).map(f => (
                   <input
                     key={f}
                     className="form-input"
-                    aria-label={f}
+                    aria-label={mt(f)}
                     inputMode={f === 'latitude' || f === 'longitude' ? 'decimal' : undefined}
-                    placeholder={{ latitude: 'Latitude, e.g. 23.0225', longitude: 'Longitude, e.g. 72.5714', name: 'Place name', address: 'Address' }[f]}
+                    placeholder={
+                      {
+                        latitude: mt('Latitude, e.g. 23.0225'),
+                        longitude: mt('Longitude, e.g. 72.5714'),
+                        name: mt('Place name'),
+                        address: mt('Address'),
+                      }[f]
+                    }
                     value={location[f]}
                     onChange={e => setLocation(l => ({ ...l, [f]: e.target.value }))}
                   />
                 ))}
               </div>
-              <span style={muted}>Tip: in Google Maps, right-click the place to copy its latitude and longitude.</span>
+              <span style={muted}>
+                {mt('Tip: in Google Maps, right-click the place to copy its latitude and longitude.')}
+              </span>
             </fieldset>
           )}
 
           {selected.headerVariable && (
             <label className="form-label" style={{ fontWeight: 400 }}>
-              Header {`{{${selected.headerVariable}}}`} *
+              {mt('Header {{variable}}', { variable: `{{${selected.headerVariable}}}` })} *
               <input className="form-input" value={headerParam} onChange={e => setHeaderParam(e.target.value)} />
             </label>
           )}
 
           {params.map((p, i) => (
             <label key={i} className="form-label" style={{ fontWeight: 400 }}>
-              What goes in {`{{${names[i] ?? i + 1}}}`} *
+              {mt('What goes in {{variable}}', { variable: `{{${names[i] ?? i + 1}}}` })} *
               <input
                 className="form-input"
                 value={p}
                 onChange={e => setParams(prev => prev.map((v, j) => (j === i ? e.target.value : v)))}
               />
-              <span style={muted}>Type text, or {'{{name}}'} to use each person&apos;s name from the recipient list.</span>
+              <span style={muted}>
+                {mt("Type text, or {{name}} to use each person's name from the recipient list.", { name: '{{name}}' })}
+              </span>
             </label>
           ))}
 
           {needsName && (
             <label className="form-label" style={{ fontWeight: 400 }}>
-              If someone has no name, write *
+              {mt('If someone has no name, write')} *
               <input className="form-input" value={fallback} onChange={e => setFallback(e.target.value)} />
-              <span style={muted}>e.g. Sir/Madam, Friend, Agent ji</span>
+              <span style={muted}>{mt('e.g. Sir/Madam, Friend, Agent ji')}</span>
             </label>
           )}
 
           {couponIndex >= 0 && (
             <label className="form-label" style={{ fontWeight: 400 }}>
-              Offer code to copy *
+              {mt('Offer code to copy')} *
               <input
                 className="form-input"
                 maxLength={15}
@@ -272,13 +304,21 @@ export function CampaignTemplatePicker({
           )}
 
           <div>
-            <span className="form-label">Preview</span>
-            <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', padding: '0.75rem', borderRadius: 8, background: 'var(--color-surface-muted, rgba(37,211,102,0.08))' }}>
+            <span className="form-label">{mt('Preview')}</span>
+            <div
+              style={{
+                whiteSpace: 'pre-wrap',
+                fontSize: '0.85rem',
+                padding: '0.75rem',
+                borderRadius: 8,
+                background: 'var(--color-surface-muted, rgba(37,211,102,0.08))',
+              }}
+            >
               {media && headerFormat === 'IMAGE' && (
                 <img src={media.previewUrl} alt="" style={{ width: '100%', borderRadius: 6, marginBottom: 8 }} />
               )}
               {media && headerFormat !== 'IMAGE' && <div style={muted}>📎 {media.filename}</div>}
-              {headerFormat === 'LOCATION' && <div style={muted}>📍 {location.name || 'Location'}</div>}
+              {headerFormat === 'LOCATION' && <div style={muted}>📍 {location.name || mt('Location')}</div>}
               {headerFormat === 'TEXT' && selected.headerText && (
                 <strong style={{ display: 'block', marginBottom: 4 }}>
                   {fillPreview(selected.headerText, [headerParam], [selected.headerVariable ?? ''])}
@@ -287,7 +327,9 @@ export function CampaignTemplatePicker({
               {fillPreview(selected.bodyText, params, names)}
               {selected.buttons.length > 0 && (
                 <div style={{ ...muted, marginTop: 8 }}>
-                  Buttons: {selected.buttons.map(b => b.text || 'Copy offer code').join(' · ')}
+                  {mt('Buttons: {{list}}', {
+                    list: selected.buttons.map(b => b.text || mt('Copy offer code')).join(' · '),
+                  })}
                 </div>
               )}
             </div>

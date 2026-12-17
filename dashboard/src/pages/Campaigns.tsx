@@ -34,6 +34,8 @@ import { parseCampaignRecipients } from '../utils/campaignRecipients';
 import { canManageOwnBusiness } from '../utils/features';
 import { INDIA_TEMPLATE_RATES_INR, templatePrice } from '../utils/templatePricing';
 import { PageHeader } from '../components/PageHeader';
+import { useMt } from '../i18n/marketing';
+import type { Mt } from '../i18n/plainMt';
 import { Modal } from '../components/Modal';
 import { LoadError } from '../components/LoadError';
 import { useRole } from '../hooks/useRole';
@@ -47,16 +49,20 @@ const MAX_ROWS_SHOWN = 300;
 const DELIVERED = ['delivered', 'read'];
 const SENT = ['sent', ...DELIVERED];
 
-const messageOf = (err: unknown) => (err instanceof Error && err.message) || 'Please try again.';
+const messageOf = (err: unknown, mt: Mt) => (err instanceof Error && err.message) || mt('Please try again.');
+
+/** A status on a badge. 'Paused' as on the other campaign texts: 'paused' is translated for an ad. */
+const statusText = (status: string, mt: Mt) => mt(status === 'paused' ? 'Paused' : status);
 
 /** The estimated cost for a confirm question, or '' when the template's price is not known. */
-const costLine = (template: CampaignMetaTemplate | null | undefined, people: number) =>
+const costLine = (template: CampaignMetaTemplate | null | undefined, people: number, mt: Mt) =>
   template?.category && template.category.toUpperCase() in INDIA_TEMPLATE_RATES_INR
-    ? `\nEstimated cost: ${templatePrice(template.category, people).total} (approx. Meta rate for +91 numbers).`
+    ? `\n${mt('Estimated cost: {{total}} (approx. Meta rate for +91 numbers).', { total: templatePrice(template.category, people, mt).total ?? '' })}`
     : '';
 
 export function Campaigns() {
   const { t } = useTranslation();
+  const mt = useMt();
   const { role, allowedFeatures, canWrite } = useRole();
   const canStop = canManageOwnBusiness(role, allowedFeatures);
   const toast = useToast();
@@ -147,8 +153,9 @@ export function Campaigns() {
           setScheduleSessionId(prev => prev || sess[0].id);
         }
       })
-      .catch(err => setSessionsError(messageOf(err)));
+      .catch(err => setSessionsError(messageOf(err, mt)));
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(loadSessions, []);
 
   // A link from WhatsApp Templates opens "New campaign" with that number and template already chosen.
@@ -158,10 +165,10 @@ export function Campaigns() {
     const session = searchParams.get('session');
     if (session) setCampaignSessionId(session);
     setTemplateFromLink(template);
-    setCampaignName(prev => prev || `${template.split('|')[0]} campaign`);
+    setCampaignName(prev => prev || mt('{{template}} campaign', { template: template.split('|')[0] }));
     setShowCreateModal(true);
     setSearchParams({}, { replace: true });
-  }, [searchParams, setSearchParams, canWrite]);
+  }, [searchParams, setSearchParams, canWrite, mt]);
 
   // Fetch templates when session changes in create modal
   useEffect(() => {
@@ -193,7 +200,7 @@ export function Campaigns() {
           setCampaigns(list);
           setLoadErrors(prev => ({ ...prev, campaigns: undefined }));
         })
-        .catch(err => setLoadErrors(prev => ({ ...prev, campaigns: messageOf(err) })))
+        .catch(err => setLoadErrors(prev => ({ ...prev, campaigns: messageOf(err, mt) })))
         .finally(() => setLoading(false));
     } else {
       scheduledMessageApi
@@ -202,7 +209,7 @@ export function Campaigns() {
           setScheduled(list);
           setLoadErrors(prev => ({ ...prev, scheduled: undefined }));
         })
-        .catch(err => setLoadErrors(prev => ({ ...prev, scheduled: messageOf(err) })))
+        .catch(err => setLoadErrors(prev => ({ ...prev, scheduled: messageOf(err, mt) })))
         .finally(() => setLoading(false));
     }
   };
@@ -238,40 +245,39 @@ export function Campaigns() {
   const handlePause = async (id: string) => {
     try {
       await campaignApi.pause(id);
-      toast.info(
-        t('campaigns.paused', 'Campaign Paused'),
-        t('campaigns.pausedDesc', 'Campaign delivery has been paused.'),
-      );
+      toast.info(mt('Campaign Paused'), mt('Campaign delivery has been paused.'));
       loadData();
     } catch (err) {
-      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to pause campaign');
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || mt('Failed to pause campaign'));
     }
   };
 
   const handleStartCampaign = async (c: Campaign) => {
     if (c.totalRecipients === 0) {
       openRecipientsModal(c);
-      toast.info('Add Recipients', 'Please add recipient phone numbers before sending.');
+      toast.info(mt('Add Recipients'), mt('Please add recipient phone numbers before sending.'));
       return;
     }
 
     const left = Math.max(0, c.totalRecipients - c.sentCount - c.failedCount);
-    const cost = left > 0 ? costLine(c.messageOptions?.metaTemplate, left) : '';
-    if (!window.confirm(`Send "${c.name}" now to up to ${left} people? Messages cannot be taken back.${cost}`)) return;
+    const cost = left > 0 ? costLine(c.messageOptions?.metaTemplate, left, mt) : '';
+    if (
+      !window.confirm(
+        `${mt('Send "{{name}}" now to up to {{n}} people? Messages cannot be taken back.', { name: c.name, n: left })}${cost}`,
+      )
+    )
+      return;
 
     try {
       setStartingCampaignId(c.id);
       await campaignApi.start(c.id);
-      toast.success(
-        t('campaigns.started', 'Campaign Started'),
-        t('campaigns.startedDesc', 'Messages are being sent via WhatsApp.'),
-      );
+      toast.success(mt('Campaign Started'), mt('Messages are being sent via WhatsApp.'));
       loadData();
       if (recipientModalCampaign?.id === c.id) {
         setRecipientModalCampaign(null);
       }
     } catch (err) {
-      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to start campaign');
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || mt('Failed to start campaign'));
     } finally {
       setStartingCampaignId(null);
     }
@@ -290,7 +296,7 @@ export function Campaigns() {
   const handleCopyChatId = (phone: string) => {
     navigator.clipboard.writeText(phone);
     setCopiedChatId(phone);
-    toast.info(t('common.copied', 'Copied'), phone);
+    toast.info(mt('Copied'), phone);
     setTimeout(() => setCopiedChatId(null), 2000);
   };
 
@@ -307,7 +313,7 @@ export function Campaigns() {
         setRecipientsList(list);
         setRecipientsError(null);
       })
-      .catch(err => isLatest() && setRecipientsError(messageOf(err)))
+      .catch(err => isLatest() && setRecipientsError(messageOf(err, mt)))
       .finally(() => isLatest() && setLoadingRecipients(false));
   };
 
@@ -320,45 +326,39 @@ export function Campaigns() {
     try {
       setAddingRecipients(true);
       const res = await campaignApi.addRecipients(recipientModalCampaign.id, chatIds, names);
-      toast.success(t('campaigns.recipientsAdded', 'Recipients Added'), `${res.added} recipient(s) added to campaign.`);
+      toast.success(mt('Recipients Added'), mt('{{n}} recipient(s) added to campaign.', { n: res.added }));
       setNewRecipientsInput('');
       setRecipientModalCampaign(prev => (prev ? { ...prev, totalRecipients: prev.totalRecipients + res.added } : null));
       loadRecipients(recipientModalCampaign.id);
       loadData();
     } catch (err) {
-      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to add recipients');
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || mt('Failed to add recipients'));
     } finally {
       setAddingRecipients(false);
     }
   };
 
   const handleCancelCampaign = async (id: string) => {
-    if (!window.confirm(t('campaigns.confirmCancel', 'Are you sure you want to cancel this campaign?'))) return;
+    if (!window.confirm(mt('Are you sure you want to cancel this campaign?'))) return;
     try {
       await campaignApi.cancel(id);
-      toast.success(
-        t('campaigns.cancelled', 'Campaign Cancelled'),
-        t('campaigns.cancelledDesc', 'Campaign was cancelled.'),
-      );
+      toast.success(mt('Campaign Cancelled'), mt('Campaign was cancelled.'));
       loadData();
     } catch (err) {
-      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to cancel campaign');
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || mt('Failed to cancel campaign'));
     }
   };
 
   const handleCancelScheduled = async (id: string) => {
-    if (!window.confirm(t('campaigns.confirmCancelScheduled', 'Cancel this scheduled message?'))) return;
+    if (!window.confirm(mt('Cancel this scheduled message?'))) return;
     try {
       await scheduledMessageApi.cancel(id);
-      toast.success(
-        t('campaigns.cancelled', 'Message Cancelled'),
-        t('campaigns.cancelledDesc', 'Scheduled message was cancelled.'),
-      );
+      toast.success(mt('Message Cancelled'), mt('Scheduled message was cancelled.'));
       loadData();
     } catch (err) {
       toast.error(
         t('common.error', 'Error'),
-        (err instanceof Error && err.message) || 'Failed to cancel scheduled message',
+        (err instanceof Error && err.message) || mt('Failed to cancel scheduled message'),
       );
     }
   };
@@ -384,9 +384,10 @@ export function Campaigns() {
       startNow &&
       chatIds.length > 0 &&
       !window.confirm(
-        `Send this campaign now to ${chatIds.length} people? Messages cannot be taken back.${costLine(
+        `${mt('Send this campaign now to {{n}} people? Messages cannot be taken back.', { n: chatIds.length })}${costLine(
           metaTemplateSelected ? metaTemplate : null,
           chatIds.length,
+          mt,
         )}`,
       )
     ) {
@@ -414,21 +415,21 @@ export function Campaigns() {
       if (startNow && chatIds.length > 0) {
         await campaignApi.start(camp.id);
         toast.success(
-          'Sending started',
-          `${chatIds.length} message(s) are going out. Follow the progress in the list.`,
+          mt('Sending started'),
+          mt('{{n}} message(s) are going out. Follow the progress in the list.', { n: chatIds.length }),
         );
       } else {
         toast.success(
-          t('campaigns.created', 'Campaign Created'),
+          mt('Campaign Created'),
           chatIds.length
-            ? 'Saved as a draft. Press ▶ Start on it when you are ready.'
-            : 'Saved. Add recipients (👥), then press ▶ Start.',
+            ? mt('Saved as a draft. Press ▶ Start on it when you are ready.')
+            : mt('Saved. Add recipients (👥), then press ▶ Start.'),
         );
       }
       resetCreateForm();
       loadData();
     } catch (err) {
-      const reason = (err instanceof Error && err.message) || 'Failed to create campaign';
+      const reason = (err instanceof Error && err.message) || mt('Failed to create campaign');
       if (!camp) {
         toast.error(t('common.error', 'Error'), reason);
         return;
@@ -437,9 +438,15 @@ export function Campaigns() {
       resetCreateForm();
       loadData();
       if (recipientsAdded) {
-        toast.error('Saved as a draft, but not started', `${reason}. Press ▶ Start on it to try again.`);
+        toast.error(
+          mt('Saved as a draft, but not started'),
+          mt('{{reason}}. Press ▶ Start on it to try again.', { reason }),
+        );
       } else {
-        toast.error('Saved as a draft, but the recipients were not added', `${reason}. Add them here.`);
+        toast.error(
+          mt('Saved as a draft, but the recipients were not added'),
+          mt('{{reason}}. Add them here.', { reason }),
+        );
         openRecipientsModal(camp);
         setNewRecipientsInput(campaignRecipientsText);
       }
@@ -458,17 +465,17 @@ export function Campaigns() {
         content: scheduleMessage.trim(),
         scheduledAt: new Date(scheduleAt).toISOString(),
       });
-      toast.success(
-        t('campaigns.scheduledSuccess', 'Message Scheduled'),
-        t('campaigns.scheduledSuccessDesc', 'Message will be delivered at the scheduled time.'),
-      );
+      toast.success(mt('Message Scheduled'), mt('Message will be delivered at the scheduled time.'));
       setScheduleChatId('');
       setScheduleMessage('');
       setScheduleAt('');
       setShowScheduleModal(false);
       loadData();
     } catch (err) {
-      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to schedule message');
+      toast.error(
+        t('common.error', 'Error'),
+        (err instanceof Error && err.message) || mt('Failed to schedule message'),
+      );
     } finally {
       setScheduling(false);
     }
@@ -485,13 +492,13 @@ export function Campaigns() {
               {tab === 'campaigns' && (
                 <button className="btn-primary" onClick={() => setShowCreateModal(true)}>
                   <Plus size={18} />
-                  {t('campaigns.createCampaign', 'Create Campaign')}
+                  {mt('Create Campaign')}
                 </button>
               )}
               {tab === 'scheduled' && (
                 <button className="btn-primary" onClick={() => setShowScheduleModal(true)}>
                   <Plus size={18} />
-                  {t('campaigns.scheduleMessage', 'Schedule Message')}
+                  {mt('Schedule Message')}
                 </button>
               )}
             </>
@@ -505,20 +512,24 @@ export function Campaigns() {
           onClick={() => setTab('campaigns')}
         >
           <Megaphone size={16} />
-          <span style={{ marginLeft: 4 }}>{t('campaigns.campaigns', 'Campaigns')}</span>
+          <span style={{ marginLeft: 4 }}>{mt('Campaigns')}</span>
         </button>
         <button
           className={`btn btn-sm ${tab === 'scheduled' ? 'btn-primary' : 'btn-ghost'}`}
           onClick={() => setTab('scheduled')}
         >
           <Clock size={16} />
-          <span style={{ marginLeft: 4 }}>{t('campaigns.scheduled', 'Scheduled Messages')}</span>
+          <span style={{ marginLeft: 4 }}>{mt('Scheduled Messages')}</span>
         </button>
       </div>
 
       {!loading && loadErrors[tab] && (
         <LoadError
-          message={`Could not load ${tab === 'campaigns' ? 'your campaigns' : 'the scheduled messages'}. ${loadErrors[tab]}`}
+          message={
+            tab === 'campaigns'
+              ? mt('Could not load your campaigns. {{reason}}', { reason: loadErrors[tab] })
+              : mt('Could not load the scheduled messages. {{reason}}', { reason: loadErrors[tab] })
+          }
           onRetry={() => loadData()}
         />
       )}
@@ -532,7 +543,7 @@ export function Campaigns() {
           loadErrors.campaigns ? null : (
             <div className="empty-state">
               <Megaphone size={48} strokeWidth={1} />
-              <p>{t('campaigns.emptyCampaigns', 'No campaigns created')}</p>
+              <p>{mt('No campaigns created')}</p>
             </div>
           )
         ) : (
@@ -542,10 +553,10 @@ export function Campaigns() {
                 <tr>
                   <th>{t('common.name', 'Name')}</th>
                   <th>{t('common.status', 'Status')}</th>
-                  <th>{t('campaigns.recipients', 'Recipients')}</th>
-                  <th>{t('campaigns.progress', 'Progress')}</th>
-                  <th>{t('campaigns.scheduledAt', 'Scheduled')}</th>
-                  {canWrite && <th>{t('common.actions', 'Actions')}</th>}
+                  <th>{mt('Recipients')}</th>
+                  <th>{mt('Progress')}</th>
+                  <th>{mt('Scheduled At')}</th>
+                  {canWrite && <th>{mt('Actions')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -556,15 +567,17 @@ export function Campaigns() {
                       {c.description && <div className="campaign-desc">{c.description}</div>}
                     </td>
                     <td>
-                      <span className={`campaign-badge ${c.status}`}>{c.status}</span>
+                      <span className={`campaign-badge ${c.status}`}>{statusText(c.status, mt)}</span>
                     </td>
                     <td>{c.totalRecipients}</td>
                     <td>
-                      {c.sentCount}/{c.totalRecipients} sent
-                      {c.deliveredCount > 0 && <span style={{ marginLeft: 4 }}>({c.deliveredCount} delivered)</span>}
+                      {mt('{{sent}}/{{total}} sent', { sent: c.sentCount, total: c.totalRecipients })}
+                      {c.deliveredCount > 0 && (
+                        <span style={{ marginLeft: 4 }}>{mt('({{n}} delivered)', { n: c.deliveredCount })}</span>
+                      )}
                       {c.failedCount > 0 && (
                         <span style={{ color: 'var(--color-danger, #ef4444)', marginLeft: 4 }}>
-                          ({c.failedCount} failed)
+                          {mt('({{n}} failed)', { n: c.failedCount })}
                         </span>
                       )}
                     </td>
@@ -576,8 +589,8 @@ export function Campaigns() {
                             <button
                               className="btn-icon btn-ghost"
                               style={{ color: '#10b981' }}
-                              title="Start / Send Campaign"
-                              aria-label={`Start ${c.name}`}
+                              title={mt('Start / Send Campaign')}
+                              aria-label={mt('Start {{name}}', { name: c.name })}
                               disabled={startingCampaignId === c.id}
                               onClick={() => void handleStartCampaign(c)}
                             >
@@ -590,8 +603,8 @@ export function Campaigns() {
                           )}
                           <button
                             className="btn-icon btn-ghost"
-                            title="Manage Recipients"
-                            aria-label={`Recipients of ${c.name}`}
+                            title={mt('Manage Recipients')}
+                            aria-label={mt('Recipients of {{name}}', { name: c.name })}
                             onClick={() => openRecipientsModal(c)}
                           >
                             <Users size={16} />
@@ -599,8 +612,8 @@ export function Campaigns() {
                           {canStop && c.status === 'running' && (
                             <button
                               className="btn-icon btn-ghost"
-                              title="Pause"
-                              aria-label={`Pause ${c.name}`}
+                              title={mt('Pause')}
+                              aria-label={mt('Pause {{name}}', { name: c.name })}
                               onClick={() => void handlePause(c.id)}
                             >
                               <Pause size={16} />
@@ -609,8 +622,8 @@ export function Campaigns() {
                           {canStop && ['draft', 'scheduled', 'running', 'paused'].includes(c.status) && (
                             <button
                               className="btn-icon btn-ghost btn-danger"
-                              title="Cancel"
-                              aria-label={`Cancel ${c.name}`}
+                              title={mt('Cancel')}
+                              aria-label={mt('Cancel {{name}}', { name: c.name })}
                               onClick={() => void handleCancelCampaign(c.id)}
                             >
                               <XCircle size={16} />
@@ -629,7 +642,7 @@ export function Campaigns() {
         loadErrors.scheduled ? null : (
           <div className="empty-state">
             <Calendar size={48} strokeWidth={1} />
-            <p>{t('campaigns.emptyScheduled', 'No scheduled messages')}</p>
+            <p>{mt('No scheduled messages')}</p>
           </div>
         )
       ) : (
@@ -637,11 +650,11 @@ export function Campaigns() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>{t('campaigns.chatId', 'Chat')}</th>
+                <th>{mt('Chat')}</th>
                 <th>{t('common.status', 'Status')}</th>
-                <th>{t('campaigns.content', 'Content')}</th>
-                <th>{t('campaigns.scheduledAt', 'Scheduled')}</th>
-                {canWrite && <th>{t('common.actions', 'Actions')}</th>}
+                <th>{mt('Content')}</th>
+                <th>{mt('Scheduled At')}</th>
+                {canWrite && <th>{mt('Actions')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -649,7 +662,7 @@ export function Campaigns() {
                 <tr key={msg.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{msg.chatId}</td>
                   <td>
-                    <span className={`campaign-badge ${msg.status}`}>{msg.status}</span>
+                    <span className={`campaign-badge ${msg.status}`}>{statusText(msg.status, mt)}</span>
                   </td>
                   <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {msg.content}
@@ -660,8 +673,8 @@ export function Campaigns() {
                       {msg.status === 'pending' && (
                         <button
                           className="btn-icon btn-ghost btn-danger"
-                          title="Cancel"
-                          aria-label={`Cancel the message to ${msg.chatId}`}
+                          title={mt('Cancel')}
+                          aria-label={mt('Cancel the message to {{chat}}', { chat: msg.chatId })}
                           onClick={() => void handleCancelScheduled(msg.id)}
                         >
                           <XCircle size={16} />
@@ -684,7 +697,7 @@ export function Campaigns() {
             setShowCreateModal(false);
             setTemplateFromLink('');
           }}
-          title={t('campaigns.createCampaign', 'Create Campaign')}
+          title={mt('Create Campaign')}
           footer={
             <>
               <button className="btn-secondary" onClick={() => setShowCreateModal(false)}>
@@ -698,19 +711,17 @@ export function Campaigns() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
             {sessionsError && (
-              <LoadError message={`Could not load your WhatsApp numbers. ${sessionsError}`} onRetry={loadSessions} />
+              <LoadError
+                message={mt('Could not load your WhatsApp numbers. {{reason}}', { reason: sessionsError })}
+                onRetry={loadSessions}
+              />
             )}
             {sessions.length === 0 && !sessionsError && (
               <div
                 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#d97706', fontSize: '0.875rem' }}
               >
                 <AlertCircle size={16} />
-                <span>
-                  {t(
-                    'campaigns.noSessionsWarning',
-                    'No WhatsApp sessions found. Please connect a session in the Sessions tab first.',
-                  )}
-                </span>
+                <span>{mt('No WhatsApp sessions found. Please connect a session in the Sessions tab first.')}</span>
               </div>
             )}
             <div className="form-group">
@@ -721,19 +732,19 @@ export function Campaigns() {
                 className="form-input"
                 id="campaign-name"
                 type="text"
-                placeholder={t('campaigns.namePlaceholder', 'Campaign name')}
+                placeholder={mt('Campaign name')}
                 value={campaignName}
                 onChange={e => setCampaignName(e.target.value)}
               />
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="campaign-description">
-                {t('common.description', 'Description')}
+                {mt('Description')}
               </label>
               <textarea
                 className="form-textarea"
                 id="campaign-description"
-                placeholder={t('campaigns.descriptionPlaceholder', 'Optional description')}
+                placeholder={mt('Optional description')}
                 value={campaignDescription}
                 onChange={e => setCampaignDescription(e.target.value)}
                 rows={2}
@@ -741,7 +752,7 @@ export function Campaigns() {
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="campaign-session">
-                {t('common.session', 'Session')} *
+                {mt('Session')} *
               </label>
               <select
                 className="form-select"
@@ -749,10 +760,10 @@ export function Campaigns() {
                 value={campaignSessionId}
                 onChange={e => setCampaignSessionId(e.target.value)}
               >
-                <option value="">{t('campaigns.selectSession', 'Select a session')}</option>
+                <option value="">{mt('Select a session')}</option>
                 {sessions.map(s => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.status})
+                    {s.name} ({mt(s.status)})
                   </option>
                 ))}
               </select>
@@ -766,7 +777,7 @@ export function Campaigns() {
             {!metaTemplateSelected && sessionTemplates.length > 0 && (
               <div className="form-group">
                 <label className="form-label" htmlFor="campaign-saved-template">
-                  {t('templates.title', 'Message Template')} (Optional)
+                  {mt('{{label}} (Optional)', { label: t('templates.title', 'Message Template') })}
                 </label>
                 <select
                   className="form-select"
@@ -774,7 +785,7 @@ export function Campaigns() {
                   value={selectedTemplateId}
                   onChange={e => handleSelectTemplate(e.target.value)}
                 >
-                  <option value="">-- Choose a saved template or write custom --</option>
+                  <option value="">{mt('-- Choose a saved template or write custom --')}</option>
                   {sessionTemplates.map(tpl => (
                     <option key={tpl.id} value={tpl.id}>
                       {tpl.name}
@@ -786,12 +797,12 @@ export function Campaigns() {
             {!metaTemplateSelected && (
               <div className="form-group">
                 <label className="form-label" htmlFor="campaign-message">
-                  {t('campaigns.messageContent', 'Message Content')} *
+                  {mt('Message Content')} *
                 </label>
                 <textarea
                   className="form-textarea"
                   id="campaign-message"
-                  placeholder={t('campaigns.messageContentPlaceholder', 'The message text to send')}
+                  placeholder={mt('The message text to send')}
                   value={campaignMessageContent}
                   onChange={e => setCampaignMessageContent(e.target.value)}
                   rows={4}
@@ -800,33 +811,37 @@ export function Campaigns() {
             )}
             <div className="form-group">
               <label className="form-label" htmlFor="campaign-recipients">
-                {t('campaigns.recipients', 'Recipients')} (Phone Numbers)
+                {mt('Recipients (Phone Numbers)')}
               </label>
               <textarea
                 className="form-textarea"
-                placeholder={
-                  'One per line, optionally with a name for {{name}}:\n919227102108, Ravi\n919876543210, Priya'
-                }
+                placeholder={mt(
+                  'One per line, optionally with a name for {{name}}:\n919227102108, Ravi\n919876543210, Priya',
+                  { name: '{{name}}' },
+                )}
                 id="campaign-recipients"
                 value={campaignRecipientsText}
                 onChange={e => setCampaignRecipientsText(e.target.value)}
                 rows={3}
               />
               <span style={{ fontSize: '0.8rem', color: 'var(--color-muted, #6b7280)' }}>
-                You can also add or import recipients after creating the campaign.
+                {mt('You can also add or import recipients after creating the campaign.')}
               </span>
               {metaTemplateSelected && precheck && (precheck.inWindow > 0 || precheck.failedBefore > 0) && (
                 <div style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                   {precheck.inWindow > 0 && (
                     <span style={{ color: 'var(--color-success, #16a34a)' }}>
-                      💡 {precheck.inWindow} of these people messaged you in the last 24 hours — a normal reply from
-                      Chats is free for them; a paid template is not needed.
+                      {mt(
+                        '💡 {{n}} of these people messaged you in the last 24 hours — a normal reply from Chats is free for them; a paid template is not needed.',
+                        { n: precheck.inWindow },
+                      )}
                     </span>
                   )}
                   {precheck.failedBefore > 0 && (
                     <span style={{ color: 'var(--color-warning, #d97706)' }}>
-                      ⚠️ {precheck.failedBefore} numbers failed before (not on WhatsApp or blocked). Consider removing
-                      them.
+                      {mt('⚠️ {{n}} numbers failed before (not on WhatsApp or blocked). Consider removing them.', {
+                        n: precheck.failedBefore,
+                      })}
                     </span>
                   )}
                 </div>
@@ -834,7 +849,7 @@ export function Campaigns() {
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="campaign-rate">
-                {t('campaigns.ratePerMinute', 'Rate Per Minute')}
+                {mt('Rate Per Minute')}
               </label>
               <input
                 className="form-input"
@@ -848,7 +863,7 @@ export function Campaigns() {
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
               <input type="checkbox" checked={startNow} onChange={e => setStartNow(e.target.checked)} />
-              Start sending right after creating
+              {mt('Start sending right after creating')}
             </label>
           </div>
         </Modal>
@@ -859,7 +874,7 @@ export function Campaigns() {
         <Modal
           open
           onClose={() => setShowScheduleModal(false)}
-          title={t('campaigns.scheduleMessage', 'Schedule Message')}
+          title={mt('Schedule Message')}
           footer={
             <>
               <button className="btn-secondary" onClick={() => setShowScheduleModal(false)}>
@@ -872,7 +887,7 @@ export function Campaigns() {
                   scheduling || !scheduleSessionId || !scheduleChatId.trim() || !scheduleMessage.trim() || !scheduleAt
                 }
               >
-                {scheduling ? <Loader2 className="animate-spin" size={16} /> : t('common.schedule', 'Schedule')}
+                {scheduling ? <Loader2 className="animate-spin" size={16} /> : mt('Schedule')}
               </button>
             </>
           }
@@ -880,7 +895,7 @@ export function Campaigns() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
             <div className="form-group">
               <label className="form-label" htmlFor="schedule-session">
-                {t('common.session', 'Session')} *
+                {mt('Session')} *
               </label>
               <select
                 className="form-select"
@@ -888,34 +903,34 @@ export function Campaigns() {
                 value={scheduleSessionId}
                 onChange={e => setScheduleSessionId(e.target.value)}
               >
-                <option value="">{t('campaigns.selectSession', 'Select a session')}</option>
+                <option value="">{mt('Select a session')}</option>
                 {sessions.map(s => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.status})
+                    {s.name} ({mt(s.status)})
                   </option>
                 ))}
               </select>
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="schedule-chat">
-                {t('campaigns.chatId', 'Chat ID / Phone')} *
+                {mt('Chat ID / Phone')} *
               </label>
               <input
                 className="form-input"
                 id="schedule-chat"
                 type="text"
-                placeholder="e.g. 919227102108@c.us"
+                placeholder={mt('e.g. 919227102108@c.us')}
                 value={scheduleChatId}
                 onChange={e => setScheduleChatId(e.target.value)}
               />
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="schedule-message">
-                {t('campaigns.messageLabel', 'Message')} *
+                {mt('Message')} *
               </label>
               <textarea
                 className="form-textarea"
-                placeholder={t('campaigns.messagePlaceholder', 'Message to send')}
+                placeholder={mt('Message to send')}
                 id="schedule-message"
                 value={scheduleMessage}
                 onChange={e => setScheduleMessage(e.target.value)}
@@ -924,7 +939,7 @@ export function Campaigns() {
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="schedule-at">
-                {t('campaigns.scheduledAt', 'Scheduled At')} *
+                {mt('Scheduled At')} *
               </label>
               <input
                 className="form-input"
@@ -975,10 +990,10 @@ export function Campaigns() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Users size={20} style={{ color: '#25d366' }} />
-                    <span>Recipients: {recipientModalCampaign.name}</span>
+                    <span>{mt('Recipients: {{name}}', { name: recipientModalCampaign.name })}</span>
                   </div>
                   <span className={`campaign-badge ${recipientModalCampaign.status}`}>
-                    {recipientModalCampaign.status}
+                    {statusText(recipientModalCampaign.status, mt)}
                   </span>
                 </div>
               }
@@ -1006,14 +1021,15 @@ export function Campaigns() {
                         {startingCampaignId === recipientModalCampaign.id ? (
                           <>
                             <Loader2 className="animate-spin" size={16} />
-                            <span>Sending WhatsApp Campaign...</span>
+                            <span>{mt('Sending WhatsApp Campaign...')}</span>
                           </>
                         ) : (
                           <>
                             <Send size={16} />
                             <span>
-                              Send Campaign Now{' '}
-                              {pendingCount > 0 ? `(${pendingCount})` : totalCount > 0 ? `(${totalCount})` : ''}
+                              {pendingCount || totalCount
+                                ? mt('Send Campaign Now ({{n}})', { n: pendingCount || totalCount })
+                                : mt('Send Campaign Now')}
                             </span>
                           </>
                         )}
@@ -1022,7 +1038,7 @@ export function Campaigns() {
                     {canStop && recipientModalCampaign.status === 'running' && (
                       <button className="btn-secondary" onClick={() => void handlePause(recipientModalCampaign.id)}>
                         <Pause size={16} />
-                        <span style={{ marginLeft: 6 }}>Pause Campaign</span>
+                        <span style={{ marginLeft: 6 }}>{mt('Pause Campaign')}</span>
                       </button>
                     )}
                   </div>
@@ -1035,7 +1051,7 @@ export function Campaigns() {
               <div className="recipients-modal-body">
                 {!loadingRecipients && recipientsError && (
                   <LoadError
-                    message={`Could not load the recipients. ${recipientsError}`}
+                    message={mt('Could not load the recipients. {{reason}}', { reason: recipientsError })}
                     onRetry={() => loadRecipients(recipientModalCampaign.id)}
                   />
                 )}
@@ -1049,7 +1065,7 @@ export function Campaigns() {
                         </div>
                         <div className="stat-kpi-info">
                           <span className="stat-kpi-value">{totalCount}</span>
-                          <span className="stat-kpi-label">Total</span>
+                          <span className="stat-kpi-label">{mt('Total')}</span>
                         </div>
                       </div>
 
@@ -1059,7 +1075,7 @@ export function Campaigns() {
                         </div>
                         <div className="stat-kpi-info">
                           <span className="stat-kpi-value">{sentCount}</span>
-                          <span className="stat-kpi-label">Sent</span>
+                          <span className="stat-kpi-label">{mt('Sent')}</span>
                         </div>
                       </div>
 
@@ -1070,7 +1086,7 @@ export function Campaigns() {
                           </div>
                           <div className="stat-kpi-info">
                             <span className="stat-kpi-value">{deliveredCount}</span>
-                            <span className="stat-kpi-label">Delivered</span>
+                            <span className="stat-kpi-label">{mt('Delivered')}</span>
                           </div>
                         </div>
                       )}
@@ -1081,7 +1097,7 @@ export function Campaigns() {
                         </div>
                         <div className="stat-kpi-info">
                           <span className="stat-kpi-value">{pendingCount}</span>
-                          <span className="stat-kpi-label">Pending</span>
+                          <span className="stat-kpi-label">{mt('Pending')}</span>
                         </div>
                       </div>
 
@@ -1091,18 +1107,18 @@ export function Campaigns() {
                         </div>
                         <div className="stat-kpi-info">
                           <span className="stat-kpi-value">{failedCount}</span>
-                          <span className="stat-kpi-label">Failed</span>
+                          <span className="stat-kpi-label">{mt('Failed')}</span>
                         </div>
                       </div>
 
                       {skippedCount > 0 && (
-                        <div className="stat-kpi-card pending" title="They asked not to be messaged (STOP)">
+                        <div className="stat-kpi-card pending" title={mt('They asked not to be messaged (STOP)')}>
                           <div className="stat-kpi-icon">
                             <XCircle size={18} />
                           </div>
                           <div className="stat-kpi-info">
                             <span className="stat-kpi-value">{skippedCount}</span>
-                            <span className="stat-kpi-label">Opted out</span>
+                            <span className="stat-kpi-label">{mt('Opted out')}</span>
                           </div>
                         </div>
                       )}
@@ -1110,7 +1126,7 @@ export function Campaigns() {
 
                     <div className="recipients-progress-section">
                       <div className="recipients-progress-header">
-                        <span>Sending progress</span>
+                        <span>{mt('Sending progress')}</span>
                         <span>{progressPercent}%</span>
                       </div>
                       <div className="recipients-progress-track">
@@ -1126,19 +1142,23 @@ export function Campaigns() {
                     <div className="recipients-add-header">
                       <div className="recipients-add-title">
                         <Phone size={16} style={{ color: '#25d366' }} />
-                        <span>Add WhatsApp Phone Numbers</span>
+                        <span>{mt('Add WhatsApp Phone Numbers')}</span>
                       </div>
                       {detectedCount > 0 && (
                         <span className="detected-badge">
-                          ✨ {detectedCount} {detectedCount === 1 ? 'number' : 'numbers'} detected
+                          {detectedCount === 1
+                            ? mt('✨ 1 number detected')
+                            : mt('✨ {{n}} numbers detected', { n: detectedCount })}
                         </span>
                       )}
                     </div>
 
                     <textarea
                       className="recipients-textarea"
-                      aria-label="WhatsApp phone numbers to add"
-                      placeholder="Enter phone numbers separated by comma, space or new line (e.g. 919227102108, 919876543210)"
+                      aria-label={mt('WhatsApp phone numbers to add')}
+                      placeholder={mt(
+                        'Enter phone numbers separated by comma, space or new line (e.g. 919227102108, 919876543210)',
+                      )}
                       value={newRecipientsInput}
                       onChange={e => setNewRecipientsInput(e.target.value)}
                       rows={3}
@@ -1146,7 +1166,7 @@ export function Campaigns() {
 
                     <div className="recipients-add-actions">
                       <span className="recipients-helper-text">
-                        Include country code (e.g. 91 for India). Formatting will be normalized automatically.
+                        {mt('Include country code (e.g. 91 for India). Formatting will be normalized automatically.')}
                       </span>
                       <button
                         className="btn-primary btn-sm"
@@ -1154,7 +1174,9 @@ export function Campaigns() {
                         disabled={addingRecipients || detectedCount === 0}
                       >
                         {addingRecipients ? <Loader2 className="animate-spin" size={14} /> : <Plus size={14} />}
-                        <span style={{ marginLeft: 4 }}>Add {detectedCount > 0 ? `(${detectedCount})` : ''}</span>
+                        <span style={{ marginLeft: 4 }}>
+                          {detectedCount > 0 ? mt('Add ({{n}})', { n: detectedCount }) : mt('Add')}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -1168,8 +1190,8 @@ export function Campaigns() {
                       <input
                         type="text"
                         className="recipients-search-input"
-                        placeholder="Search phone number..."
-                        aria-label="Search phone number"
+                        placeholder={mt('Search phone number...')}
+                        aria-label={mt('Search phone number')}
                         value={recipientsSearch}
                         onChange={e => setRecipientsSearch(e.target.value)}
                       />
@@ -1185,7 +1207,7 @@ export function Campaigns() {
                             className={`filter-pill-btn ${recipientsFilter === fKey ? 'active' : ''}`}
                             onClick={() => setRecipientsFilter(fKey)}
                           >
-                            {fKey.charAt(0).toUpperCase() + fKey.slice(1)} ({count})
+                            {mt(fKey.charAt(0).toUpperCase() + fKey.slice(1))} ({count})
                           </button>
                         );
                       })}
@@ -1205,7 +1227,7 @@ export function Campaigns() {
                       }}
                     >
                       <Loader2 className="animate-spin" size={24} style={{ color: 'var(--primary)' }} />
-                      <span style={{ fontSize: '0.85rem' }}>Loading recipients...</span>
+                      <span style={{ fontSize: '0.85rem' }}>{mt('Loading recipients...')}</span>
                     </div>
                   ) : recipientsError && recipientsList.length === 0 ? null : filteredRecipients.length === 0 ? (
                     <div
@@ -1222,12 +1244,14 @@ export function Campaigns() {
                     >
                       <Users size={28} style={{ opacity: 0.4 }} />
                       <div style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
-                        {recipientsList.length === 0 ? 'No recipients added yet' : 'No matching recipients found'}
+                        {recipientsList.length === 0
+                          ? mt('No recipients added yet')
+                          : mt('No matching recipients found')}
                       </div>
                       <div style={{ fontSize: '0.75rem', maxWidth: 320 }}>
                         {recipientsList.length === 0
-                          ? 'Add phone numbers in the input box above to send messages.'
-                          : 'Try searching with another number or change the filter tab.'}
+                          ? mt('Add phone numbers in the input box above to send messages.')
+                          : mt('Try searching with another number or change the filter tab.')}
                       </div>
                     </div>
                   ) : (
@@ -1236,9 +1260,9 @@ export function Campaigns() {
                         <thead>
                           <tr>
                             <th style={{ width: 36 }}>#</th>
-                            <th>WhatsApp Contact</th>
-                            <th>Status</th>
-                            <th>Sent at</th>
+                            <th>{mt('WhatsApp Contact')}</th>
+                            <th>{mt('Status')}</th>
+                            <th>{mt('Sent at')}</th>
                             <th style={{ width: 40, textAlign: 'center' }}></th>
                           </tr>
                         </thead>
@@ -1260,7 +1284,7 @@ export function Campaigns() {
                                     {r.status === 'sent' && <CheckCircle2 size={11} />}
                                     {r.status === 'pending' && <Clock size={11} />}
                                     {r.status === 'failed' && <AlertCircle size={11} />}
-                                    {r.status}
+                                    {statusText(r.status, mt)}
                                   </span>
                                   {r.errorMessage && (
                                     <div style={{ color: '#ef4444', fontSize: '0.72rem', marginTop: 2 }}>
@@ -1279,8 +1303,8 @@ export function Campaigns() {
                                 <td style={{ textAlign: 'center' }}>
                                   <button
                                     type="button"
-                                    title={isCopied ? 'Copied!' : 'Copy number'}
-                                    aria-label={`Copy number ${cleanNumber}`}
+                                    title={isCopied ? mt('Copied!') : mt('Copy number')}
+                                    aria-label={mt('Copy number {{number}}', { number: cleanNumber })}
                                     onClick={() => handleCopyChatId(cleanNumber)}
                                     style={{
                                       background: 'transparent',
@@ -1304,7 +1328,10 @@ export function Campaigns() {
                       </table>
                       {filteredRecipients.length > MAX_ROWS_SHOWN && (
                         <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', padding: '0.5rem' }}>
-                          Showing the first {MAX_ROWS_SHOWN} of {filteredRecipients.length}. Search to find a number.
+                          {mt('Showing the first {{shown}} of {{total}}. Search to find a number.', {
+                            shown: MAX_ROWS_SHOWN,
+                            total: filteredRecipients.length,
+                          })}
                         </p>
                       )}
                     </div>
