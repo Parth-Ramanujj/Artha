@@ -12,7 +12,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import ExcelJS from 'exceljs';
 import type { Writable } from 'stream';
-import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { In, MoreThan, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { HookManager } from '../../core/hooks';
 import type { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
@@ -856,10 +856,16 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   async reject(businessId: string, id: string) {
     const row = await this.pendingRow(businessId, id);
     await this.outbox.update(row.id, { status: 'rejected' });
-    // A rejected first message means the prospect gets nothing from this sequence.
+    // The steps after a rejected one do not go out either; an earlier one the owner approved still does.
     if (row.kind === 'sequence') {
       await this.outbox.update(
-        { prospectId: row.prospectId, kind: 'sequence', status: In(['pending_review', 'approved']) },
+        {
+          prospectId: row.prospectId,
+          kind: 'sequence',
+          channel: row.channel,
+          step: MoreThan(row.step),
+          status: In(['pending_review', 'approved']),
+        },
         { status: 'cancelled', error: 'an earlier step was rejected' },
       );
     }

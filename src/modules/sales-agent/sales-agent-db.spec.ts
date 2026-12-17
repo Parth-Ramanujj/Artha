@@ -72,6 +72,24 @@ describe('SalesAgentService on SQLite', () => {
     expect(saved.schedule.timezone).toBe('Asia/Dubai');
   });
 
+  it('rejecting a follow-up keeps the approved first message; rejecting the first cancels the rest', async () => {
+    const p = await prospect({ status: 'queued' });
+    const step1 = await message(p, { step: 1, status: 'approved' });
+    const step2 = await message(p, { step: 2, status: 'pending_review' });
+    const step3 = await message(p, { step: 3, status: 'pending_review' });
+    const status = async (m: SalesOutboxItem) =>
+      (await ds.getRepository(SalesOutboxItem).findOneByOrFail({ id: m.id })).status;
+
+    await service.reject('biz', step2.id);
+    expect(await Promise.all([step1, step2, step3].map(status))).toEqual(['approved', 'rejected', 'cancelled']);
+
+    const other = await prospect({ phone: '919876500002', status: 'queued' });
+    const first = await message(other, { step: 1, status: 'pending_review' });
+    const next = await message(other, { step: 2, status: 'approved' });
+    await service.reject('biz', first.id);
+    expect(await Promise.all([first, next].map(status))).toEqual(['rejected', 'cancelled']);
+  });
+
   it('deletes a prospect with their chat and texts, and refuses them from then on if they said stop', async () => {
     const company = await ds
       .getRepository(SalesCompany)

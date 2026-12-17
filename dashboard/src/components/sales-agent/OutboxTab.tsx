@@ -102,7 +102,8 @@ export function OutboxTab({ onChange }: { onChange: () => void }) {
                 <button
                   className="btn btn-danger btn-sm"
                   onClick={() => {
-                    if (window.confirm('Reject this message? It will not be sent.'))
+                    const later = r.kind === 'sequence' ? ' Later steps to this lead are cancelled too.' : '';
+                    if (window.confirm(`Reject this message? It will not be sent.${later}`))
                       void run(() => salesAgentApi.reject(r.id));
                   }}
                 >
