@@ -77,6 +77,41 @@ describe('phone numbers on leads', () => {
     expect((await leads.listLeads('biz')).map(l => l.status).sort()).toEqual(['converted', 'qualified']);
   });
 
+  it.each([LeadStatus.CONVERTED, LeadStatus.LOST, LeadStatus.CONTACTED])(
+    'a new enquiry from the same number leaves a %s lead alone and becomes a new lead',
+    async status => {
+      const { lead } = await capture('919876543210@c.us', '919876543210');
+      await leads.updateLeadStatus(lead.id, status);
+      await leads.createOrUpdateLead({
+        businessId: 'biz',
+        chatId: '919876543210@c.us',
+        customerPhone: '919876543210',
+        mainService: 'insurance',
+        selectedService: 'buy_new',
+        pincode: '',
+        matchedAgent: { id: 'ag', name: 'Asha', phone: '919800000000' } as Agent,
+      });
+      const all = await leads.listLeads('biz');
+      expect(all.map(l => l.status).sort()).toEqual([LeadStatus.ASSIGNED, status].sort());
+      expect(all.find(l => l.id === lead.id)).toMatchObject({ status, mainService: 'general', matchedAgentId: null });
+    },
+  );
+
+  it('repeating an enquiry within 10 minutes keeps a status a person already set', async () => {
+    const enquiry = {
+      businessId: 'biz',
+      chatId: '919876543210@c.us',
+      customerPhone: '919876543210',
+      mainService: 'insurance',
+      selectedService: 'buy_new',
+      pincode: '',
+      matchedAgent: { id: 'ag', name: 'Asha', phone: '919800000000' } as Agent,
+    };
+    const first = await leads.createOrUpdateLead(enquiry);
+    await leads.updateLeadStatus(first.id, LeadStatus.CONVERTED);
+    expect(await leads.createOrUpdateLead(enquiry)).toMatchObject({ id: first.id, status: LeadStatus.CONVERTED });
+  });
+
   it('keeps a second lead for another number typed in the same phone chat', async () => {
     await capture('919876543210@c.us', '919876543210');
     await createLead('919876543210@c.us', null, { customerPhone: '919800000000' });

@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository, MoreThan, In, Not } from 'typeorm';
+import { FindOptionsWhere, Repository, MoreThan, In } from 'typeorm';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
 import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
@@ -12,6 +12,9 @@ export type LeadWithFollowup = Lead & { followupSentAt: Date | null; followupRep
 
 /** mainService of the plain lead captured from a customer's first message, before a flow learns more. */
 const INBOUND_MAIN_SERVICE = 'general';
+
+/** Statuses no person has acted on yet, so a flow or an AI call may still change them. */
+const OPEN_STATUSES = [LeadStatus.NEW, LeadStatus.QUALIFIED, LeadStatus.ASSIGNED, LeadStatus.UNASSIGNED];
 
 /** Older leads can hold the digits of a privacy or social id as their phone; that is no number to call. */
 const realPhone = (lead: Pick<Lead, 'chatId' | 'customerPhone'>): string =>
@@ -84,8 +87,8 @@ export class LeadService {
       (await this.leadRepo.findOne({
         where: customer.map(c => ({
           ...c,
-          // A lead found by its chat can be years old: a finished one stays as it is and this becomes a new lead.
-          ...(c.chatId ? { status: Not(In([LeadStatus.CLOSED, LeadStatus.CONVERTED, LeadStatus.LOST])) } : {}),
+          // This lead can be years old: one a person already worked on stays as it is and this becomes a new lead.
+          status: In(OPEN_STATUSES),
           businessId: dto.businessId,
           mainService: INBOUND_MAIN_SERVICE,
         })),
@@ -110,7 +113,7 @@ export class LeadService {
         existing.matchedAgentId = dto.matchedAgent.id;
         existing.matchedAgentName = dto.matchedAgent.name;
         existing.matchedAgentPhone = dto.matchedAgent.phone;
-        existing.status = LeadStatus.ASSIGNED;
+        if (OPEN_STATUSES.includes(existing.status)) existing.status = LeadStatus.ASSIGNED;
       } else if (existing.status === LeadStatus.NEW) {
         existing.status = LeadStatus.QUALIFIED;
       }
