@@ -33,10 +33,19 @@ import type { WhatsAppSalesChannel } from './channels/whatsapp.channel';
 import { DEFAULT_DISCOVER_LIMIT, SalesDiscoveryService } from './discovery.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { isOptInMessage } from '../conversation/dnd';
-import { clearDoNotContact, EMAILED_AND_DELETED, KEPT_OPT_OUT, loadDoNotContact } from './do-not-contact';
+import {
+  clearDoNotContact,
+  EMAILED_AND_DELETED,
+  KEPT_OPT_OUT,
+  loadDoNotContact,
+  optOutPerson,
+  samePerson,
+} from './do-not-contact';
 import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
+import { addToThread, inOrder } from './thread';
+import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 import { digitsOnly, inQuietHours, normalizePhone } from './sales-rules';
 import type { DiscoverDto, LookupDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
 
@@ -140,6 +149,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private hookId?: string;
   private readonly running = new Set<string>();
+  /** Two lists added at once for one business are added one after the other, so nobody is added twice. */
+  private readonly adding = new KeyedMutationQueue();
 
   constructor(
     @Inject(SALES_CHANNELS) private readonly channels: SalesChannel[],
@@ -271,9 +282,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       const byEmail = new Map<string, SalesProspect>();
       try {
         const replies = await channel.pollReplies(config, since, async from => {
-          const p = await this.prospects.findOne({ where: { businessId: config.businessId, email: from } });
-          if (p && p.channel === channel.name) byEmail.set(from, p);
-          return !!p && p.channel === channel.name;
+          const p = await this.prospects.findOne({
+            where: { businessId: config.businessId, email: from, channel: channel.name },
+          });
+          if (p) byEmail.set(from, p);
+          return !!p;
         });
         for (const reply of replies) {
           const prospect = byEmail.get(reply.from);
@@ -298,12 +311,19 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       if (isOptInMessage(msg.body)) {
         await clearDoNotContact(this.prospects, this.activity, config.businessId, phone);
       }
-      const prospect = await this.prospects.findOne({ where: { businessId: config.businessId, phone } });
+      const known = await this.prospects.find({
+        where: { businessId: config.businessId, phone },
+        order: { createdAt: 'ASC' },
+      });
+      // One number can be several prospects: the answer belongs to the one messaged here last. That also covers
+      // a lead that moved on to email, which was messaged here first.
+      const last = await this.outbox.findOne({
+        where: { prospectId: In(known.map(p => p.id)), channel: 'whatsapp', status: 'sent' },
+        order: { sentAt: 'DESC' },
+      });
+      const prospect =
+        known.find(p => p.id === last?.prospectId) ?? known.find(p => !p.channel || p.channel === 'whatsapp');
       if (!prospect) continue;
-      // A lead that moved on to email was messaged here first, so its WhatsApp answer still counts.
-      const messagedHere = () =>
-        this.outbox.count({ where: { prospectId: prospect.id, channel: 'whatsapp', status: 'sent' } });
-      if (prospect.channel && prospect.channel !== 'whatsapp' && !(await messagedHere())) continue;
       await this.handler.handle(config, prospect, 'whatsapp', { from: phone, text: msg.body, ref: msg.id }, () =>
         whatsapp.onOptOut(config, msg.chatId),
       );
@@ -668,7 +688,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     return this.discovery.stopDiscover(businessId);
   }
 
-  async addProspects(businessId: string, input: ProspectInputDto[]) {
+  addProspects(businessId: string, input: ProspectInputDto[]) {
+    return inOrder(this.adding, businessId, () => this.addEach(businessId, input));
+  }
+
+  private async addEach(businessId: string, input: ProspectInputDto[]) {
     const config = await this.getConfig(businessId);
     const doNotContact = await loadDoNotContact(this.prospects, this.activity, businessId);
     let added = 0;
@@ -677,8 +701,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       const phone = normalizePhone(p.phone ?? '', config.whatsapp.defaultCountryCode || '91').slice(0, 20);
       const email = (p.email ?? '').trim().toLowerCase();
       const dupe =
-        (phone && (await this.prospects.findOne({ where: { businessId, phone } }))) ||
-        (email && (await this.prospects.findOne({ where: { businessId, email } })));
+        (phone || email) && (await this.prospects.findOne({ where: samePerson({ businessId, phone, email }) }));
       if ((!phone && !email) || dupe || doNotContact({ phone, email })) {
         skipped++;
         continue;
@@ -737,12 +760,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async markOptedOut(prospect: SalesProspect, by: string) {
-    if (prospect.status === 'opted_out') return;
-    await this.prospects.update(prospect.id, { status: 'opted_out' });
-    await this.outbox.update(
-      { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
-      { status: 'cancelled', error: 'this person asked not to be messaged' },
-    );
+    if (!(await optOutPerson(this.prospects, this.outbox, prospect))) return;
     await this.log(prospect.businessId, 'opt_out', { prospectId: prospect.id, by });
   }
 
@@ -841,12 +859,13 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
       { status: 'cancelled', error: 'you replied yourself' },
     );
-    conv.thread = [
-      ...conv.thread,
-      { from: 'agent', text: text.trim(), at: new Date().toISOString(), channel: channel.name },
-    ];
-    conv.status = 'open';
-    return this.conversations.save(conv);
+    const saved = await addToThread(
+      this.conversations,
+      { businessId, prospectId: prospect.id, channel: channel.name },
+      { from: 'agent', text: text.trim() },
+    );
+    await this.conversations.update(id, { status: 'open' });
+    return { ...conv, ...saved, status: 'open' as const };
   }
 
   /**
@@ -870,7 +889,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       }
       try {
         const res = await channel.send(config, { to, subject: '', body: text.trim(), name: p.name, first: true });
-        if (p.status === 'new' || p.status === 'queued') await this.prospects.update(p.id, { status: 'contacted' });
+        await this.prospects.update({ id: p.id, status: In(['new', 'queued']) }, { status: 'contacted' });
         await this.sender.appendToThread(config, p, channel, res.template ? `Template: ${res.template}` : text.trim());
         sent++;
       } catch (err) {
@@ -889,8 +908,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   async setConversationStatus(businessId: string, id: string, status: 'open' | 'needs_human' | 'closed') {
     const conv = await this.conversations.findOne({ where: { businessId, id } });
     if (!conv) throw new NotFoundException('Conversation not found');
-    conv.status = status;
-    return this.conversations.save(conv);
+    await this.conversations.update(id, { status });
+    return { ...conv, status };
   }
 
   private async log(businessId: string, type: string, details: Record<string, unknown>) {

@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityTarget, In, ObjectLiteral, Repository } from 'typeorm';
+import { DataSource, EntityTarget, In, Not, ObjectLiteral, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { toE164 } from '../ai-calling/contacts';
@@ -27,6 +27,7 @@ import {
   SalesOutboxItem,
   SalesProspect,
 } from '../sales-agent/entities/sales-agent.entity';
+import { optOutPerson } from '../sales-agent/do-not-contact';
 import type { DiscoverChoice } from '../sales-agent/discovery.service';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { Session, SessionStatus } from '../session/entities/session.entity';
@@ -528,6 +529,12 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       }
       const outbox = this.repo(SalesOutboxItem);
       try {
+        // The AI took its time: whatever the lead wrote or the owner did meanwhile wins.
+        const [lead, chat] = await Promise.all([
+          this.repo(SalesProspect).findOne({ where: { id: row.prospect.id } }),
+          this.repo(SalesConversation).findOne({ where: { id: conv.id } }),
+        ]);
+        if (lead?.status !== 'replied' || chat?.thread.length !== conv.thread.length) continue;
         await outbox.save(
           outbox.create({
             businessId: config.businessId,
@@ -606,7 +613,9 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
 
   /** Ends a lead on every channel: nothing queued goes out and no further step picks it up. */
   private async close(prospect: SalesProspect, status: 'lost' | 'opted_out', reason: string) {
-    await this.repo(SalesProspect).update(prospect.id, { status });
+    if (status === 'opted_out') await optOutPerson(this.repo(SalesProspect), this.repo(SalesOutboxItem), prospect);
+    // Never over an opt-out: that one also counts for whoever is added later with this phone or email.
+    else await this.repo(SalesProspect).update({ id: prospect.id, status: Not('opted_out') }, { status });
     await this.repo(SalesOutboxItem).update(
       { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
       { status: 'cancelled', error: `stopped: ${reason}` },

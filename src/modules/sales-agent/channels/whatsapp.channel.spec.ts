@@ -153,7 +153,7 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
         { name: 'Om', error: 'asked not to be messaged' },
       ],
     });
-    expect(prospects.update).toHaveBeenCalledWith('a', { status: 'contacted' });
+    expect(prospects.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), { status: 'contacted' });
     expect(sender.appendToThread).toHaveBeenCalledWith(
       expect.anything(),
       leads[0],

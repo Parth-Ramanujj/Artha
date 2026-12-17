@@ -6,7 +6,7 @@ import { IsNull, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { CompanySignal, SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
-import { loadDoNotContact } from './do-not-contact';
+import { loadDoNotContact, samePerson } from './do-not-contact';
 import { searchGoogleMaps } from './google-maps';
 import { normalizePhone } from './sales-rules';
 import { buildOverpassQuery, closeEnough, explicitSplit, parseBusiness, tokenize } from './search-query';
@@ -920,7 +920,11 @@ export class SalesDiscoveryService {
   private async ensureProspect(company: SalesCompany, email: string, sitePhone: string): Promise<void> {
     const phone = company.phone || sitePhone;
     if (!phone && !email) return;
-    const existing = await this.prospects.findOne({ where: { businessId: company.businessId, companyId: company.id } });
+    // Also one added by hand, or by a search that listed the same business elsewhere: one person is one lead.
+    const { businessId } = company;
+    const existing = await this.prospects.findOne({
+      where: [{ businessId, companyId: company.id }, ...samePerson({ businessId, phone, email })],
+    });
     if (existing) return;
     const facts = company.signals.map(s => `${s.code}: ${s.detail}`).join('; ');
     await this.prospects.save(

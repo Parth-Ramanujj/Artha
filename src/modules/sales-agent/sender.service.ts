@@ -10,7 +10,8 @@ import {
 } from './entities/sales-agent.entity';
 import { OptedOutError, type SalesChannel } from './channels/sales-channel';
 import { CampaignService } from '../campaign/campaign.service';
-import { loadDoNotContact } from './do-not-contact';
+import { loadDoNotContact, optOutPerson } from './do-not-contact';
+import { addToThread } from './thread';
 import { unsubscribeUrl } from './unsubscribe-url';
 import { autopilotHoldReason, phoneToChatId, preSendProblems, STOP_STATUSES } from './sales-rules';
 import { EngineNotReadyError } from '../../common/errors/engine-not-ready.error';
@@ -156,7 +157,10 @@ export class SalesSenderService {
 
     if (row.approvedBy !== 'you') {
       if (config.requireApproval) {
-        await this.outbox.update(row.id, { status: 'pending_review', error: 'approval mode is on' });
+        await this.outbox.update(
+          { id: row.id, status: 'approved' },
+          { status: 'pending_review', error: 'approval mode is on' },
+        );
         return false;
       }
       const allowed = [
@@ -166,7 +170,10 @@ export class SalesSenderService {
       ];
       const hold = autopilotHoldReason(row.body, allowed.filter(Boolean));
       if (hold) {
-        await this.outbox.update(row.id, { status: 'pending_review', error: HELD_PREFIX + hold });
+        await this.outbox.update(
+          { id: row.id, status: 'approved' },
+          { status: 'pending_review', error: HELD_PREFIX + hold },
+        );
         return false;
       }
     }
@@ -231,22 +238,15 @@ export class SalesSenderService {
   }
 
   async appendToThread(config: SalesAgentConfig, prospect: SalesProspect, channel: SalesChannel, text: string) {
-    const conv =
-      (await this.conversations.findOne({ where: { prospectId: prospect.id } })) ??
-      this.conversations.create({
-        businessId: config.businessId,
-        prospectId: prospect.id,
-        channel: channel.name,
-        thread: [],
-        stage: 'initial_outreach',
-        status: 'open',
-      });
-    conv.thread = [...conv.thread, { from: 'agent', text, at: new Date().toISOString(), channel: channel.name }];
-    await this.conversations.save(conv);
+    await addToThread(
+      this.conversations,
+      { businessId: config.businessId, prospectId: prospect.id, channel: channel.name },
+      { from: 'agent', text },
+    );
   }
 
   private async optOut(row: SalesOutboxItem, prospect: SalesProspect): Promise<false> {
-    await this.prospects.update(prospect.id, { status: 'opted_out' });
+    await optOutPerson(this.prospects, this.outbox, prospect);
     return this.close(row, 'cancelled', 'this person asked not to be messaged');
   }
 

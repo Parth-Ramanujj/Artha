@@ -23,6 +23,9 @@ import {
   preSendProblems,
   UNTRUSTED_RULE,
 } from './sales-rules';
+import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
+import { optOutPerson, samePerson } from './do-not-contact';
+import { addToThread, inOrder } from './thread';
 import { SalesWriterService } from './writer.service';
 
 const REPLY_GUIDE: Partial<Record<Intent, string>> = {
@@ -41,6 +44,8 @@ export type HandleOutcome =
 @Injectable()
 export class SalesReplyHandlerService {
   private readonly logger = new Logger(SalesReplyHandlerService.name);
+  /** The messages of one prospect are handled one after the other. */
+  private readonly turns = new KeyedMutationQueue();
 
   constructor(
     private readonly ai: AiService,
@@ -59,43 +64,69 @@ export class SalesReplyHandlerService {
     reply: InboundReply,
     onOptOut?: () => Promise<void>,
   ): Promise<HandleOutcome> {
-    const conv =
-      (await this.conversations.findOne({ where: { prospectId: prospect.id } })) ??
-      this.conversations.create({
-        businessId: config.businessId,
-        prospectId: prospect.id,
-        channel,
-        thread: [],
-        stage: 'initial_outreach',
-        status: 'open',
-      });
-    if (conv.thread.some(e => e.ref === reply.ref)) return 'duplicate';
+    // A STOP counts at once, not after the model has finished with an earlier message.
+    const stopped =
+      isOptOut(reply.text) &&
+      !(await this.alreadyHandled(prospect.id, reply.ref)) &&
+      (await optOutPerson(this.prospects, this.outbox, prospect));
+    return inOrder(this.turns, prospect.id, () => this.process(config, prospect.id, channel, reply, stopped, onOptOut));
+  }
+
+  private async alreadyHandled(prospectId: string, ref: string): Promise<boolean> {
+    const conv = await this.conversations.findOne({ where: { prospectId } });
+    return !!conv?.thread.some(e => e.ref === ref);
+  }
+
+  private async process(
+    config: SalesAgentConfig,
+    prospectId: string,
+    channel: SalesChannelName,
+    reply: InboundReply,
+    /** This message opted them out just now. */
+    stopped: boolean,
+    onOptOut?: () => Promise<void>,
+  ): Promise<HandleOutcome> {
+    const { businessId } = config;
+    const prospect = await this.prospects.findOne({ where: { id: prospectId } });
+    if (!prospect) return 'duplicate'; // deleted while this waited its turn
+    const conv = await addToThread(
+      this.conversations,
+      { businessId, prospectId, channel },
+      { from: 'prospect', text: reply.text, ref: reply.ref },
+    );
+    if (!conv) return 'duplicate';
+    const handedOver = conv.status === 'needs_human';
     // Answer where they wrote: a lead reached on WhatsApp and then email may reply on either.
     conv.channel = channel;
-    conv.thread = [
-      ...conv.thread,
-      { from: 'prospect', text: reply.text, at: new Date().toISOString(), channel, ref: reply.ref },
-    ];
 
-    if (prospect.status === 'opted_out') {
-      // Still recorded, never answered; a legal threat still needs a person.
-      if (isEscalation(reply.text)) conv.status = 'needs_human';
-      await this.conversations.save(conv);
-      return isEscalation(reply.text) ? 'escalated' : 'opted_out';
+    if (stopped || prospect.status === 'opted_out') {
+      // Still recorded, never answered; a legal threat, or a chat a person already has, stays with a person.
+      const escalated = isEscalation(reply.text);
+      await this.conversations.update(conv.id, {
+        channel,
+        ...(stopped ? { intent: 'unsubscribe', stage: 'closed_lost' } : {}),
+        ...(escalated ? { status: 'needs_human' } : stopped && !handedOver ? { status: 'closed' } : {}),
+      });
+      if (stopped) await this.recordOptOut(businessId, prospectId, channel, reply.text, onOptOut);
+      return escalated && !stopped ? 'escalated' : 'opted_out';
     }
 
-    // Stop-on-reply: nothing scheduled goes out once they have answered.
+    // Stop-on-reply: nothing scheduled goes out once they have answered, also where they are a lead twice.
+    const same = await this.prospects.find({
+      where: [{ id: prospectId }, ...samePerson(prospect)],
+      select: { id: true },
+    });
+    const ids = same.map(p => p.id);
     await this.outbox.update(
-      { prospectId: prospect.id, status: In(['pending_review', 'approved']) },
+      { prospectId: In(ids), status: In(['pending_review', 'approved']) },
       { status: 'cancelled', error: 'stopped: the prospect replied' },
     );
-    prospect.status = 'replied';
+    await this.prospects.update({ id: prospectId, status: Not('opted_out') }, { status: 'replied' });
+    await this.prospects.update({ id: In(ids), status: Not(In(['opted_out', 'lost'])) }, { status: 'replied' });
 
-    if (conv.status === 'needs_human') {
-      await this.saveStatus(prospect);
-      await this.conversations.save(conv);
-      return 'needs_human';
-    }
+    // With a person until the steps below finish, so a failure or restart half-way never leaves it unseen.
+    await this.conversations.update(conv.id, { channel, status: 'needs_human' });
+    if (handedOver) return 'needs_human';
 
     const intent = await this.classify(reply.text);
     conv.intent = intent;
@@ -103,17 +134,16 @@ export class SalesReplyHandlerService {
     let outcome: HandleOutcome;
 
     if (intent === 'unsubscribe') {
-      prospect.status = 'opted_out';
+      await optOutPerson(this.prospects, this.outbox, prospect);
       conv.status = 'closed';
-      await this.log(config.businessId, 'opt_out', { prospectId: prospect.id, channel, message: reply.text });
-      await onOptOut?.().catch(err => this.logger.warn(`Opt-out hook failed: ${String(err)}`));
+      await this.recordOptOut(businessId, prospectId, channel, reply.text, onOptOut);
       outcome = 'opted_out';
     } else if (intent === 'escalate') {
       conv.status = 'needs_human';
-      await this.log(config.businessId, 'escalation', { prospectId: prospect.id, message: reply.text });
+      await this.log(businessId, 'escalation', { prospectId, message: reply.text });
       outcome = 'escalated';
     } else if (intent === 'not_interested') {
-      prospect.status = 'lost';
+      await this.prospects.update({ id: prospectId, status: 'replied' }, { status: 'lost' });
       conv.status = 'closed';
       outcome = 'lost';
     } else if (intent === 'ooo') {
@@ -123,14 +153,23 @@ export class SalesReplyHandlerService {
       outcome = await this.draftReply(config, prospect, conv, intent, reply);
     }
 
-    await this.saveStatus(prospect);
-    await this.conversations.save(conv);
+    // Only these three, and only if nobody closed or reopened the chat while the AI was reading.
+    await this.conversations.update(
+      { id: conv.id, status: 'needs_human' },
+      { intent, stage: conv.stage, status: conv.status },
+    );
     return outcome;
   }
 
-  /** They may have unsubscribed while the AI was reading; that is never written over. */
-  private saveStatus(prospect: SalesProspect) {
-    return this.prospects.update({ id: prospect.id, status: Not('opted_out') }, { status: prospect.status });
+  private async recordOptOut(
+    businessId: string,
+    prospectId: string,
+    channel: SalesChannelName,
+    message: string,
+    onOptOut?: () => Promise<void>,
+  ) {
+    await this.log(businessId, 'opt_out', { prospectId, channel, message });
+    await onOptOut?.().catch(err => this.logger.warn(`Opt-out hook failed: ${String(err)}`));
   }
 
   private async classify(text: string): Promise<Intent> {
@@ -206,7 +245,7 @@ export class SalesReplyHandlerService {
       conv.status = 'needs_human';
       return 'needs_human';
     }
-    await this.outbox.save(
+    const draft = await this.outbox.save(
       this.outbox.create({
         businessId: config.businessId,
         prospectId: prospect.id,
@@ -221,6 +260,11 @@ export class SalesReplyHandlerService {
         sendAt: new Date(),
       }),
     );
+    // The AI took its time: a STOP, or the owner ending this lead, that came in meanwhile wins.
+    if (!(await this.prospects.count({ where: { id: prospect.id, status: 'replied' } }))) {
+      await this.outbox.update(draft.id, { status: 'cancelled', error: 'the prospect changed while this was written' });
+      return 'lost';
+    }
     return config.requireApproval ? 'held' : 'drafted';
   }
 

@@ -1,6 +1,7 @@
 import { GraphApiError } from '../../engine/adapters/cloud-api.adapter';
 import { randomUUID } from 'crypto';
 import { SalesReplyHandlerService } from './reply-handler.service';
+import { SalesDiscoveryService } from './discovery.service';
 import { SalesSenderService } from './sender.service';
 import { SalesWriterService } from './writer.service';
 import { SalesAgentController } from './sales-agent.controller';
@@ -18,7 +19,8 @@ import { OptedOutError, type OutgoingMessage, type SalesChannel } from './channe
 type Row = Record<string, unknown>;
 
 /** Matches a TypeORM `where` with plain values and the few FindOperators the services use. */
-function matches(row: Row, where: Row): boolean {
+function matches(row: Row, where: Row | Row[]): boolean {
+  if (Array.isArray(where)) return where.some(w => matches(row, w));
   return Object.entries(where).every(([k, cond]) => {
     const v = row[k];
     const op = cond as { _type?: string; _value?: unknown };
@@ -28,7 +30,7 @@ function matches(row: Row, where: Row): boolean {
         case 'in':
           return (val as unknown[]).includes(v);
         case 'not':
-          return v !== val;
+          return !matches({ v }, { v: val });
         case 'lessThan':
           return (v as Date) < (val as Date);
         case 'lessThanOrEqual':
@@ -43,7 +45,7 @@ function matches(row: Row, where: Row): boolean {
 
 function fakeRepo() {
   const rows = new Map<string, Row>();
-  const all = (where?: Row) => [...rows.values()].filter(r => !where || matches(r, where));
+  const all = (where?: Row | Row[]) => [...rows.values()].filter(r => !where || matches(r, where));
   return {
     rows,
     create: (x: Row) => ({ ...x }),
@@ -176,6 +178,79 @@ describe('sales reply handling', () => {
     await t.handler.handle(config(), p as never, 'whatsapp', reply);
     const again = await t.handler.handle(config(), { ...p, status: 'replied' } as never, 'whatsapp', reply);
     expect(again).toBe('duplicate');
+  });
+});
+
+describe('an opt-out is never lost', () => {
+  /** The model answers only when told to. */
+  const slowAi = (t: ReturnType<typeof setup>, answer: string) => {
+    let release = () => {};
+    t.ai.complete.mockImplementationOnce(() => new Promise(r => (release = () => r({ content: answer }))));
+    return () => release();
+  };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+  const say = (t: ReturnType<typeof setup>, p: Row, text: string, hook?: () => Promise<void>) =>
+    t.handler.handle(config({ requireApproval: false }), p as never, 'whatsapp', { from: 'x', text, ref: text }, hook);
+
+  it.each(['question', 'Hi, this is Arjun. May I show you?'])(
+    'when STOP arrives while the AI still reads or answers the message before it (%s)',
+    async slow => {
+      const t = setup(slow === 'question' ? ['An answer to them'] : []);
+      const p = await seedProspect(t.prospects);
+      if (slow !== 'question') t.ai.complete.mockResolvedValueOnce({ content: 'question' });
+      const release = slowAi(t, slow);
+      const first = say(t, p, 'who is this?');
+      await settle();
+      const stop = say(t, p, 'STOP');
+      await settle();
+      // Counted at once, not after the model is done.
+      expect(t.prospects.rows.get(p.id)?.status).toBe('opted_out');
+      release();
+      await Promise.all([first, stop]);
+
+      expect(t.prospects.rows.get(p.id)?.status).toBe('opted_out');
+      const conv = [...t.conversations.rows.values()][0];
+      expect((conv.thread as Row[]).map(e => e.text)).toEqual(['who is this?', 'STOP']);
+      expect(conv.status).toBe('closed');
+      expect([...t.outbox.rows.values()].filter(r => r.status !== 'cancelled')).toEqual([]);
+    },
+  );
+
+  it('once a person has the conversation, which stays with that person', async () => {
+    const t = setup();
+    const p = await seedProspect(t.prospects);
+    await say(t, p, 'I will call the police');
+    const hook = jest.fn(() => Promise.resolve());
+    expect(await say(t, p, 'STOP', hook)).toBe('opted_out');
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(t.prospects.rows.get(p.id)?.status).toBe('opted_out');
+    expect([...t.conversations.rows.values()][0].status).toBe('needs_human');
+    expect([...t.activity.rows.values()].filter(a => a.type === 'opt_out')).toHaveLength(1);
+  });
+
+  it('for someone who is a lead twice: each with that phone or email stops, in this business only', async () => {
+    const t = setup();
+    const p = await t.prospects.save({ businessId: 'biz', phone: '91980', email: 'a@b.co', status: 'contacted' });
+    const add = async (row: Row) => ((await t.prospects.save({ status: 'contacted', ...row })) as Row).id as string;
+    const byPhone = await add({ businessId: 'biz', phone: '91980', email: '' });
+    const byEmail = await add({ businessId: 'biz', phone: '91981', email: 'a@b.co' });
+    const others = [
+      await add({ businessId: 'other', phone: '91980', email: 'a@b.co' }),
+      await add({ businessId: 'biz', phone: '', email: '' }),
+    ];
+    await t.outbox.save({ businessId: 'biz', prospectId: byEmail, kind: 'sequence', step: 2, status: 'approved' });
+    await say(t, p as Row, 'STOP');
+    expect([byPhone, byEmail].map(id => t.prospects.rows.get(id)?.status)).toEqual(['opted_out', 'opted_out']);
+    expect(others.map(id => t.prospects.rows.get(id)?.status)).toEqual(['contacted', 'contacted']);
+    expect([...t.outbox.rows.values()][0].status).toBe('cancelled');
+  });
+
+  it('keeps both a message we send and a reply that come at the same moment', async () => {
+    const t = setup(['ooo']);
+    const p = await seedProspect(t.prospects);
+    await Promise.all([t.sender.appendToThread(config(), p as never, t.channel, 'Hello'), say(t, p, 'Hi')]);
+    expect([...t.conversations.rows.values()]).toHaveLength(1);
+    expect([...t.conversations.rows.values()][0].thread).toHaveLength(2);
   });
 });
 
@@ -451,6 +526,35 @@ describe('people who asked not to be messaged', () => {
     await expect(service.addProspects('biz', again as never)).resolves.toEqual({ added: 1, skipped: 2 });
     // The same phone in another business is that business's own matter.
     await expect(service.addProspects('other', [again[0]] as never)).resolves.toEqual({ added: 1, skipped: 0 });
+  });
+
+  it('two lists with the same person, added at once, give one prospect', async () => {
+    const t = setup();
+    const service = serviceOf(t);
+    const person = [{ phone: '98765 43210' }] as never;
+    const res = await Promise.all([service.addProspects('biz', person), service.addProspects('biz', person)]);
+    expect(res.map(r => r.added)).toEqual([1, 0]);
+    expect(t.prospects.rows.size).toBe(1);
+  });
+
+  it('a search that lists someone who is already a lead adds no second one', async () => {
+    const t = setup();
+    await seedProspect(t.prospects);
+    const search = new SalesDiscoveryService(null as never, t.prospects as never, t.activity as never);
+    const found = {
+      id: 'c1',
+      businessId: 'biz',
+      name: 'Asha',
+      phone: '919876543210',
+      signals: [],
+      externalId: 'osm:1',
+    };
+    const add = (c: Row) =>
+      (search as unknown as { ensureProspect(...a: unknown[]): Promise<void> }).ensureProspect(c, '', '');
+    await add(found);
+    expect(t.prospects.rows.size).toBe(1);
+    await add({ ...found, id: 'c2', phone: '919876500000' });
+    expect(t.prospects.rows.size).toBe(2);
   });
 
   it('get nothing as a second prospect with the same number, nor when another part of the app knows', async () => {

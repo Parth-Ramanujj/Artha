@@ -308,6 +308,31 @@ describe('WorkforcePipelineService', () => {
     });
   });
 
+  it("never writes over a lead's own no, and takes a no on a call for every lead with that number", async () => {
+    const refused = await prospect({ status: 'opted_out' });
+    await service.stopLead(business, refused.id);
+    expect((await reload(refused)).status).toBe('opted_out');
+
+    const called = await prospect({ phone: '919811111111', email: 'one@x.in' });
+    const twin = await prospect({ phone: '919811111111', email: 'two@x.in', status: 'queued' });
+    const waiting = await pending(twin);
+    await call(called, { outcome: AiCallOutcome.DO_NOT_CALL });
+    await run();
+    expect((await reload(twin)).status).toBe('opted_out');
+    expect((await ds.getRepository(SalesOutboxItem).findOneByOrFail({ id: waiting.id })).status).toBe('cancelled');
+  });
+
+  it('drops a follow-up when the lead wrote while the AI was writing it', async () => {
+    const p = await prospect({ status: 'replied' });
+    await conversation(p, [said('prospect', ago(3 * DAY)), said('agent', ago(2 * DAY))]);
+    ai.complete.mockImplementationOnce(async () => {
+      await ds.getRepository(SalesProspect).update(p.id, { status: 'opted_out' });
+      return { content: 'Did the price sheet reach you?' };
+    });
+    expect((await run()).followUps).toBe(0);
+    expect(await ds.getRepository(SalesOutboxItem).count()).toBe(0);
+  });
+
   describe('each agent on its own', () => {
     const saved = async () => cleanPipeline(null, (await sales.getConfig()).pipeline);
 
