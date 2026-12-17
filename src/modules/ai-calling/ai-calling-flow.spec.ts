@@ -674,7 +674,9 @@ describe('AI calling flow (SQLite)', () => {
   });
 
   it('holds browser calls to the plan and to a few at a time', async () => {
-    const limits = { allowance: jest.fn(() => Promise.resolve({ blocked: 'minutes used up' as string | null })) };
+    const limits = {
+      allowance: jest.fn((): Promise<{ blocked: string | null }> => Promise.resolve({ blocked: 'minutes used up' })),
+    };
     const repo = <T extends object>(e: new () => T) => ds.getRepository(e);
     const limited = new AiCallingService(
       repo(VoiceAgent),

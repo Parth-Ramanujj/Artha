@@ -24,7 +24,7 @@ class FailingTts extends EventEmitter {
 }
 
 it('falls back to <Say> when the voice engine reports two errors, instead of crashing the process', async () => {
-  jest.spyOn(router, 'speechFactoryFor').mockReturnValue({ stt: jest.fn(), tts: () => new FailingTts() } as never);
+  jest.spyOn(router, 'speechFactoryFor').mockReturnValue({ stt: jest.fn(), tts: () => new FailingTts() });
   const providers = {
     resolve: () => Promise.resolve({ config: DEFAULT_PROVIDERS, secrets: { SARVAM_API_KEY: 'x' } }),
     config: () => Promise.resolve(DEFAULT_PROVIDERS),

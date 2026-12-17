@@ -214,7 +214,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
       await gather.startCall(call, 'https://artha.example.com');
       await dialer.endCall('biz-1', call.id);
       expect(gather.hasActiveCall(call.id)).toBe(false);
-      expect(String(fetchMock.mock.calls[0][0])).toContain('/Calls/CA9.json');
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/Calls/CA9.json'), expect.anything());
       expect(await ds.getRepository(AiCall).findOneByOrFail({ id: call.id })).toMatchObject({
         status: AiCallStatus.COMPLETED,
         error: 'Ended by a team member',
