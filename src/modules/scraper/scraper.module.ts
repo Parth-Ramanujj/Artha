@@ -14,7 +14,9 @@ import { ScraperService } from './scraper.service';
  *
  * Switches (env): SCRAPER_ENABLED=false leaves the module out (see app.module.ts);
  * SCRAPER_READER=false never uses the public reader service; SCRAPER_BROWSER_PAGES (default 2) and
- * SCRAPER_MAX_JOBS (default 3) bound Chrome tabs and background jobs.
+ * SCRAPER_MAX_JOBS (default 3) bound Chrome tabs and background jobs;
+ * SCRAPER_RETENTION_DAYS deletes scrapes older than this many days (not set: only the newest 100 one-page reads
+ * and 100 other runs of a business are kept).
  */
 @Module({
   imports: [TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint], 'data'), AiModule, BusinessModule],

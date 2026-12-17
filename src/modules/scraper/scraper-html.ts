@@ -380,10 +380,19 @@ function readField($: CheerioAPI, el: Element, attr: string | undefined, base: s
   return v && ['href', 'src', 'action', 'poster'].includes(attr) ? normalizeUrl(v, base) || v : v;
 }
 
+/** Characters kept of all picked values of a page together, as much as of its text. */
+const MAX_FIELD_CHARS = 200_000;
+
 function pickFields($: CheerioAPI, url: string, opts: ParseOptions): Partial<ScrapedPage> {
   const fields: Record<string, string | string[] | null> = {};
   const relocated: string[] = [];
   const fingerprints: Record<string, Fingerprint> = {};
+  let left = MAX_FIELD_CHARS;
+  const read = (el: Element, attr?: string) => {
+    const value = readField($, el, attr, url).slice(0, left);
+    left -= value.length;
+    return value;
+  };
   for (const f of (opts.fields ?? []).slice(0, 30)) {
     let found = safely(() => $(f.selector).toArray().filter(isTag), [] as Element[]);
     if (found.length) {
@@ -396,9 +405,9 @@ function pickFields($: CheerioAPI, url: string, opts: ParseOptions): Partial<Scr
       }
     }
     if (!found.length) fields[f.name] = f.all || f.similar ? [] : null;
-    else if (f.similar) fields[f.name] = findSimilar($, found[0]).map(el => readField($, el, f.attr, url));
-    else if (f.all) fields[f.name] = found.slice(0, 500).map(el => readField($, el, f.attr, url));
-    else fields[f.name] = readField($, found[0], f.attr, url);
+    else if (f.similar) fields[f.name] = findSimilar($, found[0]).map(el => read(el, f.attr));
+    else if (f.all) fields[f.name] = found.slice(0, 500).map(el => read(el, f.attr));
+    else fields[f.name] = read(found[0], f.attr);
   }
   return { fields, relocated, fingerprints };
 }

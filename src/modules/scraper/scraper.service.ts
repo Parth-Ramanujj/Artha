@@ -12,7 +12,7 @@ import { createHash } from 'crypto';
 import { existsSync } from 'fs';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import * as path from 'path';
-import { In, IsNull, MoreThan, Not, Repository } from 'typeorm';
+import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, redactSsrfError, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { AI_PER_DAY, takeAiUse } from '../../common/utils/ai-daily-limit';
@@ -59,7 +59,9 @@ const AGENT_TAB_MS = 20 * 60_000;
 /** One-page reads and site maps at the same time: for one business, and for all together. */
 const MAX_DIRECT = 2;
 const MAX_DIRECT_TOTAL = 8;
+/** Runs kept for a business: this many one-page reads, and as many of all other kinds. */
 const KEEP_JOBS = 100;
+const DAY_MS = 24 * 60 * 60_000;
 const MAX_SITEMAP_FILES = 25;
 const EXTRACT_CHARS = 24_000;
 const RESEARCH_SOURCE_CHARS = 2000;
@@ -144,6 +146,14 @@ export class ScraperService implements OnModuleInit {
     await this.jobs
       .update({ status: 'running' }, { status: 'interrupted', finishedAt: new Date(), progress: 'Server restarted' })
       .catch(err => this.logger.warn(`Could not close interrupted scrape jobs: ${(err as Error).message}`));
+    const days = Number(process.env.SCRAPER_RETENTION_DAYS);
+    if (!(days >= 1)) return;
+    const clean = () =>
+      void this.removeOlderThan(new Date(Date.now() - days * DAY_MS)).catch(err =>
+        this.logger.warn(`Could not delete old scrapes: ${(err as Error).message}`),
+      );
+    clean();
+    setInterval(clean, DAY_MS).unref();
   }
 
   /**
@@ -855,7 +865,7 @@ export class ScraperService implements OnModuleInit {
     const rows = await this.jobs.find({
       where: { businessId },
       order: { createdAt: 'DESC' },
-      take: KEEP_JOBS,
+      take: KEEP_JOBS * 2,
       select: {
         id: true,
         kind: true,
@@ -928,9 +938,7 @@ export class ScraperService implements OnModuleInit {
   async remove(businessId: string, id: string): Promise<void> {
     const job = await this.getJob(businessId, id);
     if (this.live.has(id)) throw new BadRequestException('This scrape is still running. Stop it first.');
-    await this.pages.delete({ jobId: job.id, businessId });
-    await this.jobs.delete({ id: job.id, businessId });
-    await rm(path.join(SHOT_DIR, job.id), { recursive: true, force: true });
+    await this.deleteJobs([job.id]);
   }
 
   /** A job's pages as one file, written piece by piece so a big crawl never sits in memory whole. */
@@ -1003,19 +1011,39 @@ export class ScraperService implements OnModuleInit {
     return job;
   }
 
-  /** History keeps the newest runs; older ones go with their pages. */
+  /** History keeps the newest runs; older ones go with their pages. Quick one-page reads never push out a big crawl. */
   private async prune(businessId: string): Promise<void> {
-    const old = await this.jobs.find({
-      where: { businessId },
-      order: { createdAt: 'DESC' },
-      skip: KEEP_JOBS,
-      take: 200,
-      select: { id: true },
-    });
-    const ids = old.map(j => j.id).filter(id => !this.live.has(id));
+    for (const kind of ['scrape' as const, Not<ScrapeKind>('scrape')]) {
+      const old = await this.jobs.find({
+        where: { businessId, kind },
+        order: { createdAt: 'DESC' },
+        skip: KEEP_JOBS,
+        take: 200,
+        select: { id: true },
+      });
+      await this.deleteJobs(old.map(j => j.id).filter(id => !this.live.has(id)));
+    }
+  }
+
+  /** Every business, also ones that were deleted: scrapes and learned selectors nobody used since then. */
+  async removeOlderThan(date: Date): Promise<void> {
+    for (;;) {
+      const old = await this.jobs.find({
+        where: { createdAt: LessThan(date), status: Not<ScrapeStatus>('running') },
+        take: 200,
+        select: { id: true },
+      });
+      if (!old.length) break;
+      await this.deleteJobs(old.map(j => j.id));
+    }
+    await this.prints.delete({ updatedAt: LessThan(date) });
+  }
+
+  /** Deletes runs with their pages and pictures. */
+  private async deleteJobs(ids: string[]): Promise<void> {
     if (!ids.length) return;
-    await this.pages.delete({ jobId: In(ids), businessId });
-    await this.jobs.delete({ id: In(ids), businessId });
+    await this.pages.delete({ jobId: In(ids) });
+    await this.jobs.delete({ id: In(ids) });
     for (const id of ids) await rm(path.join(SHOT_DIR, id), { recursive: true, force: true });
   }
 
