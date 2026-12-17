@@ -6,6 +6,7 @@ import { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interfa
 import { takeAiUse } from '../../common/utils/ai-daily-limit';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
+import { CampaignService } from '../campaign/campaign.service';
 import { ConsentStatus, ContactConsent } from '../campaign/entities/contact-consent.entity';
 import { ConversationService } from '../conversation/conversation.service';
 import { ConversationStatus } from '../conversation/entities/conversation.entity';
@@ -51,6 +52,7 @@ export class GrowthInboundService implements OnModuleInit, OnModuleDestroy {
     private readonly conversationService: ConversationService,
     private readonly messageService: MessageService,
     private readonly ai: AiService,
+    private readonly campaigns: CampaignService,
   ) {}
 
   onModuleInit(): void {
@@ -188,28 +190,33 @@ export class GrowthInboundService implements OnModuleInit, OnModuleDestroy {
       const { businessId, settings } = await this.context(sessionId);
       // On unless the business turned it off; without saved settings it is on.
       if (settings?.autoStopEnabled === false) return pass();
-      const phone = msg.chatId.replace(/@.*$/, '');
-      const consent =
-        (await this.consents.findOne({
-          where: { businessId, waContactId: In([msg.chatId, phone, `${phone}@c.us`]), channel: 'whatsapp' },
-        })) ??
-        this.consents.create({ businessId, waContactId: msg.chatId, channel: 'whatsapp', source: 'whatsapp reply' });
+      const ids = await this.campaigns.idsOf(sessionId, msg.chatId, msg.senderPhone);
+      const consents = await this.consents.find({ where: { businessId, waContactId: In(ids), channel: 'whatsapp' } });
 
       if (!isStop) {
-        // START: the workflow trigger already clears the DND tag; undo our consent opt-out too.
-        if (consent.id && consent.status === ConsentStatus.OPTED_OUT) {
+        // START undoes the opt-out under each id they are known by.
+        for (const consent of consents.filter(c => c.status === ConsentStatus.OPTED_OUT)) {
           consent.status = ConsentStatus.OPTED_IN;
           consent.consentedAt = new Date();
           consent.revokedAt = null;
           await this.consents.save(consent);
         }
+        await this.campaigns.clearDnd(sessionId, ids);
         return pass();
       }
 
-      // Keeps `source` untouched: that is the opt-in proof the compliance page shows.
-      consent.status = ConsentStatus.OPTED_OUT;
-      consent.revokedAt = new Date();
-      await this.consents.save(consent);
+      // Under the phone number too: campaigns and leads know a person who writes from a privacy id only by that.
+      for (const waContactId of new Set([msg.chatId, ...ids.filter(id => id.endsWith('@c.us'))])) {
+        const bare = waContactId.replace(/@c\.us$/, '');
+        if (consents.some(c => c.waContactId === waContactId || c.waContactId === bare)) continue;
+        consents.push(this.consents.create({ businessId, waContactId, channel: 'whatsapp', source: 'whatsapp reply' }));
+      }
+      for (const consent of consents) {
+        // Keeps `source` untouched: that is the opt-in proof the compliance page shows.
+        consent.status = ConsentStatus.OPTED_OUT;
+        consent.revokedAt = new Date();
+        await this.consents.save(consent);
+      }
       const conv = await this.conversationService.getOrCreateConversation(businessId, sessionId, msg.chatId);
       if (!(conv.tags ?? []).includes(DND_TAG)) {
         await this.conversationService.updateConversation(conv.id, businessId, {

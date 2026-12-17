@@ -13,7 +13,7 @@ async function stop(settings: { autoStopEnabled: boolean } | null) {
     {} as never,
     { findOne: () => Promise.resolve({ id: 's', businessId: 'b' }) } as never,
     {
-      findOne: () => Promise.resolve(null),
+      find: () => Promise.resolve([]),
       create: (c: object) => c,
       save: (c: { status: string }) => Promise.resolve(saved.push(c)),
     } as never,
@@ -24,6 +24,7 @@ async function stop(settings: { autoStopEnabled: boolean } | null) {
     } as never,
     { sendText: (_s: string, m: { text: string }) => Promise.resolve(replies.push(m.text)) } as never,
     {} as never,
+    { idsOf: (_s: string, chatId: string) => Promise.resolve([chatId]) } as never,
   );
   service.onModuleInit();
   const data = {

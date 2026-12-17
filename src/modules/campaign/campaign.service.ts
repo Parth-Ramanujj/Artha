@@ -28,7 +28,8 @@ import { createLogger } from '../../common/services/logger.service';
 import { notSuspended } from '../business/suspended';
 import { BusinessService } from '../business/business.service';
 import { Conversation } from '../conversation/entities/conversation.entity';
-import { hasDndTag } from '../conversation/dnd';
+import { DND_TAG, hasDndTag } from '../conversation/dnd';
+import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.service';
 import { metaTemplateComponents, readMetaTemplate } from './campaign-meta-template';
 import { MessageCostsService } from '../message-costs/message-costs.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -70,6 +71,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     private readonly conversationRepo: Repository<Conversation>,
     @Optional() private readonly messageCosts?: MessageCostsService,
     @Optional() private readonly wallet?: WalletService,
+    @Optional() private readonly lids?: LidMappingStoreService,
   ) {}
 
   /**
@@ -77,8 +79,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
    * step) or an opted-out consent record. Checked right before each send, since a campaign runs for hours.
    */
   async isOptedOut(businessId: string, sessionId: string, chatId: string): Promise<boolean> {
-    const phone = chatId.replace(/@.*$/, '');
-    const ids = [...new Set([chatId, phone, `${phone}@c.us`])];
+    const ids = await this.idsOf(sessionId, chatId);
     const consent = await this.consentRepo.findOne({
       where: { businessId, waContactId: In(ids), channel: 'whatsapp', status: ConsentStatus.OPTED_OUT },
       select: { id: true },
@@ -89,6 +90,37 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, tags: true },
     });
     return conversations.some(c => hasDndTag(c.tags));
+  }
+
+  /**
+   * Every id this person can be stored under: the chat id, the bare number, and, because WhatsApp shows one
+   * person under a phone number or a privacy id (@lid), the other of those two when it is known.
+   */
+  async idsOf(sessionId: string, chatId: string, knownPhone?: string | null): Promise<string[]> {
+    const user = chatId.replace(/@.*$/, '');
+    const ids = [chatId, user];
+    if (chatId.endsWith('@lid')) {
+      const resolve = async () => this.engines.get(sessionId)?.resolveContactPhone(chatId);
+      const phone = (knownPhone || this.lids?.getCached(user) || (await resolve().catch(() => null)) || '').replace(
+        /\D/g,
+        '',
+      );
+      if (phone) ids.push(phone, `${phone}@c.us`);
+    } else {
+      ids.push(`${user}@c.us`, ...(this.lids?.lidsForPhone(user) ?? []).map(lid => `${lid}@lid`));
+    }
+    return [...new Set(ids)];
+  }
+
+  /** They asked to hear from us again: takes the opt-out tag off their chats in this session. */
+  async clearDnd(sessionId: string, chatIds: string[]): Promise<void> {
+    const chats = await this.conversationRepo.find({
+      where: { sessionId, chatId: In(chatIds) },
+      select: { id: true, tags: true },
+    });
+    for (const c of chats.filter(chat => hasDndTag(chat.tags))) {
+      await this.conversationRepo.update(c.id, { tags: (c.tags ?? []).filter(t => t !== DND_TAG) });
+    }
   }
 
   onModuleInit(): void {

@@ -595,7 +595,8 @@ describe('people who asked not to be messaged', () => {
     const t = setup();
     const p = await seedProspect(t.prospects);
     const hooks = new HookManager();
-    const none = { findOne: () => Promise.resolve(null), create: (x: Row) => x, save: (x: Row) => Promise.resolve(x) };
+    const none = { find: () => Promise.resolve([]), create: (x: Row) => x, save: (x: Row) => Promise.resolve(x) };
+    const campaigns = { idsOf: (_s: string, id: string) => Promise.resolve([id]), clearDnd: () => Promise.resolve() };
     const growth = new GrowthInboundService(
       hooks,
       { findOne: () => Promise.resolve({ autoStopEnabled: true }) } as never,
@@ -609,6 +610,7 @@ describe('people who asked not to be messaged', () => {
       } as never,
       { sendText: () => Promise.resolve() } as never,
       null as never,
+      campaigns as never,
     );
     const chats = { getOrCreateConversation: () => Promise.resolve({ id: 'c', tags: ['dnd'] }) };
     const engines = { get: () => ({ resolveContactPhone: () => Promise.resolve('919876543210') }) };
