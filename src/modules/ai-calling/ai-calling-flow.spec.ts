@@ -858,6 +858,9 @@ describe('AI calling flow (SQLite)', () => {
       businessId: 'biz-other',
       chatId: '919876543299@c.us',
       customerPhone: '+919876543299',
+      mainService: 'insurance',
+      selectedService: 'buy_new',
+      pincode: '380015',
     } as Lead);
     await expect(calling.queueCall(BIZ, { phone: '9876543210', leadId: lead.id })).rejects.toThrow(/Lead not found/);
     await expect(calling.queueCall('biz-other', { phone: '9876543210', leadId: lead.id })).resolves.toMatchObject({
