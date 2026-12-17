@@ -59,6 +59,12 @@ export function sameSite(url: string, seed: string, allowSubdomains = false): bo
   }
 }
 
+/** True when `url` is the seed's page or below it; a seed that is a file ("/docs/intro.html") means its folder. */
+export function underPath(url: string, seed: string): boolean {
+  const folder = new URL(seed).pathname.replace(/\/[^/]*\.[^/]*$/, '').replace(/\/+$/, '');
+  return `${new URL(url).pathname}/`.startsWith(`${folder}/`);
+}
+
 /** "/blog/*" style patterns ("*" = anything), matched from the start of the path. Not regex: no ReDoS. */
 export function matchesPath(patterns: string[] | undefined, url: string): boolean {
   if (!patterns?.length) return false;

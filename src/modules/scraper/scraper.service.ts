@@ -38,7 +38,17 @@ import { PageAction, ScraperFetchService } from './scraper-fetch.service';
 import { jobView, maskGoal, openInput, sealInput } from './scraper-secrets';
 import { changeSince, PageLink, PageProblem, ScrapedPage } from './scraper-html';
 import { pageParser } from './scraper-parse';
-import { isPageUrl, matchesPath, normalizeUrl, parseRobots, Robots, sameSite, toUrl, urlKey } from './scraper-urls';
+import {
+  isPageUrl,
+  matchesPath,
+  normalizeUrl,
+  parseRobots,
+  Robots,
+  sameSite,
+  toUrl,
+  underPath,
+  urlKey,
+} from './scraper-urls';
 
 const MAX_MARKDOWN_CHARS = 200_000;
 const MAX_SAVED_LINKS = 300;
@@ -656,11 +666,10 @@ export class ScraperService implements OnModuleInit {
     const origin = new URL(seed).origin;
     job.progress = 'Reading robots.txt and the sitemap…';
     const robots = await this.robots(origin, signal);
-    const folder = new URL(seed).pathname.replace(/[^/]*$/, '');
     const accept = (url: string) =>
       isPageUrl(url) &&
       sameSite(url, seed, dto.allowSubdomains) &&
-      (dto.entireSite || new URL(url).pathname.startsWith(folder)) &&
+      (dto.entireSite || underPath(url, seed)) &&
       !matchesPath(dto.excludePaths, url) &&
       (!dto.includePaths?.length || matchesPath(dto.includePaths, url)) &&
       (dto.ignoreRobots || robots.allowed(url));

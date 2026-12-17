@@ -11,7 +11,16 @@ import { AI_PER_DAY, takeAiUse } from '../../common/utils/ai-daily-limit';
 import { csvCell, ScraperService } from './scraper.service';
 import { jobView, maskGoal } from './scraper-secrets';
 import { ParserName, parsers } from './scraper-parsers';
-import { matchesPath, normalizeUrl, parseRobots, parseSitemap, sameSite, toUrl, urlKey } from './scraper-urls';
+import {
+  matchesPath,
+  normalizeUrl,
+  parseRobots,
+  parseSitemap,
+  sameSite,
+  toUrl,
+  underPath,
+  urlKey,
+} from './scraper-urls';
 
 // The worker thread has its own spec; here the same parsers run in line.
 jest.mock('./scraper-parse', () => ({
@@ -29,6 +38,15 @@ describe('scraper urls', () => {
     expect(urlKey('http://www.site.test/blog/index.html')).toBe(urlKey('https://site.test/blog'));
     expect(sameSite('https://shop.site.test/x', 'https://www.site.test/', true)).toBe(true);
     expect(sameSite('https://shop.site.test/x', 'https://www.site.test/')).toBe(false);
+  });
+
+  it('keeps to the section the start address names, with or without a closing slash', () => {
+    const under = (seed: string, path: string) => underPath(`https://site.test${path}`, `https://site.test${seed}`);
+    for (const seed of ['/blog', '/blog/', '/blog/index.html', '/blog?page=2']) {
+      expect(['/blog', '/blog/a', '/about', '/blogger'].map(p => under(seed, p))).toEqual([true, true, false, false]);
+    }
+    expect(under('/', '/about')).toBe(true);
+    expect(under('/index.html', '/about')).toBe(true);
   });
 
   it('matches path patterns from the start, "*" as anything', () => {
@@ -307,6 +325,14 @@ describe('scraper service', () => {
     expect([...fetched].sort()).toEqual(['/', '/a', '/b', '/c']);
     expect(saved).toHaveLength(4);
     expect(job).toMatchObject({ done: 4, failed: 0 });
+  });
+
+  it('reads only the section asked for, unless the whole site is wanted', async () => {
+    const { svc, fetched } = makeService();
+    await finished(await svc.startCrawl('b1', { url: 'https://site.test/b', delayMs: 0 }));
+    expect(fetched).toEqual(['/b']);
+    await finished(await svc.startCrawl('b1', { url: 'https://site.test/b', delayMs: 0, entireSite: true }));
+    expect(fetched).toContain('/a');
   });
 
   it('stops at the page limit and runs one job per business', async () => {
