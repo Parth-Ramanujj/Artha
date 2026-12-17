@@ -8,7 +8,7 @@ import {
   SalesProspect,
 } from './entities/sales-agent.entity';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
-import { phoneToChatId } from './sales-rules';
+import { inQuietHours, phoneToChatId } from './sales-rules';
 
 /** The service on a real database: what the in-memory fakes of sales-flow.spec cannot show. */
 describe('SalesAgentService on SQLite', () => {
@@ -61,6 +61,15 @@ describe('SalesAgentService on SQLite', () => {
 
     const rows = [{ phone: '12' }, { email: 'not an email' }, { phone: '98765 43211', email: 'nope' }];
     await expect(service.addProspects('biz', rows)).resolves.toEqual({ added: 1, skipped: 2, invalid: 2 });
+  });
+
+  it('keeps nights in India quiet by default, and takes only timezones that exist', async () => {
+    const schedule = (await service.getConfig('biz')).schedule;
+    expect(inQuietHours(schedule, new Date('2026-12-17T16:30:00Z'))).toBe(true); // 22:00 in India
+    expect(inQuietHours({ ...schedule, timezone: 'India' }, new Date('2026-12-17T16:30:00Z'))).toBe(true);
+    await expect(service.updateConfig('biz', { schedule: { timezone: 'India' } })).rejects.toThrow('not a timezone');
+    const saved = await service.updateConfig('biz', { schedule: { timezone: 'Asia/Dubai' } });
+    expect(saved.schedule.timezone).toBe('Asia/Dubai');
   });
 
   it('deletes a prospect with their chat and texts, and refuses them from then on if they said stop', async () => {

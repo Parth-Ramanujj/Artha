@@ -48,7 +48,15 @@ import { SalesReplyHandlerService } from './reply-handler.service';
 import { addToThread, inOrder } from './thread';
 import { countBySlot, LEADS_DELETED } from './deleted-leads';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
-import { digitsOnly, EMAIL_RE, inQuietHours, normalizePhone, phoneToChatId } from './sales-rules';
+import {
+  DEFAULT_TIMEZONE,
+  digitsOnly,
+  EMAIL_RE,
+  inQuietHours,
+  isTimezone,
+  normalizePhone,
+  phoneToChatId,
+} from './sales-rules';
 import type { DiscoverDto, LookupDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
 
 const TICK_MS = 60_000;
@@ -137,7 +145,7 @@ export function defaultConfig(businessId: string): Partial<SalesAgentConfig> {
       heartbeatMinutes: 15,
       quietStart: '21:00',
       quietEnd: '09:00',
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      timezone: DEFAULT_TIMEZONE,
     },
     lastCycleAt: null,
   };
@@ -414,12 +422,16 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       postalAddress: str(em.postalAddress, 300),
     };
     const s = { ...config.schedule, ...dto.schedule };
+    const timezone = str(s.timezone, 64) || DEFAULT_TIMEZONE;
+    if (dto.schedule?.timezone !== undefined && !isTimezone(timezone)) {
+      throw new BadRequestException(`"${timezone}" is not a timezone. Use a name like Asia/Kolkata`);
+    }
     const hhmm = (v: unknown, fallback: string) => (/^\d{1,2}:\d{2}$/.test(str(v, 5)) ? str(v, 5) : fallback);
     config.schedule = {
       heartbeatMinutes: num(s.heartbeatMinutes, 5, 1440, 15),
       quietStart: hhmm(s.quietStart, '21:00'),
       quietEnd: hhmm(s.quietEnd, '09:00'),
-      timezone: str(s.timezone, 64) || 'UTC',
+      timezone,
     };
 
     const saved = await this.configs.save(config);

@@ -271,7 +271,19 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
           />
           <Text label="Quiet from" value={cfg.schedule.quietStart} onChange={quietStart => set('schedule', { quietStart })} />
           <Text label="Quiet until" value={cfg.schedule.quietEnd} onChange={quietEnd => set('schedule', { quietEnd })} />
-          <Text label="Timezone" value={cfg.schedule.timezone} onChange={timezone => set('schedule', { timezone })} />
+          <label>
+            Timezone
+            <select
+              className="input"
+              value={cfg.schedule.timezone}
+              onChange={e => set('schedule', { timezone: e.target.value })}
+            >
+              {/* The saved one stays listed: browsers may know it under another name. */}
+              {[...new Set([cfg.schedule.timezone, 'Asia/Kolkata', ...Intl.supportedValuesOf('timeZone')])].map(z => (
+                <option key={z}>{z}</option>
+              ))}
+            </select>
+          </label>
         </div>
       </fieldset>
 

@@ -198,22 +198,31 @@ function minutesOf(hhmm: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-/** Inclusive quiet window in the configured timezone; a start after the end crosses midnight. */
+export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+
+export function isTimezone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Inclusive quiet window in the configured timezone; a start after the end crosses midnight. A zone name that
+ * was saved wrong counts as India, so the nights stay quiet.
+ */
 export function inQuietHours(schedule: SalesSchedule, now = new Date()): boolean {
   const start = minutesOf(schedule.quietStart);
   const end = minutesOf(schedule.quietEnd);
   if (start === null || end === null || start === end) return false;
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: schedule.timezone || 'UTC',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(now);
-  } catch {
-    return false;
-  }
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: isTimezone(schedule.timezone || '') ? schedule.timezone : DEFAULT_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
   const get = (type: string) => Number(parts.find(p => p.type === type)?.value ?? 0);
   const cur = get('hour') * 60 + get('minute');
   return start < end ? cur >= start && cur <= end : cur >= start || cur <= end;
