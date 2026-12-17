@@ -1366,7 +1366,8 @@
       "whatsappFollowup": "WhatsApp फ़ॉलो-अप",
       "pause": "रोकें",
       "resume": "फिर शुरू करें",
-      "progress": "{{done}}/{{total}} पूरे · {{talked}} से बात हुई · {{verified}} वेरिफ़ाइड · {{unanswered}} बिना जवाब · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} पूरे · {{talked}} से बात हुई · {{verified}} वेरिफ़ाइड · {{unanswered}} बिना जवाब · {{dnd}} DND",
+      "notRead": "{{count}} और पंक्तियाँ छोड़ दी गईं: एक सूची में 10,000 नंबर आते हैं। बाकी दूसरी फ़ाइल में अपलोड करें।"
     },
     "calls": {
       "loadFailed": "कॉल लोड नहीं हो सकीं",

@@ -1367,7 +1367,8 @@
       "whatsappFollowup": "WhatsApp ફોલો-અપ",
       "pause": "થોભાવો",
       "resume": "ફરી શરૂ કરો",
-      "progress": "{{done}}/{{total}} પૂર્ણ · {{talked}} સાથે વાત થઈ · {{verified}} વેરિફાઇડ · {{unanswered}} જવાબ નથી · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} પૂર્ણ · {{talked}} સાથે વાત થઈ · {{verified}} વેરિફાઇડ · {{unanswered}} જવાબ નથી · {{dnd}} DND",
+      "notRead": "વધુ {{count}} લાઇન છોડી દેવાઈ છે: એક યાદીમાં 10,000 નંબર સમાય. બાકીના બીજી ફાઇલમાં અપલોડ કરો."
     },
     "calls": {
       "loadFailed": "કૉલ્સ લોડ થઈ શક્યા નહીં",

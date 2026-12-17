@@ -60,6 +60,7 @@ export function BatchesTab({
     contacts: CallContact[];
     invalid: number;
     duplicates: number;
+    notRead: number;
   } | null>(null);
   const [name, setName] = useState('');
   const [sendWhatsapp, setSendWhatsapp] = useState(false);
@@ -179,6 +180,11 @@ export function BatchesTab({
                 <Pill color="#94a3b8">{t('aiCalling.batches.duplicates', { count: preview.duplicates })}</Pill>
               )}
             </div>
+            {preview.notRead > 0 && (
+              <div role="alert" style={{ fontSize: 13, color: '#ef4444', marginTop: 8 }}>
+                {t('aiCalling.batches.notRead', { count: preview.notRead })}
+              </div>
+            )}
             {preview.contacts.length > 0 && (
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '8px 0' }}>
                 {preview.contacts

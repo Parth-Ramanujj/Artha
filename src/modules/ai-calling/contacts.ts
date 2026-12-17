@@ -13,6 +13,8 @@ export interface ParsedContacts {
   contacts: CallContact[];
   invalid: number;
   duplicates: number;
+  /** Rows past the limit, which were left out. */
+  notRead: number;
 }
 
 const MAX_ROWS = 10_000;
@@ -23,13 +25,15 @@ const inflate = promisify(inflateRaw);
 const oneWorkbook = limiter(1, 10);
 const PHONE_HEADERS =
   /^(phone|mobile|number|contact|whatsapp|cell|tel|phone ?no|mobile ?no|મોબાઇલ|મોબાઈલ|ફોન|નંબર|मोबाइल|फोन|फ़ोन|नंबर)/i;
-const NAME_HEADERS = /^(name|full ?name|customer|client|first ?name|નામ|नाम)/i;
+const NAME_HEADERS = /\bname\b|^(name|full ?name|customer|client|first ?name|નામ|नाम)/i;
 
 /** E.164 for a number written any common way: 98765 43210, 098765-43210, +91 98765 43210, 919876543210. */
 export function toE164(raw: string | number | null | undefined): string | null {
   const text = String(raw ?? '')
     .replace(/\.0+$/, '')
-    .trim();
+    .trim()
+    // Excel writes a long number as 9.1987654321E+11; with fewer digits than a phone number, some are lost for good.
+    .replace(/^\d\.(\d{8,})E\+?\d{1,2}$/i, number => String(Number(number)));
   if (!text) return null;
   const digits = validateAnswer('phone', /^\d{12,15}$/.test(text) && !text.startsWith('91') ? `+${text}` : text);
   return digits ? `+${digits}` : null;
@@ -96,7 +100,13 @@ export function parseCsv(text: string): string[][] {
 /** Picks the phone and name columns from a header row, or by looking at the values when there is none. */
 export function contactsFromRows(rows: string[][]): ParsedContacts {
   const header = rows[0] ?? [];
-  let phoneCol = header.findIndex(h => PHONE_HEADERS.test(h.trim()));
+  const validIn = (sample: string[][], col: number) => sample.filter(r => toE164(r[col])).length;
+  // "Contact Name" also starts like a phone header; of several phone columns, the one with the most numbers wins.
+  let phoneCol = header
+    .map((h, col) => ({ col, title: h.trim() }))
+    .filter(({ title }) => PHONE_HEADERS.test(title) && !NAME_HEADERS.test(title))
+    .map(({ col }) => ({ col, valid: validIn(rows.slice(1, 51), col) }))
+    .reduce((best, c) => (c.valid > best.valid ? c : best), { col: -1, valid: -1 }).col;
   let nameCol = header.findIndex(h => NAME_HEADERS.test(h.trim()));
   const hasHeader = phoneCol >= 0;
   const body = hasHeader ? rows.slice(1) : rows;
@@ -105,7 +115,7 @@ export function contactsFromRows(rows: string[][]): ParsedContacts {
     let best = -1;
     let bestScore = 0;
     for (let col = 0; col < width; col++) {
-      const score = body.slice(0, 20).filter(r => toE164(r[col])).length;
+      const score = validIn(body.slice(0, 20), col);
       if (score > bestScore) {
         best = col;
         bestScore = score;
@@ -133,7 +143,7 @@ export function contactsFromRows(rows: string[][]): ParsedContacts {
     const name = nameCol >= 0 ? (row[nameCol] ?? '').trim().slice(0, 120) : '';
     contacts.push({ phone, name: name || null });
   }
-  return { contacts, invalid, duplicates };
+  return { contacts, invalid, duplicates, notRead: Math.max(0, body.length - MAX_ROWS) };
 }
 
 /**
@@ -179,14 +189,19 @@ export async function parseContactsFile(fileName: string, buffer: Buffer): Promi
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
       const sheet = workbook.worksheets[0];
-      if (!sheet) return { contacts: [], invalid: 0, duplicates: 0 };
+      if (!sheet) return { contacts: [], invalid: 0, duplicates: 0, notRead: 0 };
       const rows: string[][] = [];
+      let extra = 0;
       sheet.eachRow({ includeEmpty: false }, row => {
-        if (rows.length > MAX_ROWS) return;
+        if (rows.length > MAX_ROWS) {
+          extra++;
+          return;
+        }
         const values = row.values as ExcelJS.CellValue[];
         rows.push(values.slice(1).map(cellText));
       });
-      return contactsFromRows(rows);
+      const parsed = contactsFromRows(rows);
+      return { ...parsed, notRead: parsed.notRead + extra };
     });
   }
   if (/\.(csv|txt)$/i.test(fileName)) {

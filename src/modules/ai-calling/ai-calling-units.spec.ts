@@ -229,7 +229,37 @@ describe('contact lists', () => {
       ['1', '2', '3'],
     ]);
     const parsed = contactsFromRows(parseCsv('નામ;મોબાઇલ\nરમેશ;98765 43210\nસીમા;9876543210\nખોટો;123'));
-    expect(parsed).toEqual({ contacts: [{ phone: '+919876543210', name: 'રમેશ' }], invalid: 1, duplicates: 1 });
+    expect(parsed).toEqual({
+      contacts: [{ phone: '+919876543210', name: 'રમેશ' }],
+      invalid: 1,
+      duplicates: 1,
+      notRead: 0,
+    });
+  });
+
+  it.each([
+    'Contact Name,Phone\nRamesh,9876543210',
+    'Contact Person Name,Contact Number\nRamesh,9876543210',
+    'Phone,Name,Mobile\n,Ramesh,9876543210',
+    'Number,Name,Contact\n1,Ramesh,9876543210',
+  ])('finds the phone and name columns in %j', csv => {
+    expect(contactsFromRows(parseCsv(csv)).contacts).toEqual([{ phone: '+919876543210', name: 'Ramesh' }]);
+  });
+
+  it('reads a number Excel wrote as 9.1987654321E+11, but not one that lost digits', () => {
+    expect(toE164('9.19876543210E+11')).toBe('+919876543210');
+    expect(toE164('9.87654321E+9')).toBe('+919876543210');
+    expect(toE164('9.19E+11')).toBeNull();
+  });
+
+  it('says how many rows over the limit were not read', async () => {
+    const rows = Array.from({ length: 10_003 }, (_, i) => [String(9000000000 + i)]);
+    expect(contactsFromRows([['Phone'], ...rows])).toMatchObject({ notRead: 3 });
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('L').addRows([['Phone'], ...rows]);
+    const parsed = await parseContactsFile('l.xlsx', Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(parsed.contacts).toHaveLength(10_000);
+    expect(parsed.notRead).toBe(3);
   });
 
   it('finds the phone column when the sheet has no header', () => {

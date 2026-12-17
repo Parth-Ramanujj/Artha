@@ -2248,7 +2248,7 @@ export const aiCallingApi = {
   previewUpload: (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return request<{ contacts: CallContact[]; invalid: number; duplicates: number }>('/ai-calling/uploads/preview', {
+    return request<{ contacts: CallContact[]; invalid: number; duplicates: number; notRead: number }>('/ai-calling/uploads/preview', {
       method: 'POST',
       body: form,
     });
