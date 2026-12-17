@@ -1336,7 +1336,8 @@
       "message": "સંદેશ",
       "messageHint": "{name}, {persona} અને {company} ભરાઈ જાય છે. જેમણે ના પાડી છે (DND) તેમને ક્યારેય મોકલાતો નથી.",
       "saveChanges": "ફેરફારો સેવ કરો",
-      "savedState": "સેવ થયું"
+      "savedState": "સેવ થયું",
+      "setGlobally": "બધા એજન્ટ માટે વપરાય છે: {{value}}. એડમિન તેને Voice & Speech Engines માં નક્કી કરે છે."
     },
     "batches": {
       "loadFailed": "કૉલ લિસ્ટ લોડ થઈ શક્યા નહીં",

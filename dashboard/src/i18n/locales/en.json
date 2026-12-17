@@ -1281,7 +1281,8 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "In use for all agents: {{value}}. An administrator sets this under Voice & Speech Engines."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

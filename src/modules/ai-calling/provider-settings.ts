@@ -41,6 +41,22 @@ export interface ProviderConfig {
   llmModel: string;
 }
 
+/**
+ * The voices and model every agent uses while the global override is on, whatever the agent itself says: a Sarvam
+ * voice id, or the name of another speech engine. Empty while the override is off.
+ */
+export function agentOverrides(
+  config: ProviderConfig,
+): Partial<Record<'gujaratiVoice' | 'hindiVoice' | 'model', string>> {
+  if (!config.overrideAgentSettings) return {};
+  const set = {
+    gujaratiVoice: config.ttsGujarati === 'sarvam' ? config.sarvamGujaratiVoice : config.ttsGujarati,
+    hindiVoice: config.ttsHindi === 'sarvam' ? config.sarvamHindiVoice : config.ttsHindi,
+    model: config.llm === 'openai-compatible' ? config.llmModel : config.groqModel,
+  };
+  return Object.fromEntries(Object.entries(set).filter(([, value]) => value));
+}
+
 export const DEFAULT_PROVIDERS: ProviderConfig = {
   overrideAgentSettings: true,
   telephony: 'auto',

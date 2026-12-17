@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, Save } from 'lucide-react';
-import { aiCallingApi, sessionApi, type Session, type VoiceAgent } from '../../services/api';
+import { aiCallingApi, sessionApi, type Session, type AiCallingSetup, type VoiceAgent } from '../../services/api';
 import { useToast } from '../Toast';
 import { errorText, label, panel } from './callMeta';
 
@@ -68,7 +68,16 @@ const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(22
 const full = { width: '100%' } as const;
 
 /** How the agent introduces itself, what it is after, and when and how it calls. */
-export function AgentTab({ agent, onSaved }: { agent: VoiceAgent; onSaved: (a: VoiceAgent) => void }) {
+export function AgentTab({
+  agent,
+  overrides = {},
+  onSaved,
+}: {
+  agent: VoiceAgent;
+  /** What the global settings decide instead of this agent; those fields are shown but cannot be changed here. */
+  overrides?: AiCallingSetup['agentOverrides'];
+  onSaved: (a: VoiceAgent) => void;
+}) {
   const { t } = useTranslation();
   const toast = useToast();
   const [form, setForm] = useState<VoiceAgent>(agent);
@@ -89,6 +98,9 @@ export function AgentTab({ agent, onSaved }: { agent: VoiceAgent; onSaved: (a: V
     form.callingStart >= form.callingEnd || form.callingStart < '09:00' || form.callingEnd > '21:00'
       ? t('aiCalling.agent.timeError')
       : null;
+
+  const setGlobally = (value?: string) =>
+    value && t('aiCalling.agent.setGlobally', { value: t(`aiCalling.agent.voices.${value}`, value) });
 
   const save = async () => {
     if (timeError) return;
@@ -181,21 +193,23 @@ export function AgentTab({ agent, onSaved }: { agent: VoiceAgent; onSaved: (a: V
       <div style={panel}>
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.voice')}</div>
         <div style={grid}>
-          <Field title={t('aiCalling.agent.gujaratiVoice')}>
+          <Field title={t('aiCalling.agent.gujaratiVoice')} hint={setGlobally(overrides.gujaratiVoice)}>
             <select
               className="input"
               style={full}
               value={form.gujaratiVoice}
+              disabled={Boolean(overrides.gujaratiVoice)}
               onChange={e => set('gujaratiVoice', e.target.value)}
             >
               {voiceOptions(GUJARATI_VOICES, form.gujaratiVoice, t)}
             </select>
           </Field>
-          <Field title={t('aiCalling.agent.hindiVoice')}>
+          <Field title={t('aiCalling.agent.hindiVoice')} hint={setGlobally(overrides.hindiVoice)}>
             <select
               className="input"
               style={full}
               value={form.hindiVoice}
+              disabled={Boolean(overrides.hindiVoice)}
               onChange={e => set('hindiVoice', e.target.value)}
             >
               {voiceOptions(HINDI_VOICES, form.hindiVoice, t)}
@@ -212,11 +226,15 @@ export function AgentTab({ agent, onSaved }: { agent: VoiceAgent; onSaved: (a: V
               style={full}
             />
           </Field>
-          <Field title={t('aiCalling.agent.model')} hint={t('aiCalling.agent.modelHint')}>
+          <Field
+            title={t('aiCalling.agent.model')}
+            hint={setGlobally(overrides.model) ?? t('aiCalling.agent.modelHint')}
+          >
             <input
               className="input"
               style={full}
               value={form.model}
+              disabled={Boolean(overrides.model)}
               placeholder="openai/gpt-oss-120b"
               onChange={e => set('model', e.target.value)}
             />

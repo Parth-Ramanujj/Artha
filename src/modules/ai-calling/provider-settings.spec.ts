@@ -29,13 +29,27 @@ jest.mock('ws', () => {
 import WebSocket from 'ws';
 import { DeepgramStt } from './deepgram-stt';
 import { ElevenTts } from './elevenlabs-tts';
-import { DEFAULT_PROVIDERS, sanitizeProviders, ttsProviderFor } from './provider-settings';
+import { agentOverrides, DEFAULT_PROVIDERS, sanitizeProviders, ttsProviderFor } from './provider-settings';
 import { openAiCompatibleStream, ResilientTtsStream, speechFactoryFor } from './speech-router';
 import type { TtsStream } from './sarvam';
 
 type Fake = EventEmitter & { url: string; options?: unknown; sent: unknown[]; readyState: number; closed: boolean };
 const sockets = () => (WebSocket as unknown as { created: Fake[] }).created;
 const last = (): Fake => sockets()[sockets().length - 1];
+
+describe('what the global settings decide for every agent', () => {
+  it('names the voices and model in force while the global override is on, and nothing while it is off', () => {
+    expect(agentOverrides(DEFAULT_PROVIDERS)).toEqual({
+      gujaratiVoice: 'pooja_gu_customer',
+      hindiVoice: 'ritu_hi_customer_warm',
+      model: 'llama-3.3-70b-versatile',
+    });
+    expect(
+      agentOverrides({ ...DEFAULT_PROVIDERS, ttsHindi: 'elevenlabs', llm: 'openai-compatible', llmModel: 'm1' }),
+    ).toMatchObject({ hindiVoice: 'elevenlabs', model: 'm1' });
+    expect(agentOverrides({ ...DEFAULT_PROVIDERS, overrideAgentSettings: false })).toEqual({});
+  });
+});
 
 describe('provider settings', () => {
   it('keeps only known values and falls back to the default for anything else', () => {

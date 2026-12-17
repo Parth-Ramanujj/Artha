@@ -2143,6 +2143,8 @@ export interface AiCallingSetup {
   publicUrl: string | null;
   publicUrlReachable: boolean | null;
   readyForPhoneCalls: boolean;
+  /** Voices and model set for every agent by the global settings; the agent's own choice is not used. */
+  agentOverrides: Partial<Record<'gujaratiVoice' | 'hindiVoice' | 'model', string>>;
   /** Port the API listens on, for the tunnel command. */
   serverPort: number;
 }

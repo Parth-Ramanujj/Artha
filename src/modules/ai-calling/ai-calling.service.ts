@@ -14,6 +14,7 @@ import { TwilioClient, type TwilioConfig } from './twilio.client';
 import { telephonyClient, type TelephonyCredentials } from './telephony';
 import type { TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
+import { agentOverrides } from './provider-settings';
 import { createLogger } from '../../common/services/logger.service';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
@@ -53,6 +54,8 @@ export interface SetupStatus {
   publicUrl: string | null;
   publicUrlReachable: boolean | null;
   readyForPhoneCalls: boolean;
+  /** Voices and model set for every agent by the global settings; the agent's own choice is not used. */
+  agentOverrides: ReturnType<typeof agentOverrides>;
   /** Port this server listens on, for the tunnel command in the setup guide. */
   serverPort: number;
 }
@@ -150,6 +153,7 @@ export class AiCallingService {
       publicUrl,
       publicUrlReachable: null,
       readyForPhoneCalls: false,
+      agentOverrides: agentOverrides(resolved.config),
       serverPort: Number(process.env.PORT) || 2785,
     };
     if (twilio) {

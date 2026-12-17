@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, BadgeCheck, Bot, CircleAlert, ListChecks, Loader2, Mic, PhoneCall, RefreshCw, Settings2 } from 'lucide-react';
+import {
+  Activity,
+  BadgeCheck,
+  Bot,
+  CircleAlert,
+  ListChecks,
+  Loader2,
+  Mic,
+  PhoneCall,
+  RefreshCw,
+  Settings2,
+} from 'lucide-react';
 import { aiCallingApi, type AiCallingSetup, type VoiceAgent } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
 import { errorText } from '../components/ai-calling/callMeta';
@@ -187,7 +198,7 @@ export function AiCalling() {
       {tab === 'lists' && <BatchesTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
       {tab === 'agent' &&
         (agent ? (
-          <AgentTab agent={agent} onSaved={setAgent} />
+          <AgentTab agent={agent} overrides={setup?.agentOverrides} onSaved={setAgent} />
         ) : agentError ? (
           <ErrorBox message={agentError} onRetry={loadMeta} />
         ) : (
