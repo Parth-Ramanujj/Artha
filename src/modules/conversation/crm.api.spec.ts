@@ -102,6 +102,18 @@ describe('deals, reminders and segments API (real SQLite)', () => {
     });
   });
 
+  it('deleting a deal answers 204 and takes its reminders along', async () => {
+    const { id } = (await call('post', 'deals', deal)).body as Deal;
+    const reminder = { title: 'Call', dueAt: '2030-01-01T10:00:00.000Z' };
+    await call('post', 'reminders', { ...reminder, dealId: id });
+    const other = (await call('post', 'reminders', reminder)).body;
+
+    expect((await call('delete', `deals/${id}`)).status).toBe(204);
+    const left = (await call('get', 'reminders')).body as Reminder[];
+    expect(left.map(r => r.id)).toEqual([other.id]);
+    expect((await call('delete', `reminders/${other.id}`)).status).toBe(204);
+  });
+
   describe('input is checked', () => {
     it.each([
       [{ amount: -5 }],

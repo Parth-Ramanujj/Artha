@@ -4,6 +4,7 @@ import { In, Repository } from 'typeorm';
 import { Deal, DealStage } from './entities/deal.entity';
 import { Contact } from './entities/contact.entity';
 import { Conversation } from './entities/conversation.entity';
+import { Reminder } from './entities/reminder.entity';
 import { CreateDealDto, UpdateDealDto } from './dto/deal.dto';
 import { BusinessService } from '../business/business.service';
 import { ownersOf } from './owners';
@@ -125,7 +126,11 @@ export class DealService {
 
   async remove(id: string, businessId: string): Promise<void> {
     const deal = await this.findOne(id, businessId);
-    await this.dealRepo.remove(deal);
+    // Its reminders go too: they would keep notifying staff about a deal that is gone.
+    await this.dealRepo.manager.transaction(async db => {
+      await db.delete(Reminder, { dealId: id });
+      await db.remove(deal);
+    });
     this.logger.log(`Removed deal "${id}" for business=${businessId}`);
   }
 

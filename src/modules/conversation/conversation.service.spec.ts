@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { ImportContactsDto } from './dto/conversation.dto';
 import { Conversation, ConversationStatus } from './entities/conversation.entity';
 import { Contact } from './entities/contact.entity';
+import { Deal } from './entities/deal.entity';
 import { ConversationService } from './conversation.service';
 
 describe('ConversationService (real queries)', () => {
@@ -18,7 +19,7 @@ describe('ConversationService (real queries)', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Conversation, Contact],
+      entities: [Conversation, Contact, Deal],
       synchronize: true,
     });
     await ds.initialize();
@@ -55,6 +56,20 @@ describe('ConversationService (real queries)', () => {
     await expect(service.findOneConversation(a1.id, 'A', numbers)).resolves.toMatchObject({ id: a1.id });
     // Automations pass no limit.
     await expect(service.findOneConversation(a2.id, 'A')).resolves.toMatchObject({ id: a2.id });
+  });
+
+  it('deleting a contact unlinks its deals instead of leaving a dead link', async () => {
+    const contact = await service.createContact('A', { waContactId: '911@c.us' });
+    const deals = ds.getRepository(Deal);
+    const person = { title: 'Order', contactName: 'Ravi', contactPhone: '911' };
+    const linked = await deals.save({ ...person, businessId: 'A', contactId: contact.id });
+    const other = await deals.save({ ...person, businessId: 'A', contactId: 'other' });
+
+    await service.deleteContact(contact.id, 'A');
+
+    expect(await ds.getRepository(Contact).count()).toBe(0);
+    expect(await deals.findOneByOrFail({ id: linked.id })).toMatchObject({ contactId: null, contactName: 'Ravi' });
+    expect((await deals.findOneByOrFail({ id: other.id })).contactId).toBe('other');
   });
 
   it('counts the whole inbox of the business, or only the allowed numbers', async () => {

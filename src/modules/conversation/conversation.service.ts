@@ -5,6 +5,7 @@ import { validateSync } from 'class-validator';
 import { MoreThan, Repository } from 'typeorm';
 import { Conversation, ConversationStatus } from './entities/conversation.entity';
 import { Contact } from './entities/contact.entity';
+import { Deal } from './entities/deal.entity';
 import { UpdateConversationDto, CreateContactDto, UpdateContactDto } from './dto/conversation.dto';
 import { BusinessService } from '../business/business.service';
 import { AdvisorAlertService } from './advisor-alert.service';
@@ -312,7 +313,10 @@ export class ConversationService {
 
   async deleteContact(id: string, businessId: string | null): Promise<void> {
     const contact = await this.findOneContact(id, businessId);
-    await this.contactRepo.remove(contact);
+    await this.contactRepo.manager.transaction(async db => {
+      await db.update(Deal, { contactId: id }, { contactId: null });
+      await db.remove(contact);
+    });
   }
 
   async getOrCreateContact(businessId: string, waContactId: string, name?: string, phone?: string): Promise<Contact> {
