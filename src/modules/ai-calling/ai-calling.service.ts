@@ -6,6 +6,7 @@ import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES, DELETED_CHAN
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
+import { Lead } from '../workflow/entities/lead.entity';
 import { ContactConsent, ConsentStatus } from '../campaign/entities/contact-consent.entity';
 import { hasDndTag } from '../conversation/dnd';
 import { DEFAULT_AGENT } from './call-brain';
@@ -361,6 +362,8 @@ export class AiCallingService {
     const phone = toE164(input.phone);
     if (!phone) throw new BadRequestException('Enter a valid mobile number, e.g. 98765 43210');
     const agent = await this.getAgent(businessId, input.agentId);
+    if (input.leadId && !(await this.callRepo.manager.getRepository(Lead).existsBy({ id: input.leadId, businessId })))
+      throw new NotFoundException('Lead not found');
     const active = await this.callRepo.findOne({
       where: { businessId, phone, status: In([AiCallStatus.QUEUED, ...ACTIVE_CALL_STATUSES]) },
     });

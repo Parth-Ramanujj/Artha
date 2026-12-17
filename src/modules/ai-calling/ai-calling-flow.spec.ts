@@ -852,6 +852,19 @@ describe('AI calling flow (SQLite)', () => {
     });
   });
 
+  it("does not tie a call to another business's lead", async () => {
+    const lead = await ds.getRepository(Lead).save({
+      leadNumber: 'L-1',
+      businessId: 'biz-other',
+      chatId: '919876543299@c.us',
+      customerPhone: '+919876543299',
+    } as Lead);
+    await expect(calling.queueCall(BIZ, { phone: '9876543210', leadId: lead.id })).rejects.toThrow(/Lead not found/);
+    await expect(calling.queueCall('biz-other', { phone: '9876543210', leadId: lead.id })).resolves.toMatchObject({
+      leadId: lead.id,
+    });
+  });
+
   it('lists calls without their conversation, which the call itself still has', async () => {
     const call = await calling.queueCall(BIZ, { phone: '9876543210', name: 'Asha' });
     const transcript = [{ role: 'customer' as const, text: 'hello', at: new Date().toISOString() }];
