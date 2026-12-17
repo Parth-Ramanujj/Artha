@@ -27,7 +27,7 @@ describe('DealService links a deal to its WhatsApp chat (SQLite)', () => {
     dealRepo = ds.getRepository(Deal);
     contactRepo = ds.getRepository(Contact);
     convoRepo = ds.getRepository(Conversation);
-    service = new DealService(dealRepo, contactRepo, convoRepo);
+    service = new DealService(dealRepo, contactRepo, convoRepo, {} as never);
   });
 
   afterEach(async () => {

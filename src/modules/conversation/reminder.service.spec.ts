@@ -38,7 +38,7 @@ describe('ReminderService (SQLite)', () => {
     reminderRepo = ds.getRepository(Reminder);
     dealRepo = ds.getRepository(Deal);
     notify = jest.fn().mockResolvedValue({});
-    service = new ReminderService(reminderRepo, dealRepo, { notify } as never);
+    service = new ReminderService(reminderRepo, dealRepo, { notify } as never, {} as never);
   });
 
   afterEach(async () => {

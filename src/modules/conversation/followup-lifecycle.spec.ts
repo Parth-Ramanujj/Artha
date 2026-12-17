@@ -78,7 +78,7 @@ describe('FollowupService deal-stage lifecycle (SQLite)', () => {
     dealRepo = ds.getRepository(Deal);
     reminderRepo = ds.getRepository(Reminder);
     sendTextMessage = jest.fn().mockResolvedValue({ id: 'm' });
-    const reminderService = new ReminderService(reminderRepo, dealRepo, { notify: jest.fn() } as never);
+    const reminderService = new ReminderService(reminderRepo, dealRepo, { notify: jest.fn() } as never, {} as never);
     service = new FollowupService(
       ruleRepo,
       ds.getRepository(FollowupAttempt),

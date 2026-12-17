@@ -5,6 +5,8 @@ import { Deal, DealStage } from './entities/deal.entity';
 import { Contact } from './entities/contact.entity';
 import { Conversation } from './entities/conversation.entity';
 import { CreateDealDto, UpdateDealDto } from './dto/deal.dto';
+import { BusinessService } from '../business/business.service';
+import { ownersOf } from './owners';
 import { createLogger } from '../../common/services/logger.service';
 
 interface DealLinkInput {
@@ -25,6 +27,7 @@ export class DealService {
     private readonly contactRepo: Repository<Contact>,
     @InjectRepository(Conversation, 'data')
     private readonly conversationRepo: Repository<Conversation>,
+    private readonly businessService: BusinessService,
   ) {}
 
   async findAll(
@@ -33,7 +36,7 @@ export class DealService {
   ): Promise<Deal[]> {
     const qb = this.dealRepo
       .createQueryBuilder('deal')
-      .where('deal.businessId = :businessId', { businessId })
+      .where('deal.businessId IN (:...owners)', { owners: await ownersOf(this.businessService, businessId) })
       .orderBy('deal.updatedAt', 'DESC');
 
     if (filter?.stage) {
@@ -57,7 +60,7 @@ export class DealService {
 
   async findOne(id: string, businessId: string): Promise<Deal> {
     const deal = await this.dealRepo.findOne({
-      where: { id, businessId },
+      where: { id, businessId: In(await ownersOf(this.businessService, businessId)) },
     });
     if (!deal) {
       throw new NotFoundException(`Deal with ID "${id}" not found`);
@@ -66,7 +69,8 @@ export class DealService {
   }
 
   async create(businessId: string, dto: CreateDealDto): Promise<Deal> {
-    const contact = await this.resolveLinks(businessId, dto);
+    const owners = await ownersOf(this.businessService, businessId);
+    const contact = await this.resolveLinks(owners, dto);
     const contactName = dto.contactName ?? contact?.name ?? null;
     const contactPhone = dto.contactPhone ?? contact?.phone ?? null;
     if (!contactName || !contactPhone) {
@@ -78,21 +82,22 @@ export class DealService {
       contactName,
       contactPhone,
       contactId: dto.contactId ?? null,
-      conversationId: dto.conversationId ?? (await this.findChatFor(businessId, contact, contactPhone)),
-      businessId,
+      conversationId: dto.conversationId ?? (await this.findChatFor(owners, contact, contactPhone)),
+      businessId: owners[0],
       amount: dto.amount ?? 0,
       stage: dto.stage ?? DealStage.LEAD,
       stageChangedAt: new Date(),
       assignedTo: dto.assignedTo ?? 'Unassigned',
     });
     const saved = await this.dealRepo.save(deal);
-    this.logger.log(`Created new deal "${saved.title}" for business=${businessId}`, { dealId: saved.id });
+    this.logger.log(`Created new deal "${saved.title}" for business=${owners[0]}`, { dealId: saved.id });
     return saved;
   }
 
   async update(id: string, businessId: string, dto: UpdateDealDto): Promise<Deal> {
     const deal = await this.findOne(id, businessId);
-    const contact = await this.resolveLinks(businessId, dto);
+    const owners = await ownersOf(this.businessService, businessId);
+    const contact = await this.resolveLinks(owners, dto);
     const previousStage = deal.stage;
     const person = () => `${deal.contactId ?? ''}|${digitsOf(deal.contactPhone)}`;
     const previousPerson = person();
@@ -104,9 +109,9 @@ export class DealService {
       const linkedContact =
         contact ??
         (deal.contactId
-          ? await this.contactRepo.findOne({ where: { id: deal.contactId, ...(businessId ? { businessId } : {}) } })
+          ? await this.contactRepo.findOne({ where: { id: deal.contactId, businessId: In(owners) } })
           : null);
-      deal.conversationId = await this.findChatFor(businessId, linkedContact, deal.contactPhone);
+      deal.conversationId = await this.findChatFor(owners, linkedContact, deal.contactPhone);
     }
     // Stage-based follow-ups count idle time from the stage change, so a deal moved to a new stage is not nudged at once.
     if (deal.stage !== previousStage) deal.stageChangedAt = new Date();
@@ -124,8 +129,8 @@ export class DealService {
     this.logger.log(`Removed deal "${id}" for business=${businessId}`);
   }
 
-  private async resolveLinks(businessId: string, link: DealLinkInput): Promise<Contact | null> {
-    const scope = businessId ? { businessId } : {};
+  private async resolveLinks(owners: string[], link: DealLinkInput): Promise<Contact | null> {
+    const scope = { businessId: In(owners) };
     let contact: Contact | null = null;
     if (link.contactId) {
       contact = await this.contactRepo.findOne({ where: { id: link.contactId, ...scope } });
@@ -142,7 +147,7 @@ export class DealService {
    * The WhatsApp chat a deal belongs to, so deal-stage follow-ups can reach it: the linked contact's chat,
    * else the 1:1 chat for the deal phone. The most recently active match wins; null when none exists yet.
    */
-  private async findChatFor(businessId: string, contact: Contact | null, phone: string | null): Promise<string | null> {
+  private async findChatFor(owners: string[], contact: Contact | null, phone: string | null): Promise<string | null> {
     const chatIds = new Set<string>();
     if (contact?.waContactId) chatIds.add(contact.waContactId);
     const digits = digitsOf(phone);
@@ -150,7 +155,7 @@ export class DealService {
     if (digits.length >= 8) chatIds.add(`${digits}@c.us`);
     if (chatIds.size === 0) return null;
     const chat = await this.conversationRepo.findOne({
-      where: { chatId: In([...chatIds]), ...(businessId ? { businessId } : {}) },
+      where: { chatId: In([...chatIds]), businessId: In(owners) },
       order: { lastMessageAt: 'DESC' },
     });
     return chat?.id ?? null;
@@ -164,7 +169,9 @@ export class DealService {
     winRate: number;
     byStage: Record<string, { count: number; totalAmount: number }>;
   }> {
-    const deals = await this.dealRepo.find({ where: { businessId } });
+    const deals = await this.dealRepo.find({
+      where: { businessId: In(await ownersOf(this.businessService, businessId)) },
+    });
     let totalValue = 0;
     let wonCount = 0;
     let lostCount = 0;

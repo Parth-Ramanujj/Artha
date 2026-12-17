@@ -69,6 +69,39 @@ describe('deals, reminders and segments API (real SQLite)', () => {
     return { status: res.status, body: res.body as Record<string, any> };
   };
 
+  describe('a key without a business works on the default business', () => {
+    const admin = '';
+
+    it('saves and lists there, and still sees rows saved before that', async () => {
+      const repo = ds.getRepository(Deal);
+      const old = await repo.save(repo.create({ ...deal, businessId: '' }));
+      await call('post', 'deals', { ...deal, title: 'A customer deal' }, 'biz');
+
+      const created = (await call('post', 'deals', deal, admin)).body;
+      expect(created.businessId).toBe('default-biz');
+      const listed = (await call('get', 'deals', undefined, admin)).body as Deal[];
+      expect(listed.map(d => d.id).sort()).toEqual([old.id, created.id].sort());
+      expect((await call('get', 'deals/metrics', undefined, admin)).body.activeCount).toBe(2);
+      expect((await call('put', `deals/${old.id}`, { amount: 5 }, admin)).status).toBe(200);
+
+      const reminder = { title: 'Call', dueAt: '2030-01-01T10:00:00.000Z', dealId: old.id };
+      const made = (await call('post', 'reminders', reminder, admin)).body;
+      expect(made.businessId).toBe('default-biz');
+      expect((await call('get', 'reminders', undefined, admin)).body).toHaveLength(1);
+      expect((await call('put', `reminders/${made.id}`, { status: 'done' }, admin)).status).toBe(200);
+    });
+
+    it("never links a customer's contact or chat", async () => {
+      const contacts = ds.getRepository(Contact);
+      const theirs = await contacts.save(contacts.create({ businessId: 'biz', waContactId: '1@c.us', name: 'A' }));
+      const chats = ds.getRepository(Conversation);
+      await chats.save(chats.create({ businessId: 'biz', sessionId: 's', chatId: '919876543210@c.us' }));
+
+      expect((await call('post', 'deals', { ...deal, contactId: theirs.id }, admin)).status).toBe(400);
+      expect((await call('post', 'deals', deal, admin)).body.conversationId).toBeNull();
+    });
+  });
+
   describe('input is checked', () => {
     it.each([
       [{ amount: -5 }],

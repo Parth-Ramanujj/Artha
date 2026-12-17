@@ -1,12 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Reminder, ReminderReason, ReminderStatus } from './entities/reminder.entity';
 import { Deal } from './entities/deal.entity';
 import { NotificationService } from './notification.service';
 import { NotificationType } from './entities/notification.entity';
 import { CreateReminderDto, UpdateReminderDto } from './dto/reminder.dto';
 import { DateTransformer } from '../../common/transformers/date.transformer';
+import { BusinessService } from '../business/business.service';
+import { ownersOf } from './owners';
 import { createLogger } from '../../common/services/logger.service';
 
 const DUE_CHECK_INTERVAL_MS = 60 * 1000;
@@ -35,6 +37,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Reminder, 'data') private readonly repo: Repository<Reminder>,
     @InjectRepository(Deal, 'data') private readonly dealRepo: Repository<Deal>,
     private readonly notifications: NotificationService,
+    private readonly businessService: BusinessService,
   ) {}
 
   onModuleInit() {
@@ -47,7 +50,8 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
   }
 
   async findAll(businessId: string, filter: { status?: string; dealId?: string; dueBefore?: Date } = {}) {
-    const qb = this.repo.createQueryBuilder('r').where('r.businessId = :businessId', { businessId });
+    const owners = await ownersOf(this.businessService, businessId);
+    const qb = this.repo.createQueryBuilder('r').where('r.businessId IN (:...owners)', { owners });
     if (filter.status) qb.andWhere('r.status = :status', { status: filter.status });
     if (filter.dealId) qb.andWhere('r.dealId = :dealId', { dealId: filter.dealId });
     if (filter.dueBefore) qb.andWhere('r.dueAt <= :dueBefore', { dueBefore: toDbDate(filter.dueBefore) });
@@ -55,20 +59,22 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
   }
 
   async findOne(id: string, businessId: string): Promise<Reminder> {
-    const reminder = await this.repo.findOne({ where: { id, businessId } });
+    const owners = await ownersOf(this.businessService, businessId);
+    const reminder = await this.repo.findOne({ where: { id, businessId: In(owners) } });
     if (!reminder) throw new NotFoundException('Reminder not found');
     return reminder;
   }
 
   async create(businessId: string, dto: CreateReminderDto): Promise<Reminder> {
+    const owners = await ownersOf(this.businessService, businessId);
     let assignedTo = dto.assignedTo;
     if (dto.dealId) {
-      const deal = await this.dealRepo.findOne({ where: { id: dto.dealId, businessId } });
+      const deal = await this.dealRepo.findOne({ where: { id: dto.dealId, businessId: In(owners) } });
       if (!deal) throw new BadRequestException(`Linked deal "${dto.dealId}" not found`);
       assignedTo ??= deal.assignedTo;
     }
     const reminder = this.repo.create({
-      businessId,
+      businessId: owners[0],
       dealId: dto.dealId ?? null,
       title: dto.title,
       notes: dto.notes ?? null,
