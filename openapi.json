@@ -13161,6 +13161,7 @@
             "description": ""
           }
         },
+        "summary": "Cancel a queued call, or end one that is ringing or in progress",
         "tags": [
           "ai-calling"
         ]
@@ -23916,6 +23917,13 @@
           "sendWhatsapp": {
             "type": "boolean"
           },
+          "consentConfirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Confirms that these people agreed to be called and are not on the national DND list"
+          },
           "source": {
             "type": "string",
             "enum": [
@@ -23932,6 +23940,7 @@
         },
         "required": [
           "name",
+          "consentConfirmed",
           "contacts"
         ]
       },
@@ -23943,8 +23952,10 @@
             "enum": [
               "pause",
               "resume",
-              "cancel"
-            ]
+              "cancel",
+              "stop"
+            ],
+            "description": "'cancel' lets calls in progress finish; 'stop' ends them too"
           }
         },
         "required": [
