@@ -15,6 +15,7 @@ import { CampaignRecipient, RecipientStatus } from './entities/campaign-recipien
 import { ContactConsent, ConsentStatus } from './entities/contact-consent.entity';
 import { Template } from '../template/entities/template.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
+import { EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface';
 import {
   CreateScheduledMessageDto,
   CreateCampaignDto,
@@ -33,6 +34,8 @@ import { MessageCostsService } from '../message-costs/message-costs.service';
 import { WalletService } from '../wallet/wallet.service';
 
 export const OPTED_OUT_REASON = 'Contact opted out (DND)';
+/** What a claimed row reads until its send is confirmed: the honest state after a crash. */
+const INTERRUPTED = 'Sending was interrupted; the message may have arrived';
 const NOT_YOUR_NUMBER = 'That WhatsApp number is not available to this business';
 
 const MAX_RECIPIENTS_PER_CAMPAIGN = 10_000;
@@ -102,6 +105,16 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** The number's engine once it can send. After a restart it exists for a while before it is connected. */
+  private readyEngine(sessionId: string) {
+    const engine = this.engines.get(sessionId);
+    return engine?.getStatus() === EngineStatus.READY ? engine : undefined;
+  }
+
+  private readySessions(): string[] {
+    return [...this.engines.keys()].filter(id => this.readyEngine(id));
+  }
+
   private async checkScheduledJobs(): Promise<void> {
     if (this.ticking) return; // a slow tick must not be overtaken by the next one, which would re-send its messages
     this.ticking = true;
@@ -131,7 +144,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     await this.resumeInterrupted(active);
 
     // Only connected numbers: rows of an offline one would fill every batch and block all other customers.
-    const sessionId = In([...this.engines.keys()]);
+    const sessionId = In(this.readySessions());
 
     // 1. Process due scheduled messages
     const dueMessages = await this.scheduledRepo.find({
@@ -147,9 +160,9 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
 
     for (const msg of dueMessages) {
       try {
-        const engine = this.engines.get(msg.sessionId);
+        const engine = this.readyEngine(msg.sessionId);
         if (!engine) {
-          this.logger.warn(`Session ${msg.sessionId} not loaded for scheduled message ${msg.id}`);
+          this.logger.warn(`Session ${msg.sessionId} not ready for scheduled message ${msg.id}`);
           continue;
         }
 
@@ -165,6 +178,12 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
 
+        // Claimed before the send: not sent again after a crash, nor when it was cancelled while this batch ran.
+        const claim = await this.scheduledRepo.update(
+          { id: msg.id, status: ScheduledMessageStatus.PENDING },
+          { status: ScheduledMessageStatus.FAILED, errorMessage: INTERRUPTED },
+        );
+        if (!claim.affected) continue;
         await engine.sendTextMessage(msg.chatId, msg.content);
         msg.status = ScheduledMessageStatus.SENT;
         msg.sentAt = new Date();
@@ -212,7 +231,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   /** Delivery lives in memory, so after a restart a running campaign has no worker until its number is back. */
   private async resumeInterrupted(active: Awaited<ReturnType<typeof notSuspended>>): Promise<void> {
     const running = await this.campaignRepo.find({
-      where: { ...active, status: CampaignStatus.RUNNING, sessionId: In([...this.engines.keys()]) },
+      where: { ...active, status: CampaignStatus.RUNNING, sessionId: In(this.readySessions()) },
       select: { id: true },
     });
     for (const { id } of running) {
@@ -444,8 +463,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('All recipients in this campaign have already been processed.');
     }
 
-    const engine = this.engines.get(campaign.sessionId);
-    if (!engine) {
+    if (!this.readyEngine(campaign.sessionId)) {
       throw new BadRequestException(
         `WhatsApp session "${campaign.sessionId}" is not active or ready. Please start the session first.`,
       );
@@ -477,8 +495,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       const campaign = await this.campaignRepo.findOne({ where: { id: campaignId } });
       if (!campaign || campaign.status !== CampaignStatus.RUNNING) return;
 
-      const engine = this.engines.get(campaign.sessionId);
-      if (!engine) {
+      if (!this.engines.get(campaign.sessionId)) {
         this.logger.warn(`No active engine for session ${campaign.sessionId}. Pausing campaign ${campaignId}.`);
         campaign.status = CampaignStatus.PAUSED;
         await this.campaignRepo.save(campaign);
@@ -519,8 +536,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
           this.logger.log(`Campaign ${campaignId} was paused or cancelled during delivery.`);
           return;
         }
-        // It stays RUNNING and goes on by itself if the business is switched back on.
+        // It stays RUNNING and goes on by itself if the business is switched back on, or the number is back.
         if ((await this.businessService.suspendedIds()).includes(campaign.businessId)) return;
+        const engine = this.readyEngine(campaign.sessionId);
+        if (!engine) return;
 
         try {
           if (await this.isOptedOut(campaign.businessId, campaign.sessionId, recipient.chatId)) {
@@ -623,7 +642,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   private async claimRecipient(id: string): Promise<boolean> {
     const claimed = await this.recipientRepo.update(
       { id, status: RecipientStatus.PENDING },
-      { status: RecipientStatus.FAILED, errorMessage: 'Sending was interrupted; the message may have arrived' },
+      { status: RecipientStatus.FAILED, errorMessage: INTERRUPTED },
     );
     return !!claimed.affected;
   }
@@ -747,8 +766,9 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
 
   // ── Analytics ──
 
+  /** Without a business (the owner's key) it counts every campaign, like the campaign list. */
   async getAnalyticsSummary(businessId: string) {
-    const campaigns = await this.campaignRepo.find({ where: { businessId } });
+    const campaigns = await this.campaignRepo.find({ where: businessId ? { businessId } : {} });
     const total = campaigns.length;
     const completed = campaigns.filter(c => c.status === CampaignStatus.COMPLETED).length;
     const active = campaigns.filter(

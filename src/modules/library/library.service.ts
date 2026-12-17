@@ -334,11 +334,23 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
   /** Runs the automation's next item right away; its schedule stays as it is. */
   async runAutomationNow(businessId: string, id: string): Promise<LibraryRun> {
     const automation = await this.getAutomation(businessId, id);
-    if (this.runningAutomations.has(id)) throw new BadRequestException('This automation is already posting');
     return this.answerSoon(await this.startAutomation(automation));
   }
 
   private async startAutomation(a: LibraryAutomation): Promise<{ run: LibraryRun; done: Promise<LibraryRun> }> {
+    // Taken before the first wait, so two clicks together post once.
+    if (this.runningAutomations.has(a.id)) throw new BadRequestException('This automation is already posting');
+    this.runningAutomations.add(a.id);
+    try {
+      const { run, done } = await this.beginAutomation(a);
+      return { run, done: done.finally(() => this.runningAutomations.delete(a.id)) };
+    } catch (err) {
+      this.runningAutomations.delete(a.id);
+      throw err;
+    }
+  }
+
+  private async beginAutomation(a: LibraryAutomation): Promise<{ run: LibraryRun; done: Promise<LibraryRun> }> {
     const itemId = a.itemIds[a.cursor % Math.max(1, a.itemIds.length)];
     const item = itemId ? await this.items.findOne({ where: { id: itemId, businessId: a.businessId } }) : null;
     const finish = async (run: LibraryRun) => {
@@ -363,14 +375,8 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
       );
       return { run, done: finish(run) };
     }
-    this.runningAutomations.add(a.id);
-    try {
-      const { run, done } = await this.begin(a.businessId, item, a, a.id);
-      return { run, done: done.then(finish).finally(() => this.runningAutomations.delete(a.id)) };
-    } catch (err) {
-      this.runningAutomations.delete(a.id);
-      throw err;
-    }
+    const { run, done } = await this.begin(a.businessId, item, a, a.id);
+    return { run, done: done.then(finish) };
   }
 
   /** Fires due automations. The next run time is claimed BEFORE sending, so a slow send never double-posts. */

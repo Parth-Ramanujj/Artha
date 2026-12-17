@@ -119,7 +119,7 @@ export class SocialInboxService implements OnModuleInit {
         where: { accountId: account.id, threadId: stored.threadId },
         order: { createdAt: 'DESC' },
       });
-      if (newest?.id === stored.id) await this.answer(account, stored, last);
+      if (newest?.id === stored.id && !(await this.suspended(account))) await this.answer(account, stored, last);
       return stored;
     }
 
@@ -159,7 +159,7 @@ export class SocialInboxService implements OnModuleInit {
       this.logger.debug(`Message ${event.mid} not stored: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
-    if ((await this.businesses?.suspendedIds())?.includes(account.businessId)) return saved; // kept, not answered
+    if (await this.suspended(account)) return saved; // kept, not answered
     if (saved.direction === 'in') void this.notifyWebhooks(account, saved);
     if (saved.direction === 'in' && !named) {
       await this.captureCustomer(account, saved).catch((err: unknown) => {
@@ -171,6 +171,10 @@ export class SocialInboxService implements OnModuleInit {
     if (saved.direction === 'in' && saved.text && (await this.runWorkflows(account, saved))) return saved;
     if (saved.direction === 'in' && saved.text) await this.answer(account, saved, last);
     return saved;
+  }
+
+  private async suspended(account: SocialAccount): Promise<boolean> {
+    return !!(await this.businesses?.suspendedIds())?.includes(account.businessId);
   }
 
   /** Throws only when the AI is down, so the event is tried again; after the last try a person is told. */

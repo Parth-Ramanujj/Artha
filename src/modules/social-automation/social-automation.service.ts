@@ -132,6 +132,8 @@ export interface IncomingComment {
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const CHECK_FIRST = 'Look at the account first: this post may already be live. Then say whether it is.';
+/** Starts the account id of an entry another business took over by proving it owns the account. */
+const REPLACED = 'replaced-';
 const META_PLATFORMS = new Set<SocialPlatform>(['instagram', 'facebook']);
 
 function parseList(json: string | null | undefined): string[] {
@@ -284,7 +286,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       );
     }
     // Kept, with its history, under an id that nothing matches any more.
-    await this.accountRepo.update(existing.id, { accountId: `replaced-${existing.id}` });
+    await this.accountRepo.update(existing.id, { accountId: `${REPLACED}${existing.id}` });
     this.logger.warn(`A verified connection replaced the disconnected ${platform} account ${existing.id}`);
   }
 
@@ -410,6 +412,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateAccount(businessId: string, id: string, dto: UpdateSocialAccountDto): Promise<SocialAccount> {
+    if (dto.accessToken || dto.accessTokenSecret || dto.apiKey || dto.apiSecret) assertSecretsEncrypted();
     const account = await this.getAccount(businessId, id, true);
     const moved =
       (dto.platform !== undefined && dto.platform !== account.platform) ||
@@ -654,8 +657,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const account = await this.withToken()
       .where('a.id = :id AND a.businessId = :businessId', { id, businessId })
       .getOne();
-    // Best effort: stop Telegram pushing to a webhook that no longer maps to an account.
-    if (account?.platform === 'telegram') await telegramDeleteWebhook(account.accessToken).catch(() => undefined);
+    // Best effort: stop Telegram pushing to a webhook that no longer maps to an account. Not for a replaced entry:
+    // its bot now answers for the business that took it over.
+    if (account?.platform === 'telegram' && !account.accountId.startsWith(REPLACED))
+      await telegramDeleteWebhook(account.accessToken).catch(() => undefined);
     if (!account) throw new NotFoundException('Social account not found');
     // Its chats, comments and numbers go with it. Posts stay: they are the business's own work.
     await this.accountRepo.manager.transaction(async db => {

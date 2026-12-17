@@ -128,24 +128,34 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
           if (s.greetingsLastError !== OFFLINE) await this.settingsRepo.update(s.id, { greetingsLastError: OFFLINE });
           continue;
         }
+        const tomorrow = nextDaily(s.greetingTime, s.timezone, now);
+        // Also when the rest goes out if the server stops half-way; people already greeted are skipped then.
+        // Never past midnight: that would send the next day's greetings at night.
+        const inAnHour = new Date(now.getTime() + RETRY_EVERY_MS);
+        const sameDay = localDay(s.timezone, inAnHour).date === localDay(s.timezone, now).date;
+        const resumeAt = sameDay ? inAnHour : tomorrow;
         const claim = await this.settingsRepo.update(
           { id: s.id, greetingsNextRunAt: s.greetingsNextRunAt! },
-          { greetingsNextRunAt: nextDaily(s.greetingTime, s.timezone, now) },
+          { greetingsNextRunAt: plan === 'skip' ? tomorrow : resumeAt },
         );
         if (!claim.affected || plan === 'skip') continue;
+        let again = false;
         try {
           const { failed } = await this.runGreetings(s, now);
-          const again = failed > 0 && now.getTime() - this.todayAt(s, s.greetingTime, now).getTime() < RETRY_FOR_MS;
+          again =
+            sameDay && failed > 0 && now.getTime() - this.todayAt(s, s.greetingTime, now).getTime() < RETRY_FOR_MS;
           await this.settingsRepo.update(s.id, {
             greetingsLastError: failed
               ? `${failed} greeting(s) could not be sent${again ? '; trying again in an hour' : ''}`
               : null,
-            ...(again ? { greetingsNextRunAt: new Date(now.getTime() + RETRY_EVERY_MS) } : {}),
           });
         } catch (err) {
           this.logger.error(`Greetings for ${s.businessId} failed: ${errMsg(err)}`);
           await this.settingsRepo.update(s.id, { greetingsLastError: errMsg(err).slice(0, 2000) });
         }
+        // Not when the owner picked another time meanwhile.
+        if (!again && resumeAt)
+          await this.settingsRepo.update({ id: s.id, greetingsNextRunAt: resumeAt }, { greetingsNextRunAt: tomorrow });
       }
     } catch (err) {
       this.logger.error(`Growth scheduler tick failed: ${errMsg(err)}`);
