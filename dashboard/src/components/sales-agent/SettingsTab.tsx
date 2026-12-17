@@ -4,7 +4,6 @@ import { integrationApi, salesAgentApi } from '../../services/api';
 import { useSessionsQuery } from '../../hooks/queries';
 import type { SalesAgentConfig, SalesChannelName, SalesTemplateOption } from '../../types/salesAgent';
 
-const csv = (v: string[]) => v.join(', ');
 const fromCsv = (v: string) =>
   v
     .split(',')
@@ -150,19 +149,19 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
             onChange={e => set('product', { description: e.target.value })}
           />
         </label>
-        <Text
+        <ListText
           label="Key benefits (comma separated)"
-          value={csv(cfg.product.benefits)}
-          onChange={v => set('product', { benefits: fromCsv(v) })}
+          value={cfg.product.benefits}
+          onChange={benefits => set('product', { benefits })}
         />
       </fieldset>
 
       <fieldset>
         <legend>Who to target</legend>
         <div className="sa-grid">
-          <Text label="Industries" value={csv(cfg.icp.industries)} onChange={v => set('icp', { industries: fromCsv(v) })} />
-          <Text label="Buyer titles" value={csv(cfg.icp.titles)} onChange={v => set('icp', { titles: fromCsv(v) })} />
-          <Text label="Places" value={csv(cfg.icp.geography)} onChange={v => set('icp', { geography: fromCsv(v) })} />
+          <ListText label="Industries" value={cfg.icp.industries} onChange={industries => set('icp', { industries })} />
+          <ListText label="Buyer titles" value={cfg.icp.titles} onChange={titles => set('icp', { titles })} />
+          <ListText label="Places" value={cfg.icp.geography} onChange={geography => set('icp', { geography })} />
         </div>
       </fieldset>
 
@@ -357,6 +356,21 @@ function Text({ label, value, onChange }: { label: string; value: string; onChan
       {label}
       <input className="input" value={value} onChange={e => onChange(e.target.value)} />
     </label>
+  );
+}
+
+/** A comma separated list. It shows the text as typed: built from the parsed list, a typed space or comma would vanish. */
+function ListText({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  return (
+    <Text
+      label={label}
+      value={text}
+      onChange={v => {
+        setText(v);
+        onChange(fromCsv(v));
+      }}
+    />
   );
 }
 
