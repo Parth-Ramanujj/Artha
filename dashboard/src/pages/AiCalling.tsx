@@ -81,7 +81,8 @@ export function AiCalling() {
   const [tab, setTab] = useState<Tab>('calls');
   const [setup, setSetup] = useState<AiCallingSetup | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
-  const [agent, setAgent] = useState<VoiceAgent | null>(null);
+  const [agents, setAgents] = useState<VoiceAgent[]>([]);
+  const [agentId, setAgentId] = useState<string>();
   const [agentError, setAgentError] = useState<string | null>(null);
   const [stats, setStats] = useState<Record<string, number>>({});
   const [refreshKey, setRefreshKey] = useState(0);
@@ -93,33 +94,36 @@ export function AiCalling() {
       .catch(() => undefined); // keep the last numbers rather than showing zeros
   }, []);
 
-  const loadMeta = useCallback(() => {
-    setSetupError(null);
-    aiCallingApi
-      .setup()
-      .then(setSetup)
-      .catch(err => setSetupError(errorText(err, t('aiCalling.setupLoadFailed'))));
-    setAgentError(null);
-    aiCallingApi
-      .agents()
-      .then(list => {
-        const found = list.find(a => a.isDefault) ?? list[0] ?? null;
-        setAgent(found);
-        if (!found) setAgentError(t('aiCalling.noAgent'));
-      })
-      .catch(err => setAgentError(errorText(err, t('aiCalling.agentLoadFailed'))));
-    loadStats();
-  }, [loadStats, t]);
+  const loadMeta = useCallback(
+    (fresh = false) => {
+      setSetupError(null);
+      aiCallingApi
+        .setup(fresh)
+        .then(setSetup)
+        .catch(err => setSetupError(errorText(err, t('aiCalling.setupLoadFailed'))));
+      setAgentError(null);
+      aiCallingApi
+        .agents()
+        .then(list => {
+          setAgents(list);
+          if (!list.length) setAgentError(t('aiCalling.noAgent'));
+        })
+        .catch(err => setAgentError(errorText(err, t('aiCalling.agentLoadFailed'))));
+      loadStats();
+    },
+    [loadStats, t],
+  );
 
   useEffect(() => {
     loadMeta();
   }, [loadMeta]);
 
   const refresh = () => {
-    loadMeta();
+    loadMeta(true);
     setRefreshKey(k => k + 1);
   };
 
+  const agent = agents.find(a => a.id === agentId) ?? agents.find(a => a.isDefault) ?? agents[0];
   const talked = stats.completed ?? 0;
   const pending = (stats.queued ?? 0) + (stats.dialing ?? 0) + (stats.ringing ?? 0) + (stats.in_progress ?? 0);
   const unanswered = (stats.no_answer ?? 0) + (stats.busy ?? 0);
@@ -134,7 +138,7 @@ export function AiCalling() {
       />
 
       {setupError ? (
-        <ErrorBox message={setupError} onRetry={loadMeta} />
+        <ErrorBox message={setupError} onRetry={() => loadMeta(true)} />
       ) : setup ? (
         <SetupPanel setup={setup} onChanged={loadMeta} />
       ) : (
@@ -172,6 +176,8 @@ export function AiCalling() {
           <button
             key={item.id}
             role="tab"
+            id={`ai-calling-tab-${item.id}`}
+            aria-controls="ai-calling-panel"
             aria-selected={tab === item.id}
             onClick={() => setTab(item.id)}
             style={{
@@ -193,21 +199,29 @@ export function AiCalling() {
         ))}
       </div>
 
-      {tab === 'calls' && <CallsTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
-      {tab === 'verified' && <CallsTab verifiedOnly setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
-      {tab === 'lists' && <BatchesTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
-      {tab === 'agent' &&
-        (agent ? (
-          <AgentTab agent={agent} overrides={setup?.agentOverrides} onSaved={setAgent} />
-        ) : agentError ? (
-          <ErrorBox message={agentError} onRetry={loadMeta} />
-        ) : (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
-            <Loader2 size={26} className="animate-spin" />
-          </div>
-        ))}
-      {tab === 'test' && <TestCallTab agentId={agent?.id} setup={setup} />}
-      {tab === 'logs' && <LogsTab refreshKey={refreshKey} onActivity={loadStats} />}
+      <div role="tabpanel" id="ai-calling-panel" aria-labelledby={`ai-calling-tab-${tab}`}>
+        {tab === 'calls' && <CallsTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
+        {tab === 'verified' && <CallsTab verifiedOnly setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
+        {tab === 'lists' && <BatchesTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
+        {tab === 'agent' &&
+          (agent ? (
+            <AgentTab
+              agents={agents}
+              agent={agent}
+              onPick={setAgentId}
+              overrides={setup?.agentOverrides}
+              onSaved={saved => setAgents(list => list.map(a => (a.id === saved.id ? saved : a)))}
+            />
+          ) : agentError ? (
+            <ErrorBox message={agentError} onRetry={() => loadMeta(true)} />
+          ) : (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
+              <Loader2 size={26} className="animate-spin" />
+            </div>
+          ))}
+        {tab === 'test' && <TestCallTab agents={agents} agentId={agent?.id} onPick={setAgentId} setup={setup} />}
+        {tab === 'logs' && <LogsTab refreshKey={refreshKey} onActivity={loadStats} />}
+      </div>
     </div>
   );
 }

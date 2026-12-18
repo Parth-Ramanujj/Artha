@@ -1,14 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Headphones, Loader2, Mic, PhoneOff, PhoneCall } from 'lucide-react';
-import { aiCallingApi, apiWebSocketUrl, type AiCall, type AiCallingSetup, type AiCallTurn } from '../../services/api';
+import {
+  aiCallingApi,
+  apiWebSocketUrl,
+  type AiCall,
+  type AiCallingSetup,
+  type AiCallTurn,
+  type VoiceAgent,
+} from '../../services/api';
 import { useToast } from '../Toast';
 import { BrowserCall, type BrowserCallState } from './browserCall';
+import { AgentPicker } from './AgentPicker';
 import { CallDrawer } from './CallDrawer';
 import { ACTIVE_STATUSES, errorText, panel } from './callMeta';
 
 /** Talk to the agent through the browser microphone: same conversation engine, no phone line needed. */
-export function TestCallTab({ agentId, setup }: { agentId?: string; setup?: AiCallingSetup | null }) {
+export function TestCallTab({
+  agents,
+  agentId,
+  onPick,
+  setup,
+}: {
+  agents: VoiceAgent[];
+  agentId?: string;
+  onPick: (id: string) => void;
+  setup?: AiCallingSetup | null;
+}) {
   const { t } = useTranslation();
   const toast = useToast();
   const [state, setState] = useState<BrowserCallState | 'idle'>('idle');
@@ -20,7 +38,14 @@ export function TestCallTab({ agentId, setup }: { agentId?: string; setup?: AiCa
   const call = useRef<BrowserCall | null>(null);
   const transcriptEnd = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => call.current?.hangup(), []);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      call.current?.hangup();
+    };
+  }, []);
   // Braces matter: newer Chrome returns a Promise from scrollIntoView, which React would call as the cleanup.
   useEffect(() => {
     transcriptEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -52,6 +77,7 @@ export function TestCallTab({ agentId, setup }: { agentId?: string; setup?: AiCa
     setResult(null);
     try {
       const session = await aiCallingApi.startTestCall(agentId);
+      if (left.current) return;
       setCallId(session.callId);
       const browserCall = new BrowserCall(apiWebSocketUrl(session.path), session.token, {
         onState: (s, detail) => {
@@ -124,6 +150,7 @@ export function TestCallTab({ agentId, setup }: { agentId?: string; setup?: AiCa
         <div style={{ fontSize: 13, color: 'var(--text-secondary)', maxWidth: 340 }}>
           <Headphones size={13} style={{ verticalAlign: '-2px' }} /> {t('aiCalling.test.headphones')}
         </div>
+        <AgentPicker agents={agents} value={agentId} onPick={onPick} disabled={live} />
         {live ? (
           <button className="btn-danger" onClick={() => call.current?.hangup()}>
             <PhoneOff size={16} /> {t('aiCalling.test.hangUp')}

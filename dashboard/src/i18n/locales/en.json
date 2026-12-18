@@ -1282,7 +1282,12 @@
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
       "savedState": "Saved",
-      "setGlobally": "In use for all agents: {{value}}. An administrator sets this under Voice & Speech Engines."
+      "setGlobally": "In use for all agents: {{value}}. An administrator sets this under Voice & Speech Engines.",
+      "choose": "Agent",
+      "default": "default",
+      "discard": "Your unsaved changes to this agent will be lost. Continue?",
+      "callFrom": "Calls start at",
+      "callUntil": "Calls stop at"
     },
     "batches": {
       "loadFailed": "Could not load call lists",

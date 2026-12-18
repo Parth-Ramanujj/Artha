@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { cloneElement, useEffect, useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, Save } from 'lucide-react';
 import { aiCallingApi, sessionApi, type Session, type AiCallingSetup, type VoiceAgent } from '../../services/api';
 import { useToast } from '../Toast';
+import { AgentPicker } from './AgentPicker';
 import { errorText, label, panel } from './callMeta';
 
 // Voice labels live in the locale files under aiCalling.agent.voices.<id>.
@@ -29,12 +30,28 @@ function voiceOptions(list: string[], current: string, t: TFunction) {
   ));
 }
 
-function Field({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** One control with its label and hint linked to it, so a screen reader says what the control is for. */
+function Field({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactElement<{ id?: string; 'aria-describedby'?: string }>;
+}) {
+  const id = useId();
   return (
     <div>
-      <div style={label}>{title}</div>
-      {children}
-      {hint && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{hint}</div>}
+      <label htmlFor={id} style={label}>
+        {title}
+      </label>
+      {cloneElement(children, { id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
+      {hint && (
+        <div id={`${id}-hint`} style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+          {hint}
+        </div>
+      )}
     </div>
   );
 }
@@ -69,11 +86,15 @@ const full = { width: '100%' } as const;
 
 /** How the agent introduces itself, what it is after, and when and how it calls. */
 export function AgentTab({
+  agents,
   agent,
+  onPick,
   overrides = {},
   onSaved,
 }: {
+  agents: VoiceAgent[];
   agent: VoiceAgent;
+  onPick: (id: string) => void;
   /** What the global settings decide instead of this agent; those fields are shown but cannot be changed here. */
   overrides?: AiCallingSetup['agentOverrides'];
   onSaved: (a: VoiceAgent) => void;
@@ -119,6 +140,14 @@ export function AgentTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <AgentPicker
+        agents={agents}
+        value={agent.id}
+        disabled={saving}
+        onPick={id => {
+          if (!dirty || window.confirm(t('aiCalling.agent.discard'))) onPick(id);
+        }}
+      />
       <div style={panel}>
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.who')}</div>
         <div style={grid}>
@@ -245,11 +274,13 @@ export function AgentTab({
       <div style={panel}>
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.rules')}</div>
         <div style={grid}>
-          <Field title={t('aiCalling.agent.callBetween')}>
+          <div role="group" aria-label={t('aiCalling.agent.callBetween')}>
+            <div style={label}>{t('aiCalling.agent.callBetween')}</div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input
                 type="time"
                 className="input"
+                aria-label={t('aiCalling.agent.callFrom')}
                 value={form.callingStart}
                 onChange={e => set('callingStart', e.target.value)}
               />
@@ -257,6 +288,7 @@ export function AgentTab({
               <input
                 type="time"
                 className="input"
+                aria-label={t('aiCalling.agent.callUntil')}
                 value={form.callingEnd}
                 onChange={e => set('callingEnd', e.target.value)}
               />
@@ -266,7 +298,7 @@ export function AgentTab({
                 {timeError}
               </div>
             )}
-          </Field>
+          </div>
           <Field title={t('aiCalling.agent.timezone')} hint={t('aiCalling.agent.timezoneHint')}>
             <input
               className="input"
@@ -275,12 +307,12 @@ export function AgentTab({
               value={form.callingTimezone}
               onChange={e => set('callingTimezone', e.target.value)}
             />
-            <datalist id="ai-calling-timezones">
-              {TIMEZONES.map(zone => (
-                <option key={zone} value={zone} />
-              ))}
-            </datalist>
           </Field>
+          <datalist id="ai-calling-timezones">
+            {TIMEZONES.map(zone => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
           <Field title={t('aiCalling.agent.concurrency')} hint={t('aiCalling.agent.concurrencyHint')}>
             <input
               type="number"

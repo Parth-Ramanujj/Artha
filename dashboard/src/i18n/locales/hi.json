@@ -1336,7 +1336,12 @@
       "messageHint": "{name}, {persona} और {company} भर दिए जाते हैं। जिन्होंने मना किया है (DND) उन्हें यह कभी नहीं भेजा जाता।",
       "saveChanges": "बदलाव सेव करें",
       "savedState": "सेव हो गया",
-      "setGlobally": "सभी एजेंट के लिए उपयोग में: {{value}}। एडमिन इसे Voice & Speech Engines में तय करता है।"
+      "setGlobally": "सभी एजेंट के लिए उपयोग में: {{value}}। एडमिन इसे Voice & Speech Engines में तय करता है।",
+      "choose": "एजेंट",
+      "default": "डिफ़ॉल्ट",
+      "discard": "इस एजेंट के सेव न किए गए बदलाव चले जाएँगे। आगे बढ़ें?",
+      "callFrom": "कॉल शुरू होने का समय",
+      "callUntil": "कॉल बंद होने का समय"
     },
     "batches": {
       "loadFailed": "कॉल लिस्ट लोड नहीं हो सकीं",
