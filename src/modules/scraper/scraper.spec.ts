@@ -4,6 +4,7 @@ import { isTag } from 'domhandler';
 import { findSimilar, fingerprint, ratio, relocate } from './scraper-adaptive';
 import type { Page } from 'puppeteer';
 import { pageState, runAgent } from './scraper-agent';
+import { AgentRules, readControl } from './scraper-agent-rules';
 import { decodeHtml, parseProxies, ScraperFetchService } from './scraper-fetch.service';
 import { docKind, docxToMarkdown } from './scraper-docs';
 import { changeSince, pageProblem, parseMarkdownPage, parsePage } from './scraper-html';
@@ -44,6 +45,9 @@ describe('scraper urls', () => {
     const under = (seed: string, path: string) => underPath(`https://site.test${path}`, `https://site.test${seed}`);
     for (const seed of ['/blog', '/blog/', '/blog/index.html', '/blog?page=2']) {
       expect(['/blog', '/blog/a', '/about', '/blogger'].map(p => under(seed, p))).toEqual([true, true, false, false]);
+    }
+    for (const seed of ['/v1.0', '/@john.doe']) {
+      expect([seed, `${seed}/a`, '/about'].map(p => under(seed, p))).toEqual([true, true, false]);
     }
     expect(under('/', '/about')).toBe(true);
     expect(under('/index.html', '/about')).toBe(true);
@@ -414,9 +418,26 @@ describe('scraper service', () => {
     });
 
     it('are masked in an AI browser task and in the steps of old rows', () => {
-      expect(maskGoal('Log in, password is hunter2, then list invoices')).toBe(
-        'Log in, password ••• then list invoices',
-      );
+      for (const said of [
+        'Password is: Hunter2!x',
+        'password - Hunter2!x',
+        'password -> Hunter2!x',
+        'password will be Hunter2!x',
+        'The password for shop.example.com is Hunter2!x',
+        'log in with bob@x.com / Hunter2!x',
+        'Login: bob / Hunter2!x',
+        'use db_password=Hunter2!x',
+        'Password:\r\nHunter2!x',
+        'pin is Hunter2!x',
+      ]) {
+        const masked = maskGoal(`Open the shop. ${said}\nList the invoices`);
+        expect([said, masked]).toEqual([said, expect.not.stringContaining('Hunter2')]);
+        expect(masked).toMatch(/^Open the shop\. .*•••\nList the invoices$/);
+        expect(maskGoal(masked)).toBe(masked);
+      }
+      for (const plain of ['Find the pin code of Bopal', 'Passport offices on the map', 'Log in and list invoices']) {
+        expect(maskGoal(plain)).toBe(plain);
+      }
       const old = {
         kind: 'agent' as const,
         target: 'use password hunter2 here',
@@ -527,6 +548,32 @@ describe('scraper service', () => {
     for (let i = 0; i < AI_PER_DAY.text; i++) takeAiUse('owner', 'text');
     await svc.scrape('owner', { url: 'https://site.test/a', ...options });
     expect(ai.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails an AI browser job and research at once when the daily allowance is used up', async () => {
+    const { svc, fetcher, fetched } = makeService();
+    for (let i = 0; i < AI_PER_DAY.text; i++) takeAiUse('b-out', 'text');
+    const page = {
+      url: () => 'https://site.test/',
+      title: () => Promise.resolve(''),
+      content: () => Promise.resolve('<p>Hello</p>'),
+      evaluateOnNewDocument: () => Promise.resolve(),
+      evaluate: () => Promise.resolve({ lines: [], scrolled: 0, more: false }),
+    };
+    Object.assign(fetcher, {
+      open: () => Promise.resolve(),
+      withPage: (_signal: unknown, run: (p: unknown) => unknown) => run(page),
+    });
+    const error = expect.stringMatching(/used all 100 AI texts/) as string;
+    expect(await finished(await svc.startAgent('b-out', { url: 'site.test', goal: 'Read it' }))).toMatchObject({
+      status: 'failed',
+      error,
+    });
+    expect(await finished(await svc.startResearch('b-out', { question: 'Why?' }))).toMatchObject({
+      status: 'failed',
+      error,
+    });
+    expect(fetched).toEqual([]);
   });
 
   it('rejects what is not a web address', async () => {
@@ -703,12 +750,83 @@ describe('AI browser steps', () => {
     expect((await browse(button('Place order'), click, 'Order two pens')).seen).toEqual(['click']);
     const enter = [{ name: 'type', index: 1, text: 'hi', enter: true }];
     expect((await browse({ labels: [], submits: ['Send'], field: '' }, enter, 'Read the page')).typed).toEqual([]);
+    // A line break is Enter to the keyboard, and typing clicks the control first.
+    for (const text of ['hi\n', 'a\rb']) {
+      const line = [{ name: 'type', index: 1, text }];
+      expect((await browse({ labels: [], submits: ['Pay now'], field: '' }, line, 'Read it')).typed).toEqual([]);
+    }
+    expect((await browse(button('Pay now'), [{ name: 'type', index: 1, text: 'x' }], 'Read it')).seen).toEqual([]);
+  });
+
+  it('know ordinary pay, book and delete labels, and a task that asks for them from one that uses the word', () => {
+    const allowed = (goal: string, label: string) => {
+      try {
+        new AgentRules(goal, []).press([label]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const refused =
+      '🛒 Buy now|₹499 - Pay now|Rs. 499 Pay now|Secure checkout|Proceed securely to checkout|Click to pay|Proceed to payment|Make payment|Confirm booking|Complete booking|Reserve now|Book now|Transfer money|🗑 Delete|I agree, place order|Complete your purchase|Yes, delete';
+    for (const label of refused.split('|')) {
+      expect([label, allowed('What does the plan cost', label)]).toEqual([label, false]);
+    }
+    for (const label of ['Payment methods', 'Booking details', 'Go to order history', 'Book reviews', '3 posts']) {
+      expect([label, allowed('What does the plan cost', label)]).toEqual([label, true]);
+    }
+    for (const [goal, label] of [
+      ['Find the price of this book', 'Buy now'],
+      ['List products in order of price', 'Place order'],
+      ['Find the contact details of the shop', 'Send'],
+      ['Find how to contact the shop', 'Send'],
+      ['List the latest blog posts', 'Post'],
+      ['What are the payment methods', 'Pay now'],
+      ['Read the cancellation policy', 'Cancel booking'],
+    ]) {
+      expect([goal, allowed(goal, label)]).toEqual([goal, false]);
+    }
+    for (const [goal, label] of [
+      ['Book a table for two', 'Confirm booking'],
+      ['Open the menu and order two pizzas', 'Place order'],
+      ['Log in, then order two pens', 'Buy now'],
+      ['I want to book a room', 'Reserve now'],
+      ['2 pens order karo', 'Place order'],
+      ['Make a payment of 500', 'Pay now'],
+      ['Contact them about the price', 'Send'],
+      ['Cancel my booking', 'Cancel booking'],
+    ]) {
+      expect([goal, allowed(goal, label)]).toEqual([goal, true]);
+    }
+  });
+
+  it('read a picture button and a long label as what they are', () => {
+    const $ = cheerio.load(
+      `<form><input type="image" alt="Pay now"></form><button>Buy now ${'and save '.repeat(9)}</button>`,
+    );
+    const el = (found: ReturnType<typeof $>): Element | null =>
+      found.length
+        ? ({
+            innerText: found.text(),
+            type: found.attr('type'),
+            getAttribute: (name: string) => found.attr(name) ?? null,
+            matches: (s: string) => found.is(s),
+            closest: (s: string) => el(found.closest(s)),
+            querySelector: (s: string) => el(found.find(s).first()),
+          } as unknown as Element)
+        : null;
+    expect(readControl(el($('input')))).toMatchObject({ labels: ['Pay now'], submits: ['Pay now'] });
+    expect(readControl(el($('button'))).labels[0]).toMatch(/^Buy now and save/);
   });
 
   it('type no password or card number the task does not give', async () => {
     const guess = [{ name: 'type', index: 1, text: 'letmein' }];
     expect((await browse({ labels: [], submits: [], field: 'password' }, guess)).typed).toEqual([]);
-    expect((await browse({ labels: [], submits: [], field: 'card' }, guess)).typed).toEqual([]);
+    const card = { labels: [], submits: [], field: 'card' };
+    expect((await browse(card, guess)).typed).toEqual([]);
+    const number = [{ name: 'type', index: 1, text: '4111111111111111' }];
+    expect((await browse(card, number, 'Pay with card 4111 1111-1111 1111')).typed).toHaveLength(1);
+    expect((await browse(card, number, 'Pay with card 4111 1111 1111 1112')).typed).toEqual([]);
   });
 
   it('show the page text in a block the page cannot close', async () => {

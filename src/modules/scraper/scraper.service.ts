@@ -15,7 +15,7 @@ import * as path from 'path';
 import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, redactSsrfError, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
-import { AI_PER_DAY, takeAiUse } from '../../common/utils/ai-daily-limit';
+import { AiLimitError, takeAiUse } from '../../common/utils/ai-daily-limit';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { parseJson } from '../sales-agent/sales-rules';
@@ -59,13 +59,14 @@ const AGENT_TAB_MS = 20 * 60_000;
 /** One-page reads and site maps at the same time: for one business, and for all together. */
 const MAX_DIRECT = 2;
 const MAX_DIRECT_TOTAL = 8;
-/** Runs kept for a business: this many one-page reads, and as many of all other kinds. */
+/** Runs kept for a business: this many quick ones (one-page reads and site maps), and as many of all other kinds. */
 const KEEP_JOBS = 100;
+const QUICK: ScrapeKind[] = ['scrape', 'map'];
 const DAY_MS = 24 * 60 * 60_000;
 /** Pages saved at the same moment also need a fixed order, or one is repeated and one left out between two reads. */
 const PAGE_ORDER = { createdAt: 'ASC', id: 'ASC' } as const;
-/** Results table rows kept in memory. */
-const MAX_SUMMARIES = 1000;
+/** Results table rows kept in memory, in characters: picked values can make one row very large. */
+const MAX_SUMMARY_CHARS = 10_000_000;
 const MAX_SITEMAP_FILES = 25;
 const EXTRACT_CHARS = 24_000;
 const RESEARCH_SOURCE_CHARS = 2000;
@@ -150,7 +151,8 @@ export class ScraperService implements OnModuleInit {
   private readonly busy = new Set<string>();
   /** One-page reads and site maps running now, by business. */
   private readonly direct: string[] = [];
-  private readonly summaries = new Map<string, ReturnType<typeof pageSummary>>();
+  private readonly summaries = new Map<string, { jobId: string; chars: number; row: ReturnType<typeof pageSummary> }>();
+  private lastSaved = 0;
 
   constructor(
     @InjectRepository(ScrapeJob, 'data') private readonly jobs: Repository<ScrapeJob>,
@@ -182,7 +184,7 @@ export class ScraperService implements OnModuleInit {
    */
   private async complete(businessId: string, ...args: Parameters<AiService['complete']>) {
     if (!takeAiUse(businessId, 'text') && businessId !== (await this.businesses.getOrCreateDefaultBusiness()).id) {
-      throw new Error(`You have used all ${AI_PER_DAY.text} AI texts for today. Try again tomorrow.`);
+      throw new AiLimitError('text');
     }
     return this.ai.complete(...args);
   }
@@ -259,7 +261,7 @@ export class ScraperService implements OnModuleInit {
           const { id: _id, createdAt: _at, ...copy } = hit;
           const data = { ...hit.data, cached: true, change: undefined, screenshot: undefined };
           return {
-            row: await this.pages.save(this.pages.create({ ...copy, jobId: job.id, data })),
+            row: await this.pages.save(this.pages.create({ ...copy, jobId: job.id, data, createdAt: this.savedNow() })),
             links: (hit.data.links as PageLink[] | undefined) ?? [],
           };
         }
@@ -320,7 +322,7 @@ export class ScraperService implements OnModuleInit {
     for (const k of ['url', 'title', 'markdown', 'error'] as const) if (row[k]) row[k] = row[k].replaceAll('\0', '');
     let saved: ScrapePage;
     try {
-      saved = await this.pages.save(row);
+      saved = await this.pages.save(Object.assign(row, { createdAt: this.savedNow() }));
     } catch (err) {
       this.logger.error(`Could not save the page ${url}: ${(err as Error).message}`);
       return { row: Object.assign(row, { markdown: '', data: {}, error: 'This page could not be saved.' }), links };
@@ -337,6 +339,11 @@ export class ScraperService implements OnModuleInit {
       }
     }
     return { row: saved, links };
+  }
+
+  /** SQLite's own dates are whole seconds: pages are dated here, each later than the one before, to list in order. */
+  private savedNow(): Date {
+    return new Date((this.lastSaved = Math.max(Date.now(), this.lastSaved + 1)));
   }
 
   private shotPath(row: Pick<ScrapePage, 'id' | 'jobId'>): string {
@@ -393,6 +400,9 @@ export class ScraperService implements OnModuleInit {
 
   private async loadPrints(businessId: string, host: string, fields: { selector: string }[]) {
     const rows = await this.prints.find({ where: { businessId, host, selector: In(fields.map(f => f.selector)) } });
+    // The age clean-up goes by this date, and a look that is used but not learned again keeps its old one.
+    const old = rows.filter(r => r.updatedAt.getTime() < Date.now() - DAY_MS).map(r => r.id);
+    if (old.length) await this.prints.update({ id: In(old) }, { updatedAt: new Date() }).catch(() => undefined);
     return Object.fromEntries(rows.map(r => [r.selector, r.fingerprint]));
   }
 
@@ -523,7 +533,10 @@ export class ScraperService implements OnModuleInit {
           dto.question,
           300,
           'low',
-        ).catch(() => ''), // no plan: the question itself is the search
+        ).catch((err: unknown) => {
+          if (err instanceof AiLimitError) throw err;
+          return ''; // no plan: the question itself is the search
+        }),
       );
       if (!queries.length) queries = [dto.question];
       for (let round = 0; round < 2 && queries.length && notes.length < max && !signal.aborted; round++) {
@@ -925,17 +938,19 @@ export class ScraperService implements OnModuleInit {
       take: Math.min(Math.max(1, take), 200),
       select: { id: true },
     });
-    const listed = new Map(ids.map(({ id }) => [id, this.summaries.get(id)]));
+    const listed = new Map(ids.map(({ id }) => [id, this.summaries.get(id)?.row]));
     const missing = [...listed].filter(([, summary]) => !summary).map(([id]) => id);
     if (missing.length) {
       for (const row of await this.pages.find({ where: { id: In(missing) } })) {
         const summary = pageSummary(row);
         listed.set(row.id, summary);
-        this.summaries.set(row.id, summary);
+        this.summaries.set(row.id, { jobId, chars: JSON.stringify(summary).length, row: summary });
       }
-      for (const id of this.summaries.keys()) {
-        if (this.summaries.size <= MAX_SUMMARIES) break;
+      let chars = [...this.summaries.values()].reduce((sum, s) => sum + s.chars, 0);
+      for (const [id, s] of this.summaries) {
+        if (chars <= MAX_SUMMARY_CHARS) break;
         this.summaries.delete(id);
+        chars -= s.chars;
       }
     }
     return { total, pages: [...listed.values()].filter(s => !!s) };
@@ -1033,9 +1048,9 @@ export class ScraperService implements OnModuleInit {
     return job;
   }
 
-  /** History keeps the newest runs; older ones go with their pages. Quick one-page reads never push out a big crawl. */
+  /** History keeps the newest runs; older ones go with their pages. Quick reads never push out a big crawl. */
   private async prune(businessId: string): Promise<void> {
-    for (const kind of ['scrape' as const, Not<ScrapeKind>('scrape')]) {
+    for (const kind of [In(QUICK), Not(In(QUICK))]) {
       const old = await this.jobs.find({
         where: { businessId, kind },
         order: { createdAt: 'DESC' },
@@ -1066,6 +1081,7 @@ export class ScraperService implements OnModuleInit {
     if (!ids.length) return;
     await this.pages.delete({ jobId: In(ids) });
     await this.jobs.delete({ id: In(ids) });
+    for (const [id, s] of this.summaries) if (ids.includes(s.jobId)) this.summaries.delete(id);
     for (const id of ids) await rm(path.join(SHOT_DIR, id), { recursive: true, force: true });
   }
 

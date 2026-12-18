@@ -59,9 +59,12 @@ export function sameSite(url: string, seed: string, allowSubdomains = false): bo
   }
 }
 
+/** What makes the last part of an address a file and not a name with a dot ("/v1.0", "/@john.doe"). */
+const PAGE_FILE = /\/[^/]*\.(?:[sx]?html?|php\d?|aspx?|jspx?|cfm|cgi)$/i;
+
 /** True when `url` is the seed's page or below it; a seed that is a file ("/docs/intro.html") means its folder. */
 export function underPath(url: string, seed: string): boolean {
-  const folder = new URL(seed).pathname.replace(/\/[^/]*\.[^/]*$/, '').replace(/\/+$/, '');
+  const folder = new URL(seed).pathname.replace(PAGE_FILE, '').replace(/\/+$/, '');
   return `${new URL(url).pathname}/`.startsWith(`${folder}/`);
 }
 

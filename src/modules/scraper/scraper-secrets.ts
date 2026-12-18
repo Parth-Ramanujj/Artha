@@ -29,10 +29,14 @@ function maskHook(stored: string): string {
   }
 }
 
-/** A login written into a task in plain words: "password is x", "pin: 1234". The rest of the task stays readable. */
+/**
+ * A task without its login: people write one in too many ways to find its end, so everything from the word that
+ * announces it to the end of the line is masked, or the next line when that word ends its own.
+ * shortcut: goes by English words; a password written before such a word ("x is my password") stays.
+ */
 export function maskGoal(goal: string): string {
   return goal.replace(
-    /\b(pass(?:word|code|phrase)?|pwd|pin|otp|token|secret|api[ -]?key)\b(?:[^.\n]{0,40}?(?:\bis\b|[=:])\s*|\s+)(?:"[^"]+"|'[^']+'|\S+)/gi,
+    /(?<![a-z])(pass(?:word|code|phrase|wd)?s?|pwd|pin(?![ -]?code)|otp|tokens?|secret|credentials?|api[ _-]?key|(?:log|sign)[ -]?in(?: (?:with|as|using)|:))(?![a-z])[^\w•]*(?:is[^\w•]+)?.*/gi,
     `$1 ${MASK}`,
   );
 }

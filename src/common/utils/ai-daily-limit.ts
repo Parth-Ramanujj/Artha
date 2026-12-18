@@ -18,16 +18,22 @@ export function takeAiUse(businessId: string, kind: AiKind, now = new Date()): b
   return true;
 }
 
+/** Today's AI uses are used up: trying again cannot help, so a job must end with this message. */
+export class AiLimitError extends Error {
+  constructor(kind: AiKind) {
+    super(
+      `You have used all ${AI_PER_DAY[kind]} AI ${kind === 'text' ? 'texts' : `${kind}s`} for today. Try again tomorrow.`,
+    );
+  }
+}
+
 /** Holds customer keys on this route to the daily limit; the server's owner (a key without a business) has none. */
 export function AiDailyLimit(kind: AiKind) {
   class AiDailyLimitGuard implements CanActivate {
     canActivate(context: ExecutionContext): boolean {
       const { apiKey } = context.switchToHttp().getRequest<{ apiKey?: { businessId?: string | null } }>();
       if (!apiKey?.businessId || takeAiUse(apiKey.businessId, kind)) return true;
-      throw new HttpException(
-        `You have used all ${AI_PER_DAY[kind]} AI ${kind === 'text' ? 'texts' : `${kind}s`} for today. Try again tomorrow.`,
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw new HttpException(new AiLimitError(kind).message, HttpStatus.TOO_MANY_REQUESTS);
     }
   }
   return applyDecorators(UseGuards(AiDailyLimitGuard));

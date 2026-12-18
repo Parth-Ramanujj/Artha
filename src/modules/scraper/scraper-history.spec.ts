@@ -1,7 +1,16 @@
 import { DataSource } from 'typeorm';
 import { ScrapeFingerprint, ScrapeJob, ScrapeKind, ScrapePage } from './entities/scraper.entity';
 import { parsePage } from './scraper-html';
+import { ParserName, parsers } from './scraper-parsers';
 import { ScraperService } from './scraper.service';
+
+// The worker thread has its own spec; here the same parsers run in line.
+jest.mock('./scraper-parse', () => ({
+  pageParser: {
+    run: (name: ParserName, ...args: unknown[]) =>
+      Promise.resolve().then(() => (parsers[name] as (...a: unknown[]) => unknown)(...args)),
+  },
+}));
 
 /** History, retention and the results list against a real database. */
 describe('scraper history', () => {
@@ -42,6 +51,53 @@ describe('scraper history', () => {
     expect(listed).toHaveLength(101);
     expect(listed.map(j => j.id)).toContain(crawl);
     expect(await ds.getRepository(ScrapePage).count()).toBe(101);
+  });
+
+  it('keeps a big crawl when a hundred site maps follow it', async () => {
+    const crawl = await job('crawl', daysAgo(5));
+    for (let i = 0; i < 101; i++) await job('map', new Date(Date.now() - i * 1000));
+    await (svc as unknown as { prune(b: string): Promise<void> }).prune('b1');
+    expect((await svc.listJobs('b1')).map(j => j.id)).toContain(crawl);
+  });
+
+  it('keeps the learned look of a selector that is still used', async () => {
+    const prints = ds.getRepository(ScrapeFingerprint);
+    for (const selector of ['h1', 'h2']) {
+      await prints.save({ businessId: 'b1', host: 'site.test', selector, fingerprint: {} as never });
+    }
+    await ds.query(`UPDATE scrape_fingerprints SET updatedAt = '2020-01-01 00:00:00'`);
+    type Load = { loadPrints(b: string, host: string, fields: { selector: string }[]): Promise<unknown> };
+    await (svc as unknown as Load).loadPrints('b1', 'site.test', [{ selector: 'h1' }]);
+    await svc.removeOlderThan(daysAgo(30));
+    expect((await prints.find()).map(p => p.selector)).toEqual(['h1']);
+  });
+
+  it('lists pages in the order they were read, also within one second', async () => {
+    const id = await job('crawl', new Date());
+    await ds.getRepository(ScrapePage).clear();
+    const html = '<main><p>Text of the page.</p></main>';
+    const fetch = (url: string) =>
+      Promise.resolve({ url, status: 200, html, engine: 'http', problem: null, tried: [] });
+    Object.assign(svc, { fetcher: { fetch } });
+    const urls = Array.from({ length: 10 }, (_, i) => `https://site.test/u${i}`);
+    type Read = { readAndSave(job: object, url: string, o: object): Promise<unknown> };
+    for (const url of urls) await (svc as unknown as Read).readAndSave({ id, businessId: 'b1' }, url, {});
+    expect((await svc.listPages('b1', id)).pages.map(p => p.url)).toEqual(urls);
+  });
+
+  it('keeps only so much of the results list in memory, and nothing of a deleted scrape', async () => {
+    const id = await job('crawl', new Date());
+    const rows = (svc as unknown as { summaries: Map<string, { chars: number }> }).summaries;
+    const fields = { all: 'x'.repeat(4_000_000) };
+    for (const n of [1, 2, 3]) {
+      const page = { jobId: id, businessId: 'b1', url: `https://site.test/${n}`, markdown: 'text', data: { fields } };
+      await ds.getRepository(ScrapePage).save(page);
+    }
+    expect((await svc.listPages('b1', id)).pages).toHaveLength(4);
+    expect([...rows.values()].reduce((sum, r) => sum + r.chars, 0)).toBeLessThanOrEqual(10_000_000);
+    expect(rows.size).toBeGreaterThan(0);
+    await svc.remove('b1', id);
+    expect(rows.size).toBe(0);
   });
 
   it('deletes scrapes of every business by age only when SCRAPER_RETENTION_DAYS is set', async () => {

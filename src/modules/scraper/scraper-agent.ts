@@ -1,4 +1,5 @@
 import type { Page } from 'puppeteer';
+import { AiLimitError } from '../../common/utils/ai-daily-limit';
 import { parseJson } from '../sales-agent/sales-rules';
 import { pageParser } from './scraper-parse';
 import { AgentLimits, AgentRules, escapeTags, readControl } from './scraper-agent-rules';
@@ -205,7 +206,9 @@ async function perform(
       const control = await page.$eval(target, readControl);
       const text = String(a.text ?? '').slice(0, 500);
       rules.type(page.url(), control.field, text);
-      if (a.enter) rules.press(control.submits);
+      rules.press(control.labels); // the field is clicked first, and it may be a button
+      // The keyboard presses Enter for a line break too.
+      if (a.enter || /[\r\n]/.test(text)) rules.press(control.submits);
       // Very short ones would blank out parts of ordinary words and numbers.
       if (control.field && text.length > 3) secrets.add(text);
       await page.click(target, { count: 3 }); // selects what is already there, so typing replaces it
@@ -371,6 +374,7 @@ export async function runAgent(
       decision = parseJson<Decision>(content);
       if (!decision?.action?.name) throw new Error('the model did not answer with an action');
     } catch (err) {
+      if (err instanceof AiLimitError) throw err;
       failures++;
       lastError = err instanceof Error ? err.message : String(err);
       history.push(`Step ${step}: failed (${lastError.slice(0, 150)})`);
