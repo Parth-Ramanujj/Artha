@@ -6,13 +6,23 @@ import {
   IsNumber,
   IsEnum,
   IsArray,
+  IsDateString,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { DealStage, DealPriority } from '../entities/deal.entity';
 import { OptionalNotNull } from '../../../common/utils/optional-not-null';
 import { ToStrictNumber } from '../../../common/utils/strict-boolean';
+
+/** A real calendar day without a time: IsDateString alone also takes a date with a time. */
+const IsCalendarDay = () =>
+  applyDecorators(
+    Matches(/^\d{4}-\d{2}-\d{2}$/, { message: '$property must be a day like 2027-01-31' }),
+    IsDateString({ strict: true }),
+  );
 
 export class CreateDealDto {
   @ApiProperty({ description: 'Title or opportunity name' })
@@ -42,6 +52,17 @@ export class CreateDealDto {
   @MaxLength(50)
   @IsOptional()
   contactPhone?: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Company of the contact' })
+  @IsString()
+  @MaxLength(255)
+  @IsOptional()
+  company?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Expected close day, YYYY-MM-DD' })
+  @IsCalendarDay()
+  @IsOptional()
+  expectedCloseDate?: string | null;
 
   @ApiPropertyOptional({ description: 'Estimated deal value in INR' })
   @ToStrictNumber()
@@ -111,6 +132,17 @@ export class UpdateDealDto {
   @MaxLength(50)
   @OptionalNotNull()
   contactPhone?: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Company of the contact' })
+  @IsString()
+  @MaxLength(255)
+  @IsOptional()
+  company?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Expected close day, YYYY-MM-DD' })
+  @IsCalendarDay()
+  @IsOptional()
+  expectedCloseDate?: string | null;
 
   @ApiPropertyOptional()
   @ToStrictNumber()

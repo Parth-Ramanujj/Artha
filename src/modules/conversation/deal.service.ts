@@ -52,7 +52,7 @@ export class DealService {
     }
     if (filter?.search) {
       qb.andWhere(
-        '(LOWER(deal.title) LIKE LOWER(:search) OR LOWER(deal.contactName) LIKE LOWER(:search) OR deal.contactPhone LIKE :search)',
+        '(LOWER(deal.title) LIKE LOWER(:search) OR LOWER(deal.contactName) LIKE LOWER(:search) OR LOWER(deal.company) LIKE LOWER(:search) OR deal.contactPhone LIKE :search)',
         { search: `%${filter.search}%` },
       );
     }

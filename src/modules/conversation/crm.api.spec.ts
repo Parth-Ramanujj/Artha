@@ -83,6 +83,22 @@ describe('deals, reminders and segments API (real SQLite)', () => {
     expect((await call('get', `deals/${id}`)).body).toMatchObject({ ...full, amount: 7500, stageChangedAt });
   });
 
+  it('keeps the company and the expected close day, finds deals by company, and clears both with null', async () => {
+    const extra = { company: 'Shree Traders', expectedCloseDate: '2027-01-31' };
+    const { id, ...created } = (await call('post', 'deals', { ...deal, ...extra })).body;
+    expect(created).toMatchObject(extra);
+    const plain = (await call('post', 'deals', deal)).body;
+    expect(plain).toMatchObject({ company: null, expectedCloseDate: null });
+
+    const found = (await call('get', 'deals?search=shree')).body as Deal[];
+    expect(found.map(d => [d.id, d.expectedCloseDate])).toEqual([[id, '2027-01-31']]);
+
+    expect((await call('put', `deals/${id}`, { amount: 5 })).body).toMatchObject(extra);
+    const cleared = { company: null, expectedCloseDate: null };
+    expect((await call('put', `deals/${id}`, cleared)).body).toMatchObject(cleared);
+    expect((await call('get', `deals/${id}`)).body).toMatchObject(cleared);
+  });
+
   describe('a key without a business works on the default business', () => {
     const admin = '';
 
@@ -150,6 +166,10 @@ describe('deals, reminders and segments API (real SQLite)', () => {
       [{ tags: [{ a: 1 }] }],
       [{ tags: 'vip' }],
       [{ priority: null }],
+      [{ company: 'x'.repeat(256) }],
+      [{ expectedCloseDate: '2027-02-30' }],
+      [{ expectedCloseDate: '31/01/2027' }],
+      [{ expectedCloseDate: '2027-01-31T20:00:00.000Z' }],
     ])('refuses a new deal with %j', async bad => {
       expect((await call('post', 'deals', { ...deal, ...bad })).status).toBe(400);
     });

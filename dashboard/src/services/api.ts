@@ -3431,6 +3431,9 @@ export interface DealRecord {
   contactPhone: string;
   contactId?: string | null;
   conversationId?: string | null;
+  company: string | null;
+  /** YYYY-MM-DD */
+  expectedCloseDate: string | null;
   amount: number;
   stage: 'lead' | 'contacted' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
   priority: 'low' | 'medium' | 'high';

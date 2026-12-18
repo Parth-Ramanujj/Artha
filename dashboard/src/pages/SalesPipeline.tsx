@@ -34,6 +34,8 @@ export interface Deal {
   phone: string;
   contactId?: string | null;
   conversationId?: string | null;
+  company: string;
+  expectedCloseDate: string; // YYYY-MM-DD, or ''
   amount: number;
   stage: 'lead' | 'contacted' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
   priority: 'low' | 'medium' | 'high';
@@ -59,6 +61,8 @@ const fromServer = (d: DealRecord): Deal => ({
   phone: d.contactPhone,
   contactId: d.contactId ?? null,
   conversationId: d.conversationId ?? null,
+  company: d.company ?? '',
+  expectedCloseDate: d.expectedCloseDate ?? '',
   amount: d.amount,
   stage: d.stage,
   priority: d.priority,
@@ -71,6 +75,8 @@ const EMPTY_DEAL: Partial<Deal> = {
   title: '',
   contactName: '',
   phone: '',
+  company: '',
+  expectedCloseDate: '',
   amount: 0,
   stage: 'lead',
   priority: 'medium',
@@ -83,12 +89,18 @@ const toServer = (d: Partial<Deal>) => ({
   contactName: d.contactName?.trim(),
   contactPhone: d.phone?.trim() || undefined, // left out, the linked contact's number is used
   contactId: d.contactId || null,
+  company: d.company?.trim() || null,
+  expectedCloseDate: d.expectedCloseDate || null,
   amount: Number(d.amount) || 0,
   stage: d.stage || 'lead',
   priority: d.priority || 'medium',
   assignedTo: d.assignee?.trim() || 'Unassigned',
   notes: d.notes || '',
 });
+
+/** Read and shown in UTC, so the saved calendar day is the same everywhere. */
+const showDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'UTC' });
 
 const errorText = (e: unknown) => (e instanceof Error && e.message) || 'Network error';
 
@@ -197,6 +209,7 @@ export function SalesPipeline() {
       const matchSearch =
         d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         d.contactName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        d.company.toLowerCase().includes(searchQuery.toLowerCase()) ||
         d.phone.includes(searchQuery);
 
       const matchAssignee = assigneeFilter === 'all' || d.assignee === assigneeFilter;
@@ -287,9 +300,11 @@ export function SalesPipeline() {
 
   // Export to CSV
   const handleExportCsv = () => {
-    const header = 'ID,Title,Contact,Phone,Amount (INR),Stage,Priority,Assignee';
+    const header = 'ID,Title,Contact,Phone,Amount (INR),Stage,Priority,Assignee,Company,Expected Close Date';
     const rows = deals.map(d =>
-      [d.id, d.title, d.contactName, d.phone, d.amount, d.stage, d.priority, d.assignee].map(escapeCsvCell).join(','),
+      [d.id, d.title, d.contactName, d.phone, d.amount, d.stage, d.priority, d.assignee, d.company, d.expectedCloseDate]
+        .map(escapeCsvCell)
+        .join(','),
     );
     const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -364,7 +379,7 @@ export function SalesPipeline() {
             <Search size={16} style={{ color: 'var(--text-secondary)' }} />
             <input
               type="text"
-              placeholder="Search deals, contacts, or phone..."
+              placeholder="Search deals, contacts, companies, or phone..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
             />
@@ -466,6 +481,13 @@ export function SalesPipeline() {
                           </button>
                         )}
                       </div>
+
+                      {(deal.company || deal.expectedCloseDate) && (
+                        <div className="deal-extra-row">
+                          {deal.company && <span>{deal.company}</span>}
+                          {deal.expectedCloseDate && <span>Closes {showDay(deal.expectedCloseDate)}</span>}
+                        </div>
+                      )}
 
                       <div className="deal-value-row">
                         <span className="deal-amount">{formatAmount(deal.amount)}</span>
@@ -650,6 +672,42 @@ export function SalesPipeline() {
                     borderRadius: 8,
                     border: '1px solid var(--border)',
                   }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <label
+                  htmlFor="deal-company"
+                  style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}
+                >
+                  Company
+                </label>
+                <input
+                  id="deal-company"
+                  type="text"
+                  maxLength={255}
+                  value={newDeal.company || ''}
+                  onChange={e => setNewDeal(prev => ({ ...prev, company: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)' }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="deal-close-date"
+                  style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}
+                >
+                  Expected Close Date
+                </label>
+                <input
+                  id="deal-close-date"
+                  type="date"
+                  max="9999-12-31"
+                  value={newDeal.expectedCloseDate || ''}
+                  onChange={e => setNewDeal(prev => ({ ...prev, expectedCloseDate: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)' }}
                 />
               </div>
             </div>
