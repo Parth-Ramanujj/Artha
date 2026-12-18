@@ -23,6 +23,7 @@ export function parseCsv(text: string): string[][] {
   let row: string[] = [];
   let field = '';
   let quoted = false;
+  let closed = false; // just after a quoted value: only a delimiter or the end of the row can follow
   const delimiter =
     (text.split('\n')[0].match(/;/g)?.length ?? 0) > (text.split('\n')[0].match(/,/g)?.length ?? 0) ? ';' : ',';
   for (let i = 0; i < text.length; i++) {
@@ -33,21 +34,26 @@ export function parseCsv(text: string): string[][] {
         i++;
       } else if (c === '"') {
         quoted = false;
+        closed = true;
       } else {
         field += c;
       }
-    } else if (c === '"' && !field.trim()) {
+    } else if (c === '"' && !closed && !field.trim()) {
       quoted = true; // only at the start of a value: the quote in 5" pipe is plain text
     } else if (c === delimiter) {
       row.push(field);
       field = '';
+      closed = false;
     } else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
       row.push(field);
       rows.push(row);
       row = [];
       field = '';
+      closed = false;
     } else {
+      if (closed && c.trim())
+        throw new BadRequestException(`Row ${rows.length + 1}: a quote (") is in the wrong place`);
       field += c;
     }
   }
