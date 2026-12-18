@@ -4,12 +4,14 @@ import { LidMapping } from '../../engine/identity/lid-mapping.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
 import { Business } from '../business/entities/business.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
-import { Message } from '../message/entities/message.entity';
+import { Message, MessageDirection } from '../message/entities/message.entity';
+import { SalesConversation, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { normalizePhone } from '../sales-agent/sales-rules';
 import { Session } from '../session/entities/session.entity';
 import { SocialDmThread, SocialMessage } from '../social-automation/entities/social-automation.entity';
 import { AdReferral } from '../wa-business/entities/ad-referral.entity';
 import { WhatsAppEvent } from '../whatsapp-logs/entities/whatsapp-event.entity';
+import { Lead } from '../workflow/entities/lead.entity';
 import { WorkflowRun } from '../workflow/entities/workflow-run.entity';
 import { phoneOfChat } from '../workflow/inbound-message-filter';
 
@@ -39,15 +41,25 @@ export const phoneOfId = (id: string) =>
 /** A customer of a social account: `ig:123` is customer 123 of an Instagram account. */
 export const socialChat = (chatId: string) => /^(ig|fb|tg|yt|x|li):(.+)$/.exec(chatId);
 
+/**
+ * Whether ten digits are an Indian number saved without its 91, as campaigns and contacts store a pasted one.
+ * WhatsApp itself always sends the country code, so a chat that wrote to us from those digits is a number abroad.
+ */
+const isLocalNumber = async (m: EntityManager, digits: string) =>
+  /^\d{10}$/.test(digits) &&
+  !(await m.existsBy(Message, { chatId: `${digits}@c.us`, direction: MessageDirection.INCOMING }));
+
 /** Every chat id of a phone number, with the privacy ids (@lid) WhatsApp shows the same person under. */
 export async function chatIdsOfPhone(m: EntityManager, phone: string): Promise<string[]> {
   if (!phone) return [];
+  const local = phone.startsWith('91') ? phone.slice(2) : '';
   const lids = await m.find(LidMapping, { where: { phone }, select: { lid: true } });
   return [
     `${phone}@c.us`,
     `${phone}@s.whatsapp.net`,
     phone,
     `+${phone}`,
+    ...((await isLocalNumber(m, local)) ? [`${local}@c.us`, local] : []),
     ...lids.flatMap(l => (l.lid ? [`${l.lid}@lid`] : [])),
   ];
 }
@@ -59,7 +71,8 @@ export async function chatIdsOfPhone(m: EntityManager, phone: string): Promise<s
 export async function personOfChat(m: EntityManager, chatId: string, knownPhone?: string | null): Promise<Person> {
   const { kind, userPart } = parseWaId(chatId);
   const lid = kind === 'lid' ? await m.findOne(LidMapping, { where: { lid: userPart } }) : null;
-  const own = phoneOfId(chatId);
+  const shown = phoneOfId(chatId);
+  const own = (await isLocalNumber(m, shown)) ? canonicalPhone(shown) : shown;
   // Old leads can hold the digits of the privacy id itself as their phone.
   const hidden = kind === 'lid' || !!socialChat(chatId);
   const phone = own || (hidden ? lid?.phone || (knownPhone === userPart ? '' : canonicalPhone(knownPhone)) : '');
@@ -103,7 +116,7 @@ export async function deleteMessages(m: EntityManager, rows: Array<Pick<Message,
 
 /**
  * Deletes what was said in the one-to-one chats of a person: the stored WhatsApp messages (photos and files are
- * inside them) and every other place that holds their words. The conversation row stays, emptied.
+ * inside them) and every other place that holds their words. The conversation row and their leads stay, emptied.
  */
 export async function deleteChatText(
   m: EntityManager,
@@ -124,9 +137,18 @@ export async function deleteChatText(
   await m.update(Conversation, { businessId, chatId }, { lastMessagePreview: null, unreadCount: 0 });
   // A run keeps the message that started it and every answer.
   const runs = await m.delete(WorkflowRun, { businessId, chatId });
+  await m.update(Lead, { businessId, chatId }, { firstMessage: null });
+  // The message log quotes the first words, under the chat id without its domain.
+  await m.delete(WhatsAppEvent, { sessionId, phone: In(chatIds.map(id => id.replace(/@.*$/, ''))) });
   if (phone) {
-    await m.delete(WhatsAppEvent, { sessionId, phone }); // the message log quotes the first words
     await m.update(AdReferral, { sessionId, phone }, { firstMessage: null });
+    // The sales agent keeps its own copy of the chat, in one list with its emails.
+    const prospects = await m.find(SalesProspect, { where: { businessId, phone }, select: { id: true } });
+    const copies = await m.find(SalesConversation, { where: { prospectId: In(prospects.map(p => p.id)) } });
+    for (const c of copies) {
+      const thread = c.thread.filter(e => (e.channel ?? c.channel) !== 'whatsapp');
+      await m.update(SalesConversation, c.id, { thread });
+    }
   }
   return { messages, workflowRuns: runs.affected ?? 0 };
 }

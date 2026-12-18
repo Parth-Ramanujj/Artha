@@ -246,7 +246,9 @@ export function Leads() {
     const who = lead.customerName || lead.customerPhone || lead.leadNumber;
     const question =
       `Delete the lead ${who} and the messages of their chat stored here? ` +
-      `Their contact, deals and call records are kept, and the messages on their phone and yours are not touched. ` +
+      `Their contact, other leads, deals, call records and what the sales agent sent are kept. ` +
+      `The messages on their phone and yours are not touched: delete the chat on your phone too, ` +
+      `because linking your WhatsApp number again can load recent chats from it. ` +
       `This cannot be undone.`;
     if (!window.confirm(question)) return;
     setSavingId(lead.id);
@@ -699,6 +701,10 @@ export function Leads() {
             <li>a &ldquo;stop&rdquo; they sent, with only their number, so nobody messages them again</li>
             <li>messages on their phone and yours, and copies sent to Google Sheets or other apps</li>
           </ul>
+          <p>
+            Delete the chat on your phone too: linking your WhatsApp number again can load recent chats from it back
+            into this app.
+          </p>
           <label htmlFor="erase-word">Type {ERASE_WORD} to confirm</label>
           <input
             id="erase-word"

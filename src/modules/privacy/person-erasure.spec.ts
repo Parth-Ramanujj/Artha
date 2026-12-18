@@ -35,7 +35,7 @@ import { ConversationMapping } from '../integration/entities/conversation-mappin
 import { LibraryAutomation, LibraryRun } from '../library/entities/library.entity';
 import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { BatchStatus, MessageBatch } from '../message/entities/message-batch.entity';
-import { Message } from '../message/entities/message.entity';
+import { Message, MessageDirection } from '../message/entities/message.entity';
 import { SalesActivity, SalesConversation, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { Session } from '../session/entities/session.entity';
 import {
@@ -345,6 +345,7 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
 
     const consents = await ds.getRepository(ContactConsent).find({ order: { waContactId: 'DESC' } });
     expect(consents.map(c => [c.waContactId, c.status, c.source])).toEqual([
+      [chatId.slice(2), ConsentStatus.OPTED_OUT, null], // as campaigns save a number pasted without its 91
       [chatId, ConsentStatus.OPTED_OUT, null],
       [`${RAVI.lid}@lid`, ConsentStatus.OPTED_OUT, null],
     ]);
@@ -378,7 +379,10 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
     await erase({ leadId: ravi.leadId });
     await erase({ leadId: meera.leadId });
     expect((await ds.getRepository(ContactConsent).find()).map(c => `${c.waContactId} ${c.status}`).sort()).toEqual(
-      [`${meera.chatId} opted_out`, `${ravi.chatId} opted_out`].sort(),
+      [meera.chatId, ravi.chatId]
+        .flatMap(id => [id, id.slice(2)])
+        .map(id => `${id} opted_out`)
+        .sort(),
     );
   });
 
@@ -414,6 +418,97 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
     await lead('888@lid', '');
     expect((await erase({ leadId: blank.id })).body.erased).toMatchObject({ leads: 1, deals: 0 });
     expect(await ds.getRepository(Lead).count()).toBe(1);
+  });
+
+  const leadOf = (sessionId: string, chatId: string, customerPhone: string, over: object = {}) =>
+    add(Lead, {
+      leadNumber: `LD-${chatId}-${customerPhone}`,
+      businessId: 'biz',
+      sessionId,
+      chatId,
+      customerPhone,
+      mainService: 'general',
+      selectedService: 'x',
+      pincode: '',
+      ...over,
+    });
+
+  it('refuses a WhatsApp number of the business itself, and never deletes what a number sent to others', async () => {
+    const { session } = await business('biz');
+    const staff = `${RAVI.phone}@c.us`;
+    const own = await add(Session, { name: 'B', businessId: 'biz', phone: RAVI.phone });
+    const to = (chatId: string, direction: MessageDirection) =>
+      add(Message, { sessionId: own.id, chatId, from: staff, to: chatId, body: 'hi', direction });
+    await to(`${MEERA.phone}@c.us`, MessageDirection.OUTGOING);
+    await add(Message, { sessionId: session, chatId: staff, from: staff, to: 'me', body: 'test' });
+    const { id: leadId } = await leadOf(session, staff, RAVI.phone);
+
+    const refused = await erase({ leadId });
+    expect([refused.status, refused.body.message]).toEqual([400, expect.stringContaining('your own WhatsApp numbers')]);
+    expect(await ds.getRepository(Message).count()).toBe(2);
+
+    // Logged out since: the number is no longer known as theirs, the rows it sent still are.
+    await ds.getRepository(Session).update(own.id, { phone: null });
+    expect((await erase({ leadId })).body.erased).toMatchObject({ leads: 1, messages: 1 });
+    expect((await ds.getRepository(Message).find()).map(m => m.chatId)).toEqual([`${MEERA.phone}@c.us`]);
+  });
+
+  it('keeps the lead of somebody else who typed this number, with their own number on it', async () => {
+    const { session } = await business('biz');
+    await add(LidMapping, { lid: MEERA.lid, phone: MEERA.phone });
+    const typed = [
+      await leadOf(session, `${MEERA.phone}@c.us`, RAVI.phone, { customerName: 'Meera' }),
+      await leadOf(session, `${MEERA.lid}@lid`, RAVI.phone, { customerName: 'Meera' }),
+    ];
+    const call = await add(AiCall, { businessId: 'biz', agentId: 'a', phone: MEERA.phone, leadId: typed[0].id });
+    const { id: leadId } = await leadOf(session, `${RAVI.phone}@c.us`, RAVI.phone);
+    const hidden = await leadOf(session, 'ig:123', RAVI.phone);
+
+    expect((await erase({ leadId })).body.erased).toMatchObject({ leads: 2, calls: 0 });
+    const left = await ds.getRepository(Lead).find();
+    expect(left.map(l => l.id).sort()).toEqual(typed.map(l => l.id).sort());
+    expect(left.map(l => l.customerPhone)).toEqual([MEERA.phone, MEERA.phone]);
+    expect(left.map(l => l.id)).not.toContain(hidden.id);
+    expect(await ds.getRepository(AiCall).existsBy({ id: call.id })).toBe(true);
+  });
+
+  describe('a number saved without its country code', () => {
+    const LOCAL = `${RAVI.phone.slice(2)}@c.us`;
+    const saved = async (campaign: string) => {
+      await add(CampaignRecipient, { campaignId: campaign, chatId: LOCAL, contactName: 'Ravi' });
+      return add(Contact, { businessId: 'biz', waContactId: LOCAL, phone: RAVI.phone.slice(2), name: 'Ravi' });
+    };
+
+    it.each(['lead', 'contact'])('is the same person, starting from the %s', async from => {
+      const { session, campaign } = await business('biz');
+      const contact = await saved(campaign);
+      const lead = await leadOf(session, `${RAVI.phone}@c.us`, RAVI.phone);
+      const { body } = await erase(from === 'lead' ? { leadId: lead.id } : { contactId: contact.id });
+      expect(body.erased).toMatchObject({ contacts: 1, leads: 1, campaignRecipients: 1 });
+    });
+
+    it('is somebody abroad once they wrote from exactly that number', async () => {
+      const { session, campaign } = await business('biz');
+      const contact = await saved(campaign);
+      const direction = MessageDirection.INCOMING;
+      await add(Message, { sessionId: session, chatId: LOCAL, from: LOCAL, to: 'me', body: 'hi', direction });
+      const lead = await leadOf(session, `${RAVI.phone}@c.us`, RAVI.phone);
+      expect((await erase({ leadId: lead.id })).body.erased).toMatchObject({ campaignRecipients: 0, messages: 0 });
+      await leadOf(session, `${RAVI.phone}@c.us`, RAVI.phone);
+      expect((await erase({ contactId: contact.id })).body.erased).toMatchObject({ leads: 0, messages: 1 });
+    });
+  });
+
+  it.each([
+    ['Om', 'Om term plan', 'Deal'],
+    ['જય', 'જય car', 'Deal'],
+    ['Om', 'Home loan', 'Home loan'],
+    ['Om Shah', 'Om term plan', 'Om term plan'],
+  ])('a deal with %s titled "%s" becomes "%s"', async (name, title, expected) => {
+    const contact = await add(Contact, { businessId: 'biz', waContactId: `${RAVI.phone}@c.us`, name });
+    await add(Deal, { businessId: 'biz', title, contactName: 'x', contactPhone: '', contactId: contact.id });
+    await erase({ contactId: contact.id });
+    expect((await ds.getRepository(Deal).find()).map(d => d.title)).toEqual([expected]);
   });
 
   it('takes them out of posts, segments and finished bulk sends', async () => {

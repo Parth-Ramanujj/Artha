@@ -28,9 +28,10 @@ import { ConversationMapping } from '../integration/entities/conversation-mappin
 import { LibraryAutomation, LibraryRun } from '../library/entities/library.entity';
 import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { BatchStatus, MessageBatch } from '../message/entities/message-batch.entity';
-import { Message } from '../message/entities/message.entity';
+import { Message, MessageDirection } from '../message/entities/message.entity';
 import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { eraseProspect } from '../sales-agent/erase-prospect';
+import { Session } from '../session/entities/session.entity';
 import {
   SocialAccount,
   SocialCommentLog,
@@ -140,7 +141,7 @@ export class PersonErasureService {
     const { contacts, leads } = await this.findRows(m, owners, person);
     const { phone, chatIds } = person;
     const chatId = In(chatIds);
-    const anyPhone = In(phone ? [phone, `+${phone}`] : []);
+    const anyPhone = In(phone ? chatIds : []); // holds the bare numbers too
 
     const conversations = await m.find(Conversation, { where: { businessId, chatId } });
     const conversationId = In(conversations.map(c => c.id));
@@ -150,6 +151,12 @@ export class PersonErasureService {
       [...conversations, ...leads].map(row => row.sessionId),
     );
     const sessionId = In(sessionIds);
+    const numbers = await m.find(Session, { where: { id: sessionId }, select: { id: true, phone: true } });
+    if (phone && numbers.some(s => s.phone?.replace(/\D/g, '') === phone)) {
+      throw new BadRequestException(
+        'This is one of your own WhatsApp numbers, not a customer. Delete the lead instead',
+      );
+    }
     const del = async (entity: EntityTarget<ObjectLiteral>, ...where: ObjectLiteral[]) =>
       (await m.delete(entity, where)).affected ?? 0;
 
@@ -204,7 +211,8 @@ export class PersonErasureService {
     const inGroups = await m.find(Message, {
       where: [
         { sessionId, author: chatId },
-        { sessionId, from: chatId },
+        // Only what came in: on a sent message `from` is the business's own number.
+        { sessionId, from: chatId, direction: MessageDirection.INCOMING },
       ],
       select: { id: true, sessionId: true, waMessageId: true },
     });
@@ -272,7 +280,8 @@ export class PersonErasureService {
 
   /**
    * The person's contacts and leads. Adds to `person` the chats those rows show under the same number: a privacy id
-   * or a social chat. A contact whose own chat is another number is somebody else: only the number is taken off it.
+   * or a social chat. A row whose own chat is another number is somebody else who typed this one: it stays, and
+   * only the number is taken off it.
    */
   private async findRows(m: EntityManager, owners: string[], person: Person) {
     const { phone } = person;
@@ -291,16 +300,20 @@ export class PersonErasureService {
     ].filter(id => socialChat(id) || parseWaId(id).kind === 'lid');
     // A privacy id that WhatsApp mapped to another number belongs to that number.
     const mapped = await m.find(LidMapping, { where: { lid: In(hidden.map(id => parseWaId(id).userPart)) } });
-    const foreign = new Set(mapped.filter(l => l.phone && l.phone !== phone).map(l => `${l.lid}@lid`));
+    const foreign = new Map(mapped.flatMap(l => (l.phone && l.phone !== phone ? [[`${l.lid}@lid`, l.phone]] : [])));
     person.chatIds = [...new Set([...person.chatIds, ...hidden.filter(id => !foreign.has(id))])];
 
     const chats = new Set(person.chatIds);
     const own = (chatId: string) => chats.has(chatId) || (!!phone && phoneOfId(chatId) === phone);
     const typed = allContacts.filter(c => !own(c.waContactId) && hasPhone(c.phone));
     await m.update(Contact, { id: In(typed.map(c => c.id)) }, { phone: null });
+    const otherPhone = (chatId: string) => foreign.get(chatId) || phoneOfId(chatId);
+    const theirs = allLeads.filter(l => own(l.chatId) || hasPhone(l.customerPhone));
+    const typedLeads = theirs.filter(l => !own(l.chatId) && otherPhone(l.chatId));
+    for (const l of typedLeads) await m.update(Lead, l.id, { customerPhone: otherPhone(l.chatId) });
     return {
       contacts: allContacts.filter(c => own(c.waContactId)),
-      leads: allLeads.filter(l => own(l.chatId) || hasPhone(l.customerPhone)),
+      leads: theirs.filter(l => !typedLeads.includes(l)),
     };
   }
 
@@ -328,9 +341,13 @@ export class PersonErasureService {
         (!!who.phone && canonicalPhone(d.contactPhone) === who.phone),
     );
     for (const d of deals) {
-      const parts = new Set([...who.names, d.contactName].flatMap(words).filter(w => w.length > 2));
+      const names = [...who.names, d.contactName].map(words).filter(name => name.length);
+      const parts = new Set(names.flat().filter(w => w.length > 2));
+      const title = ` ${words(d.title).join(' ')} `;
       const personal =
         words(d.title).some(w => parts.has(w)) ||
+        // A short name, such as Om, counts only as a whole.
+        names.some(name => title.includes(` ${name.join(' ')} `)) ||
         (!!who.phone && d.title.replace(/\D/g, '').includes(who.phone.slice(-10)));
       await m.update(Deal, d.id, {
         contactName: ERASED_NAME,

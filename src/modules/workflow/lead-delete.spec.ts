@@ -6,6 +6,7 @@ import { Business } from '../business/entities/business.entity';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { Message } from '../message/entities/message.entity';
+import { SalesConversation, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { Session } from '../session/entities/session.entity';
 import { WhatsAppEvent } from '../whatsapp-logs/entities/whatsapp-event.entity';
 import { Agent } from './entities/agent.entity';
@@ -121,6 +122,44 @@ describe('deleting a lead deletes its stored WhatsApp chat (COMP-03)', () => {
     await say(mine, LID);
     await service.deleteLead((await lead(LID, PHONE)).id, 'biz');
     expect(await left()).toEqual([]);
+  });
+
+  it('empties the same words on their other leads and in the sales agent chat, not its emails', async () => {
+    const firstMessage = 'hello';
+    const old = await lead(CHAT, PHONE, { firstMessage, status: LeadStatus.CONVERTED });
+    const others = [
+      await lead(STRANGER, '919800000000', { firstMessage }),
+      await lead(CHAT, PHONE, { firstMessage, businessId: 'other' }),
+    ];
+    const chat = async (businessId: string, phone: string) => {
+      const prospect = await ds.getRepository(SalesProspect).save({ businessId, phone });
+      const said = { from: 'prospect' as const, text: 'hello', at: '' };
+      const thread = [said, { ...said, channel: 'whatsapp' as const }, { ...said, channel: 'email' as const }];
+      return ds
+        .getRepository(SalesConversation)
+        .save({ businessId, prospectId: prospect.id, channel: 'whatsapp', thread });
+    };
+    const mineChat = await chat('biz', PHONE);
+    const kept = [await chat('biz', '919800000000'), await chat('other', PHONE)];
+
+    await service.deleteLead((await lead(CHAT, PHONE)).id, 'biz');
+
+    const first = async (id: string) => (await ds.getRepository(Lead).findOneByOrFail({ id })).firstMessage;
+    expect(await first(old.id)).toBeNull();
+    for (const l of others) expect(await first(l.id)).toBe('hello');
+    const thread = async (id: string) => (await ds.getRepository(SalesConversation).findOneByOrFail({ id })).thread;
+    expect((await thread(mineChat.id)).map(e => e.channel)).toEqual(['email']);
+    for (const c of kept) expect(await thread(c.id)).toHaveLength(3);
+  });
+
+  it('empties the first message of the other leads of a social chat, and the message log of a privacy id', async () => {
+    const old = await lead('ig:1', '', { firstMessage: 'hello', status: LeadStatus.LOST });
+    await service.deleteLead((await lead('ig:1', '')).id, 'biz');
+    expect((await ds.getRepository(Lead).findOneByOrFail({ id: old.id })).firstMessage).toBeNull();
+    const event = { sessionId: mine, kind: 'message.incoming', phone: LID.split('@')[0], summary: 'hello' };
+    await ds.getRepository(WhatsAppEvent).save(event);
+    await service.deleteLead((await lead(LID, '')).id, 'biz');
+    expect(await ds.getRepository(WhatsAppEvent).count()).toBe(0);
   });
 
   it('never touches the chat of another number that was typed in this chat', async () => {

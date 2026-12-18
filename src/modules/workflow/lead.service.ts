@@ -424,7 +424,8 @@ export class LeadService {
   /**
    * Deletes a lead when the customer asks, with the stored messages of its chat with this business: a WhatsApp
    * chat on every number of the business, or the social chat (ig:, fb:, tg:, yt:, x:, li:) it came from.
-   * The contact, deals and call records stay; PersonErasureService removes those too.
+   * The contact, deals, call records and other leads (without their first message) stay; PersonErasureService
+   * removes those too.
    */
   async deleteLead(id: string, businessId?: string): Promise<{ deleted: true }> {
     const lead = await this.leadRepo.findOne({ where: { id, ...(businessId ? { businessId } : {}) } });
@@ -435,6 +436,7 @@ export class LeadService {
       const owners = await ownerIds(m, lead.businessId);
       if (social) {
         await m.delete(WorkflowRun, { businessId: In(owners), chatId: lead.chatId });
+        await m.update(Lead, { businessId: In(owners), chatId: lead.chatId }, { firstMessage: null });
         if (lead.sessionId) await deleteSocialChat(m, owners, [lead.sessionId], social[2]);
       } else if (chatKind(lead.chatId) === 'individual') {
         // A workflow can save a lead from a group; the group's messages belong to its other members too.
