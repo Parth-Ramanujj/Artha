@@ -104,7 +104,8 @@ export class DealService {
     const person = () => `${deal.contactId ?? ''}|${digitsOf(deal.contactPhone)}`;
     const previousPerson = person();
     const { contactId: previousContactId, contactPhone: previousPhone } = deal;
-    Object.assign(deal, dto);
+    // Fields that were not sent are undefined on the dto: copying them would empty the deal and restart its stage clock.
+    Object.assign(deal, Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined)));
     if (deal.contactId && !contact) {
       contact = await this.contactRepo.findOne({ where: { id: deal.contactId, businessId: In(owners) } });
     }

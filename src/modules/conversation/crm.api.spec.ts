@@ -69,6 +69,20 @@ describe('deals, reminders and segments API (real SQLite)', () => {
     return { status: res.status, body: res.body as Record<string, any> };
   };
 
+  it('changes only the sent fields of a deal and answers with the whole deal', async () => {
+    const contacts = ds.getRepository(Contact);
+    const contact = await contacts.save(contacts.create({ businessId: 'biz', waContactId: '919876543210@c.us' }));
+    const full = { ...deal, contactId: contact.id, stage: 'qualified', notes: 'call back' };
+    const { id } = (await call('post', 'deals', full)).body;
+    const stageChangedAt = '2026-01-01T00:00:00.000Z';
+    await ds.getRepository(Deal).update(id, { stageChangedAt: new Date(stageChangedAt) });
+
+    const { body } = await call('put', `deals/${id}`, { amount: 7500 });
+
+    expect(body).toMatchObject({ ...full, amount: 7500, stageChangedAt });
+    expect((await call('get', `deals/${id}`)).body).toMatchObject({ ...full, amount: 7500, stageChangedAt });
+  });
+
   describe('a key without a business works on the default business', () => {
     const admin = '';
 
