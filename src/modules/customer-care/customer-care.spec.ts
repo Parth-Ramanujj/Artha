@@ -51,7 +51,7 @@ function setup(opts: { enabled?: boolean; dnd?: boolean; replied?: boolean } = {
     messages as never,
     calling as never,
   );
-  return { service, missed, messages, calling };
+  return { service, missed, messages, calling, sessions, messageRepo };
 }
 
 describe('fillCare', () => {
@@ -117,6 +117,18 @@ describe('CustomerCareService missed calls', () => {
       error: 'Contact opted out (DND)',
       aiCallId: 'c',
     });
+  });
+
+  it('takes a reply to any WhatsApp number of the business', async () => {
+    const { service, missed, calling, sessions, messageRepo } = setup();
+    sessions.find.mockResolvedValue([{ id: 'sess' }, { id: 'other' }]);
+    messageRepo.exists.mockImplementation((async ({ where }: { where: { sessionId: { value: string[] } } }) =>
+      where.sessionId.value.includes('other')) as never);
+    const due = { id: 'm1', businessId: 'b', phone: '+919876543210', sessionId: 'sess', createdAt: new Date() };
+    missed.find.mockResolvedValueOnce([due as MissedCall]);
+    await service.tick();
+    expect(calling.queueCall).not.toHaveBeenCalled();
+    expect(missed.update).toHaveBeenCalledWith('m1', expect.objectContaining({ status: 'replied' }));
   });
 
   it('does not call when they replied on WhatsApp', async () => {

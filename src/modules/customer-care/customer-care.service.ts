@@ -299,11 +299,13 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
 
   private async callIfNoReply(row: MissedCall): Promise<void> {
     // The hook can miss a reply (restart, @lid chat it could not resolve); the stored messages are the backstop.
+    // Any number of the business counts: people also answer on another one they know.
+    const sessions = await this.sessionRepo.find({ where: { businessId: row.businessId }, select: { id: true } });
     const replied =
       row.sessionId &&
       (await this.messageRepo.exists({
         where: {
-          sessionId: row.sessionId,
+          sessionId: In([row.sessionId, ...sessions.map(s => s.id)]),
           chatId: chatIdFor(row.phone),
           direction: MessageDirection.INCOMING,
           createdAt: MoreThan(row.messagedAt ?? row.createdAt),
@@ -370,11 +372,11 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
     const phone = await senderE164(this.engines, sessionId, msg);
     if (!phone) return;
 
+    const session = await this.sessionRepo.findOne({
+      where: { id: sessionId },
+      select: { id: true, businessId: true },
+    });
     if (isMissedWhatsappCall) {
-      const session = await this.sessionRepo.findOne({
-        where: { id: sessionId },
-        select: { id: true, businessId: true },
-      });
       if (!session?.businessId || !this.activeBusinesses.has(session.businessId)) return;
       const settings = await this.getSettings(session.businessId);
       if (!settings.missedCall.includeWhatsappCalls) return;
@@ -388,7 +390,7 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
     }
     if (!this.awaitingReply.has(phone)) return;
     await this.missedRepo.update(
-      { phone, sessionId, status: 'messaged' },
+      { phone, status: 'messaged', ...(session?.businessId ? { businessId: session.businessId } : { sessionId }) },
       { status: 'replied', repliedAt: new Date() },
     );
     this.awaitingReply.delete(phone);
