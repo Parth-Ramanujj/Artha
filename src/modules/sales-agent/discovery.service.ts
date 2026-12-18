@@ -2,11 +2,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import * as path from 'path';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, MoreThanOrEqual, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { CompanySignal, SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
 import { loadDoNotContact, samePerson } from './do-not-contact';
+import { SEARCH_USAGE, startOfIstDay, usageSum } from './deleted-leads';
+import { callsLeft, ceilingNotice, type PaidCalls, RESULTS_PER_CALL } from './paid-calls';
 import { searchGoogleMaps } from './google-maps';
 import { normalizePhone } from './sales-rules';
 import { buildOverpassQuery, closeEnough, explicitSplit, parseBusiness, tokenize } from './search-query';
@@ -182,6 +184,8 @@ export const OPT_IN_SOURCES = ['gmaps'] as const;
 export type DiscoverSource = (typeof DISCOVER_SOURCES)[number] | (typeof OPT_IN_SOURCES)[number];
 export const DISCOVER_CHOICES = [...DISCOVER_SOURCES, ...OPT_IN_SOURCES, 'all'] as const;
 export type DiscoverChoice = (typeof DISCOVER_CHOICES)[number];
+/** Sources without a key of the platform; every other one costs a paid request. */
+const FREE_SOURCES: readonly DiscoverChoice[] = ['osm', 'gmaps'];
 /** New businesses one search adds when the caller names no number. */
 export const DEFAULT_DISCOVER_LIMIT = 300;
 
@@ -247,6 +251,8 @@ export interface DiscoverResult {
   sources: SourceRun[];
   /** Areas from the sweep list that could not be found. */
   skippedAreas: string[];
+  /** Why the search stopped early, for the user. */
+  notice?: string;
 }
 
 /**
@@ -464,21 +470,59 @@ export class SalesDiscoveryService {
     let result: DiscoverResult | undefined;
     let error: unknown;
     let where = input;
-    for (const query of kinds.values()) {
-      if (job?.stop) break;
-      try {
-        result = await this.discover(businessId, { ...where, query }, job);
-        error = undefined;
-        if (result.added > 0) break;
-        // "doctors in Bopal" named its place in the text: the next kinds search the same place.
-        if (!input.places?.length && !input.areas?.length) where = { ...input, location: result.understood.place };
-      } catch (err) {
-        error = err; // e.g. this kind names no place: the next one may still work
+    const paid = await this.paidCalls(businessId);
+    try {
+      for (const query of kinds.values()) {
+        if (job?.stop) break;
+        try {
+          result = await this.discover(businessId, { ...where, query }, job, paid);
+          error = undefined;
+          if (result.added > 0) break;
+          // "doctors in Bopal" named its place in the text: the next kinds search the same place.
+          if (!input.places?.length && !input.areas?.length) where = { ...input, location: result.understood.place };
+        } catch (err) {
+          error = err; // e.g. this kind names no place: the next one may still work
+        }
+        if (!FREE_SOURCES.includes(input.source ?? 'osm') && !callsLeft(paid)) break;
+        if (job) job.progress = `Nothing new for "${query}", trying the next kind of business…`;
       }
-      if (job) job.progress = `Nothing new for "${query}", trying the next kind of business…`;
+    } finally {
+      // All kinds together are the one search the user started: with nothing new it counts as one lead.
+      await this.logUsage(businessId, paid, paid.answered && !paid.added ? 1 : 0);
     }
     if (!result) throw error;
     return result;
+  }
+
+  /** Paid calls per business today, also those of searches still running. */
+  private readonly callsToday = new Map<string, PaidCalls['today']>();
+
+  /** A fresh count for one search or lookup, on top of what the business used today. */
+  private async paidCalls(businessId: string): Promise<PaidCalls> {
+    const dayStart = startOfIstDay(new Date());
+    const day = dayStart.getTime();
+    if (this.callsToday.get(businessId)?.day !== day) {
+      const entries = await this.activity.find({
+        where: { businessId, type: SEARCH_USAGE, createdAt: MoreThanOrEqual(dayStart) },
+      });
+      // Another search may have read it meanwhile: both count in the same place.
+      if (this.callsToday.get(businessId)?.day !== day) {
+        this.callsToday.set(businessId, { day, calls: usageSum(entries, 'calls') });
+      }
+    }
+    return { calls: 0, today: this.callsToday.get(businessId)!, answered: false, added: 0, closed: false };
+  }
+
+  /**
+   * Ends the count and keeps it in the activity log, which deleting a search does not touch.
+   * shortcut: written when the search ends, so one cut off by a restart is not counted; write it per cell if that matters.
+   */
+  private async logUsage(businessId: string, paid: PaidCalls, leads: number): Promise<void> {
+    paid.closed = true;
+    if (!paid.calls && !leads) return;
+    await this.activity.save(
+      this.activity.create({ businessId, type: SEARCH_USAGE, details: { leads, calls: paid.calls } }),
+    );
   }
 
   jobStatus(businessId: string): DiscoverJob | null {
@@ -497,9 +541,12 @@ export class SalesDiscoveryService {
   /**
    * Businesses with a phone inside one Indian pincode, for a partner to pass on (e.g. as leads to its
    * own agents). Nothing is stored: they never join this account's companies or leads, so the sales
-   * agent never contacts them. One quick map search per source, no grid.
+   * agent never contacts them. One quick map search per source, no grid. `paid`: a paid provider answered.
    */
-  async lookup(input: LookupInput): Promise<LookupBusiness[]> {
+  async lookup(
+    businessId: string,
+    input: LookupInput,
+  ): Promise<{ businesses: LookupBusiness[]; paid: boolean; notice?: string }> {
     const business = parseBusiness(input.query);
     if (!business.category && !business.nameWords.length) {
       throw new BadRequestException('Say what kind of business to find, e.g. "grocery" or "clinic"');
@@ -517,32 +564,50 @@ export class SalesDiscoveryService {
       : business.nameWords;
     const out: LookupBusiness[] = [];
     const phones = new Set<string>();
-    for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
-      if (out.length >= limit) break;
-      let listings: Listing[];
-      try {
-        listings = await this.fetchListings(source, input.query, business, place, place.radiusKm ?? 3, limit * 4);
-      } catch (err) {
-        if (choice !== 'all') throw err;
-        continue; // out of quota, no key or down: try the next source
-      }
-      for (const l of listings) {
-        const phone = normalizePhone(l.phone, input.countryCode || '91');
-        if (!l.name || !phone || phones.has(phone) || !fitsBusiness(l, mustMatch)) continue;
-        phones.add(phone);
-        const location = [l.street, l.city].filter(Boolean).join(', ');
-        out.push({ name: l.name.slice(0, 200), phone, location: location.slice(0, 200) });
+    const paid = await this.paidCalls(businessId);
+    let notice: string | undefined;
+    try {
+      for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
         if (out.length >= limit) break;
+        if (!FREE_SOURCES.includes(source) && !callsLeft(paid)) {
+          notice = ceilingNotice(paid);
+          break;
+        }
+        let listings: Listing[];
+        try {
+          const radiusKm = place.radiusKm ?? 3;
+          listings = await this.fetchListings(source, input.query, business, place, radiusKm, limit * 4, paid);
+        } catch (err) {
+          if (choice !== 'all') throw err;
+          continue; // out of quota, no key or down: try the next source
+        }
+        for (const l of listings) {
+          const phone = normalizePhone(l.phone, input.countryCode || '91');
+          if (!l.name || !phone || phones.has(phone) || !fitsBusiness(l, mustMatch)) continue;
+          phones.add(phone);
+          const location = [l.street, l.city].filter(Boolean).join(', ');
+          out.push({ name: l.name.slice(0, 200), phone, location: location.slice(0, 200) });
+          if (out.length >= limit) break;
+        }
       }
+    } finally {
+      await this.logUsage(businessId, paid, 0); // the caller counts the lead
     }
-    return out;
+    if (notice && !out.length) throw new BadRequestException(notice);
+    return { businesses: out, paid: paid.answered, notice };
   }
 
   /**
    * Finds businesses in India and stores only the new ones. For each source (or all of them in turn):
    * every area x every query word x every grid cell. `job`, when given, gets live progress and can stop it.
    */
-  async discover(businessId: string, input: DiscoverInput, job?: DiscoverJob): Promise<DiscoverResult> {
+  async discover(
+    businessId: string,
+    input: DiscoverInput,
+    job?: DiscoverJob,
+    paid?: PaidCalls,
+  ): Promise<DiscoverResult> {
+    paid ??= await this.paidCalls(businessId);
     const country = (input.country || 'IN').toUpperCase();
     const areas = [...new Set((input.areas ?? []).map(a => a.trim()).filter(Boolean))];
     const skippedAreas: string[] = [];
@@ -578,6 +643,9 @@ export class SalesDiscoveryService {
     const radiusKm = Math.max(input.radiusKm ?? 10, 1);
     const limit = Math.max(input.limit ?? DEFAULT_DISCOVER_LIMIT, 1);
     const choice = input.source ?? 'osm';
+    if (choice !== 'all' && !FREE_SOURCES.includes(choice) && !callsLeft(paid)) {
+      throw new BadRequestException(ceilingNotice(paid));
+    }
     const queries = input.expand && business.category ? expandQueries(what, business.category.keywords) : [what];
     const mustMatch = business.category
       ? [...business.category.keywords, ...business.category.names]
@@ -610,7 +678,9 @@ export class SalesDiscoveryService {
     });
     try {
       for (const source of choice === 'all' ? DISCOVER_SOURCES : [choice]) {
-        if (added >= limit || job?.stop) break; // 'all' stops once enough new businesses are in
+        // Checked before each request: a source that uses up the last one keeps what it found.
+        const spent = () => !FREE_SOURCES.includes(source) && !callsLeft(paid);
+        if (added >= limit || job?.stop || spent()) break; // 'all' stops once enough new businesses are in
         const run: SourceRun = { source, found: 0, added: 0 };
         sources.push(run);
         try {
@@ -626,7 +696,7 @@ export class SalesDiscoveryService {
               let ci = 0;
               for (const cell of gridCells(place.lat, place.lng, r, cellKm)) {
                 ci++;
-                if (added >= limit || job?.stop) break;
+                if (added >= limit || job?.stop || spent()) break;
                 if (job) {
                   job.progress =
                     `${source}: area ${pi + 1}/${places.length}, word ${wi + 1}/${words.length} "${word}", ` +
@@ -636,7 +706,7 @@ export class SalesDiscoveryService {
                 const dial = DIAL_CODES[country] ?? (country === 'IN' ? (input.countryCode ?? '') : '');
                 // Stop pressed mid-fetch: the fetch is left behind and whatever it returns is dropped.
                 const fetched = await Promise.race([
-                  this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit, signal),
+                  this.fetchListings(source, word, parseBusiness(word), at, cell.radiusKm, limit, paid, signal),
                   stopped,
                 ]);
                 if (!fetched) break;
@@ -657,6 +727,7 @@ export class SalesDiscoveryService {
                 run.found += listings.length;
                 run.added += n;
                 added += n;
+                paid.added += n;
                 if (job) Object.assign(job, { found: job.found + listings.length, added, sources });
               }
             }
@@ -689,7 +760,8 @@ export class SalesDiscoveryService {
       await this.activity.save(search);
     }
     const found = sources.reduce((n, r) => n + r.found, 0);
-    return { found, added, understood, sources, skippedAreas };
+    const cut = !FREE_SOURCES.includes(choice) && !callsLeft(paid) && added < limit && !job?.stop;
+    return { found, added, understood, sources, skippedAreas, ...(cut ? { notice: ceilingNotice(paid) } : {}) };
   }
 
   /** Everything already stored that a new listing could repeat: ids, websites, phones, names. */
@@ -720,29 +792,30 @@ export class SalesDiscoveryService {
     place: Place,
     radiusKm: number,
     limit: number,
+    paid: PaidCalls,
     signal?: AbortSignal,
   ): Promise<Listing[]> {
     switch (source) {
       case 'osm':
         return this.fromOsm(business, place, radiusKm, limit);
       case 'tomtom':
-        return this.fromTomTom(what, place, radiusKm, limit);
+        return this.fromTomTom(what, place, radiusKm, limit, paid);
       case 'here':
-        return this.fromHere(what, place, radiusKm, limit);
+        return this.fromHere(what, place, radiusKm, limit, paid);
       case 'foursquare':
-        return this.fromFoursquare(what, place, radiusKm, limit);
+        return this.fromFoursquare(what, place, radiusKm, limit, paid);
       case 'google':
-        return this.fromGoogle(what, place, radiusKm, limit);
+        return this.fromGoogle(what, place, radiusKm, limit, paid);
       case 'gmaps':
         return this.fromGmaps(what, place, radiusKm, limit, signal);
       case 'serpapi':
-        return this.fromSerpApi(what, place, radiusKm, limit);
+        return this.fromSerpApi(what, place, radiusKm, limit, paid);
       case 'web':
-        return this.fromWeb(what, place, limit);
+        return this.fromWeb(what, place, limit, paid);
       case 'outscraper':
-        return this.fromOutscraper(what, place, limit);
+        return this.fromOutscraper(what, place, limit, paid);
       case 'apify':
-        return this.fromApify(what, place, radiusKm, limit);
+        return this.fromApify(what, place, radiusKm, limit, paid);
     }
   }
 
@@ -816,7 +889,13 @@ export class SalesDiscoveryService {
    * Google Maps via the official Places API (Text Search). Results are kept inside a box around the
    * place, so any radius works. Google returns at most 60 per search (3 pages of 20).
    */
-  private async fromGoogle(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromGoogle(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    paid: PaidCalls,
+  ): Promise<Listing[]> {
     const key = this.keyFor('GOOGLE_PLACES_API_KEY', 'Google Maps');
     const dLat = radiusKm / 111;
     const dLng = radiusKm / (111 * Math.max(Math.cos((place.lat * Math.PI) / 180), 0.01));
@@ -828,6 +907,7 @@ export class SalesDiscoveryService {
     let pageToken: string | undefined;
     do {
       const body = await this.getJson<{ places?: GooglePlace[]; nextPageToken?: string }>(
+        paid,
         'Google Maps',
         'https://places.googleapis.com/v1/places:searchText',
         {
@@ -859,7 +939,7 @@ export class SalesDiscoveryService {
         });
       }
       pageToken = body.nextPageToken;
-    } while (pageToken && out.length < limit);
+    } while (pageToken && out.length < limit && callsLeft(paid));
     return out.slice(0, limit);
   }
 
@@ -973,7 +1053,13 @@ export class SalesDiscoveryService {
   }
 
   /** TomTom Search (2,500 free requests a day); 100 per page. */
-  private async fromTomTom(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromTomTom(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    paid: PaidCalls,
+  ): Promise<Listing[]> {
     const key = this.keyFor('TOMTOM_API_KEY', 'TomTom');
     type Row = {
       id: string;
@@ -981,7 +1067,7 @@ export class SalesDiscoveryService {
       address?: { freeformAddress?: string; municipality?: string };
     };
     const out: Listing[] = [];
-    for (let ofs = 0; out.length < limit && ofs < 1900; ofs += 100) {
+    for (let ofs = 0; out.length < limit && ofs < 1900 && (!ofs || callsLeft(paid)); ofs += 100) {
       const params = new URLSearchParams({
         key,
         lat: String(place.lat),
@@ -994,6 +1080,7 @@ export class SalesDiscoveryService {
         language: 'en-GB',
       });
       const body = await this.getJson<{ results?: Row[] }>(
+        paid,
         'TomTom',
         `https://api.tomtom.com/search/2/search/${encodeURIComponent(what)}.json?${params}`,
         {},
@@ -1016,7 +1103,13 @@ export class SalesDiscoveryService {
   }
 
   /** HERE Discover (free monthly allowance); one call, up to 100 results inside the circle. */
-  private async fromHere(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromHere(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    paid: PaidCalls,
+  ): Promise<Listing[]> {
     const key = this.keyFor('HERE_API_KEY', 'HERE');
     type Row = {
       id: string;
@@ -1037,6 +1130,7 @@ export class SalesDiscoveryService {
       apiKey: key,
     });
     const body = await this.getJson<{ items?: Row[] }>(
+      paid,
       'HERE',
       `https://discover.search.hereapi.com/v1/discover?${params}`,
       {},
@@ -1056,7 +1150,13 @@ export class SalesDiscoveryService {
   }
 
   /** Foursquare Places (free monthly calls). Foursquare caps the radius at 100 km and a page at 50. */
-  private async fromFoursquare(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromFoursquare(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    paid: PaidCalls,
+  ): Promise<Listing[]> {
     const key = this.keyFor('FOURSQUARE_API_KEY', 'Foursquare');
     type Row = {
       fsq_place_id?: string;
@@ -1074,6 +1174,7 @@ export class SalesDiscoveryService {
       fields: 'fsq_place_id,name,tel,website,location',
     });
     const body = await this.getJson<{ results?: Row[] }>(
+      paid,
       'Foursquare',
       `https://places-api.foursquare.com/places/search?${params}`,
       { headers: { Authorization: `Bearer ${key}`, 'X-Places-Api-Version': '2025-06-17', Accept: 'application/json' } },
@@ -1094,12 +1195,12 @@ export class SalesDiscoveryService {
    * Plain Google web search through SerpApi: finds businesses with a website but no map listing.
    * Directory sites are dropped; each hit's website is read later for phone and email.
    */
-  private async fromWeb(what: string, place: Place, limit: number): Promise<Listing[]> {
+  private async fromWeb(what: string, place: Place, limit: number, paid: PaidCalls): Promise<Listing[]> {
     const key = this.keyFor('SERPAPI_API_KEY', 'Web search (SerpApi)');
     const city = place.label.split(',')[0];
     const out: Listing[] = [];
     const domains = new Set<string>();
-    for (let start = 0; out.length < limit && start < 100; start += 10) {
+    for (let start = 0; out.length < limit && start < 100 && (!start || callsLeft(paid)); start += 10) {
       const params = new URLSearchParams({
         engine: 'google',
         q: `"${what}" "${city}" contact`,
@@ -1109,6 +1210,7 @@ export class SalesDiscoveryService {
         api_key: key,
       });
       const body = await this.getJson<{ organic_results?: Array<{ link?: string; title?: string; snippet?: string }> }>(
+        paid,
         'Web search',
         `https://serpapi.com/search.json?${params}`,
         {},
@@ -1133,10 +1235,16 @@ export class SalesDiscoveryService {
   }
 
   /** Google Maps through SerpApi (100 free searches a month); up to 120 results in pages of 20. */
-  private async fromSerpApi(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromSerpApi(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    paid: PaidCalls,
+  ): Promise<Listing[]> {
     const key = this.keyFor('SERPAPI_API_KEY', 'SerpApi');
     const out: Listing[] = [];
-    for (let start = 0; out.length < limit && start < 120; start += 20) {
+    for (let start = 0; out.length < limit && start < 120 && (!start || callsLeft(paid)); start += 20) {
       const params = new URLSearchParams({
         engine: 'google_maps',
         type: 'search',
@@ -1148,6 +1256,7 @@ export class SalesDiscoveryService {
         api_key: key,
       });
       const body = await this.getJson<{ local_results?: Array<Record<string, string | undefined>> }>(
+        paid,
         'SerpApi',
         `https://serpapi.com/search.json?${params}`,
         {},
@@ -1174,8 +1283,9 @@ export class SalesDiscoveryService {
    * Google Maps through Outscraper (free monthly records).
    * shortcut: searches "<what>, <place>" and ignores the radius; Outscraper has no radius filter.
    */
-  private async fromOutscraper(what: string, place: Place, limit: number): Promise<Listing[]> {
+  private async fromOutscraper(what: string, place: Place, limit: number, paid: PaidCalls): Promise<Listing[]> {
     const key = this.keyFor('OUTSCRAPER_API_KEY', 'Outscraper');
+    limit = Math.min(limit, callsLeft(paid) * RESULTS_PER_CALL);
     const params = new URLSearchParams({
       query: `${what}, ${place.label}`,
       limit: String(limit),
@@ -1184,10 +1294,12 @@ export class SalesDiscoveryService {
       region: place.country,
     });
     const body = await this.getJson<{ data?: Array<Array<Record<string, string | undefined>>> }>(
+      paid,
       'Outscraper',
       `https://api.app.outscraper.com/maps/search-v3?${params}`,
       { headers: { 'X-API-KEY': key } },
       300_000,
+      Math.ceil(limit / RESULTS_PER_CALL),
     );
     return (body.data ?? [])
       .flat()
@@ -1203,9 +1315,17 @@ export class SalesDiscoveryService {
   }
 
   /** Google Maps through Apify's Google Maps Scraper ($5 free credit a month). */
-  private async fromApify(what: string, place: Place, radiusKm: number, limit: number): Promise<Listing[]> {
+  private async fromApify(
+    what: string,
+    place: Place,
+    radiusKm: number,
+    limit: number,
+    paid: PaidCalls,
+  ): Promise<Listing[]> {
     const key = this.keyFor('APIFY_TOKEN', 'Apify');
+    limit = Math.min(limit, callsLeft(paid) * RESULTS_PER_CALL);
     const rows = await this.getJson<Array<Record<string, string | undefined>>>(
+      paid,
       'Apify',
       'https://api.apify.com/v2/acts/compass~crawler-google-places/run-sync-get-dataset-items?timeout=280',
       {
@@ -1220,6 +1340,7 @@ export class SalesDiscoveryService {
         }),
       },
       300_000,
+      Math.ceil(limit / RESULTS_PER_CALL),
     );
     return (Array.isArray(rows) ? rows : [])
       .filter(r => r.placeId)
@@ -1239,8 +1360,18 @@ export class SalesDiscoveryService {
     return key;
   }
 
-  /** JSON from a paid API; any error (bad key, out of quota) becomes a readable message. */
-  private async getJson<T>(label: string, url: string, init: RequestInit, timeoutMs = 60_000): Promise<T> {
+  /** JSON from a paid API, counted in `paid`; any error (bad key, out of quota) becomes a readable message. */
+  private async getJson<T>(
+    paid: PaidCalls,
+    label: string,
+    url: string,
+    init: RequestInit,
+    timeoutMs = 60_000,
+    calls = 1,
+  ): Promise<T> {
+    if (!calls || callsLeft(paid) < calls) throw new BadRequestException(ceilingNotice(paid));
+    paid.calls += calls;
+    paid.today.calls += calls;
     let res: Response;
     try {
       res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -1253,6 +1384,7 @@ export class SalesDiscoveryService {
       const msg = typeof e === 'string' ? e : ((e as { message?: string })?.message ?? `HTTP ${res.status}`);
       throw new BadRequestException(`${label}: ${msg}`);
     }
+    paid.answered = true;
     return body as T;
   }
 

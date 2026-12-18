@@ -31,7 +31,7 @@ function summary(job: DiscoverJob): string {
     .map(s => `${labelOf(s.source)}: ${s.error ? `skipped (${s.error})` : `${s.found} found, ${s.added} new`}`)
     .join(' · ');
   const skipped = r?.skippedAreas.length ? ` Areas not found: ${r.skippedAreas.join(', ')}.` : '';
-  return [head, runs, skipped].filter(Boolean).join(' ');
+  return [head, r?.notice, runs, skipped].filter(Boolean).join(' ');
 }
 
 interface DiscoverTabProps {
@@ -247,7 +247,10 @@ export function DiscoverTab({ onChange, fixedSource, intro }: DiscoverTabProps) 
           </div>
         </details>
       </form>
-      <p className="sa-help">Searches run in the background, so you can leave this page and come back.</p>
+      <p className="sa-help">
+        Searches run in the background, so you can leave this page and come back. With a lead limit, each new business
+        counts as one lead; a search on a paid map that finds nothing new counts as one too.
+      </p>
       {job && (job.running || job.result) && <p className="sa-notice">{summary(job)}</p>}
       {(error || job?.error) && (
         <p className="sa-error" role="alert">

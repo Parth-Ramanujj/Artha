@@ -46,7 +46,7 @@ import { SalesWriterService } from './writer.service';
 import { HELD_PREFIX, SalesSenderService } from './sender.service';
 import { SalesReplyHandlerService } from './reply-handler.service';
 import { addToThread, inOrder } from './thread';
-import { countBySlot, LEADS_DELETED } from './deleted-leads';
+import { COUNTERS, countBySlot, LEADS_DELETED, SEARCH_USAGE } from './deleted-leads';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 import {
   isOptOut,
@@ -191,6 +191,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   /** Sends the owner makes run one after the other, so a double click finds what the first click sent. */
   private readonly sending = new KeyedMutationQueue();
   private readonly deleting = new KeyedMutationQueue();
+  private readonly claiming = new KeyedMutationQueue();
   /** When the replies of a business were last read, per channel. */
   private readonly repliesRead = new Map<string, number>();
 
@@ -756,7 +757,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   listActivity(businessId: string) {
-    return this.activity.find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 100 });
+    return this.activity.find({
+      where: { businessId, type: Not(In(COUNTERS)) },
+      order: { createdAt: 'DESC' },
+      take: 100,
+    });
   }
 
   private async withProspects<T extends { prospectId: string }>(businessId: string, rows: T[]) {
@@ -797,13 +802,25 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Businesses in one pincode, returned and not saved (see SalesDiscoveryService.lookup). */
+  /** Businesses in one pincode, returned and not saved (see SalesDiscoveryService.lookup). Counts as one lead. */
   async lookup(businessId: string, dto: LookupDto) {
-    const allowance = await this.limits?.allowance(businessId, 'sales');
-    if (allowance?.blocked) throw new ForbiddenException(allowance.blocked);
-    const config = await this.getConfig(businessId);
-    const countryCode = config.whatsapp.defaultCountryCode || '91';
-    return { businesses: await this.discovery.lookup({ ...dto, countryCode }) };
+    // Counted before it runs, one at a time, so many lookups at once cannot all pass on the last lead.
+    const counted = await inOrder(this.claiming, businessId, async () => {
+      const allowance = await this.limits?.allowance(businessId, 'sales');
+      if (allowance?.blocked) throw new ForbiddenException(allowance.blocked);
+      return this.activity.save(this.activity.create({ businessId, type: SEARCH_USAGE, details: { leads: 1 } }));
+    });
+    let used = false;
+    try {
+      const config = await this.getConfig(businessId);
+      const countryCode = config.whatsapp.defaultCountryCode || '91';
+      const { paid, ...found } = await this.discovery.lookup(businessId, { ...dto, countryCode });
+      used = paid || found.businesses.length > 0;
+      return found;
+    } finally {
+      // It failed, or a free source had nothing: not counted after all.
+      if (!used) await this.activity.delete({ businessId, id: counted.id });
+    }
   }
 
   regions(country: string, parent?: string) {

@@ -74,8 +74,11 @@ hire's usage (`caps`) show the caps in force:
 | `cycleLeads` | Arjun (sales), Full team | Same, until the hire's 30-day cycle ends |
 | `callMinutes` | Vani (calling), Full team | Queued calls wait (their `error` says why) until the cycle ends or the cap is raised |
 
-A lead = a new business the agent found. When a hire has ended or was stopped, its lead searches and
-queued calls stop the same way; renewing lets them carry on.
+A lead = a new business the agent found. A pincode lookup (`POST /sales-agent/lookup`) that returned
+something or used a paid map counts as one lead, and so does a search on paid maps that found nothing
+new. Deleting searches does not give leads back. Also without a cap, one search stops after 500 paid map
+requests and one business after 1500 a day (IST); the answer then has a `notice`. When a hire has ended
+or was stopped, its lead searches and queued calls stop the same way; renewing lets them carry on.
 
 If your wallet does not have enough balance you get `400 Not enough wallet balance` and nothing is
 charged.

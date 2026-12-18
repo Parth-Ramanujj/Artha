@@ -2,7 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, MoreThanOrEqual, Repository } from 'typeorm';
 import { SalesActivity, SalesCompany } from '../sales-agent/entities/sales-agent.entity';
-import { deletedSince, LEADS_DELETED } from '../sales-agent/deleted-leads';
+import {
+  COUNTERS,
+  deletedSince,
+  LEADS_DELETED,
+  SEARCH_USAGE,
+  startOfIstDay,
+  usageSum,
+} from '../sales-agent/deleted-leads';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
@@ -11,10 +18,6 @@ import { capsFor, findAgent, LIMIT_METRICS, metricsOf, type Caps, type LimitMetr
 
 const DAY_MS = 86_400_000;
 const CYCLE_DAYS = 30;
-/** Leads are counted per Indian calendar day: IST is UTC+5:30 all year. */
-const IST_OFFSET_MS = 330 * 60_000;
-const startOfIstDay = (now: Date) =>
-  new Date(Math.floor((now.getTime() + IST_OFFSET_MS) / DAY_MS) * DAY_MS - IST_OFFSET_MS);
 
 export interface HireUsage {
   /** The caps in force: the super admin's (hire, else partner, else price list), tightened by the partner's own limit for the hire. */
@@ -59,15 +62,16 @@ export class WorkforceLimitsService {
     const used: HireUsage['used'] = {};
 
     // A lead is a business the sales agent found: each one cost a paid map or search lookup.
-    // It counts also after the customer deleted it.
+    // It counts also after the customer deleted it. A lookup, and a paid search with nothing new, count as one.
     const leadsSince = async (since: Date) => {
       const kept = await this.data
         .getRepository(SalesCompany)
         .count({ where: { businessId, createdAt: MoreThanOrEqual(since) } });
-      const deleted = await this.data
+      const entries = await this.data
         .getRepository(SalesActivity)
-        .find({ where: { businessId, type: LEADS_DELETED, createdAt: MoreThanOrEqual(since) } });
-      return kept + deletedSince(deleted, since);
+        .find({ where: { businessId, type: In(COUNTERS), createdAt: MoreThanOrEqual(since) } });
+      const of = (type: string) => entries.filter(e => e.type === type);
+      return kept + deletedSince(of(LEADS_DELETED), since) + usageSum(of(SEARCH_USAGE), 'leads');
     };
     if (metrics.includes('dailyLeads')) used.dailyLeads = await leadsSince(today);
     if (metrics.includes('cycleLeads')) used.cycleLeads = await leadsSince(cycleStart);

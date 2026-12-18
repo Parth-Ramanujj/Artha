@@ -395,6 +395,7 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
                 </tbody>
               </table>
               <p className="aw-muted">
+                Leads are new businesses found; a pincode lookup, or a paid map search with nothing new, counts as one.
                 When your cap is used up, lead searches stop and calls wait until it resets. This cycle:{' '}
                 {new Date(usage.data.period.cycleStart).toLocaleDateString('en-IN')} –{' '}
                 {new Date(usage.data.period.cycleEnd).toLocaleDateString('en-IN')}.

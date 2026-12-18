@@ -157,6 +157,8 @@ export interface DiscoverResult {
   understood: { business: string; nameWords: string[]; place: string; radiusKm: number; source: DiscoverSource };
   sources: DiscoverSourceRun[];
   skippedAreas: string[];
+  /** Why the search stopped early. */
+  notice?: string;
 }
 
 export interface DiscoverSourceRun {

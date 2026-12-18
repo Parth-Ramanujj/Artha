@@ -66,7 +66,7 @@ export interface CatalogPlan {
 
 /**
  * Usage the server counts and can stop at a cap the super admin sets. Leads = new businesses the sales
- * agent found (each one is a paid map/search lookup); a cycle is 30 days from the hire's start.
+ * agent found; a pincode lookup, or a paid search with nothing new, counts as one. A cycle is 30 days from the hire's start.
  */
 export const LIMIT_METRICS = {
   dailyLeads: { agentId: 'sales', label: 'New leads per day' },

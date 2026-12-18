@@ -30,6 +30,7 @@ import {
 } from '../sales-agent/entities/sales-agent.entity';
 import { optOutPerson } from '../sales-agent/do-not-contact';
 import type { DiscoverChoice } from '../sales-agent/discovery.service';
+import { COUNTERS } from '../sales-agent/deleted-leads';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { fence, inQuietHours, looksLikeMetaReply, phoneToChatId, preSendProblems } from '../sales-agent/sales-rules';
@@ -807,7 +808,11 @@ export class WorkforcePipelineService implements OnModuleInit, OnModuleDestroy {
       sales.overview(businessId),
       this.hired(businessId),
       this.snapshot(businessId),
-      this.repo(SalesActivity).find({ where: { businessId }, order: { createdAt: 'DESC' }, take: 25 }),
+      this.repo(SalesActivity).find({
+        where: { businessId, type: Not(In(COUNTERS)) },
+        order: { createdAt: 'DESC' },
+        take: 25,
+      }),
       this.repo(SocialPost).find({
         where: { businessId, status: In(['published', 'scheduled']) },
         select: { id: true, status: true, scheduledAt: true, publishedAt: true },

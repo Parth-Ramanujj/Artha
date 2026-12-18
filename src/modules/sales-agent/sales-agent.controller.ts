@@ -155,7 +155,8 @@ export class SalesAgentController {
   @HttpCode(HttpStatus.OK)
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({
-    summary: 'Businesses with a phone in one pincode, returned and not saved (they never become leads here)',
+    summary:
+      'Businesses with a phone in one pincode, returned and not saved (they never become leads here). Counts as one lead in the plan limit',
   })
   async lookup(@CurrentApiKey() apiKey: ApiKey, @Body() dto: LookupDto) {
     return this.agent.lookup(await this.businessId(apiKey), dto);

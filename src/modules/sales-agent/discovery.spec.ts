@@ -153,7 +153,7 @@ describe('sales discovery sources', () => {
         listing('osm:5', 'Grocery Five', '9825055555'),
       ],
     });
-    const found = await svc.lookup({ query: 'grocery', pincode: '380015', limit: 2 });
+    const { businesses: found } = await svc.lookup('biz', { query: 'grocery', pincode: '380015', limit: 2 });
 
     expect(found.map(b => [b.name, b.phone])).toEqual([
       ['Grocery One', '919825011111'],
@@ -161,7 +161,7 @@ describe('sales discovery sources', () => {
     ]);
     expect(calls).toEqual(['osm|grocery|380015|23.000,72.500']);
     expect([companies.rows.length, prospects.rows.length, activity.rows.length]).toEqual([1, 0, 0]);
-    await expect(svc.lookup({ query: 'grocery', pincode: 'nowhere' })).rejects.toThrow('not found');
+    await expect(svc.lookup('biz', { query: 'grocery', pincode: 'nowhere' })).rejects.toThrow('not found');
   });
 
   it('a single chosen source that fails reports its error', async () => {
