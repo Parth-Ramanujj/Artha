@@ -2045,6 +2045,12 @@ export const leadApi = {
     }),
   remove: (id: string) =>
     request<{ deleted: true }>(`/workflows/leads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Erases everything the business stores about the person of this lead, not only the lead. */
+  erasePerson: (leadId: string) =>
+    request<{ erased: Record<string, number>; optOutKept: boolean }>('/privacy/erase-person', {
+      method: 'POST',
+      body: JSON.stringify({ leadId }),
+    }),
 };
 
 // ── AI calling agent ──

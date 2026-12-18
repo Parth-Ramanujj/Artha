@@ -6,6 +6,7 @@ import { ImportContactsDto } from './dto/conversation.dto';
 import { Conversation, ConversationStatus } from './entities/conversation.entity';
 import { Contact } from './entities/contact.entity';
 import { Deal } from './entities/deal.entity';
+import { ContactConsent } from '../campaign/entities/contact-consent.entity';
 import { ConversationService } from './conversation.service';
 
 describe('ConversationService (real queries)', () => {
@@ -19,7 +20,7 @@ describe('ConversationService (real queries)', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Conversation, Contact, Deal],
+      entities: [Conversation, Contact, ContactConsent, Deal],
       synchronize: true,
     });
     await ds.initialize();

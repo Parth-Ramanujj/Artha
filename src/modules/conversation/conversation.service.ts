@@ -7,6 +7,8 @@ import { Conversation, ConversationStatus } from './entities/conversation.entity
 import { Contact } from './entities/contact.entity';
 import { Deal } from './entities/deal.entity';
 import { UpdateConversationDto, CreateContactDto, UpdateContactDto } from './dto/conversation.dto';
+import { ConsentStatus, ContactConsent } from '../campaign/entities/contact-consent.entity';
+import { DND_TAG } from './dnd';
 import { BusinessService } from '../business/business.service';
 import { AdvisorAlertService } from './advisor-alert.service';
 import { FeedbackService } from './feedback.service';
@@ -130,7 +132,15 @@ export class ConversationService {
       return existing;
     }
 
+    // The chat of an erased person is gone, but their "stop" is kept as a consent: follow-ups read only this tag.
+    const optedOut = await this.conversationRepo.manager.existsBy(ContactConsent, {
+      businessId: targetBusinessId,
+      waContactId: chatId,
+      channel: 'whatsapp',
+      status: ConsentStatus.OPTED_OUT,
+    });
     const conv = this.conversationRepo.create({
+      ...(optedOut ? { tags: [DND_TAG] } : {}),
       businessId: targetBusinessId,
       sessionId,
       chatId,

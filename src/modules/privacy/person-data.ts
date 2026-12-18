@@ -25,10 +25,16 @@ export interface Person {
 
 /** Digits with country code, however the number was written (a local one is Indian); '' when it is no number. */
 export function canonicalPhone(raw: string | null | undefined): string {
-  if ((raw ?? '').includes('@') || (raw ?? '').replace(/\D/g, '').length < 7) return '';
-  const digits = normalizePhone(raw ?? '', '91');
+  const text = (raw ?? '').trim();
+  // Letters mean another kind of id: the digits of ig:17841400000000000 are nobody's number.
+  if (!/^[+\d\s().-]+$/.test(text) || text.replace(/\D/g, '').length < 7) return '';
+  const digits = normalizePhone(text, '91');
   return digits.length <= 15 ? digits : '';
 }
+
+/** The number a chat or contact id shows by itself; '' for a privacy id, a social chat or a group. */
+export const phoneOfId = (id: string) =>
+  parseWaId(id).kind === 'user' ? phoneOfChat(parseWaId(id).userPart) : canonicalPhone(id);
 
 /** A customer of a social account: `ig:123` is customer 123 of an Instagram account. */
 export const socialChat = (chatId: string) => /^(ig|fb|tg|yt|x|li):(.+)$/.exec(chatId);
@@ -53,9 +59,10 @@ export async function chatIdsOfPhone(m: EntityManager, phone: string): Promise<s
 export async function personOfChat(m: EntityManager, chatId: string, knownPhone?: string | null): Promise<Person> {
   const { kind, userPart } = parseWaId(chatId);
   const lid = kind === 'lid' ? await m.findOne(LidMapping, { where: { lid: userPart } }) : null;
-  const own = kind === 'user' ? phoneOfChat(userPart) : canonicalPhone(chatId);
+  const own = phoneOfId(chatId);
+  // Old leads can hold the digits of the privacy id itself as their phone.
   const hidden = kind === 'lid' || !!socialChat(chatId);
-  const phone = own || (hidden ? lid?.phone || canonicalPhone(knownPhone) : '');
+  const phone = own || (hidden ? lid?.phone || (knownPhone === userPart ? '' : canonicalPhone(knownPhone)) : '');
   return { phone, chatIds: [...new Set([chatId, ...(await chatIdsOfPhone(m, phone))])].filter(Boolean) };
 }
 

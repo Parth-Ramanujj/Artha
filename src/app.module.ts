@@ -57,6 +57,7 @@ import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
 import { GoogleBusinessModule } from './modules/google-business/google-business.module';
 import { LibraryModule } from './modules/library/library.module';
 import { CustomerCareModule } from './modules/customer-care/customer-care.module';
+import { PrivacyModule } from './modules/privacy/privacy.module';
 import { GrowthModule } from './modules/growth/growth.module';
 import { SocialAutomationModule } from './modules/social-automation/social-automation.module';
 import { ScraperModule } from './modules/scraper/scraper.module';
@@ -425,6 +426,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     ...googleBusinessModules, // Google Business Profile: review replies, alerts, review requests, posts
     LibraryModule, // Library: reusable posts, scheduled/recurring WhatsApp Status posts and messages
     CustomerCareModule, // Missed-call WhatsApp + AI call follow-up, and the WhatsApp → web AI assistant link
+    PrivacyModule, // Erases everything stored about one person
     GrowthModule, // Growth: QR/widget links, greetings, owner summary, compliance, voice-note actions
     WhatsAppLogsModule, // message logs: every Cloud API send and webhook, plus the delivery health check
     WaBusinessModule, // Click-to-WhatsApp ad leads, WhatsApp calling, quality alerts, invoices

@@ -77,6 +77,8 @@ export const CORE_CONTROLLER_PATHS = [
   'wa-business',
   'provisioning',
   'platforms',
+  // Every customer must be able to erase a person who asks for it, whatever features it was approved for.
+  'privacy',
   // Public price list for the brochure; saving it is admin-only.
   'ai-workforce',
   // Reseller API: the service checks the key belongs to a partner, and scopes everything to it.

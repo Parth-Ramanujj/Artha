@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, MoreThan, Not, Repository } from 'typeorm';
+import { EntityManager, In, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES, DELETED_CHANNEL } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
@@ -356,11 +356,12 @@ export class AiCallingService {
   }
 
   /** Records a "do not call me" as a WhatsApp opt-out too, so campaigns stop even when no chat exists yet. */
-  async markOptedOut(businessId: string, phone: string): Promise<void> {
+  async markOptedOut(businessId: string, phone: string, db: EntityManager = this.consentRepo.manager): Promise<void> {
+    const consents = db.getRepository(ContactConsent);
     const waContactId = chatIdFor(phone);
-    const existing = await this.consentRepo.findOne({ where: { businessId, waContactId, channel: 'whatsapp' } });
+    const existing = await consents.findOne({ where: { businessId, waContactId, channel: 'whatsapp' } });
     if (existing?.status === ConsentStatus.OPTED_OUT) return;
-    await this.consentRepo.save({
+    await consents.save({
       ...(existing ?? {}),
       businessId,
       waContactId,
@@ -597,21 +598,20 @@ export class AiCallingService {
     );
   }
 
-  private async eraseCalls(calls: AiCall[]): Promise<number> {
+  /** Pass `db` to erase them inside the caller's transaction. */
+  async eraseCalls(calls: AiCall[], db: EntityManager = this.callRepo.manager): Promise<number> {
     if (calls.some(c => ACTIVE_CALL_STATUSES.includes(c.status))) {
       throw new BadRequestException('End this call first, then delete it');
     }
+    const repo = db.getRepository(AiCall);
     const id = In(calls.map(c => c.id));
-    await this.callRepo.update(
-      { id, status: AiCallStatus.QUEUED },
-      { status: AiCallStatus.CANCELED, endedAt: new Date() },
-    );
+    await repo.update({ id, status: AiCallStatus.QUEUED }, { status: AiCallStatus.CANCELED, endedAt: new Date() });
     for (const c of calls) {
       // "Do not call me" may be known from this call only, and must outlive it.
       if (c.outcome === AiCallOutcome.DO_NOT_CALL && c.channel === 'phone')
-        await this.markOptedOut(c.businessId, c.phone);
+        await this.markOptedOut(c.businessId, c.phone, db);
     }
-    const erased = await this.callRepo.update(
+    const erased = await repo.update(
       { id, status: Not(In(ACTIVE_CALL_STATUSES)) },
       {
         channel: DELETED_CHANNEL,

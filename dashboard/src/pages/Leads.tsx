@@ -13,6 +13,7 @@ import {
   Flame,
   Download,
   Trash2,
+  UserX,
 } from 'lucide-react';
 import { escapeCsvCell } from '../utils/csv';
 import { fetchAllPages } from '../utils/fetchAllPages';
@@ -26,6 +27,7 @@ import {
   type LeadTemperature,
 } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
+import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 
 const STATUS_OPTIONS: { value: LeadStatus; label: string; color: string }[] = [
@@ -41,6 +43,9 @@ const STATUS_OPTIONS: { value: LeadStatus; label: string; color: string }[] = [
 ];
 
 const PAGE_SIZE = 50;
+const ERASE_WORD = 'ERASE';
+/** The number of the chat itself: a customer may have typed somebody else's as the lead's phone. */
+const chatPhone = (lead: Lead) => /^(\d+)@c\.us$/.exec(lead.chatId)?.[1] ?? lead.customerPhone;
 const NO_STATS: LeadStats = { total: 0, byStatus: {}, byTemperature: {}, newSince: 0, followupSent: 0 };
 
 const statusColor = (status: LeadStatus) => STATUS_OPTIONS.find(s => s.value === status)?.color ?? '#94a3b8';
@@ -149,6 +154,8 @@ export function Leads() {
   const [temperatureFilter, setTemperatureFilter] = useState<LeadTemperature | 'all'>('all');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [callingId, setCallingId] = useState<string | null>(null);
+  const [erasing, setErasing] = useState<Lead | null>(null);
+  const [eraseWord, setEraseWord] = useState('');
 
   const filters = {
     status: statusFilter === 'all' ? undefined : statusFilter,
@@ -250,6 +257,26 @@ export function Leads() {
       toast.success(`${lead.leadNumber} deleted`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete lead');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const erasePerson = async (lead: Lead) => {
+    setSavingId(lead.id);
+    try {
+      const { erased, optOutKept } = await leadApi.erasePerson(lead.id);
+      setErasing(null);
+      reload.current();
+      const { deals, ...gone } = erased;
+      const count = Object.values(gone).reduce((sum, n) => sum + n, 0);
+      toast.success(
+        'Person erased',
+        `${count} records deleted, ${erased.messages + erased.socialMessages} of them messages. ` +
+          `${deals} deals kept without the person.${optOutKept ? ' Their opt-out is kept.' : ''}`,
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to erase the person');
     } finally {
       setSavingId(null);
     }
@@ -597,6 +624,19 @@ export function Leads() {
                     >
                       <Trash2 size={14} />
                     </button>
+                    <button
+                      className="btn-secondary"
+                      disabled={savingId === lead.id}
+                      onClick={() => {
+                        setEraseWord('');
+                        setErasing(lead);
+                      }}
+                      aria-label={`Erase the person of ${lead.leadNumber}`}
+                      title="Erase this person: everything stored about them"
+                      style={{ marginLeft: 6 }}
+                    >
+                      <UserX size={14} />
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -620,6 +660,55 @@ export function Leads() {
             {t('common.next')}
           </button>
         </nav>
+      )}
+
+      {erasing && (
+        <Modal
+          onClose={() => setErasing(null)}
+          title="Erase this person"
+          className="confirm-modal"
+          closeLabel={t('common.close')}
+          footer={
+            <>
+              <button className="btn-secondary" onClick={() => setErasing(null)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                className="btn-danger"
+                disabled={eraseWord.trim().toUpperCase() !== ERASE_WORD || savingId === erasing.id}
+                onClick={() => void erasePerson(erasing)}
+              >
+                {savingId === erasing.id ? <Loader2 className="animate-spin" size={16} /> : 'Erase forever'}
+              </button>
+            </>
+          }
+        >
+          <p>
+            Everything this business stores here about <strong>{erasing.customerName || erasing.leadNumber}</strong>{' '}
+            {chatPhone(erasing) ? `(+${chatPhone(erasing)})` : '(number hidden)'} is deleted and cannot be brought back:
+          </p>
+          <ul>
+            <li>their contact, all their leads, chats and messages, also from Instagram and other social chats</li>
+            <li>AI call transcripts, sales agent chats, form answers and workflow runs</li>
+            <li>their reminders, follow-ups, scheduled messages and places in campaigns and lists</li>
+          </ul>
+          <p>What stays:</p>
+          <ul>
+            <li>deals, with only the amount, stage and dates</li>
+            <li>invoices and payments, which the books need</li>
+            <li>a &ldquo;stop&rdquo; they sent, with only their number, so nobody messages them again</li>
+            <li>messages on their phone and yours, and copies sent to Google Sheets or other apps</li>
+          </ul>
+          <label htmlFor="erase-word">Type {ERASE_WORD} to confirm</label>
+          <input
+            id="erase-word"
+            className="input"
+            autoComplete="off"
+            value={eraseWord}
+            onChange={e => setEraseWord(e.target.value)}
+            style={{ width: '100%', marginTop: 6 }}
+          />
+        </Modal>
       )}
     </div>
   );
