@@ -500,7 +500,6 @@ export function ContactSegments() {
                           <Edit2 size={13} />
                         </button>
                       )}
-                      {/* The server lets only the platform admin delete a segment. */}
                       {canManageOwnBusiness(role, allowedFeatures) && (
                         <button
                           className="btn btn-sm btn-danger"
