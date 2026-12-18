@@ -62,12 +62,25 @@ export interface SetupStatus {
   serverPort: number;
 }
 
+/** The part of the setup status that takes requests to the phone company and to the public address. */
+type LineCheck = Pick<
+  SetupStatus,
+  | 'telephonyError'
+  | 'twilioAccountType'
+  | 'twilioNumberOwned'
+  | 'twilioVerifiedCallerIds'
+  | 'twilioError'
+  | 'publicUrlReachable'
+>;
+const LINE_CHECK_MS = 60_000;
+
 // Opt-out lookups run in chunks so a 10,000-contact list stays a handful of queries.
 const LOOKUP_CHUNK = 500;
 
 @Injectable()
 export class AiCallingService {
   private readonly logger = createLogger('AiCallingService');
+  private lineCheck?: { key: string; at: number; result: Promise<LineCheck> };
 
   constructor(
     @InjectRepository(VoiceAgent, 'data') private readonly agentRepo: Repository<VoiceAgent>,
@@ -114,9 +127,9 @@ export class AiCallingService {
     return clean || null;
   }
 
-  async setupStatus(): Promise<SetupStatus> {
+  /** The phone company and the public address are asked once a minute, or right away with `fresh`. */
+  async setupStatus(fresh = false): Promise<SetupStatus> {
     const creds = await this.telephonyCredentials();
-    const twilio = creds.active === 'twilio' ? creds.twilio : null;
     const publicUrl = await this.getPublicUrl();
     const resolved = await this.providers.resolve();
     const sarvamKey = Boolean(resolved.secrets.SARVAM_API_KEY || process.env.SARVAM_API_KEY?.trim());
@@ -142,22 +155,44 @@ export class AiCallingService {
       : sarvamKey;
     const speechReady = sttReady && ttsReady;
 
+    // Part of the key: new credentials or a new address are checked at once.
+    const key = JSON.stringify([creds, publicUrl]);
+    if (fresh || this.lineCheck?.key !== key || Date.now() - this.lineCheck.at > LINE_CHECK_MS) {
+      this.lineCheck = { key, at: Date.now(), result: this.checkLine(creds, publicUrl) };
+    }
     const status: SetupStatus = {
       sarvamKey: Boolean(sarvamKey || speechReady),
       groqKey: Boolean(groqKey),
       telephonyProvider: creds.active,
-      telephonyError: null,
       twilioConfigured: Boolean(creds.twilio),
-      twilioAccountType: null,
-      twilioNumberOwned: null,
-      twilioVerifiedCallerIds: null,
-      twilioError: null,
       publicUrl,
-      publicUrlReachable: null,
+      ...(await this.lineCheck.result),
       readyForPhoneCalls: false,
       agentOverrides: agentOverrides(resolved.config),
       serverPort: Number(process.env.PORT) || 2785,
     };
+    status.readyForPhoneCalls =
+      status.sarvamKey &&
+      status.groqKey &&
+      Boolean(creds.active) &&
+      // The phone company answered that the account cannot place calls (expired trial, wrong keys, no funds).
+      !status.twilioError &&
+      !status.telephonyError &&
+      (creds.active !== 'twilio' || status.twilioNumberOwned !== false) &&
+      status.publicUrlReachable === true;
+    return status;
+  }
+
+  private async checkLine(creds: TelephonyCredentials, publicUrl: string | null): Promise<LineCheck> {
+    const status: LineCheck = {
+      telephonyError: null,
+      twilioAccountType: null,
+      twilioNumberOwned: null,
+      twilioVerifiedCallerIds: null,
+      twilioError: null,
+      publicUrlReachable: null,
+    };
+    const twilio = creds.active === 'twilio' ? creds.twilio : null;
     if (twilio) {
       try {
         const check = await new TwilioClient(twilio).check();
@@ -183,15 +218,6 @@ export class AiCallingService {
         .then(r => r.ok)
         .catch(() => false);
     }
-    status.readyForPhoneCalls =
-      status.sarvamKey &&
-      status.groqKey &&
-      Boolean(creds.active) &&
-      // The phone company answered that the account cannot place calls (expired trial, wrong keys, no funds).
-      !status.twilioError &&
-      !status.telephonyError &&
-      (creds.active !== 'twilio' || status.twilioNumberOwned !== false) &&
-      status.publicUrlReachable === true;
     return status;
   }
 

@@ -75,8 +75,8 @@ export class AiCallingController {
 
   @Get('setup')
   @ApiOperation({ summary: 'Which keys, Twilio and public address settings are ready for AI calls' })
-  async setup(@Req() req: express.Request) {
-    const status = await this.calling.setupStatus();
+  async setup(@Req() req: express.Request, @Query('fresh') fresh?: string) {
+    const status = await this.calling.setupStatus(fresh === 'true');
     // This server is usually already public (e.g. on Render): offer its own https address as the default.
     const origin = serverOriginFor(req);
     return { ...status, suggestedPublicUrl: /^https:\/\//.test(origin) ? origin : null };

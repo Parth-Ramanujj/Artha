@@ -12826,7 +12826,16 @@
     "/api/ai-calling/setup": {
       "get": {
         "operationId": "AiCallingController_setup",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "fresh",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""

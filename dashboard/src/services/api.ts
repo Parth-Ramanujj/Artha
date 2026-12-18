@@ -2203,7 +2203,7 @@ export interface AiProvidersState {
 }
 
 export const aiCallingApi = {
-  setup: () => request<AiCallingSetup>('/ai-calling/setup'),
+  setup: (fresh = false) => request<AiCallingSetup>(`/ai-calling/setup${fresh ? '?fresh=true' : ''}`),
   providers: () => request<AiProvidersState>('/ai-calling/providers'),
   saveProviders: (config: Partial<AiProviderConfig>) =>
     request<AiProvidersState>('/ai-calling/providers', { method: 'PUT', body: JSON.stringify(config) }),

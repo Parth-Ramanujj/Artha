@@ -325,6 +325,20 @@ describe('AI calling flow (SQLite)', () => {
     expect(await dialer.answerXml('twilio', call.id, 'CA3', 'human')).toContain('<Stream');
   });
 
+  it('asks the phone company about the setup once a minute, or when told to or after a change', async () => {
+    fetchMock.mockClear();
+    const [first] = await Promise.all([calling.setupStatus(), calling.setupStatus()]);
+    const once = fetchMock.mock.calls.length;
+    expect(once).toBeGreaterThan(0);
+    expect(await calling.setupStatus()).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(once);
+    await calling.setupStatus(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2 * once);
+    await calling.setPublicUrl('https://other.trycloudflare.com');
+    expect(await calling.setupStatus()).toMatchObject({ publicUrl: 'https://other.trycloudflare.com' });
+    expect(fetchMock).toHaveBeenCalledTimes(3 * once);
+  });
+
   it('closes calls a crashed process left "in progress"', async () => {
     const agent = await calling.getDefaultAgent(BIZ);
     await ds.getRepository(AiCall).save({
