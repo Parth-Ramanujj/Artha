@@ -9,8 +9,10 @@ import { AddSocialPostApproval1791600000000 } from '../../database/migrations/17
 import { AddSocialPostRecovery1792400000000 } from '../../database/migrations/1792400000000-AddSocialPostRecovery';
 import { AddSocialCommentAgent1791800000000 } from '../../database/migrations/1791800000000-AddSocialCommentAgent';
 import { AddSocialHashtagSearches1792000000000 } from '../../database/migrations/1792000000000-AddSocialHashtagSearches';
+import { Business } from '../business/entities/business.entity';
 import { Agent } from '../workflow/entities/agent.entity';
 import { Lead } from '../workflow/entities/lead.entity';
+import { WorkflowRun } from '../workflow/entities/workflow-run.entity';
 import { LeadService } from '../workflow/lead.service';
 import {
   SocialAccount,
@@ -173,7 +175,7 @@ describe('deleting a lead on request', () => {
     const ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Lead, Agent, SocialAccount, SocialMessage, SocialDmThread],
+      entities: [Lead, Agent, Business, WorkflowRun, SocialAccount, SocialMessage, SocialDmThread],
       synchronize: true,
     });
     await ds.initialize();
@@ -204,6 +206,8 @@ describe('deleting a lead on request', () => {
       });
       await threads.save({ businessId: 'b', accountId: 'acc1', threadId, leadPhone: '9876543210' });
     }
+    // This customer said stop: deleting another lead of theirs later must not make the bot write again.
+    await threads.update({ threadId: 'cust2' }, { mode: 'stopped', reason: 'stop', requirement: 'a cake' });
 
     await expect(service.deleteLead(lead.id, 'other-business')).rejects.toThrow('Lead not found');
     expect(await service.deleteLead(lead.id, 'b')).toEqual({ deleted: true });
@@ -214,6 +218,12 @@ describe('deleting a lead on request', () => {
     expect(await leads.findOneBy({ id: other.id })).not.toBeNull();
     expect(await msgs.countBy({ threadId: 'cust2' })).toBe(1);
     expect(await threads.countBy({ threadId: 'cust2' })).toBe(1);
+
+    await service.deleteLead(other.id, 'b');
+    expect(await msgs.count()).toBe(0);
+    expect(await threads.find()).toEqual([
+      expect.objectContaining({ mode: 'stopped', reason: null, leadPhone: null, requirement: null }),
+    ]);
     await ds.destroy();
   });
 });

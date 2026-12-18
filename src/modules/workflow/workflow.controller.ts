@@ -148,7 +148,7 @@ export class WorkflowController {
   @RequireRole(ApiKeyRole.ADMIN)
   @OwnBusinessAdmin()
   @ApiOperation({
-    summary: 'Delete a lead on the customer request (with its stored messages for a social chat; WhatsApp chats stay)',
+    summary: 'Delete a lead on the customer request, with the stored messages of its chat with this business',
   })
   @ApiParam({ name: 'id', description: 'Lead ID' })
   async deleteLead(@CurrentApiKey() apiKey: ApiKey, @Param('id') id: string) {

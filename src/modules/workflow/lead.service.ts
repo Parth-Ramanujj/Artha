@@ -7,6 +7,16 @@ import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
 import { phoneOfChat } from './inbound-message-filter';
 import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
+import { chatKind } from '../../engine/identity/wa-id';
+import {
+  deleteChatText,
+  deleteSocialChat,
+  ownerIds,
+  personOfChat,
+  sessionIdsOf,
+  socialChat,
+} from '../privacy/person-data';
+import { WorkflowRun } from './entities/workflow-run.entity';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 
 export type LeadWithFollowup = Lead & { followupSentAt: Date | null; followupRepliedAt: Date | null };
@@ -412,21 +422,24 @@ export class LeadService {
   }
 
   /**
-   * Deletes a lead when the customer asks. For a social chat (chatId ig:, fb:, tg:, yt:, x:, li:) the DM agent's
-   * collected details and the stored chat messages go too; the account row (sessionId) scopes them.
-   * A WhatsApp chat, the contact and call records stay.
+   * Deletes a lead when the customer asks, with the stored messages of its chat with this business: a WhatsApp
+   * chat on every number of the business, or the social chat (ig:, fb:, tg:, yt:, x:, li:) it came from.
+   * The contact, deals and call records stay; PersonErasureService removes those too.
    */
   async deleteLead(id: string, businessId?: string): Promise<{ deleted: true }> {
     const lead = await this.leadRepo.findOne({ where: { id, ...(businessId ? { businessId } : {}) } });
     if (!lead) throw new NotFoundException('Lead not found');
-    const social = /^(ig|fb|tg|yt|x|li):(.+)$/.exec(lead.chatId);
+    const social = socialChat(lead.chatId);
     await this.leadRepo.manager.transaction(async m => {
       await m.delete(Lead, { id: lead.id });
-      if (!social || !lead.sessionId) return;
-      const where = { businessId: lead.businessId, accountId: lead.sessionId, threadId: social[2] };
-      // Entities of the social module, looked up by name so workflow does not import it.
-      for (const entity of ['SocialDmThread', 'SocialMessage']) {
-        if (m.connection.hasMetadata(entity)) await m.delete(entity, where);
+      const owners = await ownerIds(m, lead.businessId);
+      if (social) {
+        await m.delete(WorkflowRun, { businessId: In(owners), chatId: lead.chatId });
+        if (lead.sessionId) await deleteSocialChat(m, owners, [lead.sessionId], social[2]);
+      } else if (chatKind(lead.chatId) === 'individual') {
+        // A workflow can save a lead from a group; the group's messages belong to its other members too.
+        const person = await personOfChat(m, lead.chatId, realPhone(lead));
+        await deleteChatText(m, owners, await sessionIdsOf(m, owners, [lead.sessionId]), person);
       }
     });
     this.logger.log(`Deleted lead ${lead.leadNumber} on request`);
