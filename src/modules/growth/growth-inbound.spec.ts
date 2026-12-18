@@ -60,6 +60,10 @@ describe('what Growth does with an incoming message', () => {
       ),
       { sendText } as never,
       ai as never,
+      {
+        idsOf: (_session: string, chatId: string) => Promise.resolve([chatId]),
+        clearDnd: () => Promise.resolve(),
+      } as never,
     );
     service.onModuleInit();
   });

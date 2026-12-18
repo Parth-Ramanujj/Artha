@@ -49,7 +49,7 @@ describe('a way to say no in every cold email', () => {
     await expect(smtp.footer(config, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
     await poll();
     await expect(smtp.footer(config, url)).resolves.toBe(`Reply "no thanks"\nUnsubscribe: ${url}\n1 Road`);
-    const moved = { ...config, email: { ...config.email, imapHost: 'other.b.co' } } as SalesAgentConfig;
+    const moved = { ...config, email: { ...config.email, imapHost: 'other.b.co' } };
     await expect(smtp.footer(moved, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
     for (const type of [IntegrationType.GOOGLE_GMAIL, IntegrationType.EMAIL_BREVO]) {
       await expect(setup(type).channel.footer(config, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
