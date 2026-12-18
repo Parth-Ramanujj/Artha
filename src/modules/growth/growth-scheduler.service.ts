@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, LessThan, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { Between, In, IsNull, LessThan, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface';
 import { AiService } from '../ai/ai.service';
@@ -279,7 +279,14 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
     const [newLeads, won, taggedComplaints, lowRatings, messagesIn, messagesOut, hotLeads, waiting] = await Promise.all(
       [
         this.leads.count({ where: { businessId, createdAt: today } }),
-        this.deals.find({ where: { businessId, stage: DealStage.WON, updatedAt: today }, select: { amount: true } }),
+        this.deals.find({
+          where: [
+            { businessId, stage: DealStage.WON, stageChangedAt: Between(start, end) },
+            // Deals saved before stageChangedAt existed only have their last edit.
+            { businessId, stage: DealStage.WON, stageChangedAt: IsNull(), updatedAt: today },
+          ],
+          select: { amount: true },
+        }),
         this.conversations
           .createQueryBuilder('c')
           .where('c.businessId = :businessId', { businessId })

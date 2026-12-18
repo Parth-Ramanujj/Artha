@@ -64,11 +64,17 @@ describe('ConversationService (real queries)', () => {
     const person = { title: 'Order', contactName: 'Ravi', contactPhone: '911' };
     const linked = await deals.save({ ...person, businessId: 'A', contactId: contact.id });
     const other = await deals.save({ ...person, businessId: 'A', contactId: 'other' });
+    const lastChange = new Date('2026-01-01T00:00:00Z');
+    await deals.update(linked.id, { updatedAt: lastChange });
 
     await service.deleteContact(contact.id, 'A');
 
     expect(await ds.getRepository(Contact).count()).toBe(0);
-    expect(await deals.findOneByOrFail({ id: linked.id })).toMatchObject({ contactId: null, contactName: 'Ravi' });
+    expect(await deals.findOneByOrFail({ id: linked.id })).toMatchObject({
+      contactId: null,
+      contactName: 'Ravi',
+      updatedAt: lastChange,
+    });
     expect((await deals.findOneByOrFail({ id: other.id })).contactId).toBe('other');
   });
 

@@ -1,3 +1,5 @@
+import { DataSource } from 'typeorm';
+import { Deal, DealStage } from '../conversation/entities/deal.entity';
 import { GrowthSchedulerService } from './growth-scheduler.service';
 import type { GrowthGreetingLog, GrowthSettings } from './entities/growth.entity';
 
@@ -126,5 +128,40 @@ describe('greeting scheduler', () => {
     await tick(at(23, 30));
     expect(settings.greetingsNextRunAt).toEqual(at(46));
     expect(settings.greetingsLastError).not.toMatch(/in an hour/);
+  });
+});
+
+describe('daily summary', () => {
+  it('counts a won deal on the day it was won, not when it is edited later', async () => {
+    const ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [Deal], synchronize: true });
+    await ds.initialize();
+    const deals = ds.getRepository(Deal);
+    const add = async (amount: number, stageChangedAt: Date | null, updatedAt: Date, stage = DealStage.WON) => {
+      const deal = { businessId: 'b', title: 'T', contactName: 'R', contactPhone: '9', amount, stage, stageChangedAt };
+      const { id } = await deals.save(deals.create(deal));
+      await deals.update(id, { updatedAt });
+    };
+    const longAgo = new Date('2026-01-01T06:00:00Z');
+    await add(1, at(9), at(9));
+    await add(10, longAgo, at(9)); // only a note was corrected today
+    await add(100, null, at(9)); // saved before the stage date existed
+    await add(1000, null, longAgo);
+    await add(10_000, at(9), at(9), DealStage.LOST);
+
+    const empty = { find: () => Promise.resolve([]), count: () => Promise.resolve(0) };
+    const query = { where: () => query, andWhere: () => query, getCount: () => Promise.resolve(0) };
+    const stub = { ...empty, createQueryBuilder: () => query };
+    const service = Object.assign(Object.create(GrowthSchedulerService.prototype) as object, {
+      sessions: stub,
+      leads: stub,
+      deals,
+      conversations: stub,
+      feedback: stub,
+      messages: stub,
+    }) as unknown as GrowthSchedulerService;
+    const facts = await service.buildFacts({ businessId: 'b', timezone: 'Asia/Kolkata' } as GrowthSettings, at(20));
+    await ds.destroy();
+
+    expect(facts).toMatchObject({ dealsWon: 2, wonAmount: 101 });
   });
 });

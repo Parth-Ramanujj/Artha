@@ -82,6 +82,41 @@ describe('DealService links a deal to its WhatsApp chat (SQLite)', () => {
     expect((await service.update(deal.id, 'biz', { contactPhone: '913333333333' })).conversationId).toBeNull();
   });
 
+  it('drops the linked contact when only the phone is changed to another person', async () => {
+    const asha = await addChat('911111111111@c.us');
+    const own = await addChat('913333333333@c.us', 'biz', new Date('2026-01-01T10:00:00Z'));
+    const contact = await contactRepo.save(
+      contactRepo.create({ businessId: 'biz', waContactId: '911111111111@c.us', name: 'Asha', phone: '1111111111' }),
+    );
+    const { id } = await service.create('biz', { title: 'Order', contactId: contact.id });
+
+    const same = await service.update(id, 'biz', { contactPhone: '+91 11111 11111' });
+    expect(same).toMatchObject({ contactId: contact.id, conversationId: asha.id });
+    const noChat = await service.update(id, 'biz', { contactPhone: '922222222222', contactId: contact.id });
+    expect(noChat).toMatchObject({ contactId: null, conversationId: null });
+
+    await service.update(id, 'biz', { contactPhone: '911111111111', contactId: contact.id });
+    const ownChat = await service.update(id, 'biz', { contactPhone: '913333333333' });
+    expect(ownChat).toMatchObject({ contactId: null, conversationId: own.id });
+  });
+
+  it('lists the chat of a customer who first wrote after the deal was made, with two lookups for all deals', async () => {
+    const contact = await contactRepo.save(contactRepo.create({ businessId: 'biz', waContactId: '77@lid', name: 'A' }));
+    await service.create('biz', { title: 'phone', contactName: 'Ravi', contactPhone: '+91 98765-43210' });
+    await service.create('biz', { title: 'contact', contactId: contact.id, contactPhone: '912222222222' });
+    await service.create('biz', { title: 'none', contactName: 'Z', contactPhone: '914444444444' });
+    const byPhone = await addChat('919876543210@c.us');
+    await addChat('912222222222@c.us', 'biz', new Date('2026-01-01T10:00:00Z'));
+    const byContact = await addChat('77@lid');
+    await addChat('914444444444@c.us', 'other');
+    const lookups = [jest.spyOn(contactRepo, 'find'), jest.spyOn(convoRepo, 'find')];
+
+    const chats = Object.fromEntries((await service.findAll('biz')).map(d => [d.title, d.conversationId]));
+
+    expect(chats).toEqual({ phone: byPhone.id, contact: byContact.id, none: null });
+    expect(lookups.map(l => l.mock.calls.length)).toEqual([1, 1]);
+  });
+
   it('keeps an explicitly given conversation', async () => {
     await addChat('919876543210@c.us');
     const other = await addChat('912222222222@c.us');

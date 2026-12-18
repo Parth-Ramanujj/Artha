@@ -21,6 +21,7 @@ import { conversationApi, dealsApi, crmContactApi, type CrmContact, type DealRec
 import { useReminders } from '../components/sales-pipeline/useReminders';
 import { RemindersPanel } from '../components/sales-pipeline/RemindersPanel';
 import { ReminderForm } from '../components/sales-pipeline/ReminderForm';
+import { changedFields } from '../utils/changedFields';
 import { escapeCsvCell } from '../utils/csv';
 import { isServerDealId } from '../utils/reminders';
 import './SalesPipeline.css';
@@ -76,6 +77,18 @@ const EMPTY_DEAL: Partial<Deal> = {
   notes: '',
 };
 
+const toServer = (d: Partial<Deal>) => ({
+  title: d.title?.trim(),
+  contactName: d.contactName?.trim(),
+  contactPhone: d.phone?.trim() || undefined, // left out, the linked contact's number is used
+  contactId: d.contactId || null,
+  amount: Number(d.amount) || 0,
+  stage: d.stage || 'lead',
+  priority: d.priority || 'medium',
+  assignedTo: d.assignee?.trim() || 'Unassigned',
+  notes: d.notes || '',
+});
+
 const errorText = (e: unknown) => (e instanceof Error && e.message) || 'Network error';
 
 export function SalesPipeline() {
@@ -97,6 +110,7 @@ export function SalesPipeline() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [crmContacts, setCrmContacts] = useState<CrmContact[]>([]);
   const [newDeal, setNewDeal] = useState<Partial<Deal>>(EMPTY_DEAL);
+  const [openedDeal, setOpenedDeal] = useState<Partial<Deal>>(EMPTY_DEAL); // the deal as the edit form first showed it
 
   const reminderState = useReminders();
   // undefined = form closed; '' = open with no deal; otherwise the deal to pre-select.
@@ -232,44 +246,31 @@ export function SalesPipeline() {
   };
 
   const openEdit = (deal: Deal) => {
-    setNewDeal({ ...deal });
+    setNewDeal(deal);
+    setOpenedDeal(deal);
     setIsModalOpen(true);
   };
 
   // Add / Edit Deal Submit
   const handleSaveDeal = async () => {
-    const title = newDeal.title?.trim();
-    const contactName = newDeal.contactName?.trim();
-    const phone = newDeal.phone?.trim();
-    if (!title || !contactName) {
+    const data = toServer(newDeal);
+    if (!data.title || !data.contactName) {
       toast.warning('Please provide Deal Title and Contact Name');
       return;
     }
-    if (!phone && (newDeal.id || !newDeal.contactId)) {
+    if (!data.contactPhone && (newDeal.id || !data.contactId)) {
       toast.warning('Please provide a WhatsApp phone, or link a CRM contact');
       return;
     }
 
     setSaving(true);
     try {
-      const data = {
-        title,
-        contactName,
-        contactPhone: phone || undefined, // left out, the linked contact's number is used
-        amount: Number(newDeal.amount) || 0,
-        stage: newDeal.stage || 'lead',
-        priority: newDeal.priority || 'medium',
-        assignedTo: newDeal.assignee?.trim() || 'Unassigned',
-        notes: newDeal.notes || '',
-      };
       if (newDeal.id) {
-        const contactId = newDeal.contactId || null;
-        // Sent only when changed: a link to a contact deleted since then would be refused.
-        const relinked = contactId !== (deals.find(d => d.id === newDeal.id)?.contactId ?? null);
-        const updated = await dealsApi.update(newDeal.id, { ...data, ...(relinked ? { contactId } : {}) });
+        // Only what was edited here: the rest may have changed since this page loaded (deal lost, other owner).
+        const updated = await dealsApi.update(newDeal.id, changedFields(toServer(openedDeal), data));
         setDeals(prev => prev.map(d => (d.id === updated.id ? fromServer(updated) : d)));
       } else {
-        const created = await dealsApi.create({ ...data, contactId: newDeal.contactId || undefined });
+        const created = await dealsApi.create({ ...data, contactId: data.contactId || undefined });
         setDeals(prev => [fromServer(created), ...prev]);
       }
       setIsModalOpen(false);

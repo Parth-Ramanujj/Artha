@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import { useRole } from '../hooks/useRole';
+import { segmentRules, segmentTags } from '../utils/segmentRules';
 
 const contactLabel = (c: CrmContact) => c.name || c.phone || c.waContactId;
 const people = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'contact' : 'contacts'}`;
@@ -143,7 +144,7 @@ export function ContactSegments() {
 
   const openEdit = (seg: ContactSegment) => {
     setEditItem(seg);
-    const tags = ((seg.filters?.tags as string[] | undefined) || []).join(', ');
+    const tags = segmentTags(seg.filters).join(', ');
     setForm({
       name: seg.name,
       description: seg.description || '',
@@ -165,11 +166,7 @@ export function ContactSegments() {
         .split(',')
         .map(t => t.trim())
         .filter(Boolean);
-      // Rules set through the API (hasEmail, nameContains) are kept; with no rule left the segment is empty.
-      const rules: Record<string, unknown> = { ...editItem?.filters, tags };
-      // Only clearing tags removes the tag rule: an empty one saved through the API means everyone and stays.
-      if (tags.length === 0 && (editItem?.filters?.tags as string[] | undefined)?.length !== 0) delete rules.tags;
-      const filters = Object.keys(rules).length ? rules : null;
+      const filters = segmentRules(editItem?.filters, tags);
       const isStatic = form.type === 'static';
 
       if (editItem) {
@@ -443,7 +440,7 @@ export function ContactSegments() {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: 16 }}>
           {filteredSegments.map(seg => {
-            const tags = (seg.filters?.tags as string[] | undefined) || [];
+            const tags = segmentTags(seg.filters);
 
             return (
               <div
@@ -551,11 +548,9 @@ export function ContactSegments() {
                       <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
                         {seg.type === 'static'
                           ? 'Hand-picked list'
-                          : !seg.filters
-                            ? 'No tags set, so nobody is included'
-                            : Object.keys(seg.filters).every(k => k === 'tags')
-                              ? 'All contacts matched'
-                              : 'Other rules'}
+                          : segmentRules(seg.filters, tags)
+                            ? 'Other rules'
+                            : 'No tags set, so nobody is included'}
                       </span>
                     )}
                   </div>

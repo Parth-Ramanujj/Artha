@@ -58,4 +58,22 @@ describe('ContactSegmentService tag segments', () => {
     expect(await counts()).toEqual({ Tagged: 1, 'Hand-picked': 1, 'No rule': 0 });
     expect((await svc.findOne(tagged.id, 'b3')).contactCount).toBe(1);
   });
+
+  it.each([
+    [{ tags: 'vip' }],
+    [{ tag: ['vip'] }],
+    [{ tags: ['vip'], city: 'Surat' }],
+    [{ hasPhone: 'yes' }],
+    ['vip'],
+    [{}],
+    [{ tags: [] }],
+    [{ tags: [' '] }],
+    [{ nameContains: ' ' }],
+    [{ hasEmail: false }],
+  ])('holds nobody when the stored filters are %j', async filters => {
+    const repo = ds.getRepository(ContactSegment);
+    const { id } = await repo.save(repo.create({ businessId: 'b1', name: 'Old', filters: filters as object }));
+    expect((await svc.findOne(id, 'b1')).contactCount).toBe(0);
+    expect(await svc.getContacts(id, 'b1')).toEqual([]);
+  });
 });

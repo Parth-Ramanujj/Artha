@@ -6,6 +6,14 @@ import { Contact } from './entities/contact.entity';
 import { CreateContactSegmentDto, UpdateContactSegmentDto } from './dto/contact-segment.dto';
 import { scalarToString } from '../../common/utils/scalar-string';
 
+/** Filters saved before they were checked can hold anything. */
+const isUnderstood = ([key, value]: [string, unknown]): boolean => {
+  if (value === null) return true;
+  if (key === 'tags') return Array.isArray(value);
+  if (key === 'hasEmail' || key === 'hasPhone') return typeof value === 'boolean';
+  return key === 'nameContains' && typeof value === 'string';
+};
+
 @Injectable()
 export class ContactSegmentService {
   constructor(
@@ -77,7 +85,7 @@ export class ContactSegmentService {
     return seg;
   }
 
-  /** The people in a segment, or null when it has no rule or no list, which means nobody. */
+  /** The people in a segment, or null when it has no list, no rule, or a rule we do not understand: that means nobody. */
   private membersOf(seg: ContactSegment): SelectQueryBuilder<Contact> | null {
     const qb = this.contactRepo
       .createQueryBuilder('c')
@@ -86,11 +94,13 @@ export class ContactSegmentService {
       return seg.staticContactIds?.length ? qb.andWhere('c.id IN (:...ids)', { ids: seg.staticContactIds }) : null;
     }
     const filters = seg.filters;
-    if (!filters) return null;
+    if (!filters || !Object.entries(filters).every(isUnderstood)) return null;
 
     const tags = Array.isArray(filters['tags'])
       ? (filters['tags'] as unknown[]).map(t => scalarToString(t).trim().toLowerCase()).filter(Boolean)
       : [];
+    const name = scalarToString(filters['nameContains']);
+    if (!tags.length && !filters['hasEmail'] && !filters['hasPhone'] && !name.trim()) return null;
     if (tags.length) {
       // A contact with ANY of the tags. tags is jsonb on Postgres (LIKE needs text) and JSON text on
       // SQLite; matching the quoted value avoids "plan" matching "term_plan".
@@ -104,9 +114,7 @@ export class ContactSegmentService {
     }
     if (filters['hasEmail']) qb.andWhere('c.email IS NOT NULL');
     if (filters['hasPhone']) qb.andWhere('c.phone IS NOT NULL');
-    if (filters['nameContains']) {
-      qb.andWhere('c.name LIKE :name', { name: `%${scalarToString(filters['nameContains'])}%` });
-    }
+    if (name.trim()) qb.andWhere('c.name LIKE :name', { name: `%${name}%` });
 
     return qb;
   }

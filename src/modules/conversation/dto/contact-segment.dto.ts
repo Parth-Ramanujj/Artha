@@ -6,12 +6,16 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OptionalNotNull } from '../../../common/utils/optional-not-null';
 import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
+
+/** The ids go into one query, and a database takes only so many values there (SQLite 32,766; Postgres 65,535). */
+const MAX_STATIC_CONTACTS = 10_000;
 
 /** Who a dynamic segment holds. Anything else is refused: an unknown filter would silently match every contact. */
 export class SegmentFiltersDto {
@@ -21,6 +25,7 @@ export class SegmentFiltersDto {
   @ArrayMaxSize(50)
   @IsString({ each: true })
   @MaxLength(100, { each: true })
+  @Matches(/\S/, { each: true, message: 'tags must not be blank' })
   tags?: string[];
 
   @IsOptional()
@@ -36,6 +41,7 @@ export class SegmentFiltersDto {
   @IsOptional()
   @IsString()
   @MaxLength(200)
+  @Matches(/\S/, { message: 'nameContains must not be blank' })
   nameContains?: string;
 }
 
@@ -57,6 +63,7 @@ export class CreateContactSegmentDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_STATIC_CONTACTS)
   @IsString({ each: true })
   staticContactIds?: string[];
 
@@ -84,6 +91,7 @@ export class UpdateContactSegmentDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_STATIC_CONTACTS)
   @IsString({ each: true })
   staticContactIds?: string[];
 }

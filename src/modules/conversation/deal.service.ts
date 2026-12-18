@@ -35,9 +35,10 @@ export class DealService {
     businessId: string,
     filter?: { stage?: string; priority?: string; search?: string; contactId?: string },
   ): Promise<Deal[]> {
+    const owners = await ownersOf(this.businessService, businessId);
     const qb = this.dealRepo
       .createQueryBuilder('deal')
-      .where('deal.businessId IN (:...owners)', { owners: await ownersOf(this.businessService, businessId) })
+      .where('deal.businessId IN (:...owners)', { owners })
       .orderBy('deal.updatedAt', 'DESC');
 
     if (filter?.stage) {
@@ -56,7 +57,7 @@ export class DealService {
       );
     }
 
-    return qb.getMany();
+    return this.withChats(owners, await qb.getMany());
   }
 
   async findOne(id: string, businessId: string): Promise<Deal> {
@@ -98,21 +99,30 @@ export class DealService {
   async update(id: string, businessId: string, dto: UpdateDealDto): Promise<Deal> {
     const deal = await this.findOne(id, businessId);
     const owners = await ownersOf(this.businessService, businessId);
-    const contact = await this.resolveLinks(owners, dto);
+    let contact = await this.resolveLinks(owners, dto);
     const previousStage = deal.stage;
     const person = () => `${deal.contactId ?? ''}|${digitsOf(deal.contactPhone)}`;
     const previousPerson = person();
+    const { contactId: previousContactId, contactPhone: previousPhone } = deal;
     Object.assign(deal, dto);
+    if (deal.contactId && !contact) {
+      contact = await this.contactRepo.findOne({ where: { id: deal.contactId, businessId: In(owners) } });
+    }
+    // Only the phone was changed, to one that is not the linked contact's: the deal is now about someone else.
+    const phone = digitsOf(deal.contactPhone);
+    if (
+      deal.contactId === previousContactId &&
+      phone !== digitsOf(previousPhone) &&
+      ![contact?.phone, contact?.waContactId].some(own => own && digitsOf(own) === phone)
+    ) {
+      deal.contactId = null;
+      contact = null;
+    }
     // A deal moved to another person must not keep the first one's chat: follow-ups would reach the wrong customer.
     if (person() !== previousPerson && dto.conversationId === undefined) deal.conversationId = null;
     // Deals made before auto-linking (or before the customer first wrote) get their chat on the next edit.
     if (!deal.conversationId) {
-      const linkedContact =
-        contact ??
-        (deal.contactId
-          ? await this.contactRepo.findOne({ where: { id: deal.contactId, businessId: In(owners) } })
-          : null);
-      deal.conversationId = await this.findChatFor(owners, linkedContact, deal.contactPhone);
+      deal.conversationId = await this.findChatFor(owners, contact, deal.contactPhone);
     }
     // Stage-based follow-ups count idle time from the stage change, so a deal moved to a new stage is not nudged at once.
     if (deal.stage !== previousStage) deal.stageChangedAt = new Date();
@@ -153,17 +163,53 @@ export class DealService {
    * else the 1:1 chat for the deal phone. The most recently active match wins; null when none exists yet.
    */
   private async findChatFor(owners: string[], contact: Contact | null, phone: string | null): Promise<string | null> {
-    const chatIds = new Set<string>();
-    if (contact?.waContactId) chatIds.add(contact.waContactId);
-    const digits = digitsOf(phone);
-    // shortcut: phone-to-chat matching only covers @c.us chats; an @lid-only chat links via its contact instead.
-    if (digits.length >= 8) chatIds.add(`${digits}@c.us`);
-    if (chatIds.size === 0) return null;
+    const chatIds = this.chatIdsOf(contact?.waContactId, phone);
+    if (chatIds.length === 0) return null;
     const chat = await this.conversationRepo.findOne({
-      where: { chatId: In([...chatIds]), businessId: In(owners) },
+      where: { chatId: In(chatIds), businessId: In(owners) },
       order: { lastMessageAt: 'DESC' },
     });
     return chat?.id ?? null;
+  }
+
+  private chatIdsOf(waContactId: string | undefined, phone: string | null): string[] {
+    const chatIds = waContactId ? [waContactId] : [];
+    const digits = digitsOf(phone);
+    // shortcut: phone-to-chat matching only covers @c.us chats; an @lid-only chat links via its contact instead.
+    if (digits.length >= 8) chatIds.push(`${digits}@c.us`);
+    return chatIds;
+  }
+
+  /**
+   * Shows the chat of deals whose customer first wrote after the deal was saved. Nothing is stored here.
+   * Two lookups per 500 such deals, which also stays below the database's limit on bound values.
+   */
+  private async withChats(owners: string[], deals: Deal[]): Promise<Deal[]> {
+    const unlinked = deals.filter(d => !d.conversationId);
+    for (let i = 0; i < unlinked.length; i += 500) {
+      const batch = unlinked.slice(i, i + 500);
+      const contactIds = batch.flatMap(d => d.contactId ?? []);
+      const contacts = contactIds.length
+        ? await this.contactRepo.find({
+            where: { id: In(contactIds), businessId: In(owners) },
+            select: { id: true, waContactId: true },
+          })
+        : [];
+      const waIds = new Map(contacts.map(c => [c.id, c.waContactId]));
+      const chatIds = batch.map(d => this.chatIdsOf(waIds.get(d.contactId ?? ''), d.contactPhone));
+      const chats = await this.conversationRepo.find({
+        where: { chatId: In(chatIds.flat()), businessId: In(owners) },
+        select: { id: true, chatId: true },
+        order: { lastMessageAt: 'ASC' },
+      });
+      // Oldest first, so the most recently active chat of each number is the one that stays.
+      const latest = new Map(chats.map((c, at) => [c.chatId, { id: c.id, at }]));
+      batch.forEach((deal, n) => {
+        const own = chatIds[n].flatMap(id => latest.get(id) ?? []).sort((a, b) => b.at - a.at);
+        deal.conversationId = own[0]?.id ?? null;
+      });
+    }
+    return deals;
   }
 
   async getMetrics(businessId: string): Promise<{

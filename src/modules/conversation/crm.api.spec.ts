@@ -163,6 +163,8 @@ describe('deals, reminders and segments API (real SQLite)', () => {
         { tags: 'vip' },
         { tags: [{ a: 1 }] },
         { tag: ['vip'] },
+        { tags: ['vip', ' '] },
+        { nameContains: ' ' },
         { hasEmail: 'maybe' },
         'vip',
         ['vip'],
@@ -174,6 +176,17 @@ describe('deals, reminders and segments API (real SQLite)', () => {
       expect([status, body.filters]).toEqual([201, good]);
       expect((await call('put', `contact-segments/${body.id}`, { name: null })).status).toBe(400);
       expect((await call('put', `contact-segments/${body.id}`, { filters: null })).status).toBe(200);
+    });
+
+    it('refuses a hand-picked list too long to look up, so the segment list keeps loading', async () => {
+      const ids = (n: number) => Array.from({ length: n }, (_, i) => `id-${i}`);
+      const list = (n: number) => ({ name: 'Big', type: 'static', staticContactIds: ids(n) });
+      expect((await call('post', 'contact-segments', list(10_001))).status).toBe(400);
+      const { status, body } = await call('post', 'contact-segments', list(10_000));
+      expect(status).toBe(201);
+      const longer = { staticContactIds: ids(10_001) };
+      expect((await call('put', `contact-segments/${body.id}`, longer)).status).toBe(400);
+      expect((await call('get', 'contact-segments')).body).toHaveLength(1);
     });
   });
 });

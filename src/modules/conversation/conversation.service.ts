@@ -314,7 +314,8 @@ export class ConversationService {
   async deleteContact(id: string, businessId: string | null): Promise<void> {
     const contact = await this.findOneContact(id, businessId);
     await this.contactRepo.manager.transaction(async db => {
-      await db.update(Deal, { contactId: id }, { contactId: null });
+      // updatedAt stays: unlinking is not a change to the deal, and old wins would count as today's.
+      await db.update(Deal, { contactId: id }, { contactId: null, updatedAt: () => '"updatedAt"' });
       await db.remove(contact);
     });
   }
