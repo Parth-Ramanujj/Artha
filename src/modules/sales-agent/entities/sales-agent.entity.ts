@@ -179,6 +179,12 @@ export type ProspectStatus =
 
 @Entity('sales_agent_prospects')
 @Index(['businessId', 'status'])
+// One prospect per person. Two phones with one email may stay apart: branches of a business share an address.
+@Index('UQ_sales_prospects_phone', ['businessId', 'phone'], { unique: true, where: `"phone" <> ''` })
+@Index('UQ_sales_prospects_email', ['businessId', 'email'], {
+  unique: true,
+  where: `"phone" = '' AND "email" <> ''`,
+})
 export class SalesProspect {
   @PrimaryGeneratedColumn('uuid')
   id: string;

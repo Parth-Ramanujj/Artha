@@ -6,7 +6,7 @@ import { IsNull, MoreThanOrEqual, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { CompanySignal, SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
-import { loadDoNotContact, samePerson } from './do-not-contact';
+import { loadDoNotContact, samePerson, saveNewProspect } from './do-not-contact';
 import { SEARCH_USAGE, startOfIstDay, usageSum } from './deleted-leads';
 import { callsLeft, ceilingNotice, type PaidCalls, RESULTS_PER_CALL } from './paid-calls';
 import { searchGoogleMaps } from './google-maps';
@@ -1007,7 +1007,8 @@ export class SalesDiscoveryService {
     });
     if (existing) return;
     const facts = company.signals.map(s => `${s.code}: ${s.detail}`).join('; ');
-    await this.prospects.save(
+    await saveNewProspect(
+      this.prospects,
       this.prospects.create({
         businessId: company.businessId,
         companyId: company.id,

@@ -1,3 +1,4 @@
+import { PROSPECT_MERGED } from './do-not-contact';
 import type { SalesActivity } from './entities/sales-agent.entity';
 
 /** Activity entry that remembers how many found businesses were deleted: the lead limits still count them. */
@@ -9,8 +10,8 @@ export const LEADS_DELETED = 'leads_deleted';
  */
 export const SEARCH_USAGE = 'search_usage';
 
-/** Entries kept for counting only, not work to show in an activity list. */
-export const COUNTERS = [LEADS_DELETED, SEARCH_USAGE];
+/** Entries kept for counting or looking up only, not work to show in an activity list. */
+export const COUNTERS = [LEADS_DELETED, SEARCH_USAGE, PROSPECT_MERGED];
 
 const DAY_MS = 86_400_000;
 /** Leads are counted per Indian calendar day: IST is UTC+5:30 all year. */

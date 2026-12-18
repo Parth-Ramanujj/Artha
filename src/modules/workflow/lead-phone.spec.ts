@@ -1,4 +1,4 @@
-import { DataSource } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { FollowupAttempt } from '../conversation/entities/followup-attempt.entity';
 import { Agent } from './entities/agent.entity';
 import { Lead, LeadStatus } from './entities/lead.entity';
@@ -98,6 +98,18 @@ describe('phone numbers on leads', () => {
     ]);
     expect([first.created, second.created]).toEqual([true, false]);
     expect((await leads.listLeads('biz')).map(l => l.mainService).sort()).toEqual(['general', 'insurance']);
+  });
+
+  it('a lead another server process added in between is used, and two new leads of one chat are refused', async () => {
+    const chat = '919876543210@c.us';
+    const { lead } = await capture(chat, '919876543210');
+    const repo = (leads as unknown as { leadRepo: Repository<Lead> }).leadRepo;
+    jest.spyOn(repo, 'findOne').mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    expect(await capture(chat, '919876543210')).toMatchObject({ created: false, lead: { id: lead.id } });
+
+    await leads.updateLeadStatus(lead.id, LeadStatus.CONVERTED, 'biz');
+    expect((await capture(chat, '919876543210')).created).toBe(true);
+    await expect(leads.updateLeadStatus(lead.id, LeadStatus.NEW, 'biz')).rejects.toThrow('already has a new lead');
   });
 
   it('a failed lead write does not block the next one', async () => {

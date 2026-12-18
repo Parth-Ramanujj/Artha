@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { EntityManager, In, Not } from 'typeorm';
-import { EMAILED_AND_DELETED, fingerprintsOf, KEPT_OPT_OUT } from './do-not-contact';
+import { EMAILED_AND_DELETED, fingerprintsOf, KEPT_OPT_OUT, PROSPECT_MERGED } from './do-not-contact';
 import {
   OutboxStatus,
   SalesActivity,
@@ -35,6 +35,11 @@ export async function eraseProspect(db: EntityManager, businessId: string, id: s
   await db.getRepository(SalesConversation).delete({ businessId, prospectId: id });
   const notes = await activity.find({ where: { businessId, type: In(['opt_out', 'escalation']) } });
   for (const a of notes.filter(n => n.details.prospectId === id)) await activity.delete({ id: a.id });
+  // Of the rows merged into this one only the link between the ids stays, for their unsubscribe links.
+  const merged = await activity.find({ where: { businessId, type: PROSPECT_MERGED } });
+  for (const a of merged.filter(n => n.details.prospectId === id)) {
+    await activity.update({ id: a.id }, { details: { prospectId: id } });
+  }
   if (prospect.companyId) {
     // The listing itself stays, so the next search does not bring the same business back as a new lead.
     await db

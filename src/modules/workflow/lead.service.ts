@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, Repository, MoreThan, MoreThanOrEqual, In, Not, Raw } from 'typeorm';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
@@ -17,6 +17,7 @@ import {
   socialChat,
 } from '../privacy/person-data';
 import { WorkflowRun } from './entities/workflow-run.entity';
+import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 
 export type LeadWithFollowup = Lead & { followupSentAt: Date | null; followupRepliedAt: Date | null };
@@ -220,7 +221,13 @@ export class LeadService {
   }
 
   captureInboundLead(input: InboundLead): Promise<{ lead: Lead; created: boolean }> {
-    return this.inOrder(input.businessId, () => this.findOrAddInboundLead(input));
+    return this.inOrder(input.businessId, () =>
+      this.findOrAddInboundLead(input).catch(err => {
+        // Another server process added this customer's lead a moment ago: it is found now.
+        if (isUniqueConstraintError(err)) return this.findOrAddInboundLead(input);
+        throw err;
+      }),
+    );
   }
 
   private async findOrAddInboundLead(input: InboundLead): Promise<{ lead: Lead; created: boolean }> {
@@ -456,6 +463,9 @@ export class LeadService {
     if (status === LeadStatus.CONTACTED) {
       lead.contactedAt = new Date();
     }
-    return this.leadRepo.save(lead);
+    return this.leadRepo.save(lead).catch(err => {
+      if (!isUniqueConstraintError(err)) throw err;
+      throw new ConflictException('This customer already has a new lead. Use that one, or pick another status.');
+    });
   }
 }

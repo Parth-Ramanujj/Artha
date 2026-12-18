@@ -37,6 +37,11 @@ export enum LeadStatus {
 @Index(['businessId', 'chatId'])
 @Index(['businessId', 'status'])
 @Index(['businessId', 'pincode'])
+// One fresh lead per chat, also when two messages arrive at the same moment in two server processes.
+@Index('UQ_workflow_leads_fresh', ['businessId', 'chatId'], {
+  unique: true,
+  where: `"mainService" = 'general' AND "status" = 'new'`,
+})
 export class Lead {
   @PrimaryGeneratedColumn('uuid')
   id: string;

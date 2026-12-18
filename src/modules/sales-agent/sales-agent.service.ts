@@ -39,7 +39,9 @@ import {
   KEPT_OPT_OUT,
   loadDoNotContact,
   optOutPerson,
+  PROSPECT_MERGED,
   samePerson,
+  saveNewProspect,
 } from './do-not-contact';
 import { eraseProspect } from './erase-prospect';
 import { SalesWriterService } from './writer.service';
@@ -861,20 +863,19 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         skipped++;
         continue;
       }
-      await this.prospects.save(
-        this.prospects.create({
-          businessId,
-          name: p.name?.trim() ?? '',
-          companyName: p.companyName?.trim() ?? '',
-          title: p.title?.trim() ?? '',
-          phone,
-          email,
-          notes: p.notes?.trim() ?? '',
-          source: 'manual',
-          status: 'new',
-        }),
-      );
-      added++;
+      const prospect = this.prospects.create({
+        businessId,
+        name: p.name?.trim() ?? '',
+        companyName: p.companyName?.trim() ?? '',
+        title: p.title?.trim() ?? '',
+        phone,
+        email,
+        notes: p.notes?.trim() ?? '',
+        source: 'manual',
+        status: 'new',
+      });
+      if (await saveNewProspect(this.prospects, prospect)) added++;
+      else skipped++;
     }
     return { added, skipped, invalid };
   }
@@ -891,9 +892,11 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The unsubscribe link of an email; it keeps working after the owner deleted the prospect. */
-  async unsubscribe(id: string) {
+  async unsubscribe(id: string): Promise<void> {
     const prospect = await this.prospects.findOne({ where: { id } });
     if (prospect) return this.markOptedOut(prospect, 'unsubscribe link');
+    const merged = await this.activity.findOne({ where: { id, type: PROSPECT_MERGED } });
+    if (merged) return this.unsubscribe(merged.details.prospectId as string);
     const sent = await this.outbox.findOne({ where: { prospectId: id, status: 'sent' } });
     if (!sent) return;
     const { businessId } = sent;

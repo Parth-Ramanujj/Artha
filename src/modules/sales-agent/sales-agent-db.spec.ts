@@ -141,6 +141,32 @@ describe('SalesAgentService on SQLite', () => {
     expect((await ds.getRepository(SalesProspect).findOneByOrFail({ id: other.id })).status).toBe('found');
   });
 
+  it('an old unsubscribe link of a merged prospect still works, also after the person was erased', async () => {
+    const activity = ds.getRepository(SalesActivity);
+    const merged = (id: string, prospectId: string) =>
+      activity.save({ id, businessId: 'biz', type: 'prospect_merged', details: { prospectId, row: { name: 'Asha' } } });
+    const [kept, erased] = [await prospect(), await prospect({ phone: '919876500009', email: 'a@b.co' })];
+    await merged('00000000-0000-4000-8000-000000000001', kept.id);
+    await merged('00000000-0000-4000-8000-000000000002', erased.id);
+    await message(erased, { channel: 'email' });
+    await service.removeProspect('biz', erased.id);
+    expect(JSON.stringify(await activity.findOneBy({ id: '00000000-0000-4000-8000-000000000002' }))).not.toContain(
+      'Asha',
+    );
+
+    await service.unsubscribe('00000000-0000-4000-8000-000000000001');
+    await service.unsubscribe('00000000-0000-4000-8000-000000000002');
+    expect((await ds.getRepository(SalesProspect).findOneByOrFail({ id: kept.id })).status).toBe('opted_out');
+    await expect(service.addProspects('biz', [{ email: 'a@b.co' }])).resolves.toMatchObject({ added: 0 });
+    expect(await service.listActivity('biz')).not.toContainEqual(expect.objectContaining({ type: 'prospect_merged' }));
+  });
+
+  it('skips a person who was added elsewhere a moment ago', async () => {
+    await prospect();
+    jest.spyOn(ds.getRepository(SalesProspect), 'findOne').mockResolvedValueOnce(null);
+    await expect(service.addProspects('biz', [{ phone: '919876543210' }])).resolves.toMatchObject({ skipped: 1 });
+  });
+
   it('takes back an approved message, but not one that is being sent', async () => {
     const p = await prospect({ status: 'queued' });
     const row = await message(p, { status: 'approved' });

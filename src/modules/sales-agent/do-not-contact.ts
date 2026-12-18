@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { FindOptionsWhere, In, Not, Repository } from 'typeorm';
 import type { SalesActivity, SalesOutboxItem, SalesProspect } from './entities/sales-agent.entity';
 import { digitsOnly } from './sales-rules';
+import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 
 /**
  * Activity entry that keeps the "stop" of a person whose prospect was deleted. It holds only fingerprints of their
@@ -22,6 +23,17 @@ export function samePerson(
 ): Array<FindOptionsWhere<SalesProspect>> {
   const { businessId, phone, email } = p;
   return [...(phone ? [{ businessId, phone }] : []), ...(email ? [{ businessId, email }] : [])];
+}
+
+/** Adds a prospect; false when the same person was added elsewhere a moment ago. */
+export async function saveNewProspect(prospects: Repository<SalesProspect>, prospect: SalesProspect): Promise<boolean> {
+  try {
+    await prospects.save(prospect);
+    return true;
+  } catch (err) {
+    if (isUniqueConstraintError(err)) return false;
+    throw err;
+  }
 }
 
 /** This person said no: every prospect they are is opted out and nothing queued goes out. False when they all were. */
@@ -57,6 +69,9 @@ export async function clearDoNotContact(
 
 /** Activity entry for a deleted prospect whose emails carry an unsubscribe link that must keep working. */
 export const EMAILED_AND_DELETED = 'emailed_and_deleted';
+
+/** Activity entry whose id is that of a prospect merged into another one (`prospectId`); `row` is what it held. */
+export const PROSPECT_MERGED = 'prospect_merged';
 
 const keysIn = (details: Record<string, unknown>) => (details.keys as string[] | undefined) ?? [];
 
