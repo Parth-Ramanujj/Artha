@@ -1,23 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Save, PhoneMissed } from 'lucide-react';
+import { Loader2, Save, PhoneMissed } from 'lucide-react';
+import { Trans, useTranslation } from 'react-i18next';
 import { aiCallingApi, customerCareApi, API_BASE_URL } from '../services/api';
 import type { CustomerCareSettings, MissedCallRow, VoiceAgent } from '../services/api';
 import { useSessionsQuery } from '../hooks/queries';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
+import { errorText } from '../components/ai-calling/callMeta';
 import './SalesAgent.css';
 
-const STATUS_TEXT: Record<MissedCallRow['status'], string> = {
-  new: 'New',
-  messaged: 'WhatsApp sent, waiting for reply',
-  replied: 'Replied on WhatsApp',
-  called: 'AI call queued',
-  skipped: 'Skipped',
-  failed: 'Failed',
-};
-
 export function CustomerCare() {
-  useDocumentTitle('Missed Calls & Assistant');
+  const { t, i18n } = useTranslation();
+  useDocumentTitle(t('customerCare.title'));
   const sessions = useSessionsQuery().data ?? [];
   const [cfg, setCfg] = useState<CustomerCareSettings | null>(null);
   const [agents, setAgents] = useState<VoiceAgent[]>([]);
@@ -25,58 +19,81 @@ export function CustomerCare() {
   const [testPhone, setTestPhone] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept apart from `error`: they go away by themselves once loading works again.
+  const [rowsError, setRowsError] = useState<string | null>(null);
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'save' | 'test' | null>(null);
 
   const refresh = useCallback(() => {
     customerCareApi
       .missedCalls()
-      .then(setRows)
-      .catch(() => undefined);
+      .then(list => {
+        setRows(list);
+        setRowsError(null);
+      })
+      .catch(e => setRowsError(errorText(e, '?')));
   }, []);
 
   useEffect(() => {
     customerCareApi
       .settings()
       .then(setCfg)
-      .catch(e => setError(String(e instanceof Error ? e.message : e)));
+      .catch(e => setError(errorText(e, '')));
     aiCallingApi
       .agents()
       .then(setAgents)
-      .catch(() => undefined);
+      .catch(e => setAgentsError(errorText(e, '?')));
     refresh();
     const timer = setInterval(refresh, 30_000);
     return () => clearInterval(timer);
   }, [refresh]);
 
-  if (!cfg) return <p className="sa-help">{error ?? 'Loading…'}</p>;
+  if (!cfg) {
+    return error === null ? (
+      <p className="sa-help">{t('common.loading')}</p>
+    ) : (
+      <p className="sa-error" role="alert">
+        {t('customerCare.loadFailed')}
+        {error && `: ${error}`}
+      </p>
+    );
+  }
 
   const setMissed = (p: Partial<CustomerCareSettings['missedCall']>) =>
     setCfg({ ...cfg, missedCall: { ...cfg.missedCall, ...p } });
   const setAssistant = (p: Partial<CustomerCareSettings['assistant']>) =>
     setCfg({ ...cfg, assistant: { ...cfg.assistant, ...p } });
 
-  const save = async () => {
+  const run = async (what: 'save' | 'test', failed: string, work: () => Promise<string>) => {
     setError(null);
+    setNotice(null);
+    setBusy(what);
     try {
-      // Only the editable fields: the API rejects unknown ones such as id or createdAt.
-      const { ownerName, missedCall, assistant } = cfg;
-      setCfg(await customerCareApi.saveSettings({ ownerName, missedCall, assistant }));
-      setNotice('Saved');
+      setNotice(await work());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e, failed));
+    } finally {
+      setBusy(null);
     }
   };
 
+  const save = () =>
+    run('save', t('customerCare.saveFailed'), async () => {
+      // Only the editable fields: the API rejects unknown ones such as id or createdAt.
+      const { ownerName, missedCall, assistant } = cfg;
+      setCfg(await customerCareApi.saveSettings({ ownerName, missedCall, assistant }));
+      return t('customerCare.saved');
+    });
+
   const test = async () => {
-    const then = cfg.missedCall.callOnNoReply ? ', and the AI calls it if nobody replies' : '';
-    if (!window.confirm(`This sends a real WhatsApp message to ${testPhone.trim()}${then}. Send it?`)) return;
-    setError(null);
-    try {
+    const question = cfg.missedCall.callOnNoReply ? 'customerCare.confirmTestCall' : 'customerCare.confirmTest';
+    if (!window.confirm(t(question, { phone: testPhone.trim() }))) return;
+    await run('test', t('customerCare.testFailed'), async () => {
       const row = await customerCareApi.reportMissedCall(testPhone);
-      setNotice(`Test missed call: ${STATUS_TEXT[row.status]}${row.error ? ` (${row.error})` : ''}`);
       refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+      const status = t(`customerCare.statuses.${row.status}`) + (row.error ? ` (${row.error})` : '');
+      return t('customerCare.testResult', { status });
+    });
   };
 
   const sessionSelect = (value: string, onChange: (v: string) => void, anyLabel: string) => (
@@ -92,15 +109,28 @@ export function CustomerCare() {
 
   return (
     <div className="sa-page">
-      <PageHeader title="Missed Calls & Assistant" icon={<PhoneMissed size={24} />} />
-      {error && <p className="sa-error">{error}</p>}
-      {notice && <p className="sa-notice">{notice}</p>}
+      <PageHeader title={t('customerCare.title')} icon={<PhoneMissed size={24} />} />
+      {error && (
+        <p className="sa-error" role="alert">
+          {error}
+        </p>
+      )}
+      {agentsError && (
+        <p className="sa-error" role="alert">
+          {t('customerCare.agentsFailed', { reason: agentsError })}
+        </p>
+      )}
+      {notice && (
+        <p className="sa-notice" role="status">
+          {notice}
+        </p>
+      )}
 
       <section className="sa-panel sa-form">
         <fieldset>
-          <legend>You</legend>
+          <legend>{t('customerCare.you')}</legend>
           <label>
-            Your name or business name (the AI speaks on your behalf: {'{owner}'})
+            {t('customerCare.ownerName')}
             <input
               className="input"
               value={cfg.ownerName}
@@ -110,14 +140,14 @@ export function CustomerCare() {
         </fieldset>
 
         <fieldset>
-          <legend>Missed call → WhatsApp → AI call</legend>
+          <legend>{t('customerCare.missedTitle')}</legend>
           <label className="sa-check">
             <input
               type="checkbox"
               checked={cfg.missedCall.enabled}
               onChange={e => setMissed({ enabled: e.target.checked })}
             />
-            Send a WhatsApp message when I miss a call
+            {t('customerCare.missedEnabled')}
           </label>
           <label className="sa-check">
             <input
@@ -125,16 +155,20 @@ export function CustomerCare() {
               checked={cfg.missedCall.includeWhatsappCalls}
               onChange={e => setMissed({ includeWhatsappCalls: e.target.checked })}
             />
-            Also for missed WhatsApp calls
+            {t('customerCare.whatsappCalls')}
           </label>
           <div className="sa-grid">
             <label>
-              Send from number
-              {sessionSelect(cfg.missedCall.sessionId, sessionId => setMissed({ sessionId }), 'Any connected number')}
+              {t('customerCare.sendFrom')}
+              {sessionSelect(
+                cfg.missedCall.sessionId,
+                sessionId => setMissed({ sessionId }),
+                t('customerCare.anyNumber'),
+              )}
             </label>
           </div>
           <label>
-            WhatsApp message ({'{name}'} and {'{owner}'} are filled in)
+            {t('customerCare.message')}
             <textarea
               className="input"
               rows={3}
@@ -148,11 +182,11 @@ export function CustomerCare() {
               checked={cfg.missedCall.callOnNoReply}
               onChange={e => setMissed({ callOnNoReply: e.target.checked })}
             />
-            If they do not reply on WhatsApp, the AI calls them
+            {t('customerCare.callOnNoReply')}
           </label>
           <div className="sa-grid">
             <label>
-              Wait for a reply (minutes)
+              {t('customerCare.waitMinutes')}
               <input
                 className="input"
                 type="number"
@@ -162,13 +196,13 @@ export function CustomerCare() {
               />
             </label>
             <label>
-              Voice agent
+              {t('customerCare.voiceAgent')}
               <select
                 className="input"
                 value={cfg.missedCall.voiceAgentId}
                 onChange={e => setMissed({ voiceAgentId: e.target.value })}
               >
-                <option value="">Default agent</option>
+                <option value="">{t('customerCare.defaultAgent')}</option>
                 {agents.map(a => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -178,7 +212,7 @@ export function CustomerCare() {
             </label>
           </div>
           <label>
-            What the AI says first on the call
+            {t('customerCare.callGreeting')}
             <textarea
               className="input"
               rows={2}
@@ -187,29 +221,35 @@ export function CustomerCare() {
             />
           </label>
           <p className="sa-help">
-            Phone call log: have your Android phone (a call-log app, or MacroDroid/Tasker "Missed call" trigger) send
-            <code> POST {API_BASE_URL}/customer-care/missed-calls </code> with header <code>X-API-Key</code> and body{' '}
-            <code>{'{"phone":"<caller number>"}'}</code>. AI calls use the AI Calling setup (Twilio + public URL).
+            <Trans
+              i18nKey="customerCare.callLogHelp"
+              values={{ url: `${API_BASE_URL}/customer-care/missed-calls`, body: '{"phone":"9876543210"}' }}
+              components={{ code: <code /> }}
+            />
           </p>
         </fieldset>
 
         <fieldset>
-          <legend>WhatsApp → AI assistant link</legend>
+          <legend>{t('customerCare.assistantTitle')}</legend>
           <label className="sa-check">
             <input
               type="checkbox"
               checked={cfg.assistant.enabled}
               onChange={e => setAssistant({ enabled: e.target.checked })}
             />
-            When someone messages on WhatsApp, offer a link to chat with the AI assistant
+            {t('customerCare.assistantEnabled')}
           </label>
           <div className="sa-grid">
             <label>
-              Only on number
-              {sessionSelect(cfg.assistant.sessionId, sessionId => setAssistant({ sessionId }), 'All numbers')}
+              {t('customerCare.onlyNumber')}
+              {sessionSelect(
+                cfg.assistant.sessionId,
+                sessionId => setAssistant({ sessionId }),
+                t('customerCare.allNumbers'),
+              )}
             </label>
             <label>
-              Offer again after (hours)
+              {t('customerCare.cooldown')}
               <input
                 className="input"
                 type="number"
@@ -220,7 +260,7 @@ export function CustomerCare() {
             </label>
           </div>
           <label>
-            Offer message (the link is added below it)
+            {t('customerCare.offerMessage')}
             <textarea
               className="input"
               rows={3}
@@ -229,7 +269,7 @@ export function CustomerCare() {
             />
           </label>
           <label>
-            Extra instructions for the assistant
+            {t('customerCare.instructions')}
             <textarea
               className="input"
               rows={3}
@@ -237,58 +277,62 @@ export function CustomerCare() {
               onChange={e => setAssistant({ instructions: e.target.value })}
             />
           </label>
-          <p className="sa-help">
-            The assistant knows the customer's number, the number they wrote to, their recent WhatsApp chat, lead
-            details, last AI call summary and your AI knowledge base. Links use the public URL from AI Calling setup.
-          </p>
+          <p className="sa-help">{t('customerCare.assistantHelp')}</p>
         </fieldset>
 
-        <button className="btn btn-primary" onClick={() => void save()}>
-          <Save size={16} /> Save
+        <button className="btn btn-primary" disabled={busy !== null} onClick={() => void save()}>
+          {busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}{' '}
+          {t(busy === 'save' ? 'customerCare.saving' : 'customerCare.save')}
         </button>
       </section>
 
       <section className="sa-panel">
-        <h3>Recent missed calls</h3>
+        <h3>{t('customerCare.recent')}</h3>
+        {rowsError && (
+          <p className="sa-error" role="alert">
+            {t('customerCare.rowsFailed', { reason: rowsError })}
+          </p>
+        )}
         <div className="sa-grid">
           <input
             className="input"
-            placeholder="Test with a number"
+            placeholder={t('customerCare.testPhone')}
+            aria-label={t('customerCare.testPhone')}
             value={testPhone}
             onChange={e => setTestPhone(e.target.value)}
           />
-          <button className="btn" disabled={!testPhone.trim()} onClick={() => void test()}>
-            Send a real test
+          <button className="btn" disabled={busy !== null || !testPhone.trim()} onClick={() => void test()}>
+            {busy === 'test' && <Loader2 size={16} className="animate-spin" />} {t('customerCare.test')}
           </button>
         </div>
         <div className="sa-table-wrap">
           <table className="sa-table">
             <thead>
               <tr>
-                <th>When</th>
-                <th>Number</th>
-                <th>Source</th>
-                <th>Status</th>
+                <th>{t('customerCare.when')}</th>
+                <th>{t('customerCare.number')}</th>
+                <th>{t('customerCare.source')}</th>
+                <th>{t('customerCare.status')}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id}>
-                  <td>{new Date(r.createdAt).toLocaleString()}</td>
+                  <td>{new Date(r.createdAt).toLocaleString(i18n.language)}</td>
                   <td>
                     {r.phone}
                     {r.name ? ` (${r.name})` : ''}
                   </td>
-                  <td>{r.source === 'whatsapp' ? 'WhatsApp' : 'Phone'}</td>
+                  <td>{r.source === 'whatsapp' ? 'WhatsApp' : t('customerCare.phone')}</td>
                   <td title={r.error ?? undefined}>
-                    {STATUS_TEXT[r.status]}
+                    {t(`customerCare.statuses.${r.status}`)}
                     {r.error ? ` — ${r.error}` : ''}
                   </td>
                 </tr>
               ))}
-              {!rows.length && (
+              {!rows.length && !rowsError && (
                 <tr>
-                  <td colSpan={4}>No missed calls yet.</td>
+                  <td colSpan={4}>{t('customerCare.none')}</td>
                 </tr>
               )}
             </tbody>

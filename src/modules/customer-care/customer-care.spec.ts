@@ -106,6 +106,19 @@ describe('CustomerCareService missed calls', () => {
     expect(missed.update).toHaveBeenCalledWith('m1', { status: 'called', aiCallId: 'call1' });
   });
 
+  it('says that no call was queued when the number opted out meanwhile', async () => {
+    const { service, missed, calling } = setup();
+    calling.queueCall.mockResolvedValueOnce({ id: 'c', status: 'skipped', error: 'Contact opted out (DND)' } as never);
+    const due = { id: 'm1', businessId: 'b', phone: '+919876543210', sessionId: 'sess', createdAt: new Date() };
+    missed.find.mockResolvedValueOnce([due as MissedCall]);
+    await service.tick();
+    expect(missed.update).toHaveBeenCalledWith('m1', {
+      status: 'skipped',
+      error: 'Contact opted out (DND)',
+      aiCallId: 'c',
+    });
+  });
+
   it('does not call when they replied on WhatsApp', async () => {
     const { service, missed, calling } = setup({ replied: true });
     missed.find.mockResolvedValueOnce([

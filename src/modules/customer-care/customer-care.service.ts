@@ -9,6 +9,7 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { MessageService } from '../message/message.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
+import { AiCallStatus } from '../ai-calling/entities/ai-call.entity';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
@@ -335,7 +336,12 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
           .filter(Boolean)
           .join('\n'),
       });
-      await this.missedRepo.update(row.id, { status: 'called', aiCallId: call.id });
+      await this.missedRepo.update(
+        row.id,
+        call.status === AiCallStatus.SKIPPED
+          ? { status: 'skipped', error: call.error, aiCallId: call.id }
+          : { status: 'called', aiCallId: call.id },
+      );
     } catch (err) {
       await this.missedRepo.update(row.id, {
         status: 'failed',
