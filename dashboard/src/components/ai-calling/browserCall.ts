@@ -97,12 +97,18 @@ export class BrowserCall {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      // Hung up (or the page was left) while the browser was asking.
+      if (this.ended) {
+        this.stream.getTracks().forEach(t => t.stop());
+        return;
+      }
     } catch {
       this.fail('Microphone permission was denied');
       return;
     }
     this.ctx = new AudioContext();
     await this.ctx.resume();
+    if (this.ended) return;
 
     this.ws = new WebSocket(this.url);
     this.ws.onopen = () => {

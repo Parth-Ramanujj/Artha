@@ -27,7 +27,14 @@ export function AssistantChat({ token }: { token: string }) {
       .catch(e => setError(e instanceof Error ? e.message : String(e)));
   }, [token]);
 
-  useEffect(() => () => call.current?.hangup(), []);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      call.current?.hangup();
+    };
+  }, []);
 
   // Braces matter: scrollIntoView can return a Promise, which React would call as the cleanup.
   useEffect(() => {
@@ -56,6 +63,7 @@ export function AssistantChat({ token }: { token: string }) {
     setVoice('connecting');
     try {
       const session = await assistantApi.voice(token);
+      if (left.current) return;
       const browserCall = new BrowserCall(apiWebSocketUrl(session.path), session.token, {
         onState: (s, detail) => {
           setVoice(s);
