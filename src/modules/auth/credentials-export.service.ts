@@ -7,7 +7,7 @@ import { isMissingTableError } from '../../common/utils/db-errors';
 import { STORED_ENCRYPTED } from '../integrations/config-secrets';
 import { decryptSecret } from '../integrations/google/google-token-crypto';
 import { readBootstrapKey } from './bootstrap-key-file';
-import { SECRET_ENV, SECRET_NAMES, SecretName } from '../ai-calling/provider-settings';
+import { PUBLIC_URL_SETTING, SECRET_ENV, SECRET_NAMES, SecretName } from '../ai-calling/provider-settings';
 
 export interface CredentialsExportResult {
   exportedAt: string;
@@ -266,7 +266,8 @@ export class CredentialsExportService {
     const chariotKey = resolveSecret('CHARIOT_API_KEY');
     const llmKey = resolveSecret('LLM_API_KEY');
 
-    const telephonyPublicUrl = aiCallingMap.get('public_url') || process.env.AI_CALLING_PUBLIC_URL?.trim() || null;
+    const telephonyPublicUrl =
+      aiCallingMap.get(PUBLIC_URL_SETTING) || process.env.AI_CALLING_PUBLIC_URL?.trim() || null;
 
     // Groq pool keys
     const groqPool = [

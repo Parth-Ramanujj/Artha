@@ -99,6 +99,9 @@ export const SECRET_NAMES = [
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** Environment fallback for each secret, so existing Render env vars keep working. */
+/** Where the public address is kept in the settings table. */
+export const PUBLIC_URL_SETTING = 'publicUrl';
+
 export const SECRET_ENV = Object.fromEntries(SECRET_NAMES.map(n => [n, n])) as Record<SecretName, string>;
 
 const ENUMS: Record<

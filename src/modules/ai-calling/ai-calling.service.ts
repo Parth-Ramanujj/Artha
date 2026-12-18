@@ -15,13 +15,12 @@ import { TwilioClient, type TwilioConfig } from './twilio.client';
 import { telephonyClient, type TelephonyCredentials } from './telephony';
 import type { TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
-import { agentOverrides } from './provider-settings';
+import { agentOverrides, PUBLIC_URL_SETTING } from './provider-settings';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 import { isUniqueViolation } from '../../common/utils/db-errors';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
-export const PUBLIC_URL_SETTING = 'publicUrl';
 /** Sales calls outside these hours are not placed, whoever asks for them. */
 export const PERMITTED_START = '09:00';
 export const PERMITTED_END = '21:00';

@@ -5,7 +5,7 @@ import { SocialAccount } from '../social-automation/entities/social-automation.e
 import { Integration } from '../integrations/entities/integration.entity';
 import { AiCallingSetting } from '../ai-calling/entities/ai-calling-setting.entity';
 import { encryptSecret } from '../integrations/google/google-token-crypto';
-import type { SecretName } from '../ai-calling/provider-settings';
+import { PUBLIC_URL_SETTING, type SecretName } from '../ai-calling/provider-settings';
 import type { CredentialsExportResult } from './credentials-export.service';
 
 export interface CredentialsImportResult {
@@ -126,7 +126,7 @@ export class CredentialsImportService {
       };
       for (const [k, v] of Object.entries(restored)) if (typeof v === 'string' && v) config[k] = v;
       await settings.save({ key: 'providers.config', value: JSON.stringify(config) });
-      if (ai.telephonyPublicUrl) await settings.save({ key: 'public_url', value: ai.telephonyPublicUrl });
+      if (ai.telephonyPublicUrl) await settings.save({ key: PUBLIC_URL_SETTING, value: ai.telephonyPublicUrl });
     }
 
     // Read from env at export time: nothing to write to the database, they belong in Render's Environment tab.

@@ -62,6 +62,7 @@ describe('CredentialsImportService', () => {
         },
       ],
       aiAndCalling: {
+        telephonyPublicUrl: 'https://calls.test',
         sarvam: { apiKey: 'sk_sarvam', source: 'database', defaultGujaratiVoice: 'pooja', defaultHindiVoice: 'ritu' },
         elevenLabs: { apiKey: 'el', source: 'environment', voiceId: 'v1' },
         llm: { provider: 'groq', groqModel: 'llama', source: 'environment', groqKeyPool: [] },
@@ -80,5 +81,6 @@ describe('CredentialsImportService', () => {
       s => s.key === 'secret.SARVAM_API_KEY',
     );
     expect(decryptSecret(sarvam!.value)).toBe('sk_sarvam');
+    expect(saved.AiCallingSetting).toContainEqual({ key: 'publicUrl', value: 'https://calls.test' });
   });
 });

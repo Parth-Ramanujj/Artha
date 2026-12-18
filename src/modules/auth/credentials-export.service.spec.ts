@@ -122,6 +122,7 @@ describe('CredentialsExportService', () => {
                 llm: 'groq',
               }),
             },
+            { key: 'publicUrl', value: 'https://calls.test' },
             {
               key: 'secret.TWILIO_ACCOUNT_SID',
               value: 'dummy_twilio_acc_sid',
@@ -167,6 +168,7 @@ describe('CredentialsExportService', () => {
     // AI & Calling
     expect(result.aiAndCalling.twilio.accountSid).toBe('dummy_twilio_acc_sid');
     expect(result.aiAndCalling.sarvam.apiKey).toBe('sarvam_test_key');
+    expect(result.aiAndCalling.telephonyPublicUrl).toBe('https://calls.test');
     expect(result.aiAndCalling.elevenLabs.voiceId).toBe('wS22teQFfZZKTTTGs9e5');
     expect(result.aiAndCalling.llm.primaryGroqKey).toBe('test_groq_1');
     expect(result.aiAndCalling.llm.groqKeyPool).toContain('test_groq_1');
