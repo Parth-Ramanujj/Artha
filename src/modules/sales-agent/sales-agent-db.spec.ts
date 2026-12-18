@@ -45,6 +45,48 @@ describe('SalesAgentService on SQLite', () => {
       ...over,
     } as SalesOutboxItem);
 
+  it('refuses messages sent by hand in quiet hours, before anything is sent or saved, but not while paused', async () => {
+    const send = jest.fn(() => Promise.resolve({ messageId: 'm' }));
+    const channel = { name: 'whatsapp', isReady: () => true, recipientFor: () => 'x', send };
+    Object.assign(service, { channels: [channel] });
+    await service.setPaused('biz', true);
+    const p = await prospect();
+    const conv = await ds
+      .getRepository(SalesConversation)
+      .save({ businessId: 'biz', prospectId: p.id, channel: 'whatsapp', thread: [] });
+    const reply = () => service.replyInConversation('biz', conv.id, 'Sure');
+    const toList = () => service.sendNow('biz', [p.id], 'Hello');
+    const at = (iso: string) => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'], now: new Date(iso) });
+    };
+    try {
+      at('2026-12-17T16:30:00Z'); // 22:00 in India
+      const why = 'Not sent: these are quiet hours. You can send again after 09:00 (Asia/Kolkata time)';
+      await expect(reply()).rejects.toThrow(why);
+      await expect(toList()).rejects.toThrow(why);
+      expect(send).not.toHaveBeenCalled();
+      expect(await ds.getRepository(SalesOutboxItem).count()).toBe(0);
+      expect((await ds.getRepository(SalesConversation).findOneByOrFail({ id: conv.id })).thread).toEqual([]);
+
+      at('2026-12-17T06:30:00Z'); // noon in India
+      await expect(reply()).resolves.toMatchObject({ status: 'open' });
+      await expect(toList()).resolves.toEqual({ sent: 1, failed: [] });
+
+      // 20:59, and the first message takes more than a minute: the rest of the list waits.
+      at('2026-12-17T15:29:30Z');
+      const second = await prospect({ phone: '919876543211' });
+      const third = await prospect({ phone: '919876543212' });
+      send.mockImplementationOnce(() => {
+        jest.setSystemTime(new Date('2026-12-17T15:31:00Z'));
+        return Promise.resolve({ messageId: 'm' });
+      });
+      const late = await service.sendNow('biz', [second.id, third.id], 'Good evening');
+      expect([late.sent, late.failed.map(f => f.error)]).toEqual([1, [why]]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('writes to leads it can reach although older ones cannot be, and takes no new unreachable ones', async () => {
     const channel = {
       name: 'whatsapp',

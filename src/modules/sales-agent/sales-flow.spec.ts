@@ -94,6 +94,8 @@ function config(overrides: Partial<SalesAgentConfig> = {}): SalesAgentConfig {
       optOutLine: 'Reply STOP to opt out.',
       defaultCountryCode: '91',
     },
+    // No quiet hours, so the specs pass at any hour of the day.
+    schedule: { heartbeatMinutes: 15, quietStart: '00:00', quietEnd: '00:00', timezone: 'Asia/Kolkata' },
     ...overrides,
   };
 }

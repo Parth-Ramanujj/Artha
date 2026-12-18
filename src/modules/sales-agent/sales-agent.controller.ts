@@ -298,7 +298,10 @@ export class SalesAgentController {
 
   @Post('conversations/:id/reply')
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Write to the lead yourself in this chat (free text: only within 24 h on the Cloud API)' })
+  @ApiOperation({
+    summary:
+      'Write to the lead yourself in this chat (free text: only within 24 h on the Cloud API). 400 in quiet hours',
+  })
   async replyInConversation(
     @CurrentApiKey() apiKey: ApiKey,
     @Param('id', ParseUUIDPipe) id: string,
@@ -310,7 +313,9 @@ export class SalesAgentController {
   @Post('whatsapp/send')
   @HttpCode(HttpStatus.OK)
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Message chosen leads on WhatsApp now (template outside the 24-hour window)' })
+  @ApiOperation({
+    summary: 'Message chosen leads on WhatsApp now (template outside the 24-hour window). 400 in quiet hours',
+  })
   async sendNow(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SendNowDto) {
     return this.agent.sendNow(await this.businessId(apiKey), dto.ids, dto.text);
   }

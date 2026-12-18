@@ -57,6 +57,7 @@ import {
   isTimezone,
   normalizePhone,
   phoneToChatId,
+  quietRefusal,
 } from './sales-rules';
 import type { DiscoverDto, LookupDto, ProspectInputDto, UpdateSalesAgentConfigDto } from './dto/sales-agent.dto';
 
@@ -1001,6 +1002,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const prospect = await this.prospects.findOne({ where: { businessId, id: conv.prospectId } });
     const channel = this.channels.find(c => c.name === conv.channel);
     const config = await this.getConfig(businessId);
+    const quiet = quietRefusal(config.schedule);
+    if (quiet) throw new BadRequestException(quiet);
     const to = prospect && channel?.recipientFor(prospect);
     if (!channel || !to || !channel.isReady(config))
       throw new BadRequestException('This lead cannot be reached on this channel now');
@@ -1044,6 +1047,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
 
   private async sendInTurn(businessId: string, ids: string[], text: string) {
     const config = await this.getConfig(businessId);
+    const quiet = quietRefusal(config.schedule);
+    if (quiet) throw new BadRequestException(quiet);
     const channel = this.whatsappChannel();
     if (!channel.isReady(config)) throw new BadRequestException('Connect a WhatsApp number first');
     const leads = await this.prospects.find({ where: { businessId, id: In(ids) } });
@@ -1058,6 +1063,9 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
+        // Quiet hours can begin while a long list goes out: the rest of it waits.
+        const nowQuiet = quietRefusal(config.schedule);
+        if (nowQuiet) throw new BadRequestException(nowQuiet);
         // Read for each lead: a long list takes minutes, and someone may say stop meanwhile.
         if ((await loadDoNotContact(this.prospects, this.activity, businessId))(p)) {
           throw new Error('asked not to be messaged');

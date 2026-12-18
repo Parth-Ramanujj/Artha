@@ -214,7 +214,11 @@ export function SalesAgent() {
         </section>
       )}
       {o?.sendingPaused && <p className="sa-banner">Sending is paused. Nothing leaves the outbox until you resume.</p>}
-      {o?.quietNow && <p className="sa-banner">Quiet hours right now: the agent reads replies but does not send.</p>}
+      {o?.quietNow && (
+        <p className="sa-banner">
+          Quiet hours right now: the agent reads replies, but nothing is sent, also not what you write yourself.
+        </p>
+      )}
 
       <div className="sa-tabs" role="tablist">
         {tabs.map(t => {

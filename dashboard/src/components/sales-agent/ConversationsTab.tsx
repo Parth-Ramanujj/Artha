@@ -16,6 +16,8 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sending, setSending] = useState<string | null>(null);
+  // Shown under the reply it is about: the list is long and the top of it is out of sight.
+  const [refused, setRefused] = useState<{ id: string; why: string } | null>(null);
 
   // Replies that need a person come first.
   const { rows, total, reload: load, more } = usePages(salesAgentApi.conversations, setError);
@@ -32,14 +34,14 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
 
   const reply = async (id: string) => {
     setSending(id);
-    setError(null);
+    setRefused(null);
     try {
       await salesAgentApi.replyInConversation(id, drafts[id].trim());
       setDrafts(d => ({ ...d, [id]: '' }));
       load();
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send');
+      setRefused({ id, why: err instanceof Error ? err.message : 'Could not send' });
     } finally {
       setSending(null);
     }
@@ -103,6 +105,11 @@ export function ConversationsTab({ onChange }: { onChange: () => void }) {
                   value={drafts[c.id] ?? ''}
                   onChange={e => setDrafts(d => ({ ...d, [c.id]: e.target.value }))}
                 />
+                {refused?.id === c.id && (
+                  <p className="sa-error" role="alert">
+                    {refused.why}
+                  </p>
+                )}
                 <div>
                   <button className="btn btn-secondary" disabled={!drafts[c.id]?.trim() || sending !== null}>
                     <Send size={14} /> {sending === c.id ? 'Sending…' : 'Send reply'}

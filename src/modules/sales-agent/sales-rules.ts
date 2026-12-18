@@ -228,6 +228,13 @@ export function inQuietHours(schedule: SalesSchedule, now = new Date()): boolean
   return start < end ? cur >= start && cur <= end : cur >= start || cur <= end;
 }
 
+/** Why a message typed by hand must wait, or null when it may go out now. Pausing the agent does not stop these. */
+export function quietRefusal(schedule: SalesSchedule, now = new Date()): string | null {
+  if (!inQuietHours(schedule, now)) return null;
+  const zone = isTimezone(schedule.timezone || '') ? schedule.timezone : DEFAULT_TIMEZONE;
+  return `Not sent: these are quiet hours. You can send again after ${schedule.quietEnd} (${zone} time)`;
+}
+
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
 export function digitsOnly(phone: string): string {

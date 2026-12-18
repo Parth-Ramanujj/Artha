@@ -148,9 +148,10 @@ describe('WhatsApp sales channel on the official Cloud API', () => {
     const chats = { findOne: () => Promise.resolve(null) };
     const args: unknown[] = [[channel], null, null, null, sender, null, null, null, prospects, outbox, chats, activity];
     const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
-    jest
-      .spyOn(service, 'getConfig')
-      .mockResolvedValue(config({ name: 'insurance_intro', params: ['{{name}}', 'Asha'] }));
+    jest.spyOn(service, 'getConfig').mockResolvedValue({
+      ...config({ name: 'insurance_intro', params: ['{{name}}', 'Asha'] }),
+      schedule: { heartbeatMinutes: 15, quietStart: '00:00', quietEnd: '00:00', timezone: 'Asia/Kolkata' },
+    });
     const res = await service.sendNow('biz', ['a', 'b', 'c']);
     expect(res).toEqual({
       sent: 1,
