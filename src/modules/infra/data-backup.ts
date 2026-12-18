@@ -87,12 +87,16 @@ export async function importTables(
         : `SELECT name, type FROM pragma_table_info(?)`,
       [table],
     )) as { name: string; type: string }[];
-    if (found.length) columnsOf.set(table, new Map(found.map(c => [c.name, c.type])));
+    if (!found.length) {
+      if (backup[keyOf(table)]?.length) warnings.push(`This database has no table "${table}" yet`);
+      continue;
+    }
+    const types = new Map(found.map(c => [c.name, c.type]));
+    columnsOf.set(table, types);
+    if (postgres) continue;
     // SQLite keeps a time as text, in one of two forms that do not sort together. Which one is up to the entity.
-    if (found.length && !postgres) {
-      const { columns } = runner.connection.entityMetadatas.find(m => m.tableName === table)!;
-      for (const c of columns) columnsOf.get(table)!.set(c.databaseName, runner.connection.driver.normalizeType(c));
-    } else if (backup[keyOf(table)]?.length) warnings.push(`This database has no table "${table}" yet`);
+    const { columns } = runner.connection.entityMetadatas.find(m => m.tableName === table)!;
+    for (const c of columns) types.set(c.databaseName, runner.connection.driver.normalizeType(c));
   }
   const replaced = all.filter(t => columnsOf.has(t) && (backup[keyOf(t)] || ALWAYS.includes(t)));
   const left = all.filter(t => columnsOf.has(t) && !replaced.includes(t));

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { DataSource } from 'typeorm';
 import { DateTransformer } from '../../common/transformers/date.transformer';
+import { importTables } from './data-backup';
 import { InfraController } from './infra.controller';
 
 type Row = Record<string, unknown>;
@@ -149,4 +150,23 @@ describe('a backup holds everything and brings it back', () => {
     expect((await controller(to).importData({ tables: dump.tables })).notices.join()).toContain('deals');
     expect(await rows(to, 'deals')).toEqual(before);
   });
+});
+
+it('fills a Postgres table from a SQLite backup', async () => {
+  const columns = [
+    { name: 'id', type: 'character varying' },
+    { name: 'createdAt', type: 'timestamp without time zone' },
+  ];
+  const query = jest.fn((sql: string, _values?: unknown[]) =>
+    Promise.resolve(sql.includes('information_schema') ? columns : []),
+  );
+  const connection = { options: { type: 'postgres' }, entityMetadatas: [{ tableName: 'deals', foreignKeys: [] }] };
+  const deals = [{ id: 'd1', createdAt: '2026-01-02 03:04:05.678' }];
+  const result = await importTables({ connection, query } as never, { deals });
+
+  expect(result).toEqual({ counts: { deals: 1 }, warnings: [], notices: [] });
+  expect(query).toHaveBeenLastCalledWith('INSERT INTO "deals" ("id", "createdAt") VALUES ($1, $2)', [
+    'd1',
+    new Date('2026-01-02T03:04:05.678Z'),
+  ]);
 });
