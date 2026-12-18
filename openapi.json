@@ -2195,6 +2195,16 @@
       "post": {
         "operationId": "ContactController_importContacts",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportContactsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Import results"
@@ -9960,6 +9970,70 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "name": "temperature",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "hot",
+                "warm",
+                "cold"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Part of the lead number, phone or name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 1-1000 (50 if only offset)",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "With limit or offset: { data, total }. Without them: an array of the newest 500 leads."
+          }
+        },
+        "summary": "List captured leads with their follow-up state",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/leads/stats": {
+      "get": {
+        "operationId": "WorkflowController_leadStats",
+        "parameters": [
+          {
+            "name": "since",
+            "required": false,
+            "in": "query",
+            "description": "ISO time; leads from then on count as new (default today)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9967,7 +10041,7 @@
             "description": ""
           }
         },
-        "summary": "List captured leads with their follow-up state",
+        "summary": "Count all leads per status and temperature, new ones and those followed up",
         "tags": [
           "workflows"
         ]
@@ -10027,7 +10101,7 @@
             "description": ""
           }
         },
-        "summary": "Delete a lead on the customer request (with its Instagram/Facebook chat data)",
+        "summary": "Delete a lead on the customer request (with its stored messages for a social chat; WhatsApp chats stay)",
         "tags": [
           "workflows"
         ]
@@ -14325,10 +14399,26 @@
         "parameters": [
           {
             "name": "status",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
             }
           }
         ],
@@ -14337,6 +14427,7 @@
             "description": ""
           }
         },
+        "summary": "The newest prospects; ?q= finds part of a name, business, phone or email. With ?page= as { items, total }",
         "tags": [
           "sales-agent"
         ]
@@ -14443,10 +14534,18 @@
         "parameters": [
           {
             "name": "status",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
             }
           }
         ],
@@ -14455,6 +14554,7 @@
             "description": ""
           }
         },
+        "summary": "Messages: what goes out next first, or the newest sent. With ?page= as { items, total }",
         "tags": [
           "sales-agent"
         ]
@@ -14558,12 +14658,22 @@
     "/api/sales-agent/conversations": {
       "get": {
         "operationId": "SalesAgentController_conversations",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
           }
         },
+        "summary": "Chats, those that need a person first. With ?page= as { items, total }",
         "tags": [
           "sales-agent"
         ]
@@ -21410,6 +21520,10 @@
         "type": "object",
         "properties": {}
       },
+      "ImportContactsDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateCannedResponseDto": {
         "type": "object",
         "properties": {}
@@ -21491,7 +21605,7 @@
           },
           "amount": {
             "type": "number",
-            "description": "Estimated deal value in INR / USD"
+            "description": "Estimated deal value in INR"
           },
           "stage": {
             "type": "string",
@@ -26336,6 +26450,14 @@
           "vision": {
             "type": "boolean",
             "description": "Also show the AI a screenshot each step (pictures, charts, maps, canvases)"
+          },
+          "allowOtherSites": {
+            "type": "boolean",
+            "description": "Let it open and type on sites other than the start site and those in the goal"
+          },
+          "allowActions": {
+            "type": "boolean",
+            "description": "Let it press pay, order, delete and send buttons even if the goal names no such step"
           },
           "proxy": {
             "type": "boolean",
