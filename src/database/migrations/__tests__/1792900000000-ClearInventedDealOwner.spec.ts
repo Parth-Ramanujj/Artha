@@ -1,4 +1,5 @@
 import { DataSource } from 'typeorm';
+import { Deal } from '../../../modules/conversation/entities/deal.entity';
 import { AddBusinesses1786000000000 } from '../1786000000000-AddBusinesses';
 import { AddConversationsAndContacts1786200000001 } from '../1786200000001-AddConversationsAndContacts';
 import { AddConversationFeatures1786700000000 } from '../1786700000000-AddConversationFeatures';
@@ -10,7 +11,8 @@ describe('ClearInventedDealOwner migration', () => {
   const migration = new ClearInventedDealOwner1792900000000();
 
   beforeEach(async () => {
-    ds = await new DataSource({ type: 'better-sqlite3', database: ':memory:' }).initialize();
+    // With the entity, as in the app: TypeORM then sets updatedAt by itself on an update.
+    ds = await new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [Deal] }).initialize();
     const runner = ds.createQueryRunner();
     await new AddBusinesses1786000000000().up(runner);
     await new AddConversationsAndContacts1786200000001().up(runner);

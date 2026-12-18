@@ -37,7 +37,8 @@ export class ClearInventedDealOwner1792900000000 implements MigrationInterface {
     const update = queryRunner.manager
       .createQueryBuilder()
       .update('deals')
-      .set({ assignedTo: 'Unassigned' })
+      // updatedAt stays: without this TypeORM sets it to now, and old wins would count as today's.
+      .set({ assignedTo: 'Unassigned', updatedAt: () => '"updatedAt"' })
       .where(`"assignedTo" = 'Amit Shah'`);
     if (keep.size) update.andWhere('"businessId" NOT IN (:...keep)', { keep: [...keep] });
     await update.execute();
