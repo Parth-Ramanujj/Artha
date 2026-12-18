@@ -1613,7 +1613,7 @@ describe('InfraController.importData round-trips export-data (no silent message/
         get(target, prop) {
           if (prop === 'query') {
             return (sql: string, params?: unknown[]) =>
-              sql === 'DELETE FROM messages'
+              sql === 'DELETE FROM "messages"'
                 ? Promise.reject(lockErr)
                 : (target.query as (q: string, p?: unknown[]) => Promise<unknown>).call(target, sql, params);
           }
@@ -2222,7 +2222,10 @@ describe('InfraController C002 audit trail (light-dependency handlers)', () => {
     const audit = makeAudit();
     const controller = build(audit, {
       config: { get: (k: string, d?: unknown) => (k === 'dataDatabase.type' ? 'sqlite' : d) },
-      dataDs: { query: jest.fn().mockResolvedValue([]) },
+      dataDs: {
+        query: jest.fn().mockResolvedValue([]),
+        entityMetadatas: [{ tableName: 'sessions', foreignKeys: [] }],
+      },
     });
     await controller.exportData();
     const calls = audit.logInfo.mock.calls as Array<[AuditAction, { metadata: { counts: { sessions: number } } }]>;
@@ -2352,7 +2355,7 @@ describe('InfraController.exportData optional-table strictness', () => {
     new InfraController(
       cfg as never,
       {} as never,
-      { query } as never,
+      { query, entityMetadatas: ['sessions', 'messages'].map(tableName => ({ tableName, foreignKeys: [] })) } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -2364,7 +2367,7 @@ describe('InfraController.exportData optional-table strictness', () => {
     // A lock on ONE optional table must fail the whole export: silently exporting without that table
     // produces a backup the import then treats as authoritative, DELETing the table's existing rows.
     const query = jest.fn((sql: string) =>
-      sql === 'SELECT * FROM messages'
+      sql === 'SELECT * FROM "messages"'
         ? Promise.reject(new Error('SQLITE_BUSY: database is locked'))
         : Promise.resolve([]),
     );
@@ -2374,7 +2377,7 @@ describe('InfraController.exportData optional-table strictness', () => {
   it('tolerates a genuinely absent optional table — and marks it in skippedTables', async () => {
     const missing = Object.assign(new Error('no such table: messages'), { name: 'SqliteError' });
     const query = jest.fn((sql: string) =>
-      sql === 'SELECT * FROM messages' ? Promise.reject(missing) : Promise.resolve([]),
+      sql === 'SELECT * FROM "messages"' ? Promise.reject(missing) : Promise.resolve([]),
     );
     const dump = await build(query).exportData();
     expect(dump.counts.messages).toBe(0);
@@ -2405,7 +2408,7 @@ describe('InfraController.exportData optional-table strictness', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       body_ts: "'hello'",
     };
-    const query = jest.fn((sql: string) => Promise.resolve(sql === 'SELECT * FROM messages' ? [messageRow] : []));
+    const query = jest.fn((sql: string) => Promise.resolve(sql === 'SELECT * FROM "messages"' ? [messageRow] : []));
     const dump = await build(query).exportData();
     expect(dump.tables.messages).toHaveLength(1);
     expect(dump.tables.messages[0]).not.toHaveProperty('body_ts');

@@ -119,7 +119,9 @@ curl -X POST 'http://localhost:2785/api/infra/import-data' \
 > Artha separates databases:
 >
 > - **Main DB** (SQLite): API keys, audit logs - never migrated, always local
-> - **Data DB** (Pluggable): Sessions, webhooks, messages - this is what gets migrated
+> - **Data DB** (Pluggable): everything else (sessions, messages, leads, deals, contacts, campaigns, …) - this is what gets migrated
+>
+> Keep the same `GOOGLE_TOKEN_ENCRYPTION_KEY` on the new server, or connected accounts must be connected again. A backup larger than `BODY_SIZE_LIMIT` (default 25 MB) is refused on import: raise it first.
 >
 > See [05 - Database Design: Dual-Database Architecture](./05-database-design.md#dual-database-architecture)
 

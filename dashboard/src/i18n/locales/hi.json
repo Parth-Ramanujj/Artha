@@ -909,7 +909,7 @@
       "storageWarning": "Existing media files are not moved to the new storage backend automatically; they'll remain in the old location.",
       "downloadBackup": "Download backup first",
       "backupTitle": "Data backup & restore",
-      "backupHint": "Export all data as JSON before switching databases, then import it after the switch. The backup contains webhook secrets and proxy credentials in plaintext — store it securely and delete it after restoring.",
+      "backupHint": "Saves everything in the database as JSON: chats, leads, deals, contacts, campaigns and settings. Not included: API keys, media files and the WhatsApp login. The file contains webhook secrets and proxy credentials in plaintext — store it securely and delete it after restoring.",
       "export": "Export data",
       "import": "Import data",
       "exportFailed": "Couldn't export data",

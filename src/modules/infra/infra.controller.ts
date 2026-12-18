@@ -22,7 +22,7 @@ import { DataSource } from 'typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Public, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
-import { isPathWithin, isSafeSessionName } from '../../common/utils/path-safety';
+import { isPathWithin } from '../../common/utils/path-safety';
 import { writeSecretFile } from '../../common/utils/secret-file';
 import { EngineFactory } from '../../engine/engine.factory';
 import { getEffectiveWebVersionInfo, resolveCurrentWebVersion } from '../../engine/wa-web-version';
@@ -31,7 +31,6 @@ import { CacheService } from '../../common/cache/cache.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { ShutdownService } from '../../common/services/shutdown.service';
 import { createLogger } from '../../common/services/logger.service';
-import { isMissingTableError } from '../../common/utils/db-errors';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { SessionService } from '../session/session.service';
@@ -43,6 +42,7 @@ import { BLANK_SHADOWED_ENV_KEYS, isOsProvidedEnv } from '../../config/env-prece
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
+import { type BackupRow, type BackupTables, exportTables, importTables } from './data-backup';
 import { generatedEnvPath, readGeneratedEnv } from './generated-env';
 
 interface InfraStatus {
@@ -85,224 +85,6 @@ class RestartDto {
   @IsArray()
   @IsString({ each: true })
   profilesToRemove?: string[];
-}
-
-// Database migration types for export/import
-interface SessionRow {
-  id: string;
-  name: string;
-  status: string;
-  phone: string | null;
-  pushName: string | null;
-  config: string | Record<string, unknown>;
-  proxyUrl: string | null;
-  proxyType: string | null;
-  connectedAt: string | null;
-  lastActiveAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface WebhookRow {
-  id: string;
-  sessionId: string;
-  url: string;
-  events: string | string[];
-  secret: string | null;
-  headers: string | Record<string, string>;
-  filters: string | Record<string, unknown> | null;
-  active: boolean | number;
-  retryCount: number;
-  lastTriggeredAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-// Shapes mirror the REAL table columns as returned by `SELECT *` (export-data), not the
-// camelCase TypeORM entity properties. `messages` columns are the property names; `message_batches`
-// columns are snake_case (the entity maps them via `name:`). Keeping these accurate is what keeps
-// the import column lists below from drifting back into "no such column" failures.
-interface MessageRow {
-  id: string;
-  sessionId: string;
-  waMessageId: string | null;
-  chatId: string;
-  chatName: string | null;
-  /** Group participant JID (nullable; added to messages after chatName — keep the import list in sync). */
-  author: string | null;
-  from: string;
-  to: string;
-  body: string | null;
-  type: string;
-  direction: string;
-  timestamp: number | string | null;
-  metadata: string | Record<string, unknown> | null;
-  status: string;
-  createdAt: string;
-  /**
-   * Postgres-only STORED generated tsvector (FTS). Present in `SELECT *` rows read from a Postgres
-   * source (and in backups made before it was stripped) but never a real payload column: export drops
-   * it, and the import's explicit column list ignores it. Declared so both directions type-check.
-   */
-  body_ts?: unknown;
-}
-
-interface MessageBatchRow {
-  id: string;
-  batch_id: string;
-  session_id: string;
-  status: string;
-  messages: string | unknown[];
-  options: string | Record<string, unknown> | null;
-  progress: string | Record<string, unknown> | null;
-  results: string | unknown[] | null;
-  current_index: number;
-  created_at: string;
-  updated_at: string;
-  started_at: string | null;
-  completed_at: string | null;
-}
-
-// templates + baileys_stored_messages both FK sessions ON DELETE CASCADE, so import's
-// `DELETE FROM sessions` wipes them; they must be exported and re-inserted or the documented
-// backup flow loses them permanently.
-interface TemplateRow {
-  id: string;
-  sessionId: string;
-  name: string;
-  body: string;
-  header: string | null;
-  footer: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface BaileysStoredMessageRow {
-  id: string;
-  sessionId: string;
-  waMessageId: string;
-  serializedMessage: string;
-  createdAt: string;
-}
-
-// The persisted lid->phone resolution cache. Not a FK to sessions (provenance only), so the import's
-// `DELETE FROM sessions` never clears it — it must be exported + re-inserted explicitly or a
-// backup→restore into a fresh DB loses the whole cache (it self-heals via re-lookup, but lossily).
-interface LidMappingRow {
-  lid: string;
-  phone: string | null;
-  sessionId: string | null;
-  updatedAt: string;
-}
-
-interface PluginInstanceRow {
-  id: string;
-  pluginId: string;
-  instanceId: string;
-  sessionScope: string | null;
-  secret: string;
-  verifyToken: string | null;
-  config: string | Record<string, unknown> | null;
-  enabled: boolean | number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface ConversationMappingRow {
-  id: string;
-  sessionId: string;
-  chatId: string;
-  pluginId: string;
-  instanceId: string;
-  providerConversationId: string;
-  handoverState: string;
-  metadata: string | Record<string, unknown> | null;
-  updatedAt: string;
-}
-
-interface IngressEventRow {
-  id: string;
-  instanceId: string;
-  pluginId: string;
-  providerDeliveryId: string;
-  route: string;
-  // Retired to NULL once the dispatch outcome is recorded; only 'pending' rows still carry one.
-  payload: string | Record<string, unknown> | null;
-  payloadHash?: string | null;
-  // Dispatch lifecycle (the AddIngressEventDispatchState migration). A restored 'pending' row must
-  // keep these or the reconciler never replays it while the dedup row still blocks the provider's
-  // retry. Optional because backups exported before the columns existed don't carry them.
-  dispatchState?: 'pending' | 'dispatched' | 'failed' | null;
-  dispatchAttempts?: number;
-  lastDispatchAt?: string | null;
-  sessionId: string | null;
-  createdAt: string;
-}
-
-interface WebhookDeliveryFailureRow {
-  id: string;
-  webhookId: string;
-  sessionId: string;
-  event: string;
-  url: string;
-  idempotencyKey: string | null;
-  deliveryId: string | null;
-  attempts: number;
-  lastStatusCode: number | null;
-  lastError: string;
-  createdAt: string;
-}
-
-interface IntegrationDeliveryFailureRow {
-  id: string;
-  direction: string;
-  pluginId: string;
-  instanceId: string;
-  sessionId: string | null;
-  deliveryId: string | null;
-  attempts: number;
-  lastError: string;
-  payload: string | Record<string, unknown> | null;
-  redriven: boolean | number;
-  createdAt: string;
-}
-
-// status_updates has no FK to sessions (plain columns), so the import's `DELETE FROM sessions` never
-// clears it — it must be exported + re-inserted explicitly like lid_mappings. postedAt/expiresAt are
-// bigint epoch-ms: raw queries bypass the entity transformer, so Postgres returns them as strings.
-interface StatusUpdateRow {
-  id: string;
-  sessionId: string;
-  contactJid: string;
-  contactName: string | null;
-  contactPushName: string | null;
-  waStatusId: string;
-  type: string;
-  caption: string | null;
-  mediaPath: string | null;
-  mediaMimetype: string | null;
-  mediaOmitted: boolean | number;
-  omitReason: string | null;
-  backgroundColor: string | null;
-  font: number | null;
-  postedAt: number | string;
-  expiresAt: number | string;
-}
-
-interface MigrationTables {
-  sessions: SessionRow[];
-  webhooks: WebhookRow[];
-  messages: MessageRow[];
-  messageBatches: MessageBatchRow[];
-  templates: TemplateRow[];
-  baileysStoredMessages: BaileysStoredMessageRow[];
-  lidMappings: LidMappingRow[];
-  pluginInstances: PluginInstanceRow[];
-  conversationMappings: ConversationMappingRow[];
-  ingressEvents: IngressEventRow[];
-  webhookDeliveryFailures: WebhookDeliveryFailureRow[];
-  integrationDeliveryFailures: IntegrationDeliveryFailureRow[];
-  statusUpdates: StatusUpdateRow[];
 }
 
 // Saved infrastructure config returned to the dashboard form for hydration. Secret
@@ -1173,90 +955,18 @@ export class InfraController implements OnApplicationBootstrap {
 
   @Get('export-data')
   @RequireRole(ApiKeyRole.ADMIN)
-  @ApiOperation({ summary: 'Export all data from Data DB for migration' })
+  @ApiOperation({ summary: 'Export every table of the Data DB, for a backup or a move to another database' })
   @ApiResponse({ status: 200, description: 'Exported data as JSON' })
   async exportData(): Promise<{
     exportedAt: string;
     dataDbType: string;
-    tables: MigrationTables;
-    counts: {
-      sessions: number;
-      webhooks: number;
-      messages: number;
-      messageBatches: number;
-      templates: number;
-      baileysStoredMessages: number;
-      lidMappings: number;
-      pluginInstances: number;
-      conversationMappings: number;
-      ingressEvents: number;
-      webhookDeliveryFailures: number;
-      integrationDeliveryFailures: number;
-      statusUpdates: number;
-    };
+    tables: Record<string, BackupRow[]>;
+    /** Rows per table, under the same keys as `tables`. */
+    counts: Record<string, number>;
     /** Optional tables that were skipped because they genuinely do not exist in this DB (older schema). */
     skippedTables: string[];
   }> {
-    // Get all entities from Data DB
-    const sessions = await this.dataDataSource.query<SessionRow[]>('SELECT * FROM sessions');
-    const webhooks = await this.dataDataSource.query<WebhookRow[]>('SELECT * FROM webhooks');
-
-    // The tables below may legitimately not exist yet (created by migrations an older DB has not run).
-    // Only a GENUINE missing-table error (isMissingTableError) may be tolerated — anything else (lock,
-    // I/O, timeout, aborted connection) must FAIL the export. The old blind `catch { debug-log }`
-    // pattern reported those as "table is empty", producing a 200 "complete" backup that was actually
-    // partial — which the import then treated as authoritative and DELETEd the missing tables' rows.
-    // A skipped table is surfaced in `skippedTables` (and logged as a warning) so an operator can tell
-    // "not migrated yet" apart from "exported empty".
-    const skippedTables: string[] = [];
-    const queryOptionalTable = async <T>(table: string): Promise<T[]> => {
-      try {
-        return await this.dataDataSource.query<T[]>(`SELECT * FROM ${table}`);
-      } catch (error) {
-        if (!isMissingTableError(error)) throw error;
-        skippedTables.push(table);
-        this.logger.warn('Optional table does not exist in this DB; exporting without it', { table });
-        return [];
-      }
-    };
-
-    const messages = await queryOptionalTable<MessageRow>('messages');
-    // Postgres carries a STORED generated tsvector column `body_ts` (FTS) that `SELECT *` picks up.
-    // It is a server-maintained index artifact, not payload: strip it so backups stay dialect-neutral
-    // (and small). The import's explicit column list already ignores it in older archives.
-    for (const row of messages) {
-      delete row.body_ts;
-    }
-    const messageBatches = await queryOptionalTable<MessageBatchRow>('message_batches');
-    const templates = await queryOptionalTable<TemplateRow>('templates');
-    const baileysStoredMessages = await queryOptionalTable<BaileysStoredMessageRow>('baileys_stored_messages');
-    const lidMappings = await queryOptionalTable<LidMappingRow>('lid_mappings');
-    // Integration Fabric + both DLQs were added after the original migration set; tolerate a genuinely
-    // absent table (older DB) like the tables above rather than 500-ing the whole export.
-    const pluginInstances = await queryOptionalTable<PluginInstanceRow>('plugin_instances');
-    const conversationMappings = await queryOptionalTable<ConversationMappingRow>('conversation_mappings');
-    const ingressEvents = await queryOptionalTable<IngressEventRow>('ingress_events');
-    const webhookDeliveryFailures = await queryOptionalTable<WebhookDeliveryFailureRow>('webhook_delivery_failures');
-    const integrationDeliveryFailures = await queryOptionalTable<IntegrationDeliveryFailureRow>(
-      'integration_delivery_failures',
-    );
-    const statusUpdates = await queryOptionalTable<StatusUpdateRow>('status_updates');
-
-    const counts = {
-      sessions: sessions.length,
-      webhooks: webhooks.length,
-      messages: messages.length,
-      messageBatches: messageBatches.length,
-      templates: templates.length,
-      baileysStoredMessages: baileysStoredMessages.length,
-      lidMappings: lidMappings.length,
-      pluginInstances: pluginInstances.length,
-      conversationMappings: conversationMappings.length,
-      ingressEvents: ingressEvents.length,
-      webhookDeliveryFailures: webhookDeliveryFailures.length,
-      integrationDeliveryFailures: integrationDeliveryFailures.length,
-      statusUpdates: statusUpdates.length,
-    };
+    const { tables, counts, skipped: skippedTables } = await exportTables(this.dataDataSource);
 
     // Audit the full-DB export: this payload carries webhook + plugin-instance secrets, so WHO pulled
     // a dump (and the per-table row counts) is exactly the trail C002 was missing. Data itself is never
@@ -1266,21 +976,7 @@ export class InfraController implements OnApplicationBootstrap {
     return {
       exportedAt: new Date().toISOString(),
       dataDbType: this.configService.get<string>('dataDatabase.type', 'sqlite'),
-      tables: {
-        sessions,
-        webhooks,
-        messages,
-        messageBatches,
-        templates,
-        baileysStoredMessages,
-        lidMappings,
-        pluginInstances,
-        conversationMappings,
-        ingressEvents,
-        webhookDeliveryFailures,
-        integrationDeliveryFailures,
-        statusUpdates,
-      },
+      tables,
       counts,
       skippedTables,
     };
@@ -1327,7 +1023,7 @@ export class InfraController implements OnApplicationBootstrap {
   async importData(
     @Body()
     data: {
-      tables: Partial<MigrationTables>;
+      tables: BackupTables;
       force?: boolean;
       /**
        * Stop the running engines for sessions the backup does not contain, inside this request and
@@ -1340,21 +1036,8 @@ export class InfraController implements OnApplicationBootstrap {
     },
   ): Promise<{
     imported: boolean;
-    counts: {
-      sessions: number;
-      webhooks: number;
-      messages: number;
-      messageBatches: number;
-      templates: number;
-      baileysStoredMessages: number;
-      lidMappings: number;
-      pluginInstances: number;
-      conversationMappings: number;
-      ingressEvents: number;
-      webhookDeliveryFailures: number;
-      integrationDeliveryFailures: number;
-      statusUpdates: number;
-    };
+    /** Rows per table, under the same keys as `tables`. */
+    counts: Record<string, number>;
     warnings: string[];
     /**
      * Non-fatal operator-facing messages (e.g. orphan-engine reconciliation details). Distinct from
@@ -1370,8 +1053,6 @@ export class InfraController implements OnApplicationBootstrap {
     /** Orphan engines whose teardown threw or timed out (Map reconciled regardless; investigate). */
     failedOrphanEngines: string[];
   }> {
-    const warnings: string[] = [];
-
     // Runtime reconciliation, part 1 (pre-flight): the replace below DELETES every session not in the
     // backup, but an engine started for such a session keeps running as an unstoppable zombie (the
     // session service keys engines by session id, and every stop path goes through the now-missing DB
@@ -1384,7 +1065,7 @@ export class InfraController implements OnApplicationBootstrap {
     // engines writing into the freshly replaced tables for an unbounded time is the corruption this
     // gate exists to prevent, so the explicit-stop path closes that window instead of relying on the
     // operator to restart promptly.
-    const importedSessionIds = new Set((data.tables.sessions ?? []).map(s => s.id));
+    const importedSessionIds = new Set((data.tables.sessions ?? []).map(s => s.id as string));
     const orphanedEngines = (this.sessionService?.getActiveSessionIds() ?? []).filter(
       id => !importedSessionIds.has(id),
     );
@@ -1458,468 +1139,8 @@ export class InfraController implements OnApplicationBootstrap {
     await queryRunner.startTransaction();
 
     try {
-      // Clear existing data (in correct order due to foreign keys). templates and
-      // baileys_stored_messages FK sessions ON DELETE CASCADE, so the sessions DELETE would clear
-      // them too; clearing them explicitly first keeps the order correct on engines where the
-      // cascade is not enforced. Tolerate a genuinely-absent table (isMissingTableError) but let any
-      // OTHER failure (lock, I/O, aborted tx) propagate to the transaction rollback below — a blind
-      // `.catch(() => {})` here could otherwise silently commit a MERGED (not replaced) restore on
-      // SQLite, violating the endpoint's "replaces existing data" contract.
-      const clearTable = async (table: string): Promise<void> => {
-        try {
-          await queryRunner.query(`DELETE FROM ${table}`);
-        } catch (err) {
-          if (!isMissingTableError(err)) throw err;
-          this.logger.debug('Skipped clearing a table that does not exist during import', { table });
-        }
-      };
-      // The INSERTs below are written once, in Postgres' `$N` placeholder form. better-sqlite3 differs
-      // from the legacy sqlite3 driver on raw queries in two ways: SQLite parses `$N` as a NAMED
-      // parameter, which cannot be bound from the positional array TypeORM passes through (RangeError),
-      // and strict binding rejects booleans/undefined — which a Postgres-made backup carries (real
-      // booleans survive the JSON round-trip). Postgres needs `$N` and binds booleans natively, so both
-      // rewrites apply only on the SQLite path. Safe: every `$N` below occurs once, in ascending order.
-      const isPostgres = this.dataDataSource.options.type === 'postgres';
-      const insert = (text: string, params: unknown[]): Promise<unknown> =>
-        queryRunner.query(
-          isPostgres ? text : text.replace(/\$\d+/g, '?'),
-          isPostgres ? params : params.map(v => (typeof v === 'boolean' ? Number(v) : (v ?? null))),
-        );
-      await queryRunner.query('DELETE FROM webhooks');
-      await clearTable('messages');
-      await clearTable('message_batches');
-      await clearTable('templates');
-      await clearTable('baileys_stored_messages');
-      // lid_mappings is not a FK to sessions, so the sessions DELETE below won't clear it; clear it
-      // explicitly so a restore replaces the cache rather than colliding on existing lid PKs.
-      await clearTable('lid_mappings');
-      // Integration Fabric + both DLQs: none carry an FK constraint to sessions (sessionId is provenance),
-      // so clearing them here before the sessions DELETE keeps the replace-semantics complete.
-      await clearTable('plugin_instances');
-      await clearTable('conversation_mappings');
-      await clearTable('ingress_events');
-      await clearTable('webhook_delivery_failures');
-      await clearTable('integration_delivery_failures');
-      // status_updates has no FK to sessions; clear it explicitly so the replace is complete.
-      await clearTable('status_updates');
-      await queryRunner.query('DELETE FROM sessions');
-
-      // Import sessions first
-      let sessionsCount = 0;
-      if (data.tables.sessions?.length) {
-        for (const session of data.tables.sessions) {
-          // A session name becomes the engine auth-directory key, so an unvalidated imported name (this
-          // path bypasses CreateSessionDto) could traverse the filesystem. Skip + warn instead of
-          // throwing, so one bad row doesn't 500 the whole restore.
-          if (!isSafeSessionName(session.name)) {
-            warnings.push(`Skipped session ${session.id}: unsafe name ${JSON.stringify(session.name)}`);
-            continue;
-          }
-          try {
-            await insert(
-              `INSERT INTO sessions (id, name, status, phone, "pushName", config, "proxyUrl", "proxyType", "connectedAt", "lastActiveAt", "createdAt", "updatedAt") 
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-              [
-                session.id,
-                session.name,
-                session.status,
-                session.phone,
-                session.pushName,
-                typeof session.config === 'string' ? session.config : JSON.stringify(session.config || {}),
-                session.proxyUrl,
-                session.proxyType,
-                session.connectedAt,
-                session.lastActiveAt,
-                session.createdAt,
-                session.updatedAt,
-              ],
-            );
-            sessionsCount++;
-          } catch (err) {
-            warnings.push(`Failed to import session ${session.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import webhooks
-      let webhooksCount = 0;
-      if (data.tables.webhooks?.length) {
-        for (const webhook of data.tables.webhooks) {
-          try {
-            await insert(
-              `INSERT INTO webhooks (id, "sessionId", url, events, secret, headers, filters, active, "retryCount", "lastTriggeredAt", "createdAt", "updatedAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-              [
-                webhook.id,
-                webhook.sessionId,
-                webhook.url,
-                typeof webhook.events === 'string' ? webhook.events : JSON.stringify(webhook.events || []),
-                webhook.secret,
-                typeof webhook.headers === 'string' ? webhook.headers : JSON.stringify(webhook.headers || {}),
-                webhook.filters == null
-                  ? null
-                  : typeof webhook.filters === 'string'
-                    ? webhook.filters
-                    : JSON.stringify(webhook.filters),
-                webhook.active,
-                webhook.retryCount,
-                webhook.lastTriggeredAt,
-                webhook.createdAt,
-                webhook.updatedAt,
-              ],
-            );
-            webhooksCount++;
-          } catch (err) {
-            warnings.push(`Failed to import webhook ${webhook.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import messages (optional)
-      let messagesCount = 0;
-      if (data.tables.messages?.length) {
-        for (const msg of data.tables.messages) {
-          try {
-            await insert(
-              `INSERT INTO messages (id, "sessionId", "waMessageId", "chatId", "chatName", author, "from", "to", body, type, direction, "timestamp", metadata, status, "createdAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-              [
-                msg.id,
-                msg.sessionId,
-                msg.waMessageId ?? null,
-                msg.chatId,
-                msg.chatName ?? null,
-                // Rows exported before the author column existed simply restore to NULL (legacy
-                // behavior) instead of failing the whole import on an unknown key.
-                msg.author ?? null,
-                msg.from,
-                msg.to,
-                msg.body ?? null,
-                msg.type,
-                msg.direction,
-                msg.timestamp ?? null,
-                msg.metadata == null
-                  ? null
-                  : typeof msg.metadata === 'string'
-                    ? msg.metadata
-                    : JSON.stringify(msg.metadata),
-                msg.status,
-                msg.createdAt,
-              ],
-            );
-            messagesCount++;
-          } catch (err) {
-            warnings.push(`Failed to import message ${msg.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import message batches (optional)
-      let messageBatchesCount = 0;
-      if (data.tables.messageBatches?.length) {
-        for (const batch of data.tables.messageBatches) {
-          try {
-            await insert(
-              `INSERT INTO message_batches (id, batch_id, session_id, status, messages, options, progress, results, current_index, created_at, updated_at, started_at, completed_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-              [
-                batch.id,
-                batch.batch_id,
-                batch.session_id,
-                batch.status,
-                typeof batch.messages === 'string' ? batch.messages : JSON.stringify(batch.messages ?? []),
-                batch.options == null
-                  ? null
-                  : typeof batch.options === 'string'
-                    ? batch.options
-                    : JSON.stringify(batch.options),
-                batch.progress == null
-                  ? null
-                  : typeof batch.progress === 'string'
-                    ? batch.progress
-                    : JSON.stringify(batch.progress),
-                batch.results == null
-                  ? null
-                  : typeof batch.results === 'string'
-                    ? batch.results
-                    : JSON.stringify(batch.results),
-                batch.current_index,
-                batch.created_at,
-                batch.updated_at,
-                batch.started_at,
-                batch.completed_at,
-              ],
-            );
-            messageBatchesCount++;
-          } catch (err) {
-            warnings.push(`Failed to import message batch ${batch.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import templates (optional; FK -> sessions, restored above)
-      let templatesCount = 0;
-      if (data.tables.templates?.length) {
-        for (const tpl of data.tables.templates) {
-          try {
-            await insert(
-              `INSERT INTO templates (id, "sessionId", name, body, header, footer, "createdAt", "updatedAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-              [
-                tpl.id,
-                tpl.sessionId,
-                tpl.name,
-                tpl.body,
-                tpl.header ?? null,
-                tpl.footer ?? null,
-                tpl.createdAt,
-                tpl.updatedAt,
-              ],
-            );
-            templatesCount++;
-          } catch (err) {
-            warnings.push(`Failed to import template ${tpl.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import baileys stored messages (optional; FK -> sessions, restored above)
-      let baileysStoredMessagesCount = 0;
-      if (data.tables.baileysStoredMessages?.length) {
-        for (const bsm of data.tables.baileysStoredMessages) {
-          try {
-            await insert(
-              `INSERT INTO baileys_stored_messages (id, "sessionId", "waMessageId", "serializedMessage", "createdAt")
-               VALUES ($1, $2, $3, $4, $5)`,
-              [bsm.id, bsm.sessionId, bsm.waMessageId, bsm.serializedMessage, bsm.createdAt],
-            );
-            baileysStoredMessagesCount++;
-          } catch (err) {
-            warnings.push(`Failed to import baileys stored message ${bsm.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import lid mappings (optional; not a FK, restored as a standalone cache table)
-      let lidMappingsCount = 0;
-      if (data.tables.lidMappings?.length) {
-        for (const lm of data.tables.lidMappings) {
-          try {
-            await insert(`INSERT INTO lid_mappings (lid, phone, "sessionId", "updatedAt") VALUES ($1, $2, $3, $4)`, [
-              lm.lid,
-              lm.phone ?? null,
-              lm.sessionId ?? null,
-              lm.updatedAt,
-            ]);
-            lidMappingsCount++;
-          } catch (err) {
-            warnings.push(`Failed to import lid mapping ${lm.lid}: ${err}`);
-          }
-        }
-      }
-
-      // Import plugin instances (Integration Fabric config + ingress HMAC secret)
-      let pluginInstancesCount = 0;
-      if (data.tables.pluginInstances?.length) {
-        for (const pi of data.tables.pluginInstances) {
-          try {
-            await insert(
-              `INSERT INTO plugin_instances (id, "pluginId", "instanceId", "sessionScope", secret, "verifyToken", config, enabled, "createdAt", "updatedAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-              [
-                pi.id,
-                pi.pluginId,
-                pi.instanceId,
-                pi.sessionScope,
-                pi.secret,
-                pi.verifyToken,
-                pi.config == null ? null : typeof pi.config === 'string' ? pi.config : JSON.stringify(pi.config),
-                pi.enabled,
-                pi.createdAt,
-                pi.updatedAt,
-              ],
-            );
-            pluginInstancesCount++;
-          } catch (err) {
-            warnings.push(`Failed to import plugin instance ${pi.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import conversation mappings (handover state; sessionId is non-FK provenance)
-      let conversationMappingsCount = 0;
-      if (data.tables.conversationMappings?.length) {
-        for (const cm of data.tables.conversationMappings) {
-          try {
-            await insert(
-              `INSERT INTO conversation_mappings (id, "sessionId", "chatId", "pluginId", "instanceId", "providerConversationId", "handoverState", metadata, "updatedAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-              [
-                cm.id,
-                cm.sessionId,
-                cm.chatId,
-                cm.pluginId,
-                cm.instanceId,
-                cm.providerConversationId,
-                cm.handoverState,
-                cm.metadata == null
-                  ? null
-                  : typeof cm.metadata === 'string'
-                    ? cm.metadata
-                    : JSON.stringify(cm.metadata),
-                cm.updatedAt,
-              ],
-            );
-            conversationMappingsCount++;
-          } catch (err) {
-            warnings.push(`Failed to import conversation mapping ${cm.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import ingress events (durable inbound dedup oracle; payload is JSON). The dispatch-lifecycle
-      // columns ride along: dropping them would strand a restored 'pending' row (NULL dispatchState is
-      // never swept by the reconciler) while its dedup key still blocks the provider's retry. Columns
-      // absent from a pre-lifecycle backup import as NULL/0 — the same "not watched" reading legacy
-      // rows have by design. dispatchAttempts is NOT NULL, so it coalesces to 0 rather than NULL.
-      let ingressEventsCount = 0;
-      if (data.tables.ingressEvents?.length) {
-        for (const ie of data.tables.ingressEvents) {
-          try {
-            await insert(
-              `INSERT INTO ingress_events (id, "instanceId", "pluginId", "providerDeliveryId", route, payload, "payloadHash", "sessionId", "dispatchState", "dispatchAttempts", "lastDispatchAt", "createdAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-              [
-                ie.id,
-                ie.instanceId,
-                ie.pluginId,
-                ie.providerDeliveryId,
-                ie.route,
-                // A retired (NULL) payload must stay NULL — re-materializing it as '{}' would make a
-                // slimmed dedup row read as a pending event with an empty body.
-                ie.payload == null ? null : typeof ie.payload === 'string' ? ie.payload : JSON.stringify(ie.payload),
-                ie.payloadHash ?? null,
-                ie.sessionId,
-                ie.dispatchState ?? null,
-                ie.dispatchAttempts ?? 0,
-                ie.lastDispatchAt ?? null,
-                ie.createdAt,
-              ],
-            );
-            ingressEventsCount++;
-          } catch (err) {
-            warnings.push(`Failed to import ingress event ${ie.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import webhook delivery failures (webhook DLQ)
-      let webhookDeliveryFailuresCount = 0;
-      if (data.tables.webhookDeliveryFailures?.length) {
-        for (const wf of data.tables.webhookDeliveryFailures) {
-          try {
-            await insert(
-              `INSERT INTO webhook_delivery_failures (id, "webhookId", "sessionId", event, url, "idempotencyKey", "deliveryId", attempts, "lastStatusCode", "lastError", "createdAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-              [
-                wf.id,
-                wf.webhookId,
-                wf.sessionId,
-                wf.event,
-                wf.url,
-                wf.idempotencyKey,
-                wf.deliveryId,
-                wf.attempts,
-                wf.lastStatusCode,
-                wf.lastError,
-                wf.createdAt,
-              ],
-            );
-            webhookDeliveryFailuresCount++;
-          } catch (err) {
-            warnings.push(`Failed to import webhook delivery failure ${wf.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import integration delivery failures (inbound + outbound DLQ)
-      let integrationDeliveryFailuresCount = 0;
-      if (data.tables.integrationDeliveryFailures?.length) {
-        for (const df of data.tables.integrationDeliveryFailures) {
-          try {
-            await insert(
-              `INSERT INTO integration_delivery_failures (id, direction, "pluginId", "instanceId", "sessionId", "deliveryId", attempts, "lastError", payload, redriven, "createdAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-              [
-                df.id,
-                df.direction,
-                df.pluginId,
-                df.instanceId,
-                df.sessionId,
-                df.deliveryId,
-                df.attempts,
-                df.lastError,
-                df.payload == null ? null : typeof df.payload === 'string' ? df.payload : JSON.stringify(df.payload),
-                df.redriven,
-                df.createdAt,
-              ],
-            );
-            integrationDeliveryFailuresCount++;
-          } catch (err) {
-            warnings.push(`Failed to import integration delivery failure ${df.id}: ${err}`);
-          }
-        }
-      }
-
-      // Import status updates (24h-TTL status/story store; sessionId is non-FK provenance)
-      let statusUpdatesCount = 0;
-      if (data.tables.statusUpdates?.length) {
-        for (const su of data.tables.statusUpdates) {
-          try {
-            await insert(
-              `INSERT INTO status_updates (id, "sessionId", "contactJid", "contactName", "contactPushName", "waStatusId", type, caption, "mediaPath", "mediaMimetype", "mediaOmitted", "omitReason", "backgroundColor", font, "postedAt", "expiresAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-              [
-                su.id,
-                su.sessionId,
-                su.contactJid,
-                su.contactName ?? null,
-                su.contactPushName ?? null,
-                su.waStatusId,
-                su.type,
-                su.caption ?? null,
-                su.mediaPath ?? null,
-                su.mediaMimetype ?? null,
-                su.mediaOmitted ?? false,
-                su.omitReason ?? null,
-                su.backgroundColor ?? null,
-                su.font ?? null,
-                su.postedAt,
-                su.expiresAt,
-              ],
-            );
-            statusUpdatesCount++;
-          } catch (err) {
-            warnings.push(`Failed to import status update ${su.id}: ${err}`);
-          }
-        }
-      }
-
-      const counts = {
-        sessions: sessionsCount,
-        webhooks: webhooksCount,
-        messages: messagesCount,
-        messageBatches: messageBatchesCount,
-        templates: templatesCount,
-        baileysStoredMessages: baileysStoredMessagesCount,
-        lidMappings: lidMappingsCount,
-        pluginInstances: pluginInstancesCount,
-        conversationMappings: conversationMappingsCount,
-        ingressEvents: ingressEventsCount,
-        webhookDeliveryFailures: webhookDeliveryFailuresCount,
-        integrationDeliveryFailures: integrationDeliveryFailuresCount,
-        statusUpdates: statusUpdatesCount,
-      };
+      const { counts, warnings, notices: tableNotices } = await importTables(queryRunner, data.tables);
+      notices.push(...tableNotices);
 
       // "Replace all data" must be all-or-nothing: the import already DELETEd every row, so if any
       // INSERT failed we must roll back (restoring the pre-import data) rather than commit a

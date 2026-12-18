@@ -6839,7 +6839,7 @@
             "description": "Exported data as JSON"
           }
         },
-        "summary": "Export all data from Data DB for migration",
+        "summary": "Export every table of the Data DB, for a backup or a move to another database",
         "tags": [
           "infrastructure"
         ]
