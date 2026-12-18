@@ -28,6 +28,18 @@ async function call<T>(token: string, method: string, body: Record<string, unkno
 
 export const telegramGetMe = (token: string) => call<TelegramBot>(token, 'getMe');
 
+/** Download link of the bot's own picture. It contains the bot token: never store it or send it to a browser. */
+export async function telegramPictureUrl(token: string, botId: string): Promise<string | undefined> {
+  const { photos } = await call<{ photos: Array<Array<{ file_id: string }>> }>(token, 'getUserProfilePhotos', {
+    user_id: Number(botId),
+    limit: 1,
+  });
+  const photo = photos[0]?.[0]; // sizes come smallest first (160 px)
+  if (!photo) return undefined;
+  const { file_path: path } = await call<{ file_path?: string }>(token, 'getFile', { file_id: photo.file_id });
+  return path ? `${API}/file/bot${token}/${path}` : undefined;
+}
+
 /** Telegram echoes `secret` back in the X-Telegram-Bot-Api-Secret-Token header of every delivery. */
 export const telegramSetWebhook = (token: string, url: string, secret: string) =>
   call<boolean>(token, 'setWebhook', { url, secret_token: secret, allowed_updates: ['message'] });

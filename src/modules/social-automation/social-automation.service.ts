@@ -51,9 +51,10 @@ import { isUnclear } from './services/publish-errors';
 import { agentPaused, needsHuman, SocialSafetyService, type SafetyVerdict } from './social-safety.service';
 import { SocialYoutubeService } from './services/social-youtube.service';
 import { YoutubeStudioService } from './youtube-studio.service';
-import { readYoutubeSettings, whatsappLink } from './youtube-studio.helpers';
+import { parseMetadata, readYoutubeSettings, whatsappLink } from './youtube-studio.helpers';
 import { constantTimeEqual } from '../../common/security/constantTimeEqual';
-import { telegramDeleteWebhook, telegramGetMe, telegramSetWebhook } from './services/telegram.api';
+import { avatarData } from './services/avatar';
+import { telegramDeleteWebhook, telegramGetMe, telegramPictureUrl, telegramSetWebhook } from './services/telegram.api';
 import { xCreatePost, xGetMe, type XCredentials } from './services/x.api';
 import {
   linkedinAuthorizeUrl,
@@ -329,6 +330,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       await this.accountRepo.delete(saved.id);
       throw new BadRequestException(`Telegram webhook setup failed: ${err instanceof Error ? err.message : err}`);
     }
+    await this.refreshPicture(saved);
     return this.getAccount(businessId, saved.id);
   }
 
@@ -349,7 +351,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         webhookVerifyToken: null,
         aiAutoReply: false,
         status: 'connected',
-        metadata: JSON.stringify({ title: channel.title }),
+        metadata: JSON.stringify({ title: channel.title, profilePictureUrl: await avatarData(channel.picture) }),
       }),
     );
     return this.getAccount(businessId, saved.id);
@@ -378,7 +380,10 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         webhookVerifyToken: null,
         aiAutoReply: false,
         status: 'connected',
-        metadata: JSON.stringify({ username: me.username }),
+        metadata: JSON.stringify({
+          username: me.username,
+          profilePictureUrl: await avatarData(me.profile_image_url),
+        }),
       }),
     );
     return this.getAccount(businessId, saved.id);
@@ -592,7 +597,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         aiAutoReply: false,
         status: 'connected',
         tokenExpiresAt: expiresAt,
-        metadata: JSON.stringify({ name: me.name, profilePictureUrl: me.picture || undefined }),
+        metadata: JSON.stringify({ name: me.name, profilePictureUrl: await avatarData(me.picture) }),
       }),
     );
     return { returnTo: pending.returnTo };
@@ -694,8 +699,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       const valid = !(me instanceof Error);
       await this.accountRepo.update(account.id, {
         status: valid ? 'connected' : 'disconnected',
-        ...(valid ? { metadata: JSON.stringify({ name: me.name, profilePictureUrl: me.picture || undefined }) } : {}),
       });
+      if (valid) await this.savePicture(account.id, await avatarData(me.picture));
       return valid
         ? { valid, name: me.name }
         : { valid, error: `${me.message}. Sign in with LinkedIn again (tokens last 60 days).` };
@@ -704,12 +709,14 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       const me = await xGetMe(JSON.parse(account.accessToken) as XCredentials).catch((err: unknown) => err as Error);
       const valid = !(me instanceof Error);
       await this.accountRepo.update(account.id, { status: valid ? 'connected' : 'disconnected' });
+      if (valid) await this.savePicture(account.id, await avatarData(me.profile_image_url));
       return valid ? { valid, name: `@${me.username}` } : { valid, error: me.message };
     }
     if (account.platform === 'youtube') {
       const channel = await this.youtube?.channel(businessId, account.pageId).catch((err: unknown) => err as Error);
       const valid = !!channel && !(channel instanceof Error);
       await this.accountRepo.update(account.id, { status: valid ? 'connected' : 'disconnected' });
+      if (valid) await this.savePicture(account.id, await avatarData(channel.picture));
       return valid
         ? { valid, name: channel.title }
         : { valid, error: channel instanceof Error ? channel.message : 'YouTube is not available' };
@@ -718,6 +725,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       const bot = await telegramGetMe(account.accessToken).catch((err: unknown) => err as Error);
       const valid = !(bot instanceof Error);
       await this.accountRepo.update(account.id, { status: valid ? 'connected' : 'disconnected' });
+      if (valid) await this.refreshPicture(account);
       return valid
         ? { valid, name: bot.username ? `@${bot.username}` : bot.first_name }
         : { valid, error: bot.message };
@@ -1140,6 +1148,45 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Merged into the metadata read just now: YouTube keeps its settings in the same field. Keeps the old one on failure. */
+  private async savePicture(id: string, profilePictureUrl: string | undefined): Promise<void> {
+    if (!profilePictureUrl) return;
+    const fresh = await this.accountRepo.findOne({ where: { id } });
+    if (!fresh) return;
+    const metadata = JSON.stringify({ ...parseMetadata(fresh.metadata), profilePictureUrl });
+    if (metadata !== fresh.metadata) await this.accountRepo.update(id, { metadata });
+  }
+
+  private async refreshPicture(account: SocialAccount): Promise<void> {
+    // X charges for this read, so an X picture that is already there stays until Test is pressed.
+    if (account.platform === 'x' && parseMetadata(account.metadata).profilePictureUrl) return;
+    try {
+      await this.savePicture(account.id, await this.readPicture(account));
+    } catch (err) {
+      this.logger.warn(`Reading the profile picture of ${account.accountName} failed: ${errMsg(err)}`);
+    }
+  }
+
+  private async readPicture(account: SocialAccount): Promise<string | undefined> {
+    const { platform, accountId, accessToken } = account;
+    if (platform === 'telegram') return avatarData(await telegramPictureUrl(accessToken, accountId));
+    if (platform === 'linkedin') return avatarData((await linkedinMe(accessToken)).picture);
+    if (platform === 'x') return avatarData((await xGetMe(JSON.parse(accessToken) as XCredentials)).profile_image_url);
+    if (platform === 'youtube')
+      return avatarData((await this.youtube?.channel(account.businessId, account.pageId))?.picture);
+    return (await this.metaGraph.verifyAccountToken(platform, accountId, accessToken)).profilePictureUrl;
+  }
+
+  /** Fills in missing profile pictures and picks up changed ones, for every connected account. */
+  async refreshPictures(): Promise<void> {
+    try {
+      const accounts = await this.withToken().where('a.status = :s', { s: 'connected' }).getMany();
+      for (const account of accounts) await this.refreshPicture(account);
+    } catch (err) {
+      this.logger.error(`Profile picture refresh failed: ${errMsg(err)}`);
+    }
+  }
+
   private async pollYoutube(now: number): Promise<void> {
     if (!this.youtube || this.polling || now - this.lastYoutubePoll < YOUTUBE_POLL_MS) return;
     this.polling = true;
@@ -1255,6 +1302,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     if (now.getTime() - this.lastTokenCheck >= TOKEN_CHECK_MS) {
       this.lastTokenCheck = now.getTime();
       void this.refreshInstagramTokens(now);
+      void this.refreshPictures();
     }
     if (this.ticking) return;
     this.ticking = true;

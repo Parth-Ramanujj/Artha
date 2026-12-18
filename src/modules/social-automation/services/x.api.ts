@@ -60,12 +60,19 @@ interface XReply<T> {
   errors?: Array<{ message?: string }>;
 }
 
-async function call<T>(creds: XCredentials, method: 'GET' | 'POST', path: string, json?: unknown): Promise<T> {
+async function call<T>(
+  creds: XCredentials,
+  method: 'GET' | 'POST',
+  path: string,
+  json?: unknown,
+  query: Record<string, string> = {},
+): Promise<T> {
   const url = `${API}${path}`;
-  const res = await fetch(url, {
+  const search = new URLSearchParams(query).toString();
+  const res = await fetch(search ? `${url}?${search}` : url, {
     method,
     headers: {
-      Authorization: oauthHeader(method, url, {}, creds),
+      Authorization: oauthHeader(method, url, query, creds),
       ...(json ? { 'Content-Type': 'application/json' } : {}),
     },
     body: json ? JSON.stringify(json) : undefined,
@@ -80,7 +87,10 @@ async function call<T>(creds: XCredentials, method: 'GET' | 'POST', path: string
 }
 
 /** The account the keys belong to (costs one user read, $0.010 on pay-per-use). */
-export const xGetMe = (creds: XCredentials) => call<{ id: string; username: string }>(creds, 'GET', '/2/users/me');
+export const xGetMe = (creds: XCredentials) =>
+  call<{ id: string; username: string; profile_image_url?: string }>(creds, 'GET', '/2/users/me', undefined, {
+    'user.fields': 'profile_image_url',
+  });
 
 /** Posts text (a standard post costs $0.015, one with a URL $0.200); returns the post id. */
 export async function xCreatePost(creds: XCredentials, text: string): Promise<string> {

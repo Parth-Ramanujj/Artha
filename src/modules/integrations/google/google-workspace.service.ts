@@ -617,7 +617,7 @@ export class GoogleWorkspaceService {
   }
 
   /** The signed-in user's own YouTube channel (1 quota unit). */
-  async youtubeChannel(integration: Integration): Promise<{ id: string; title: string }> {
+  async youtubeChannel(integration: Integration): Promise<{ id: string; title: string; picture?: string }> {
     this.requireService(integration, 'youtube');
     const token = await this.accessToken(integration);
     const res = await this.api(
@@ -626,9 +626,9 @@ export class GoogleWorkspaceService {
       'https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true',
     );
     const item = (Array.isArray(res.items) ? res.items[0] : undefined) as
-      { id?: string; snippet?: { title?: string } } | undefined;
+      { id?: string; snippet?: { title?: string; thumbnails?: { default?: { url?: string } } } } | undefined;
     if (!item?.id) throw new BadRequestException('This Google account has no YouTube channel');
-    return { id: item.id, title: item.snippet?.title ?? '' };
+    return { id: item.id, title: item.snippet?.title ?? '', picture: item.snippet?.thumbnails?.default?.url };
   }
 
   /** One page (up to 50) of the newest top-level comments across the channel's videos (1 quota unit per call). */

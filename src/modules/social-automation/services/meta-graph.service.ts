@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
 import { loadRemoteMediaBuffer } from '../../../common/media/load-remote-media';
 import type { SocialMediaType, SocialPlatform } from '../entities/social-automation.entity';
+import { avatarData } from './avatar';
 import { fitForInstagram } from './instagram-image';
 import { BusyError, isUnclear, UnclearError } from './publish-errors';
 import { META_VERSION } from './meta-version';
@@ -203,10 +204,11 @@ export class MetaGraphService {
       const name = text(data.name) || text(data.username) || accountId;
       const pageAccessToken = typeof data.access_token === 'string' ? data.access_token : undefined;
       // Instagram returns profile_picture_url; Facebook returns picture.data.url
-      const profilePictureUrl =
+      const profilePictureUrl = await avatarData(
         text(data.profile_picture_url) ||
-        text((data.picture as Record<string, Record<string, unknown>>)?.data?.url) ||
-        undefined;
+          text((data.picture as Record<string, Record<string, unknown>>)?.data?.url) ||
+          undefined,
+      );
       return { valid: true, name, pageAccessToken, profilePictureUrl };
     } catch (err) {
       this.logger.warn(`Meta token check failed for ${platform} account ${accountId}: ${errMsg(err)}`);

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { BookOpen, CheckCircle2, Edit2, Plus, Trash2 } from 'lucide-react';
 import { useMt } from '../../i18n/marketing';
 import type { SocialAccount } from '../../types/socialAutomation';
@@ -35,6 +36,35 @@ const AVATAR = {
   flexShrink: 0,
 } as const;
 
+/** The account's own picture; the platform icon when there is none or it can't be loaded. */
+function AccountAvatar({ platform, url }: { platform: SocialAccount['platform']; url?: string }) {
+  const [broken, setBroken] = useState<string>();
+  if (url && url !== broken) {
+    return (
+      <img
+        src={url}
+        alt=""
+        referrerPolicy="no-referrer"
+        style={{ ...AVATAR, objectFit: 'cover' }}
+        onError={() => setBroken(url)}
+      />
+    );
+  }
+  return (
+    <span
+      style={{
+        ...AVATAR,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'var(--bg-secondary, #f3f4f6)',
+      }}
+    >
+      <PlatformIcon platform={platform} size={18} />
+    </span>
+  );
+}
+
 function AccountRow({ acc, onEdit, onTest, onSafety, onDisconnect }: { acc: SocialAccount } & AccountActions) {
   const mt = useMt();
   const meta = parseMeta(acc.metadata);
@@ -44,28 +74,7 @@ function AccountRow({ acc, onEdit, onTest, onSafety, onDisconnect }: { acc: Soci
     <tr>
       <td>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          {meta.profilePictureUrl ? (
-            <img
-              src={meta.profilePictureUrl}
-              alt=""
-              style={{ ...AVATAR, objectFit: 'cover' }}
-              onError={e => {
-                e.currentTarget.style.display = 'none';
-              }}
-            />
-          ) : (
-            <span
-              style={{
-                ...AVATAR,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'var(--bg-secondary, #f3f4f6)',
-              }}
-            >
-              <PlatformIcon platform={acc.platform} size={18} />
-            </span>
-          )}
+          <AccountAvatar platform={acc.platform} url={meta.profilePictureUrl} />
           <div>
             <strong>{acc.accountName}</strong>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.1rem' }}>
