@@ -8,6 +8,7 @@ export class MoveSalesUtcToIndia1793000000000 implements MigrationInterface {
   name = 'MoveSalesUtcToIndia1793000000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
+    const isPg = queryRunner.connection.options.type === 'postgres';
     const configs = (await queryRunner.query(`SELECT "id", "schedule" FROM "sales_agent_configs"`)) as Array<{
       id: string;
       schedule: unknown;
@@ -16,12 +17,11 @@ export class MoveSalesUtcToIndia1793000000000 implements MigrationInterface {
       // JSON kept as text on both databases; a jsonb column would arrive parsed.
       const schedule = (typeof saved === 'string' ? JSON.parse(saved) : saved) as Record<string, unknown> | null;
       if (!schedule || (schedule.timezone && schedule.timezone !== 'UTC')) continue;
-      await queryRunner.manager
-        .createQueryBuilder()
-        .update('sales_agent_configs')
-        .set({ schedule: JSON.stringify({ ...schedule, timezone: 'Asia/Kolkata' }) })
-        .where('id = :id', { id })
-        .execute();
+      // Plain SQL: the query builder would find the entity and encode the JSON a second time.
+      await queryRunner.query(
+        `UPDATE "sales_agent_configs" SET "schedule" = ${isPg ? '$1' : '?'} WHERE "id" = ${isPg ? '$2' : '?'}`,
+        [JSON.stringify({ ...schedule, timezone: 'Asia/Kolkata' }), id],
+      );
     }
   }
 
