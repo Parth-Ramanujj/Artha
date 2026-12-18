@@ -25,8 +25,10 @@ describe('what searches and lookups count for', () => {
     internationalPhoneNumber: `+91 98250 ${10_000 + id}`,
   });
   const restart = () => {
-    const [companies, prospects, activity] = [SalesCompany, SalesProspect, SalesActivity].map(e => ds.getRepository(e));
-    discovery = new SalesDiscoveryService(companies, prospects as never, activity as never);
+    const companies = ds.getRepository(SalesCompany);
+    const prospects = ds.getRepository(SalesProspect);
+    const activity = ds.getRepository(SalesActivity);
+    discovery = new SalesDiscoveryService(companies, prospects, activity);
     const place = { lat: 23, lng: 72.5, label: '380015', country: 'IN', radiusKm: 3 };
     Object.assign(discovery, {
       geocode: () => Promise.resolve(place),
