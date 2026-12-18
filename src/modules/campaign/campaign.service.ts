@@ -28,6 +28,8 @@ import { createLogger } from '../../common/services/logger.service';
 import { notSuspended } from '../business/suspended';
 import { BusinessService } from '../business/business.service';
 import { Conversation } from '../conversation/entities/conversation.entity';
+import type { Contact } from '../conversation/entities/contact.entity';
+import { ContactSegmentService } from '../conversation/contact-segment.service';
 import { DND_TAG, hasDndTag } from '../conversation/dnd';
 import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.service';
 import { metaTemplateComponents, readMetaTemplate } from './campaign-meta-template';
@@ -72,6 +74,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly messageCosts?: MessageCostsService,
     @Optional() private readonly wallet?: WalletService,
     @Optional() private readonly lids?: LidMappingStoreService,
+    // Not @Optional(): the app must not start without it. Only tests that use no segment leave it out.
+    private readonly segments?: ContactSegmentService,
   ) {}
 
   /**
@@ -686,15 +690,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     campaignId: string,
     businessId: string | null,
     dto: AddCampaignRecipientsDto,
-  ): Promise<{ added: number }> {
+  ): Promise<{ added: number; withoutNumber?: number }> {
     const campaign = await this.findOneCampaign(campaignId, businessId);
     if (![CampaignStatus.DRAFT, CampaignStatus.PAUSED, CampaignStatus.SCHEDULED].includes(campaign.status)) {
       throw new BadRequestException('Recipients can only be added to draft, scheduled, or paused campaigns');
-    }
-
-    const existingCount = await this.recipientRepo.count({ where: { campaignId } });
-    if (existingCount + dto.chatIds.length > MAX_RECIPIENTS_PER_CAMPAIGN) {
-      throw new BadRequestException(`Maximum of ${String(MAX_RECIPIENTS_PER_CAMPAIGN)} recipients per campaign`);
     }
 
     const existing = await this.recipientRepo.find({
@@ -704,27 +703,54 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     const existingSet = new Set(existing.map(r => r.chatId));
 
     const newRecipients: CampaignRecipient[] = [];
-    dto.chatIds.forEach((id, i) => {
-      const chatId = this.normalizeChatId(id);
+    const add = (chatId: string, name?: string | null) => {
       if (!chatId || existingSet.has(chatId)) return;
+      if (existingSet.size >= MAX_RECIPIENTS_PER_CAMPAIGN) {
+        throw new BadRequestException(
+          `Maximum of ${String(MAX_RECIPIENTS_PER_CAMPAIGN)} recipients per campaign; nobody was added`,
+        );
+      }
       existingSet.add(chatId); // also drops a number pasted twice in the same list
       newRecipients.push(
         this.recipientRepo.create({
           campaignId,
           chatId,
-          contactName: dto.names?.[i]?.trim() || null,
+          contactName: name?.trim() || null,
           status: RecipientStatus.PENDING,
         }),
       );
-    });
+    };
 
-    if (newRecipients.length > 0) {
-      await this.recipientRepo.save(newRecipients);
-      campaign.totalRecipients = existingCount + newRecipients.length;
-      await this.campaignRepo.save(campaign);
+    dto.chatIds?.forEach((id, i) => add(this.normalizeChatId(id), dto.names?.[i]));
+    let withoutNumber = 0;
+    if (dto.segmentId) {
+      for await (const members of this.segments!.eachMember(dto.segmentId, campaign.businessId)) {
+        for (const member of members) {
+          const number = this.numberOf(member);
+          if (number) add(this.normalizeChatId(number), member.name);
+          else withoutNumber++;
+        }
+      }
     }
 
-    return { added: newRecipients.length };
+    if (newRecipients.length > 0) {
+      // In chunks: a database takes only so many values in one statement. Still all or nothing.
+      await this.recipientRepo.save(newRecipients, { chunk: 500 });
+      // Only the count: the campaign may have been changed while a long list was read.
+      await this.campaignRepo.update(campaignId, { totalRecipients: existingSet.size });
+    }
+
+    return { added: newRecipients.length, ...(dto.segmentId ? { withoutNumber } : {}) };
+  }
+
+  /** The phone number of a contact, or '' when it has none. The WhatsApp id comes first: it has the country code. */
+  private numberOf(contact: Pick<Contact, 'waContactId' | 'phone'>): string {
+    const [user, server = 'c.us'] = contact.waContactId.split('@');
+    const own = server === 'c.us' || server === 's.whatsapp.net' ? user : '';
+    // A privacy id (@lid) is made of digits too, but it is not a phone number.
+    const known = server === 'lid' ? this.lids?.getCached(user) : '';
+    const usable = (value: string) => /^[\d\s()+-]+$/.test(value) && /^\d{8,15}$/.test(value.replace(/\D/g, ''));
+    return [own, contact.phone ?? '', known ?? ''].find(usable) ?? '';
   }
 
   async findRecipients(

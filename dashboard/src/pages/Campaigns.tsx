@@ -25,10 +25,12 @@ import {
   sessionApi,
   templateApi,
   type Campaign,
+  type ContactSegment,
   type ScheduledMessage,
   type Session,
   type MessageTemplate,
 } from '../services/api';
+import { CampaignSegmentPicker } from '../components/CampaignSegmentPicker';
 import { CampaignTemplatePicker, type CampaignMetaTemplate } from '../components/CampaignTemplatePicker';
 import { parseCampaignRecipients } from '../utils/campaignRecipients';
 import { canManageOwnBusiness } from '../utils/features';
@@ -91,6 +93,7 @@ export function Campaigns() {
   const [sessionTemplates, setSessionTemplates] = useState<MessageTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [campaignRecipientsText, setCampaignRecipientsText] = useState('');
+  const [campaignSegment, setCampaignSegment] = useState<ContactSegment | null>(null);
   // Before sending: who is inside their free 24h window, and which numbers failed before.
   const [precheck, setPrecheck] = useState<{ inWindow: number; failedBefore: number } | null>(null);
   useEffect(() => {
@@ -128,6 +131,7 @@ export function Campaigns() {
   const [loadingRecipients, setLoadingRecipients] = useState(false);
   const [recipientsError, setRecipientsError] = useState<string | null>(null);
   const [newRecipientsInput, setNewRecipientsInput] = useState('');
+  const [newRecipientsSegment, setNewRecipientsSegment] = useState<ContactSegment | null>(null);
   const [addingRecipients, setAddingRecipients] = useState(false);
   const [recipientsSearch, setRecipientsSearch] = useState('');
   const [recipientsFilter, setRecipientsFilter] = useState<'all' | 'pending' | 'sent' | 'failed'>('all');
@@ -288,6 +292,7 @@ export function Campaigns() {
     setRecipientsSearch('');
     setRecipientsFilter('all');
     setNewRecipientsInput('');
+    setNewRecipientsSegment(null);
     setCopiedChatId(null);
     setRecipientsList([]);
     loadRecipients(camp.id);
@@ -317,17 +322,32 @@ export function Campaigns() {
       .finally(() => isLatest() && setLoadingRecipients(false));
   };
 
+  const tellLeftOut = (withoutNumber = 0) => {
+    if (withoutNumber > 0) {
+      toast.warning(
+        mt('Some contacts were left out'),
+        mt('{{n}} contact(s) of the segment have no phone number.', { n: withoutNumber }),
+      );
+    }
+  };
+
   const handleAddRecipientsToCampaign = async () => {
-    if (!recipientModalCampaign || !newRecipientsInput.trim()) return;
+    if (!recipientModalCampaign) return;
     const { chatIds, names } = parseCampaignRecipients(newRecipientsInput);
 
-    if (chatIds.length === 0) return;
+    if (chatIds.length === 0 && !newRecipientsSegment) return;
 
     try {
       setAddingRecipients(true);
-      const res = await campaignApi.addRecipients(recipientModalCampaign.id, chatIds, names);
+      const res = await campaignApi.addRecipients(recipientModalCampaign.id, {
+        chatIds,
+        names,
+        segmentId: newRecipientsSegment?.id,
+      });
       toast.success(mt('Recipients Added'), mt('{{n}} recipient(s) added to campaign.', { n: res.added }));
+      tellLeftOut(res.withoutNumber);
       setNewRecipientsInput('');
+      setNewRecipientsSegment(null);
       setRecipientModalCampaign(prev => (prev ? { ...prev, totalRecipients: prev.totalRecipients + res.added } : null));
       loadRecipients(recipientModalCampaign.id);
       loadData();
@@ -372,6 +392,7 @@ export function Campaigns() {
     setMetaTemplateSelected(false);
     setCampaignMessageContent('');
     setCampaignRecipientsText('');
+    setCampaignSegment(null);
     setCampaignRate(10);
     setShowCreateModal(false);
   };
@@ -380,16 +401,18 @@ export function Campaigns() {
     if (!canCreateCampaign) return;
     // Parse and add recipients if provided ("number, name" per line fills {{name}})
     const { chatIds, names } = parseCampaignRecipients(campaignRecipientsText);
+    // With a segment this is the most it can be: someone may be in both, or have no number.
+    const people = chatIds.length + (campaignSegment?.contactCount ?? 0);
+    const question = campaignSegment
+      ? mt('Send "{{name}}" now to up to {{n}} people? Messages cannot be taken back.', {
+          name: campaignName.trim(),
+          n: people,
+        })
+      : mt('Send this campaign now to {{n}} people? Messages cannot be taken back.', { n: people });
     if (
       startNow &&
-      chatIds.length > 0 &&
-      !window.confirm(
-        `${mt('Send this campaign now to {{n}} people? Messages cannot be taken back.', { n: chatIds.length })}${costLine(
-          metaTemplateSelected ? metaTemplate : null,
-          chatIds.length,
-          mt,
-        )}`,
-      )
+      people > 0 &&
+      !window.confirm(`${question}${costLine(metaTemplateSelected ? metaTemplate : null, people, mt)}`)
     ) {
       return;
     }
@@ -407,21 +430,24 @@ export function Campaigns() {
         ratePerMinute: campaignRate,
       });
 
-      if (chatIds.length > 0) {
-        await campaignApi.addRecipients(camp.id, chatIds, names);
+      let added = 0;
+      if (chatIds.length > 0 || campaignSegment) {
+        const res = await campaignApi.addRecipients(camp.id, { chatIds, names, segmentId: campaignSegment?.id });
+        added = res.added;
+        tellLeftOut(res.withoutNumber);
       }
       recipientsAdded = true;
 
-      if (startNow && chatIds.length > 0) {
+      if (startNow && added > 0) {
         await campaignApi.start(camp.id);
         toast.success(
           mt('Sending started'),
-          mt('{{n}} message(s) are going out. Follow the progress in the list.', { n: chatIds.length }),
+          mt('{{n}} message(s) are going out. Follow the progress in the list.', { n: added }),
         );
       } else {
         toast.success(
           mt('Campaign Created'),
-          chatIds.length
+          added
             ? mt('Saved as a draft. Press ▶ Start on it when you are ready.')
             : mt('Saved. Add recipients (👥), then press ▶ Start.'),
         );
@@ -449,6 +475,7 @@ export function Campaigns() {
         );
         openRecipientsModal(camp);
         setNewRecipientsInput(campaignRecipientsText);
+        setNewRecipientsSegment(campaignSegment);
       }
     } finally {
       setCreating(false);
@@ -847,6 +874,7 @@ export function Campaigns() {
                 </div>
               )}
             </div>
+            <CampaignSegmentPicker value={campaignSegment} onChange={setCampaignSegment} />
             <div className="form-group">
               <label className="form-label" htmlFor="campaign-rate">
                 {mt('Rate Per Minute')}
@@ -957,6 +985,7 @@ export function Campaigns() {
       {recipientModalCampaign &&
         (() => {
           const detectedCount = parseCampaignRecipients(newRecipientsInput).chatIds.length;
+          const addCount = detectedCount + (newRecipientsSegment?.contactCount ?? 0);
 
           const countOf = (...statuses: string[]) => recipientsList.filter(r => statuses.includes(r.status)).length;
           const totalCount = recipientsList.length || recipientModalCampaign.totalRecipients;
@@ -1164,6 +1193,8 @@ export function Campaigns() {
                       rows={3}
                     />
 
+                    <CampaignSegmentPicker value={newRecipientsSegment} onChange={setNewRecipientsSegment} />
+
                     <div className="recipients-add-actions">
                       <span className="recipients-helper-text">
                         {mt('Include country code (e.g. 91 for India). Formatting will be normalized automatically.')}
@@ -1171,11 +1202,11 @@ export function Campaigns() {
                       <button
                         className="btn-primary btn-sm"
                         onClick={handleAddRecipientsToCampaign}
-                        disabled={addingRecipients || detectedCount === 0}
+                        disabled={addingRecipients || addCount === 0}
                       >
                         {addingRecipients ? <Loader2 className="animate-spin" size={14} /> : <Plus size={14} />}
                         <span style={{ marginLeft: 4 }}>
-                          {detectedCount > 0 ? mt('Add ({{n}})', { n: detectedCount }) : mt('Add')}
+                          {addCount > 0 ? mt('Add ({{n}})', { n: addCount }) : mt('Add')}
                         </span>
                       </button>
                     </div>

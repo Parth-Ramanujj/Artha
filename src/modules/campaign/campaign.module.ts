@@ -8,6 +8,7 @@ import { CampaignRecipient } from './entities/campaign-recipient.entity';
 import { ContactConsent } from './entities/contact-consent.entity';
 import { Template } from '../template/entities/template.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
+import { ConversationModule } from '../conversation/conversation.module';
 import { CampaignService } from './campaign.service';
 import { ScheduledMessageController, CampaignController, ConsentController } from './campaign.controller';
 import { CampaignAnalyticsController } from './campaign-analytics.controller';
@@ -20,6 +21,7 @@ import { CampaignAnalyticsController } from './campaign-analytics.controller';
     ),
     MessageCostsModule,
     WalletModule,
+    ConversationModule,
   ],
   controllers: [ScheduledMessageController, CampaignController, ConsentController, CampaignAnalyticsController],
   providers: [CampaignService],

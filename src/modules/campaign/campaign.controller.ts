@@ -1,4 +1,16 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  Query,
+  HttpCode,
+  HttpStatus,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { CampaignService } from './campaign.service';
 import {
@@ -12,6 +24,8 @@ import {
 } from './dto/campaign.dto';
 import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
+import { canUseFeature } from '../auth/features';
+import { numberLimit } from '../../common/security/session-scope';
 import { BusinessService } from '../business/business.service';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { ScheduledMessageStatus } from './entities/scheduled-message.entity';
@@ -153,9 +167,16 @@ export class CampaignController {
 
   @Post(':id/recipients')
   @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'Add recipients to a campaign' })
+  @ApiOperation({ summary: 'Add recipients to a campaign: numbers, everyone in a contact segment, or both' })
   @ApiParam({ name: 'id' })
   async addRecipients(@Param('id') id: string, @Body() dto: AddCampaignRecipientsDto, @CurrentApiKey() apiKey: ApiKey) {
+    // Segments hold contacts of the whole business: the same keys are refused here as on the segment routes.
+    if (
+      dto.segmentId &&
+      (numberLimit(apiKey)?.length || !canUseFeature(apiKey?.allowedFeatures ?? null, 'conversations'))
+    ) {
+      throw new ForbiddenException('This API key may not use contact segments');
+    }
     return this.campaignService.addRecipients(id, this.getBusinessId(apiKey), dto);
   }
 

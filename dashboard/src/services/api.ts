@@ -2503,10 +2503,11 @@ export const campaignApi = {
     request<Campaign>(`/campaigns/${id}/schedule`, { method: 'POST', body: JSON.stringify({ scheduledAt }) }),
   pause: (id: string) => request<Campaign>(`/campaigns/${id}/pause`, { method: 'POST' }),
   start: (id: string) => request<Campaign>(`/campaigns/${id}/start`, { method: 'POST' }),
-  addRecipients: (id: string, chatIds: string[], names?: string[]) =>
-    request<{ added: number }>(`/campaigns/${id}/recipients`, {
+  /** `withoutNumber`: contacts of the segment that were left out because they have no phone number. */
+  addRecipients: (id: string, data: { chatIds: string[]; names?: string[]; segmentId?: string }) =>
+    request<{ added: number; withoutNumber?: number }>(`/campaigns/${id}/recipients`, {
       method: 'POST',
-      body: JSON.stringify({ chatIds, ...(names ? { names } : {}) }),
+      body: JSON.stringify(data),
     }),
   getRecipients: (id: string, params?: { limit?: number; offset?: number }) => {
     const query = new URLSearchParams();

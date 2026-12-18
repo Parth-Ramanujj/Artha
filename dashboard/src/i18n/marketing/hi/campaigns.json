@@ -145,5 +145,12 @@
   "latitude": "अक्षांश",
   "longitude": "देशांतर",
   "name": "जगह का नाम",
-  "address": "पता"
+  "address": "पता",
+  "Contact segment": "कॉन्टैक्ट सेगमेंट",
+  "-- No segment --": "-- कोई सेगमेंट नहीं --",
+  "{{name}} ({{n}} contacts)": "{{name}} ({{n}} कॉन्टैक्ट)",
+  "Adds everyone who is in the segment right now. People who join it later are not added.": "अभी सेगमेंट में जो भी लोग हैं, वे सब जुड़ेंगे। बाद में आने वाले लोग नहीं जुड़ेंगे।",
+  "Could not load the contact segments. {{reason}}": "कॉन्टैक्ट सेगमेंट लोड नहीं हो सके। {{reason}}",
+  "Some contacts were left out": "कुछ कॉन्टैक्ट नहीं जोड़े गए",
+  "{{n}} contact(s) of the segment have no phone number.": "सेगमेंट के {{n}} कॉन्टैक्ट का फ़ोन नंबर नहीं है।"
 }

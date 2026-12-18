@@ -6,6 +6,8 @@ import { Contact } from './entities/contact.entity';
 import { CreateContactSegmentDto, UpdateContactSegmentDto } from './dto/contact-segment.dto';
 import { scalarToString } from '../../common/utils/scalar-string';
 
+const MEMBER_BATCH = 1000;
+
 /** Filters saved before they were checked can hold anything. */
 const isUnderstood = ([key, value]: [string, unknown]): boolean => {
   if (value === null) return true;
@@ -77,6 +79,25 @@ export class ContactSegmentService {
     qb.take(opts.limit ?? 50);
     if (opts.offset) qb.skip(opts.offset);
     return qb.getMany();
+  }
+
+  /** Everyone in the segment now, in batches. By id, so a contact changed meanwhile cannot shift the pages. */
+  async *eachMember(
+    id: string,
+    businessId: string,
+  ): AsyncGenerator<Pick<Contact, 'id' | 'waContactId' | 'phone' | 'name'>[]> {
+    const seg = await this.findOwn(id, businessId);
+    for (let after = ''; ;) {
+      const qb = this.membersOf(seg)
+        ?.select(['c.id', 'c.waContactId', 'c.phone', 'c.name'])
+        .orderBy('c.id', 'ASC')
+        .take(MEMBER_BATCH);
+      if (after) qb?.andWhere('c.id > :after', { after });
+      const batch = (await qb?.getMany()) ?? [];
+      if (batch.length) yield batch;
+      if (batch.length < MEMBER_BATCH) return;
+      after = batch[batch.length - 1].id;
+    }
   }
 
   /** Counted on every read: the number saved with the segment goes stale as soon as a contact changes. */

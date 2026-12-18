@@ -1,14 +1,20 @@
 import { BadRequestException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DataSource } from 'typeorm';
 import type { ApiKey } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
 import { Business } from '../business/entities/business.entity';
+import { ContactSegmentService } from '../conversation/contact-segment.service';
+import { ContactSegment } from '../conversation/entities/contact-segment.entity';
+import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { Session } from '../session/entities/session.entity';
 import { Template } from '../template/entities/template.entity';
 import { CampaignAnalyticsController } from './campaign-analytics.controller';
 import { CampaignController, ConsentController, ScheduledMessageController } from './campaign.controller';
 import { CampaignService } from './campaign.service';
+import { AddCampaignRecipientsDto } from './dto/campaign.dto';
 import { CampaignRecipient, RecipientStatus } from './entities/campaign-recipient.entity';
 import { Campaign, CampaignStatus } from './entities/campaign.entity';
 import { ConsentStatus, ContactConsent } from './entities/contact-consent.entity';
@@ -45,7 +51,9 @@ describe('campaigns and scheduled messages stay inside their own business', () =
         Business,
         Campaign,
         CampaignRecipient,
+        Contact,
         ContactConsent,
+        ContactSegment,
         Conversation,
         ScheduledMessage,
         Session,
@@ -244,6 +252,113 @@ describe('campaigns and scheduled messages stay inside their own business', () =
     await expect(campaigns.start(id, me)).rejects.toThrow('cancelled');
     await expect(campaigns.cancelCampaign(id, me)).rejects.toThrow(BadRequestException);
     expect(await analytics.getCampaignStats(me as never, id)).toMatchObject({ statusBreakdown: { pending: 1 } });
+  });
+
+  describe('recipients from a contact segment', () => {
+    let segments: ContactSegmentService;
+    const rows = (campaignId: string) =>
+      ds.getRepository(CampaignRecipient).find({ where: { campaignId }, order: { chatId: 'ASC' } });
+    const contact = (waContactId: string, over: Partial<Contact> = {}) =>
+      ds.getRepository(Contact).save({ businessId: mine, waContactId, tags: ['vip'], ...over });
+    const vip = async (businessId = mine) =>
+      (await segments.create(businessId, { name: 'VIP', filters: { tags: ['vip'] } })).id;
+    const many = async (n: number) => {
+      const contacts = Array.from({ length: n }, (_, i) => ({
+        businessId: mine,
+        waContactId: `${917000000000 + i}@c.us`,
+        tags: ['vip'],
+      }));
+      await ds.getRepository(Contact).save(contacts, { chunk: 500 });
+    };
+
+    beforeEach(() => {
+      segments = new ContactSegmentService(ds.getRepository(ContactSegment), ds.getRepository(Contact));
+      Object.assign(service, { segments });
+    });
+
+    it('adds its members of now with their names, next to pasted numbers, and nobody twice', async () => {
+      await contact('919000000001@c.us', { name: ' Ravi ', phone: '9000000001' });
+      await contact('+91 90000 00002', { name: 'Priya' }); // imported with the number as its id
+      await contact('5550@lid', { name: 'Meena', phone: '919000000003' });
+      await contact('919000000001', { name: 'Ravi again' });
+      await contact('7770123456@lid', { name: 'Only a privacy id' });
+      await contact('shop-20261218', { name: 'Not a number' });
+      await contact('919000000009@c.us', { tags: ['other'] });
+      await contact('919000000008@c.us', { businessId: theirs });
+      const segmentId = await vip();
+      const { id } = await campaigns.create(draft(myNumber), me);
+
+      const both = { chatIds: ['919000000003', '919000000004'], names: ['Meena Shah', ''], segmentId };
+      expect(await campaigns.addRecipients(id, both, me)).toEqual({ added: 4, withoutNumber: 2 });
+      expect((await rows(id)).map(r => [r.chatId, r.contactName])).toEqual([
+        ['919000000001@c.us', expect.stringMatching(/^Ravi( again)?$/)],
+        ['919000000002@c.us', 'Priya'],
+        ['919000000003@c.us', 'Meena Shah'],
+        ['919000000004@c.us', null],
+      ]);
+
+      await contact('919000000005@c.us'); // joined later: not added by itself, but by adding the segment again
+      expect((await campaigns.findOne(id, me)).totalRecipients).toBe(4);
+      expect(await campaigns.addRecipients(id, { segmentId }, me)).toEqual({ added: 1, withoutNumber: 2 });
+      expect((await campaigns.findOne(id, me)).totalRecipients).toBe(5);
+    });
+
+    it('still skips someone who opted out, when it is sent', async () => {
+      await contact('919000000001@c.us', { name: 'Ravi' });
+      await contact('919000000002@c.us', { name: 'Priya' });
+      await consent.updateConsent('919000000001', { status: ConsentStatus.OPTED_OUT }, me);
+      const { id } = await campaigns.create({ ...draft(myNumber), messageContent: 'Hi {{name}}' }, me);
+      await campaigns.addRecipients(id, { segmentId: await vip() }, me);
+      await campaigns.start(id, me);
+      await until(id, CampaignStatus.COMPLETED);
+      expect(engine.sendTextMessage.mock.calls).toEqual([['919000000002@c.us', 'Hi Priya']]);
+      expect((await rows(id)).map(r => r.status)).toEqual(['skipped', 'sent']);
+    });
+
+    it('adds everyone of a large segment, and nobody when that passes the maximum', async () => {
+      await many(10_000);
+      const segmentId = await vip();
+      const { id } = await campaigns.create(draft(myNumber), me);
+      expect(await campaigns.addRecipients(id, { segmentId }, me)).toEqual({ added: 10_000, withoutNumber: 0 });
+      expect(await ds.getRepository(CampaignRecipient).count()).toBe(10_000);
+
+      const full = await saveCampaign({});
+      await expect(campaigns.addRecipients(full, { segmentId }, me)).rejects.toThrow(
+        'Maximum of 10000 recipients per campaign; nobody was added',
+      );
+      expect(await rows(full)).toHaveLength(1);
+    });
+
+    it("is refused for another business's segment, and for keys that may not open segments", async () => {
+      await contact('919000000001@c.us');
+      const own = await vip();
+      const foreign = await vip(theirs);
+      const id = (await campaigns.create(draft(myNumber), me)).id;
+      await expect(campaigns.addRecipients(id, { segmentId: foreign }, me)).rejects.toThrow('Not authorized');
+
+      const key = (over: object) => ({ ...me, allowedFeatures: ['campaigns', 'conversations'], ...over }) as ApiKey;
+      for (const refused of [
+        key({ allowedSessions: [myNumber] }), // a key limited to some numbers
+        key({ allowedSessions: [myNumber], numberLimit: [myNumber] }),
+        key({ allowedFeatures: ['campaigns'] }),
+      ]) {
+        await expect(campaigns.addRecipients(id, { segmentId: own }, refused)).rejects.toThrow('may not use contact');
+      }
+      expect(await rows(id)).toEqual([]);
+      // What ApiKeyGuard makes of a customer key that was never limited: its business's numbers, no limit.
+      const customer = key({ allowedSessions: [myNumber], numberLimit: null });
+      expect(await campaigns.addRecipients(id, { segmentId: own }, customer)).toMatchObject({ added: 1 });
+    });
+
+    it('needs numbers or a segment in the request', async () => {
+      const errors = async (body: object) =>
+        (await validate(plainToInstance(AddCampaignRecipientsDto, body))).map(e => e.property);
+      expect(await errors({})).toEqual(['chatIds']);
+      expect(await errors({ segmentId: null })).toEqual(['segmentId']);
+      expect(await errors({ segmentId: 's', chatIds: 'x' })).toEqual(['chatIds']);
+      expect(await errors({ segmentId: 's' })).toEqual([]);
+      expect(await errors({ chatIds: ['919000000001'] })).toEqual([]);
+    });
   });
 
   it('deleting a draft also deletes its recipients', async () => {

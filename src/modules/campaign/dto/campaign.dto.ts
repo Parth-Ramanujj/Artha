@@ -1,5 +1,6 @@
 import {
   IsString,
+  IsNotEmpty,
   IsOptional,
   IsEnum,
   IsInt,
@@ -9,7 +10,9 @@ import {
   MaxLength,
   Min,
   Max,
+  ValidateIf,
 } from 'class-validator';
+import { OptionalNotNull } from '../../../common/utils/optional-not-null';
 import { ToStrictNumber } from '../../../common/utils/strict-boolean';
 import { ConsentStatus } from '../entities/contact-consent.entity';
 
@@ -111,9 +114,18 @@ export class UpdateCampaignDto {
 }
 
 export class AddCampaignRecipientsDto {
+  /** Needed unless a segment is given. */
+  @ValidateIf((o: AddCampaignRecipientsDto) => o.segmentId === undefined || o.chatIds !== undefined)
   @IsArray()
   @IsString({ each: true })
-  chatIds: string[];
+  chatIds?: string[];
+
+  /** Adds everyone who is in this contact segment at this moment. */
+  @OptionalNotNull()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(36)
+  segmentId?: string;
 
   /** Optional display name per chatId, same order; used for {{name}} in the message. */
   @IsOptional()

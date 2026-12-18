@@ -145,5 +145,12 @@
   "latitude": "અક્ષાંશ",
   "longitude": "રેખાંશ",
   "name": "જગ્યાનું નામ",
-  "address": "સરનામું"
+  "address": "સરનામું",
+  "Contact segment": "કોન્ટેક્ટ સેગમેન્ટ",
+  "-- No segment --": "-- કોઈ સેગમેન્ટ નહીં --",
+  "{{name}} ({{n}} contacts)": "{{name}} ({{n}} કોન્ટેક્ટ)",
+  "Adds everyone who is in the segment right now. People who join it later are not added.": "અત્યારે સેગમેન્ટમાં છે તે બધા લોકો ઉમેરાશે. પછીથી જોડાનાર લોકો ઉમેરાશે નહીં.",
+  "Could not load the contact segments. {{reason}}": "કોન્ટેક્ટ સેગમેન્ટ લોડ થઈ શક્યા નહીં. {{reason}}",
+  "Some contacts were left out": "કેટલાક કોન્ટેક્ટ ઉમેરાયા નથી",
+  "{{n}} contact(s) of the segment have no phone number.": "સેગમેન્ટના {{n}} કોન્ટેક્ટનો ફોન નંબર નથી."
 }

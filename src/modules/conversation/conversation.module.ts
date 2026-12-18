@@ -90,6 +90,7 @@ import { ReminderController } from './reminder.controller';
   ],
   exports: [
     ConversationService,
+    ContactSegmentService,
     NotificationService,
     AssignmentRuleService,
     SlaService,
