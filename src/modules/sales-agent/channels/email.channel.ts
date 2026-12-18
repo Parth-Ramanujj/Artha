@@ -9,6 +9,7 @@ import { EMAIL_RE, stripQuotedReply } from '../sales-rules';
 import type { InboundReply, OutgoingMessage, SalesChannel } from './sales-channel';
 
 const MAX_REPLIES_PER_POLL = 50;
+const mailboxOf = ({ email }: SalesAgentConfig) => [email.integrationId, email.imapHost, email.imapPort].join(' ');
 
 /**
  * Email over an existing integration: a connected Google account (Gmail API), an SMTP account or a Brevo key.
@@ -18,6 +19,7 @@ const MAX_REPLIES_PER_POLL = 50;
 @Injectable()
 export class EmailSalesChannel implements SalesChannel {
   readonly name = 'email' as const;
+  private readonly mailboxesRead = new Set<string>();
 
   constructor(
     private readonly integrations: IntegrationService,
@@ -41,7 +43,15 @@ export class EmailSalesChannel implements SalesChannel {
     return Math.max(0, config.email?.maxHourlySends ?? 0);
   }
 
+  /**
+   * A send-only SMTP service or a wrong IMAP address shows only when the mailbox is opened, so it counts once
+   * that worked. Every cycle reads replies before it sends, so a restart forgets nothing for long.
+   */
   async readsReplies(config: SalesAgentConfig): Promise<boolean> {
+    return this.mailboxesRead.has(mailboxOf(config)) && (await this.hasMailbox(config));
+  }
+
+  private async hasMailbox(config: SalesAgentConfig): Promise<boolean> {
     // A missing mailbox is reported by the send itself.
     const integration = await this.integrations
       .findOne(config.email.integrationId, config.businessId)
@@ -80,7 +90,7 @@ export class EmailSalesChannel implements SalesChannel {
     const integration = await this.integrations.findOne(config.email.integrationId, config.businessId);
     // shortcut: a Google account can't read mail with its send-only scope, so its replies aren't fetched
     // automatically; add gmail.readonly to the Google connection if that is ever needed.
-    if (!(await this.readsReplies(config))) return [];
+    if (!(await this.hasMailbox(config))) return [];
     const smtp = readSmtpConfig(integration.config);
     const host = config.email.imapHost?.trim() || smtp.host.replace(/^smtp\./i, 'imap.');
     const client = new ImapFlow({
@@ -94,6 +104,7 @@ export class EmailSalesChannel implements SalesChannel {
     await client.connect();
     try {
       const lock = await client.getMailboxLock('INBOX');
+      this.mailboxesRead.add(mailboxOf(config));
       try {
         // Envelopes first, so only prospects' mail is downloaded; nothing is flagged as read.
         const uids: number[] = [];

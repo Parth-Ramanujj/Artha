@@ -3,6 +3,16 @@ import type { SalesAgentConfig } from '../entities/sales-agent.entity';
 import { EmailSalesChannel } from './email.channel';
 import { spawnSync } from 'node:child_process';
 
+const mockConnect = jest.fn(() => Promise.resolve());
+jest.mock('imapflow', () => ({
+  ImapFlow: jest.fn(() => ({
+    connect: mockConnect,
+    getMailboxLock: () => Promise.resolve({ release: jest.fn() }),
+    fetch: () => [],
+    logout: () => Promise.resolve(),
+  })),
+}));
+
 describe('reading replies', () => {
   // In its own process: the old parser overflowed the stack outside its promise, which ends the process.
   it('survives an email with thousands of nested address groups', () => {
@@ -23,7 +33,7 @@ describe('a way to say no in every cold email', () => {
   const url = 'https://api.example.com/api/sales-agent/unsubscribe/p1';
   const setup = (type: IntegrationType) => {
     const integrations = {
-      findOne: () => Promise.resolve({ id: 'i1', type }),
+      findOne: () => Promise.resolve({ id: 'i1', type, config: { host: 'smtp.b.co', username: 'u', password: 'p' } }),
       sendEmail: jest.fn(() => Promise.resolve({ messageId: 'm1' })),
     };
     const google = { gmailSend: jest.fn(() => Promise.resolve({ id: 'g1' })) };
@@ -32,7 +42,15 @@ describe('a way to say no in every cold email', () => {
 
   it('asks for a reply only from a mailbox that is read', async () => {
     const smtp = setup(IntegrationType.EMAIL_SMTP).channel;
+    const poll = () => smtp.pollReplies(config, new Date(), () => Promise.resolve(false));
+    // Not before its mailbox was opened: the IMAP address may be wrong.
+    mockConnect.mockRejectedValueOnce(new Error('no such host'));
+    await expect(poll()).rejects.toThrow('no such host');
+    await expect(smtp.footer(config, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
+    await poll();
     await expect(smtp.footer(config, url)).resolves.toBe(`Reply "no thanks"\nUnsubscribe: ${url}\n1 Road`);
+    const moved = { ...config, email: { ...config.email, imapHost: 'other.b.co' } } as SalesAgentConfig;
+    await expect(smtp.footer(moved, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
     for (const type of [IntegrationType.GOOGLE_GMAIL, IntegrationType.EMAIL_BREVO]) {
       await expect(setup(type).channel.footer(config, url)).resolves.toBe(`Unsubscribe: ${url}\n1 Road`);
     }
