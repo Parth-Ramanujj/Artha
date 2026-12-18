@@ -508,43 +508,43 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       >
         {isAdmin && (
           <>
-        <button
-          onClick={() => setActiveTab('engines')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '6px 14px',
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: activeTab === 'engines' ? 700 : 500,
-            border: `1px solid ${activeTab === 'engines' ? 'var(--primary)' : 'var(--border)'}`,
-            background: activeTab === 'engines' ? 'var(--primary)' : 'var(--bg-primary)',
-            color: activeTab === 'engines' ? '#fff' : 'var(--text-secondary)',
-            cursor: 'pointer',
-          }}
-        >
-          <Cpu size={14} /> Voice & Speech Engines
-        </button>
+            <button
+              onClick={() => setActiveTab('engines')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: activeTab === 'engines' ? 700 : 500,
+                border: `1px solid ${activeTab === 'engines' ? 'var(--primary)' : 'var(--border)'}`,
+                background: activeTab === 'engines' ? 'var(--primary)' : 'var(--bg-primary)',
+                color: activeTab === 'engines' ? '#fff' : 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              <Cpu size={14} /> Voice & Speech Engines
+            </button>
 
-        <button
-          onClick={() => setActiveTab('keys')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '6px 14px',
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: activeTab === 'keys' ? 700 : 500,
-            border: `1px solid ${activeTab === 'keys' ? 'var(--primary)' : 'var(--border)'}`,
-            background: activeTab === 'keys' ? 'var(--primary)' : 'var(--bg-primary)',
-            color: activeTab === 'keys' ? '#fff' : 'var(--text-secondary)',
-            cursor: 'pointer',
-          }}
-        >
-          <Key size={14} /> API Keys & Credentials
-        </button>
+            <button
+              onClick={() => setActiveTab('keys')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: activeTab === 'keys' ? 700 : 500,
+                border: `1px solid ${activeTab === 'keys' ? 'var(--primary)' : 'var(--border)'}`,
+                background: activeTab === 'keys' ? 'var(--primary)' : 'var(--bg-primary)',
+                color: activeTab === 'keys' ? '#fff' : 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              <Key size={14} /> API Keys & Credentials
+            </button>
           </>
         )}
 
@@ -765,6 +765,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 Speech-to-Text (Customer Audio)
               </label>
               <select
+                aria-label="Speech-to-Text (Customer Audio)"
                 style={inputStyle}
                 value={draft.stt}
                 onChange={e => setDraft({ ...draft, stt: e.target.value as 'sarvam' | 'deepgram' | 'chariot' })}
@@ -792,6 +793,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 Voice for Gujarati
               </label>
               <select
+                aria-label="Voice for Gujarati"
                 style={inputStyle}
                 value={draft.ttsGujarati}
                 onChange={e => setDraft({ ...draft, ttsGujarati: e.target.value as AiTtsProvider })}
@@ -814,6 +816,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     Sarvam Voice:
                   </label>
                   <select
+                    aria-label="Sarvam voice for Gujarati"
                     style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
                     value={draft.sarvamGujaratiVoice || 'pooja_gu_customer'}
                     onChange={e => setDraft({ ...draft, sarvamGujaratiVoice: e.target.value })}
@@ -838,6 +841,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     Chariot Voice ID (all languages using Chariot):
                   </label>
                   <input
+                    aria-label="Chariot Voice ID"
                     style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
                     value={draft.chariotVoiceId ?? ''}
                     placeholder="voice id from chariot.in"
@@ -880,6 +884,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 Voice for Hindi
               </label>
               <select
+                aria-label="Voice for Hindi"
                 style={inputStyle}
                 value={draft.ttsHindi}
                 onChange={e => setDraft({ ...draft, ttsHindi: e.target.value as AiTtsProvider })}
@@ -902,6 +907,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     Sarvam Voice:
                   </label>
                   <select
+                    aria-label="Sarvam voice for Hindi"
                     style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
                     value={draft.sarvamHindiVoice || 'ritu_hi_customer_warm'}
                     onChange={e => setDraft({ ...draft, sarvamHindiVoice: e.target.value })}
@@ -931,6 +937,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 Voice for English
               </label>
               <select
+                aria-label="Voice for English"
                 style={inputStyle}
                 value={draft.ttsEnglish}
                 onChange={e => setDraft({ ...draft, ttsEnglish: e.target.value as AiTtsProvider })}
@@ -955,6 +962,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 Conversational Language Model (LLM)
               </label>
               <select
+                aria-label="Conversational Language Model (LLM)"
                 style={inputStyle}
                 value={draft.llm}
                 onChange={e => setDraft({ ...draft, llm: e.target.value as 'groq' | 'openai-compatible' })}
@@ -976,6 +984,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     Groq Model:
                   </label>
                   <select
+                    aria-label="Groq Model"
                     style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
                     value={draft.groqModel || 'llama-3.3-70b-versatile'}
                     onChange={e => setDraft({ ...draft, groqModel: e.target.value })}
@@ -1046,6 +1055,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 Twilio Phone Call Mode
               </label>
               <select
+                aria-label="Twilio Phone Call Mode"
                 style={inputStyle}
                 value={draft.twilioMode || 'auto'}
                 onChange={e => setDraft({ ...draft, twilioMode: e.target.value as 'auto' | 'stream' | 'gather' })}
@@ -1108,6 +1118,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                   {elevenVoices.length > 0 && (
                     <div style={{ marginBottom: 8 }}>
                       <select
+                        aria-label="ElevenLabs voice from my account"
                         style={inputStyle}
                         value={draft.elevenVoiceId ?? ''}
                         onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })}
@@ -1125,6 +1136,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                   )}
 
                   <input
+                    aria-label="ElevenLabs Voice ID"
                     style={inputStyle}
                     placeholder="e.g. 21m00Tcm4TlvDq8ikWAM or custom voice ID"
                     value={draft.elevenVoiceId ?? ''}
@@ -1200,6 +1212,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 <div>
                   <label style={labelStyle}>ElevenLabs Model</label>
                   <input
+                    aria-label="ElevenLabs Model"
                     style={inputStyle}
                     placeholder="eleven_turbo_v2_5 or eleven_multilingual_v2"
                     value={draft.elevenModel ?? ''}
@@ -1291,6 +1304,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <div>
                 <label style={labelStyle}>OpenAI-compatible Base URL</label>
                 <input
+                  aria-label="OpenAI-compatible Base URL"
                   style={inputStyle}
                   placeholder="https://api.openai.com/v1"
                   value={draft.llmBaseUrl ?? ''}
@@ -1300,6 +1314,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               <div>
                 <label style={labelStyle}>Model Name</label>
                 <input
+                  aria-label="Model Name"
                   style={inputStyle}
                   placeholder="e.g. gpt-4o-mini or llama-3.3-70b-versatile"
                   value={draft.llmModel ?? ''}
@@ -1403,6 +1418,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
 
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <input
+                      aria-label={k.label}
                       type="password"
                       autoComplete="off"
                       style={{ ...inputStyle, flex: 1 }}
@@ -1451,6 +1467,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input
+              aria-label="Public Webhook URL"
               style={{ ...inputStyle, flex: '1 1 320px', maxWidth: 500 }}
               placeholder="https://your-app.onrender.com"
               value={url}

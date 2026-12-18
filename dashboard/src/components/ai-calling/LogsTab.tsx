@@ -59,13 +59,7 @@ const SUBSYSTEM_LABELS: Record<string, string> = {
   config: 'Settings/Keys',
 };
 
-export function LogsTab({
-  refreshKey,
-  onActivity,
-}: {
-  refreshKey: number;
-  onActivity?: () => void;
-}) {
+export function LogsTab({ refreshKey, onActivity }: { refreshKey: number; onActivity?: () => void }) {
   const toast = useToast();
   // Diagnostics probe the server-wide Twilio and speech keys, so the API serves them to admins only.
   const { isAdmin } = useRole();
@@ -540,6 +534,7 @@ export function LogsTab({
               }}
             />
             <input
+              aria-label="Search message or call ID"
               type="text"
               placeholder="Search message or call ID..."
               value={search}
