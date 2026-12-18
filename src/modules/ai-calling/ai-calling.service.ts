@@ -524,7 +524,7 @@ export class AiCallingService {
     if (filters.verified !== undefined) qb.andWhere('c.isVerifiedLead = :verified', { verified: filters.verified });
     if (filters.batchId) qb.andWhere('c.batchId = :batchId', { batchId: filters.batchId });
     if (filters.search?.trim()) {
-      qb.andWhere('(c.phone LIKE :q OR c.contactName LIKE :q)', { q: `%${filters.search.trim()}%` });
+      qb.andWhere('(c.phone LIKE :q OR LOWER(c.contactName) LIKE LOWER(:q))', { q: `%${filters.search.trim()}%` });
     }
     // Conversations are long and the list never shows them; getCall() has them.
     const columns = this.callRepo.metadata.columns.map(c => c.propertyName).filter(name => name !== 'transcript');

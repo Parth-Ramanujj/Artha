@@ -79,6 +79,11 @@ describe(`one open call per number (${connection.type})`, () => {
     expect(await ds.getRepository(AiCallBatch).count()).toBe(1);
   });
 
+  it('finds a name whatever its capital letters', async () => {
+    await row(AiCallStatus.QUEUED, { contactName: 'Ramesh Patel' });
+    expect(await calling.listCalls('b1', { search: 'ramesh PATEL' })).toMatchObject({ total: 1 });
+  });
+
   it('leaves finished calls, browser calls and other businesses alone', async () => {
     await row(AiCallStatus.QUEUED);
     await row(AiCallStatus.COMPLETED);
