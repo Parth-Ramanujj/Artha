@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository, MoreThan, MoreThanOrEqual, In, Raw } from 'typeorm';
+import { FindOptionsWhere, Repository, MoreThan, MoreThanOrEqual, In, Not, Raw } from 'typeorm';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
 import type { LeadClassification } from './lead-classifier.service';
 import { Agent } from './entities/agent.entity';
@@ -31,6 +31,9 @@ const INBOUND_MAIN_SERVICE = 'general';
 
 /** Statuses no person has acted on yet, so a flow or an AI call may still change them. */
 const OPEN_STATUSES = [LeadStatus.NEW, LeadStatus.QUALIFIED, LeadStatus.ASSIGNED, LeadStatus.UNASSIGNED];
+
+/** Won, lost or closed: the work on this lead is over, so a customer who writes again is a new lead. */
+const FINISHED_STATUSES = [LeadStatus.CONVERTED, LeadStatus.CLOSED, LeadStatus.LOST];
 
 /** Older leads can hold the digits of a privacy or social id as their phone; that is no number to call. */
 const realPhone = (lead: Pick<Lead, 'chatId' | 'customerPhone'>): string =>
@@ -216,13 +219,10 @@ export class LeadService {
     // Empty when WhatsApp hides the number behind a privacy id; the chat then identifies the lead.
     const cleanPhone = digits.length >= 7 ? digits : '';
 
+    // Only an unfinished lead is reused, also when a finished one is newer.
+    const open = { businessId: input.businessId, status: Not(In(FINISHED_STATUSES)) };
     const existing = await this.leadRepo.findOne({
-      where: cleanPhone
-        ? [
-            { businessId: input.businessId, customerPhone: cleanPhone },
-            { businessId: input.businessId, chatId: input.chatId },
-          ]
-        : { businessId: input.businessId, chatId: input.chatId },
+      where: [...(cleanPhone ? [{ ...open, customerPhone: cleanPhone }] : []), { ...open, chatId: input.chatId }],
       order: { createdAt: 'DESC' },
     });
     if (existing) {
@@ -238,6 +238,13 @@ export class LeadService {
       }
       return { lead: changed ? await this.leadRepo.save(existing) : existing, created: false };
     }
+
+    // A returning customer keeps the name and the number known from the finished lead of this chat.
+    const finished = await this.leadRepo.findOne({
+      where: { businessId: input.businessId, chatId: input.chatId },
+      order: { createdAt: 'DESC' },
+    });
+    const customerPhone = cleanPhone || (finished ? realPhone(finished) : '');
 
     const leadNumber = generateLeadNumber(
       source === 'instagram'
@@ -260,8 +267,8 @@ export class LeadService {
         businessId: input.businessId,
         sessionId: input.sessionId,
         chatId: input.chatId,
-        customerPhone: cleanPhone,
-        customerName: input.customerName || null,
+        customerPhone,
+        customerName: input.customerName || finished?.customerName || null,
         mainService: INBOUND_MAIN_SERVICE,
         selectedService: `${source}_enquiry`,
         pincode: '',
@@ -270,7 +277,7 @@ export class LeadService {
         firstMessage: input.firstMessage?.slice(0, 2000) || null,
       }),
     );
-    this.logger.log(`Captured inbound lead ${saved.leadNumber} for ${cleanPhone || input.chatId}`);
+    this.logger.log(`Captured inbound lead ${saved.leadNumber} for ${customerPhone || input.chatId}`);
     return { lead: saved, created: true };
   }
 

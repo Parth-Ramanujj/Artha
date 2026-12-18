@@ -155,6 +155,60 @@ describe('phone numbers on leads', () => {
     expect(await leads.createOrUpdateLead(enquiry)).toMatchObject({ id: first.id, status: LeadStatus.CONVERTED });
   });
 
+  describe('a customer writes again (FUNC-05)', () => {
+    const PHONE_CHAT = '919876543210@c.us';
+    const write = (chatId: string) => capture(chatId, chatId === PHONE_CHAT ? '919876543210' : undefined);
+
+    it.each(
+      [PHONE_CHAT, LID, 'ig:17841400000000000'].flatMap(chat =>
+        [LeadStatus.CONVERTED, LeadStatus.CLOSED, LeadStatus.LOST].map(status => [chat, status] as const),
+      ),
+    )('%s after a %s lead: one new lead, which the next messages reuse', async (chat, status) => {
+      const { lead } = await write(chat);
+      await ds.getRepository(Lead).update(lead.id, { customerName: 'Ravi', customerPhone: '919876543210' });
+      await leads.updateLeadStatus(lead.id, status);
+      const again = await Promise.all([write(chat), write(chat)]);
+      expect(again.map(r => r.created)).toEqual([true, false]);
+      expect(again[1].lead.id).toBe(again[0].lead.id);
+      expect(again[0].lead).toMatchObject({
+        status: LeadStatus.NEW,
+        customerName: 'Ravi',
+        customerPhone: '919876543210',
+      });
+      expect((await ds.getRepository(Lead).findOneByOrFail({ id: lead.id })).status).toBe(status);
+    });
+
+    it.each([
+      LeadStatus.NEW,
+      LeadStatus.QUALIFIED,
+      LeadStatus.ASSIGNED,
+      LeadStatus.UNASSIGNED,
+      LeadStatus.CONTACTED,
+      LeadStatus.IN_PROGRESS,
+    ])('keeps a %s lead, also when a newer lead is finished', async status => {
+      const { lead } = await write(PHONE_CHAT);
+      await leads.updateLeadStatus(lead.id, status);
+      const { id, ...copy } = await ds.getRepository(Lead).findOneByOrFail({ id: lead.id });
+      const later = new Date(Date.now() + 60_000);
+      await ds
+        .getRepository(Lead)
+        .save({ ...copy, leadNumber: 'LD-newer', status: LeadStatus.CONVERTED, createdAt: later });
+      expect(await write(PHONE_CHAT)).toMatchObject({ created: false, lead: { id } });
+    });
+
+    it('is not linked to the open lead of another business', async () => {
+      const { lead } = await write(PHONE_CHAT);
+      await leads.updateLeadStatus(lead.id, LeadStatus.LOST);
+      await leads.captureInboundLead({
+        businessId: 'other',
+        sessionId: 's',
+        chatId: PHONE_CHAT,
+        customerPhone: '919876543210',
+      });
+      expect((await write(PHONE_CHAT)).created).toBe(true);
+    });
+  });
+
   it('keeps a second lead for another number typed in the same phone chat', async () => {
     await capture('919876543210@c.us', '919876543210');
     await createLead('919876543210@c.us', null, { customerPhone: '919800000000' });
