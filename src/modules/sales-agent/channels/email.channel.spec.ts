@@ -33,7 +33,12 @@ describe('a way to say no in every cold email', () => {
   const url = 'https://api.example.com/api/sales-agent/unsubscribe/p1';
   const setup = (type: IntegrationType) => {
     const integrations = {
-      findOne: () => Promise.resolve({ id: 'i1', type, config: { host: 'smtp.b.co', username: 'u', password: 'p' } }),
+      findOne: () =>
+        Promise.resolve({
+          id: 'i1',
+          type,
+          config: { host: 'smtp.b.co', port: 587, username: 'u', password: 'p', fromAddress: 'a@b.co' },
+        }),
       sendEmail: jest.fn(() => Promise.resolve({ messageId: 'm1' })),
     };
     const google = { gmailSend: jest.fn(() => Promise.resolve({ id: 'g1' })) };

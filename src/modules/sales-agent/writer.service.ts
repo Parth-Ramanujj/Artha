@@ -124,6 +124,10 @@ export class SalesWriterService {
       { id: In(saved.map(r => r.id)) },
       { status: 'cancelled', error: 'the prospect changed while this was written' },
     );
+    // Deleted meanwhile: their texts go too.
+    if (!(await this.prospects.count({ where: { id: prospect.id } }))) {
+      await this.outbox.delete({ id: In(saved.map(r => r.id)) });
+    }
     return false;
   }
 

@@ -23,6 +23,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** A send Meta refused only for now is tried again after 15, 30, then 45 minutes. */
 const MAX_RETRIES = 3;
 const RETRY_AFTER_MS = 15 * 60 * 1000;
+/** How the error of a send starts when nobody knows whether it arrived. */
+const UNSURE = 'may have gone out';
 
 export const HELD_PREFIX = 'held for your review: ';
 
@@ -56,7 +58,7 @@ export class SalesSenderService {
         updatedAt: LessThan(new Date(now.getTime() - STUCK_SENDING_MS)),
       },
     });
-    for (const row of stuck) await this.close(row, 'failed', 'may have gone out: the send never finished');
+    for (const row of stuck) await this.close(row, 'failed', `${UNSURE}: the send never finished`);
     if (await paused()) return 0;
 
     let sent = 0;
@@ -182,6 +184,14 @@ export class SalesSenderService {
 
     const optOutUrl = channel.name === 'email' && row.kind === 'sequence' ? unsubscribeUrl(prospect.id) : '';
     if (row.kind === 'sequence' && row.step > 1 && !optOutUrl && (await channel.readsReplies?.(config)) === false) {
+      if (await channel.mayReadReplies?.(config)) {
+        // The mailbox could not be read since the last restart; that usually passes.
+        await this.outbox.update(
+          { id: row.id, status: 'approved' },
+          { sendAt: new Date(now.getTime() + RETRY_AFTER_MS) },
+        );
+        return false;
+      }
       return this.close(row, 'cancelled', 'no follow-up: this mailbox cannot receive a "no", and BASE_URL is not set');
     }
 
@@ -234,7 +244,7 @@ export class SalesSenderService {
         // A follow-up WhatsApp does not allow until they write is not a failure the owner can fix.
         return this.close(row, row.step > 1 ? 'cancelled' : 'failed', `not sent: ${reason}`.slice(0, 1000));
       }
-      return this.close(row, 'failed', `may have gone out: ${reason}`.slice(0, 1000));
+      return this.close(row, 'failed', `${UNSURE}: ${reason}`.slice(0, 1000));
     }
 
     if (prospect.status === 'new' || prospect.status === 'queued') {
@@ -263,7 +273,11 @@ export class SalesSenderService {
 
   private async close(row: SalesOutboxItem, status: 'cancelled' | 'failed', error: string): Promise<false> {
     await this.outbox.update(row.id, { status, error });
-    if (status === 'failed') await this.endSequence(row, 'write_failed', 'the earlier message was never sent');
+    if (status === 'failed') {
+      // It may have arrived: as 'contacted' nobody can start this lead again and send a second first message.
+      const unsure = error.startsWith(UNSURE);
+      await this.endSequence(row, unsure ? 'contacted' : 'write_failed', 'the earlier message was never sent');
+    }
     return false;
   }
 
@@ -271,7 +285,7 @@ export class SalesSenderService {
    * This step does not go out, so the later ones do not either. When it was the first one, the lead leaves
    * 'queued' for a status the owner can start again from, unless they were reached before on another channel.
    */
-  async endSequence(row: SalesOutboxItem, leadStatus: 'found' | 'write_failed', error: string) {
+  async endSequence(row: SalesOutboxItem, leadStatus: 'found' | 'write_failed' | 'contacted', error: string) {
     if (row.kind !== 'sequence') return;
     const { prospectId, channel } = row;
     await this.outbox.update(

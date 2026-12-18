@@ -263,6 +263,8 @@ export class SalesReplyHandlerService {
     // The AI took its time: a STOP, or the owner ending this lead, that came in meanwhile wins.
     if (!(await this.prospects.count({ where: { id: prospect.id, status: 'replied' } }))) {
       await this.outbox.update(draft.id, { status: 'cancelled', error: 'the prospect changed while this was written' });
+      // Deleted meanwhile: their texts go too.
+      if (!(await this.prospects.count({ where: { id: prospect.id } }))) await this.outbox.delete({ id: draft.id });
       return 'lost';
     }
     return config.requireApproval ? 'held' : 'drafted';

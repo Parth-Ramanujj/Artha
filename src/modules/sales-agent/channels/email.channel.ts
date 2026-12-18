@@ -48,10 +48,10 @@ export class EmailSalesChannel implements SalesChannel {
    * that worked. Every cycle reads replies before it sends, so a restart forgets nothing for long.
    */
   async readsReplies(config: SalesAgentConfig): Promise<boolean> {
-    return this.mailboxesRead.has(mailboxOf(config)) && (await this.hasMailbox(config));
+    return this.mailboxesRead.has(mailboxOf(config)) && (await this.mayReadReplies(config));
   }
 
-  private async hasMailbox(config: SalesAgentConfig): Promise<boolean> {
+  async mayReadReplies(config: SalesAgentConfig): Promise<boolean> {
     // A missing mailbox is reported by the send itself.
     const integration = await this.integrations
       .findOne(config.email.integrationId, config.businessId)
@@ -90,7 +90,7 @@ export class EmailSalesChannel implements SalesChannel {
     const integration = await this.integrations.findOne(config.email.integrationId, config.businessId);
     // shortcut: a Google account can't read mail with its send-only scope, so its replies aren't fetched
     // automatically; add gmail.readonly to the Google connection if that is ever needed.
-    if (!(await this.hasMailbox(config))) return [];
+    if (!(await this.mayReadReplies(config))) return [];
     const smtp = readSmtpConfig(integration.config);
     const host = config.email.imapHost?.trim() || smtp.host.replace(/^smtp\./i, 'imap.');
     const client = new ImapFlow({

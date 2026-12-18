@@ -49,6 +49,7 @@ import { addToThread, inOrder } from './thread';
 import { countBySlot, LEADS_DELETED } from './deleted-leads';
 import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 import {
+  isOptOut,
   DEFAULT_TIMEZONE,
   digitsOnly,
   EMAIL_RE,
@@ -188,6 +189,9 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   private readonly adding = new KeyedMutationQueue();
   /** Sends the owner makes run one after the other, so a double click finds what the first click sent. */
   private readonly sending = new KeyedMutationQueue();
+  private readonly deleting = new KeyedMutationQueue();
+  /** When the replies of a business were last read, per channel. */
+  private readonly repliesRead = new Map<string, number>();
 
   constructor(
     @Inject(SALES_CHANNELS) private readonly channels: SalesChannel[],
@@ -329,7 +333,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     let handled = 0;
     for (const channel of this.channels) {
       if (!channel.pollReplies || !channel.isReady(config)) continue;
-      const since = new Date((config.lastCycleAt ?? new Date(now.getTime() - 2 * 86_400_000)).getTime() - 3_600_000);
+      // Goes back to the last time it worked, so a "stop" sent while the mailbox could not be read is still found.
+      // shortcut: kept in memory; after a restart it reads the last two days (or since the last cycle, if longer).
+      const readKey = `${config.id} ${channel.name}`;
+      const twoDaysAgo = now.getTime() - 2 * 86_400_000;
+      const from = this.repliesRead.get(readKey) ?? Math.min(config.lastCycleAt?.getTime() ?? twoDaysAgo, twoDaysAgo);
+      const since = new Date(from - 3_600_000);
       const byEmail = new Map<string, SalesProspect>();
       try {
         const replies = await channel.pollReplies(config, since, async from => {
@@ -345,6 +354,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
           const outcome = await this.handler.handle(config, prospect, channel.name, { ...reply, forPerson });
           if (outcome !== 'duplicate') handled++;
         }
+        this.repliesRead.set(readKey, now.getTime());
       } catch (err) {
         this.logger.warn(`Reading ${channel.name} replies failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -373,7 +383,10 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         order: { sentAt: 'DESC' },
       });
       const prospect =
-        known.find(p => p.id === last?.prospectId) ?? known.find(p => !p.channel || p.channel === 'whatsapp');
+        known.find(p => p.id === last?.prospectId) ??
+        known.find(p => !p.channel || p.channel === 'whatsapp') ??
+        // Only ever emailed: what they write here is no answer to us, but a refusal counts everywhere.
+        (isOptOut(msg.body ?? '') ? known[0] : undefined);
       if (!prospect) continue;
       const text = msg.body?.trim() ? msg.body : MEDIA_LABEL[msg.type]!;
       // A voice note or photo without words is an answer too, one only a person can read.
@@ -618,7 +631,12 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
    * Deletes searches (one, or all) with the businesses they found, to keep the database small.
    * Prospects not contacted yet go too; ones already messaged stay (their chats and replies matter), just unlinked.
    */
-  async deleteSearches(businessId: string, id?: string) {
+  deleteSearches(businessId: string, id?: string) {
+    // One at a time: two at once would count the same leads twice against the plan.
+    return inOrder(this.deleting, businessId, () => this.deleteInTurn(businessId, id));
+  }
+
+  private async deleteInTurn(businessId: string, id?: string) {
     const searches = await this.findSearches(businessId, id);
     const live = this.discovery.jobStatus(businessId)?.running;
     let removed = 0;
@@ -660,8 +678,14 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
 
   /** The owner picks which found businesses Arjun writes to (or tries again); only those join the outreach. */
   async startOutreach(businessId: string, ids: string[]) {
+    // Messaged before on another channel: starting again would send them a second first message.
+    const reached = await this.outbox.find({
+      where: { businessId, prospectId: In(ids), status: 'sent' },
+      select: { id: true, prospectId: true },
+    });
+    const fresh = ids.filter(id => !reached.some(r => r.prospectId === id));
     const res = await this.prospects.update(
-      { businessId, id: In(ids), status: In(['found', 'write_failed']) },
+      { businessId, id: In(fresh), status: In(['found', 'write_failed']) },
       { status: 'new', writeAttempts: 0 },
     );
     return { started: res.affected ?? 0 };
@@ -1040,6 +1064,9 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         }
         if (await this.isRepeat(p.id, [text.trim(), template], DAY_MS)) {
           throw new BadRequestException('this message was already sent to them');
+        }
+        if (await this.outbox.count({ where: { prospectId: p.id, status: 'sending' } })) {
+          throw new BadRequestException('another message to them is being sent right now');
         }
         const res = await channel.send(config, { to, subject: '', body: text.trim(), name: p.name, first: true });
         const body = res.template ? `Template: ${res.template}` : text.trim();

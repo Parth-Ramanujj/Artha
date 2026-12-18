@@ -471,7 +471,7 @@ describe('picking found businesses', () => {
     const picked = await seedProspect(prospects, 'found');
     const waiting = await seedProspect(prospects, 'found');
     const replied = await seedProspect(prospects, 'replied');
-    const args: unknown[] = [[], null, null, null, null, null, null, null, prospects];
+    const args: unknown[] = [[], null, null, null, null, null, null, null, prospects, fakeRepo()];
     const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
     await expect(service.startOutreach('biz', [picked.id, replied.id])).resolves.toEqual({ started: 1 });
     expect(prospects.rows.get(picked.id)?.status).toBe('new');
@@ -765,6 +765,38 @@ describe('after the plan has ended', () => {
     Object.assign(service, { writePending: () => Promise.resolve(0) });
     await service.runCycle(config(), due);
     expect(t.sent).toHaveLength(1);
+  });
+});
+
+describe('reading replies after the mailbox was down', () => {
+  it('goes back to the last time it worked, so a stop from the day before is found', async () => {
+    const t = setup();
+    const since: Date[] = [];
+    let down = false;
+    const pollReplies = (_c: unknown, from: Date) => {
+      since.push(from);
+      return down ? Promise.reject(new Error('no connection')) : Promise.resolve([]);
+    };
+    const configs = fakeRepo();
+    const args: unknown[] = [
+      [{ ...t.channel, name: 'email', pollReplies }],
+      null,
+      null,
+      null,
+      t.sender,
+      t.handler,
+      configs,
+    ];
+    args.push(null, t.prospects, t.outbox, t.conversations, t.activity);
+    const service = new (SalesAgentService as unknown as new (...a: unknown[]) => SalesAgentService)(...args);
+    Object.assign(service, { discovery: { profilePending: () => Promise.resolve(0) } });
+    const hour = (h: number) => new Date(due.getTime() + h * 3_600_000);
+    for (const h of [0, 1, 13, 14]) {
+      down = h === 1 || h === 13;
+      await service.runCycle(config({ lastCycleAt: hour(h - 1) }), hour(h));
+    }
+    // First read after a start: two days. Then from the last good read (hour 0), less one hour.
+    expect(since).toEqual([hour(-49), hour(-1), hour(-1), hour(-1)]);
   });
 });
 

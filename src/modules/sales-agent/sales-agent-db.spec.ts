@@ -107,12 +107,66 @@ describe('SalesAgentService on SQLite', () => {
     await expect(service.reject('biz', row.id)).rejects.toThrow('This message is sending');
   });
 
+  it('a lead whose first message may have arrived cannot be sent a second one', async () => {
+    const soon = { approvedBy: 'you' as const, status: 'approved' as const, step: 1 };
+    const unsure = await prospect({ status: 'queued' });
+    await message(unsure, soon);
+    const cut = await prospect({ phone: '919876500003', status: 'queued' });
+    await message(cut, { ...soon, status: 'sending', updatedAt: new Date(Date.now() - 3_600_000) });
+    const channel = {
+      name: 'whatsapp',
+      isReady: () => true,
+      recipientFor: () => 'x',
+      dailyCap: () => 9,
+      footer: () => '',
+      send: () => Promise.reject(new Error('timed out')),
+    } as unknown as SalesChannel;
+    await sender.drain(await service.getConfig('biz'), [channel], new Date(Date.now() + 1000));
+    const prospects = ds.getRepository(SalesProspect);
+    expect((await prospects.find()).map(p => p.status)).toEqual(['contacted', 'contacted']);
+
+    const moved = await prospect({ phone: '919876500004', status: 'write_failed' }); // its email could not be written
+    await message(moved);
+    await expect(service.startOutreach('biz', [unsure.id, cut.id, moved.id])).resolves.toEqual({ started: 0 });
+  });
+
+  it('waits with a follow-up while a mailbox could not be read yet, and drops it when it never can be', async () => {
+    const env = { BASE_URL: process.env.BASE_URL, RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL };
+    for (const k of Object.keys(env)) delete process.env[k];
+    const p = await prospect({ email: 'a@b.co' });
+    const row = { channel: 'email' as const, subject: 'Hello', approvedBy: 'you' as const };
+    const old = new Date(Date.now() - 3 * 86_400_000);
+    await message(p, { ...row, step: 1, sentAt: old, createdAt: old });
+    const next = await message(p, { ...row, step: 2, status: 'approved' });
+    let may = true;
+    const channel = {
+      name: 'email',
+      isReady: () => true,
+      recipientFor: () => 'a@b.co',
+      dailyCap: () => 9,
+      footer: () => '',
+      readsReplies: () => Promise.resolve(false),
+      mayReadReplies: () => Promise.resolve(may),
+    } as unknown as SalesChannel;
+    const outbox = ds.getRepository(SalesOutboxItem);
+    const config = await service.getConfig('biz');
+    await sender.drain(config, [channel], new Date(Date.now() + 1000));
+    expect((await outbox.findOneByOrFail({ id: next.id })).status).toBe('approved');
+    may = false;
+    await sender.drain(config, [channel], new Date(Date.now() + 86_400_000));
+    expect((await outbox.findOneByOrFail({ id: next.id })).status).toBe('cancelled');
+    for (const [k, v] of Object.entries(env)) if (v !== undefined) process.env[k] = v;
+  });
+
   it('a lead whose first message failed can be started again and then gets every step', async () => {
     const p = await prospect({ status: 'queued' });
     const soon = { approvedBy: 'you' as const, status: 'approved' as const };
     await message(p, { ...soon, step: 1, createdAt: new Date(Date.now() - 60_000) });
     const old2 = await message(p, { ...soon, step: 2, createdAt: new Date(Date.now() - 60_000) });
-    const send = jest.fn().mockRejectedValueOnce(new Error('not on WhatsApp')).mockResolvedValue({ messageId: 'm' });
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(new NotSentError('not on WhatsApp'))
+      .mockResolvedValue({ messageId: 'm' });
     const channel = {
       name: 'whatsapp',
       isReady: () => true,

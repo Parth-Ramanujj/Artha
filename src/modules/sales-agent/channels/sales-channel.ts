@@ -56,6 +56,8 @@ export interface SalesChannel {
   footer(config: SalesAgentConfig, unsubscribeUrl: string): string | Promise<string>;
   /** Whether an answer sent to this channel's address reaches the agent; left out when it always does. */
   readsReplies?(config: SalesAgentConfig): Promise<boolean>;
+  /** Whether replies could be read, also when the mailbox did not open yet. */
+  mayReadReplies?(config: SalesAgentConfig): Promise<boolean>;
   /** `template`: what went out instead of the text. */
   send(config: SalesAgentConfig, msg: OutgoingMessage): Promise<{ messageId: string; template?: string }>;
   /** The template cold messages go out as instead of their text (WhatsApp's official API); null for the text. */

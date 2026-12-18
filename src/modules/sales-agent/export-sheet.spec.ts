@@ -5,6 +5,7 @@ import { PassThrough } from 'stream';
 import { DataSource } from 'typeorm';
 import * as e from './entities/sales-agent.entity';
 import { SalesAgentService, sheetName } from './sales-agent.service';
+import { KeyedMutationQueue } from '../../common/utils/keyed-mutation-queue';
 
 describe('sheetName', () => {
   it('builds a valid, unique Excel sheet name per search', () => {
@@ -47,6 +48,8 @@ describe('exportSearches / deleteSearches', () => {
       findSearches: proto.findSearches,
       exportSearches: proto.exportSearches,
       deleteSearches: proto.deleteSearches,
+      deleteInTurn: proto.deleteInTurn,
+      deleting: new KeyedMutationQueue(),
       log: proto.log,
     } as unknown as SalesAgentService;
 
