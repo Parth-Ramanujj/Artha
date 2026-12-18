@@ -25,6 +25,7 @@ import {
   ScheduleCampaignDto,
 } from './dto/campaign.dto';
 import { createLogger } from '../../common/services/logger.service';
+import { sessionScopeVisible } from '../../common/security/session-scope';
 import { notSuspended } from '../business/suspended';
 import { BusinessService } from '../business/business.service';
 import { Conversation } from '../conversation/entities/conversation.entity';
@@ -84,6 +85,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
    */
   async isOptedOut(businessId: string, sessionId: string, chatId: string): Promise<boolean> {
     const ids = await this.idsOf(sessionId, chatId);
+    // An imported contact may have its consent saved under the Indian number without the country code.
+    if (/^91\d{10}@c\.us$/.test(chatId)) ids.push(chatId.slice(2, 12));
     const consent = await this.consentRepo.findOne({
       where: { businessId, waContactId: In(ids), channel: 'whatsapp', status: ConsentStatus.OPTED_OUT },
       select: { id: true },
@@ -405,7 +408,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     if (dto.messageContent !== undefined) campaign.messageContent = dto.messageContent ?? null;
     if (dto.messageOptions !== undefined) campaign.messageOptions = dto.messageOptions ?? null;
     if (dto.ratePerMinute !== undefined) campaign.ratePerMinute = dto.ratePerMinute;
-    if (dto.targetFilters !== undefined) campaign.targetFilters = dto.targetFilters ?? null;
+    if (dto.targetFilters !== undefined) {
+      const segmentId = campaign.targetFilters?.segmentId; // the mark of addRecipients() cannot be edited away
+      campaign.targetFilters = segmentId ? { ...dto.targetFilters, segmentId } : (dto.targetFilters ?? null);
+    }
 
     return this.campaignRepo.save(campaign);
   }
@@ -734,6 +740,12 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (newRecipients.length > 0) {
+      // First, so the list is never readable without this mark: findRecipients() refuses it to some keys.
+      if (dto.segmentId) {
+        await this.campaignRepo.update(campaignId, {
+          targetFilters: { ...campaign.targetFilters, segmentId: dto.segmentId },
+        });
+      }
       // In chunks: a database takes only so many values in one statement. Still all or nothing.
       await this.recipientRepo.save(newRecipients, { chunk: 500 });
       // Only the count: the campaign may have been changed while a long list was read.
@@ -743,22 +755,39 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     return { added: newRecipients.length, ...(dto.segmentId ? { withoutNumber } : {}) };
   }
 
-  /** The phone number of a contact, or '' when it has none. The WhatsApp id comes first: it has the country code. */
+  /**
+   * The phone number of a contact, or '' when it has none. The numbers WhatsApp itself gave come first: they have
+   * the country code. One that a person typed or imported may lack it.
+   */
   private numberOf(contact: Pick<Contact, 'waContactId' | 'phone'>): string {
     const [user, server = 'c.us'] = contact.waContactId.split('@');
+    // An id without '@' is the phone column of an import.
     const own = server === 'c.us' || server === 's.whatsapp.net' ? user : '';
     // A privacy id (@lid) is made of digits too, but it is not a phone number.
-    const known = server === 'lid' ? this.lids?.getCached(user) : '';
+    const known = server === 'lid' ? (this.lids?.getCached(user) ?? '') : '';
     const usable = (value: string) => /^[\d\s()+-]+$/.test(value) && /^\d{8,15}$/.test(value.replace(/\D/g, ''));
-    return [own, contact.phone ?? '', known ?? ''].find(usable) ?? '';
+    const withCode = (typed: string) => {
+      const digits = typed.replace(/\D/g, '').replace(/^0+/, '');
+      // shortcut: 10 digits without '+' are taken as Indian; ask for the country code if customers elsewhere import.
+      return usable(typed) && !typed.trim().startsWith('+') && digits.length === 10 ? `91${digits}` : typed;
+    };
+    const isTyped = !contact.waContactId.includes('@');
+    return [isTyped ? withCode(own) : own, known, withCode(contact.phone ?? '')].find(usable) ?? '';
   }
 
   async findRecipients(
     campaignId: string,
     businessId: string | null,
     opts: { status?: RecipientStatus; limit?: number; offset?: number } = {},
+    key: { numbers?: string[] | null; mayUseSegments: boolean } = { mayUseSegments: true },
   ): Promise<CampaignRecipient[]> {
-    await this.findOneCampaign(campaignId, businessId);
+    const campaign = await this.findOneCampaign(campaignId, businessId);
+    if (!sessionScopeVisible(key.numbers, campaign.sessionId)) {
+      throw new ForbiddenException('That WhatsApp number is not available to you');
+    }
+    if (campaign.targetFilters?.segmentId && !key.mayUseSegments) {
+      throw new ForbiddenException('This campaign has people from a contact segment, which this API key may not see');
+    }
     const qb = this.recipientRepo
       .createQueryBuilder('r')
       .where('r.campaignId = :campaignId', { campaignId })

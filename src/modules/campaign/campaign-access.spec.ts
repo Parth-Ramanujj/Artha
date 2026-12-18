@@ -303,6 +303,31 @@ describe('campaigns and scheduled messages stay inside their own business', () =
       expect((await campaigns.findOne(id, me)).totalRecipients).toBe(5);
     });
 
+    it('adds the country code to an imported Indian number, and trusts the number WhatsApp gave over a typed one', async () => {
+      const known: Record<string, string> = { '5550': '919000000003' };
+      Object.assign(service, { lids: { getCached: (lid: string) => known[lid] ?? null, lidsForPhone: () => [] } });
+      await contact('9000000001', { phone: '9000000001' });
+      await contact('919000000001@c.us'); // the same person, from a chat
+      await contact('090000 00002');
+      await contact('5550@lid', { phone: '9000000099' });
+      await contact('5551@lid', { phone: '9000000004' });
+      await contact('+65 9123 4567'); // 10 digits, but with their country code
+      await contact('6591234568@c.us');
+      const { id } = await campaigns.create(draft(myNumber), me);
+      expect(await campaigns.addRecipients(id, { segmentId: await vip() }, me)).toEqual({ added: 6, withoutNumber: 0 });
+      expect((await rows(id)).map(r => r.chatId)).toEqual([
+        '6591234567@c.us',
+        '6591234568@c.us',
+        '919000000001@c.us',
+        '919000000002@c.us',
+        '919000000003@c.us',
+        '919000000004@c.us',
+      ]);
+
+      await consent.updateConsent('9000000001', { status: ConsentStatus.OPTED_OUT }, me); // under the imported id
+      expect(await service.isOptedOut(mine, myNumber, '919000000001@c.us')).toBe(true);
+    });
+
     it('still skips someone who opted out, when it is sent', async () => {
       await contact('919000000001@c.us', { name: 'Ravi' });
       await contact('919000000002@c.us', { name: 'Priya' });
@@ -348,6 +373,26 @@ describe('campaigns and scheduled messages stay inside their own business', () =
       // What ApiKeyGuard makes of a customer key that was never limited: its business's numbers, no limit.
       const customer = key({ allowedSessions: [myNumber], numberLimit: null });
       expect(await campaigns.addRecipients(id, { segmentId: own }, customer)).toMatchObject({ added: 1 });
+    });
+
+    it('hides the recipient list from a key that may not open segments, and from one limited to other numbers', async () => {
+      await contact('919000000001@c.us', { name: 'Ravi' });
+      const limited = { ...me, allowedSessions: [myNumber], numberLimit: [myNumber] } as ApiKey;
+      const elsewhere = { ...me, allowedSessions: ['other'], numberLimit: ['other'] } as ApiKey;
+      const noContacts = { ...me, allowedFeatures: ['campaigns'] } as unknown as ApiKey;
+      const { id } = await campaigns.create({ ...draft(myNumber), targetFilters: { city: 'Surat' } }, me);
+      await campaigns.addRecipients(id, { chatIds: ['919000000002'] }, limited);
+      expect(await campaigns.findRecipients(id, limited, {})).toHaveLength(1); // only pasted numbers so far
+      expect(await campaigns.findRecipients(id, noContacts, {})).toHaveLength(1);
+      await expect(campaigns.findRecipients(id, elsewhere, {})).rejects.toThrow('not available to you');
+
+      await campaigns.addRecipients(id, { segmentId: await vip() }, me);
+      await campaigns.update(id, { targetFilters: { city: 'Rajkot' } }, limited); // does not remove the mark
+      expect((await campaigns.findOne(id, me)).targetFilters).toMatchObject({ city: 'Rajkot' });
+      for (const key of [limited, noContacts]) {
+        await expect(campaigns.findRecipients(id, key, {})).rejects.toThrow('may not see');
+      }
+      expect(await campaigns.findRecipients(id, me, {})).toHaveLength(2);
     });
 
     it('needs numbers or a segment in the request', async () => {

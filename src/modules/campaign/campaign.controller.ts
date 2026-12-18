@@ -75,6 +75,10 @@ export class ScheduledMessageController {
   }
 }
 
+/** Segments hold contacts of the whole business: the same keys are refused here as on the segment routes. */
+const mayUseSegments = (apiKey?: ApiKey) =>
+  !numberLimit(apiKey)?.length && canUseFeature(apiKey?.allowedFeatures ?? null, 'conversations');
+
 @ApiTags('campaigns')
 @Controller('campaigns')
 @RequireActiveBusiness()
@@ -170,11 +174,7 @@ export class CampaignController {
   @ApiOperation({ summary: 'Add recipients to a campaign: numbers, everyone in a contact segment, or both' })
   @ApiParam({ name: 'id' })
   async addRecipients(@Param('id') id: string, @Body() dto: AddCampaignRecipientsDto, @CurrentApiKey() apiKey: ApiKey) {
-    // Segments hold contacts of the whole business: the same keys are refused here as on the segment routes.
-    if (
-      dto.segmentId &&
-      (numberLimit(apiKey)?.length || !canUseFeature(apiKey?.allowedFeatures ?? null, 'conversations'))
-    ) {
+    if (dto.segmentId && !mayUseSegments(apiKey)) {
       throw new ForbiddenException('This API key may not use contact segments');
     }
     return this.campaignService.addRecipients(id, this.getBusinessId(apiKey), dto);
@@ -187,10 +187,12 @@ export class CampaignController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
   async findRecipients(@Param('id') id: string, @CurrentApiKey() apiKey: ApiKey, @Query() q: ListQueryDto) {
-    return this.campaignService.findRecipients(id, this.getBusinessId(apiKey), {
-      ...q,
-      status: q.status as RecipientStatus,
-    });
+    return this.campaignService.findRecipients(
+      id,
+      this.getBusinessId(apiKey),
+      { ...q, status: q.status as RecipientStatus },
+      { numbers: numberLimit(apiKey), mayUseSegments: mayUseSegments(apiKey) },
+    );
   }
 }
 
