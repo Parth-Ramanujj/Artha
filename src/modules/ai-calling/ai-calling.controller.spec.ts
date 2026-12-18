@@ -43,6 +43,7 @@ describe('AI calling API', () => {
     deleteCall: fake(),
     deleteCallsOfNumber: fake(),
     updateAgent: fake(),
+    listCalls: fake(),
   };
   const dialer = {
     answerXml: fake(),
@@ -171,6 +172,16 @@ describe('AI calling API', () => {
     await http().delete('/api/ai-calling/calls/not-an-id').expect(400);
     await http().post(`/api/ai-calling/calls/${ID}/cancel`).expect(201);
     expect(dialer.endCall).toHaveBeenCalledWith('default', ID);
+  });
+
+  it('refuses a page size or start that is not a whole number', async () => {
+    const list = (query: string) => http().get(`/api/ai-calling/calls${query}`).set('x-biz', 'b1');
+    for (const bad of ['?limit=1.5', '?limit=abc', '?offset=0.5']) await list(bad).expect(400);
+    await http().get('/api/ai-calling/logs?limit=1.5').expect(400);
+    expect(calling.listCalls).not.toHaveBeenCalled();
+    await list('').expect(200);
+    await list('?limit=20&offset=40').expect(200);
+    expect(calling.listCalls).toHaveBeenLastCalledWith('b1', expect.objectContaining({ limit: 20, offset: 40 }));
   });
 
   it('asks for at least the operator role on everything that changes something, and admin on server settings', () => {

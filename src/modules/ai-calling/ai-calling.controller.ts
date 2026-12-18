@@ -11,6 +11,7 @@ import {
   NotFoundException,
   Optional,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Put,
@@ -176,16 +177,16 @@ export class AiCallingController {
     @Query('verified') verified?: string,
     @Query('batchId') batchId?: string,
     @Query('search') search?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
   ) {
     return this.calling.listCalls(await this.businessId(apiKey), {
       status: status || undefined,
       verified: verified === 'true' ? true : verified === 'false' ? false : undefined,
       batchId: batchId || undefined,
       search,
-      limit: limit ? Number(limit) : undefined,
-      offset: offset ? Number(offset) : undefined,
+      limit,
+      offset,
     });
   }
 
@@ -295,13 +296,10 @@ export class AiCallingController {
     @Query('subsystem') subsystem?: string,
     @Query('search') search?: string,
     @Query('callId') callId?: string,
-    @Query('limit') limit?: string,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
   ) {
     const businessId = await this.businessId(apiKey);
-    const result = this.logService.query(
-      { level, subsystem, search, callId, limit: limit ? Number(limit) : undefined },
-      await this.logScope(apiKey),
-    );
+    const result = this.logService.query({ level, subsystem, search, callId, limit }, await this.logScope(apiKey));
     const recentFailedCalls = await this.logService.getRecentFailedCalls(businessId, 20);
     return { ...result, recentFailedCalls };
   }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiPropertyOptional, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -58,8 +58,8 @@ export class CustomerCareController {
 
   @Get('missed-calls')
   @RequireUnscopedKey()
-  async list(@CurrentApiKey() apiKey: ApiKey, @Query('limit') limit?: string) {
-    return this.care.list(await this.businessId(apiKey), Number(limit) || 50);
+  async list(@CurrentApiKey() apiKey: ApiKey, @Query('limit', new ParseIntPipe({ optional: true })) limit?: number) {
+    return this.care.list(await this.businessId(apiKey), limit);
   }
 
   @Post('missed-calls')
