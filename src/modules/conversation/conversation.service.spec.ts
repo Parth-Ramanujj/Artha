@@ -67,6 +67,7 @@ describe('ConversationService (real queries)', () => {
     const lastChange = new Date('2026-01-01T00:00:00Z');
     await deals.update(linked.id, { updatedAt: lastChange });
 
+    await expect(service.deleteContact(contact.id, 'B')).rejects.toThrow('Not authorized');
     await service.deleteContact(contact.id, 'A');
 
     expect(await ds.getRepository(Contact).count()).toBe(0);

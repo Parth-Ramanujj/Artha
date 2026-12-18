@@ -128,6 +128,18 @@ describe('deals, reminders and segments API (real SQLite)', () => {
     expect((await call('delete', `reminders/${other.id}`)).status).toBe(204);
   });
 
+  it("deleting another business's deal or segment is refused and keeps it", async () => {
+    const { id } = (await call('post', 'deals', deal)).body;
+    const segment = (await call('post', 'contact-segments', { name: 'VIP', filters: { tags: ['vip'] } })).body;
+
+    expect((await call('delete', `deals/${id}`, undefined, 'other')).status).toBe(404);
+    expect((await call('delete', `contact-segments/${segment.id}`, undefined, 'other')).status).toBe(403);
+    expect((await call('get', 'deals')).body).toHaveLength(1);
+
+    expect((await call('delete', `contact-segments/${segment.id}`)).status).toBe(204);
+    expect((await call('get', 'contact-segments')).body).toHaveLength(0);
+  });
+
   describe('input is checked', () => {
     it.each([
       [{ amount: -5 }],

@@ -23,6 +23,7 @@ import { RemindersPanel } from '../components/sales-pipeline/RemindersPanel';
 import { ReminderForm } from '../components/sales-pipeline/ReminderForm';
 import { changedFields } from '../utils/changedFields';
 import { escapeCsvCell } from '../utils/csv';
+import { canManageOwnBusiness } from '../utils/features';
 import { isServerDealId } from '../utils/reminders';
 import './SalesPipeline.css';
 
@@ -95,7 +96,8 @@ export function SalesPipeline() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { canWrite, isAdmin } = useRole();
+  const { role, allowedFeatures, canWrite } = useRole();
+  const canDelete = canManageOwnBusiness(role, allowedFeatures);
 
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -230,10 +232,11 @@ export function SalesPipeline() {
   };
 
   // Delete Deal
-  const handleDeleteDeal = async (dealId: string) => {
+  const handleDeleteDeal = async (deal: Deal) => {
+    if (!window.confirm(`Delete the deal "${deal.title}" and its reminders? This cannot be undone.`)) return;
     try {
-      await dealsApi.delete(dealId);
-      setDeals(prev => prev.filter(d => d.id !== dealId));
+      await dealsApi.delete(deal.id);
+      setDeals(prev => prev.filter(d => d.id !== deal.id));
       toast.info('Deal removed from pipeline');
     } catch (e) {
       toast.error('Deal not deleted', errorText(e));
@@ -512,15 +515,15 @@ export function SalesPipeline() {
                             <Pencil size={13} aria-hidden />
                           </button>
                         )}
-                        {/* The server lets only the platform admin delete a deal. */}
-                        {isAdmin && (
+                        {canDelete && (
                           <button
                             type="button"
                             className="deal-delete-btn"
-                            onClick={() => handleDeleteDeal(deal.id)}
+                            onClick={() => void handleDeleteDeal(deal)}
+                            aria-label={`Delete ${deal.title}`}
                             title="Delete Deal"
                           >
-                            <Trash2 size={13} />
+                            <Trash2 size={13} aria-hidden />
                           </button>
                         )}
                       </div>

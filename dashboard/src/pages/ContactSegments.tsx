@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import { useRole } from '../hooks/useRole';
+import { canManageOwnBusiness } from '../utils/features';
 import { segmentRules, segmentTags } from '../utils/segmentRules';
 
 const contactLabel = (c: CrmContact) => c.name || c.phone || c.waContactId;
@@ -100,7 +101,7 @@ function ContactPicker({ selected, onChange }: { selected: string[]; onChange: (
 export function ContactSegments() {
   const { t } = useTranslation();
   const toast = useToast();
-  const { canWrite, isAdmin } = useRole();
+  const { role, allowedFeatures, canWrite } = useRole();
   const [segments, setSegments] = useState<ContactSegment[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -193,7 +194,7 @@ export function ContactSegments() {
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Delete segment "${name}"?`)) return;
+    if (!window.confirm(`Delete the segment "${name}"? Its contacts are kept. This cannot be undone.`)) return;
     try {
       await contactSegmentApi.delete(id);
       toast.success('Deleted', 'Segment removed');
@@ -500,14 +501,15 @@ export function ContactSegments() {
                         </button>
                       )}
                       {/* The server lets only the platform admin delete a segment. */}
-                      {isAdmin && (
+                      {canManageOwnBusiness(role, allowedFeatures) && (
                         <button
                           className="btn btn-sm btn-danger"
                           onClick={() => handleDelete(seg.id, seg.name)}
                           style={{ padding: '4px 6px' }}
+                          aria-label={`Delete ${seg.name}`}
                           title="Delete Segment"
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={13} aria-hidden />
                         </button>
                       )}
                     </div>

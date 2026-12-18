@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { ContactSegmentService } from './contact-segment.service';
 import { BusinessService } from '../business/business.service';
@@ -77,6 +77,7 @@ export class ContactSegmentController {
 
   @Delete(':id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete contact segment' })
   async remove(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string) {

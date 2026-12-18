@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { ConversationService } from './conversation.service';
 import { UpdateConversationDto, CreateContactDto, ImportContactsDto, UpdateContactDto } from './dto/conversation.dto';
 import { ConversationStatus } from './entities/conversation.entity';
-import { RequireRole, CurrentApiKey, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, OwnBusinessAdmin, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { numberLimit } from '../../common/security/session-scope';
@@ -131,6 +131,7 @@ export class ContactController {
 
   @Delete(':id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Delete a contact' })
   @ApiParam({ name: 'id' })
   @HttpCode(HttpStatus.NO_CONTENT)
