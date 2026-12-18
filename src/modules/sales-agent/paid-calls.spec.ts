@@ -147,6 +147,9 @@ describe('what searches and lookups count for', () => {
     expect(requests).toHaveLength(1);
     expect((await search({ source: 'all' })).notice).toContain("today's 1500");
     expect((await search({ source: 'osm' })).notice).toBeUndefined();
+    Object.assign(discovery, { overpass: () => Promise.reject(new Error('timeout')) });
+    await expect(search({ source: 'all' })).rejects.toThrow(/Every source failed.*timeout.*today's 1500 paid/);
+    restart();
     await expect(
       discovery.discoverWithFallback('other', { query: 'dentist', source: 'google' }),
     ).resolves.toMatchObject({ added: 2 });

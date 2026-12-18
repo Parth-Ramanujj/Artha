@@ -739,9 +739,9 @@ export class SalesDiscoveryService {
         }
       }
       if (sources.length && sources.every(r => r.error && !r.added)) {
-        throw new BadRequestException(
-          `Every source failed. ${sources.map(r => `${r.source}: ${r.error}`).join(' | ')}`,
-        );
+        const errors = sources.map(r => `${r.source}: ${r.error}`);
+        if (!callsLeft(paid)) errors.push(ceilingNotice(paid)); // why the paid sources were not asked
+        throw new BadRequestException(`Every source failed. ${errors.join(' | ')}`);
       }
     } catch (err) {
       failure = err instanceof Error ? err.message : String(err);
