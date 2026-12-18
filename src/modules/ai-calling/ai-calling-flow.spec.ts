@@ -300,6 +300,31 @@ describe('AI calling flow (SQLite)', () => {
     expect(call).toMatchObject({ status: AiCallStatus.NO_ANSWER, attempts: 2 });
   });
 
+  it('hangs up on an answering machine and tries again later, only when that is switched on', async () => {
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await dialer.tick(NOON_IST);
+    const sent = () => (fetchMock.mock.lastCall as [string, RequestInit & { body: URLSearchParams }])[1].body;
+    expect(sent().get('MachineDetection')).toBeNull();
+    await dialer.onTwilioStatus({ CallSid: 'CA1', CallStatus: 'no-answer' });
+
+    process.env.AI_CALLING_MACHINE_DETECTION = 'true';
+    let [call] = await calls();
+    await ds.getRepository(AiCall).update(call.id, { attempts: 0, nextAttemptAt: new Date(0) });
+    await dialer.tick(NOON_IST);
+    expect(sent().get('MachineDetection')).toBe('Enable');
+    expect(await dialer.answerXml('twilio', call.id, 'CA2', 'machine_start')).toContain('<Hangup/>');
+    await dialer.onTwilioStatus({ CallSid: 'CA2', To: call.phone, CallStatus: 'completed', CallDuration: '4' });
+    [call] = await calls();
+    expect(call).toMatchObject({
+      status: AiCallStatus.QUEUED,
+      error: 'An answering machine picked up — will retry',
+    });
+
+    await ds.getRepository(AiCall).update(call.id, { nextAttemptAt: new Date(0) });
+    await dialer.tick(NOON_IST);
+    expect(await dialer.answerXml('twilio', call.id, 'CA3', 'human')).toContain('<Stream');
+  });
+
   it('closes calls a crashed process left "in progress"', async () => {
     const agent = await calling.getDefaultAgent(BIZ);
     await ds.getRepository(AiCall).save({

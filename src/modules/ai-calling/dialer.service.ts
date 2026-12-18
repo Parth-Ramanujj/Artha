@@ -545,7 +545,12 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
    * stream with a fresh token (or Speech Gather on a Twilio Trial), or hangs up a call we no longer want.
    * `providerCallSid` is Plivo's CallUUID: its dial request only returned a request id.
    */
-  async answerXml(name: 'twilio' | 'plivo', callId: string | undefined, providerCallSid?: string): Promise<string> {
+  async answerXml(
+    name: 'twilio' | 'plivo',
+    callId: string | undefined,
+    providerCallSid?: string,
+    answeredBy = '',
+  ): Promise<string> {
     const call = callId ? await this.callRepo.findOne({ where: { id: callId } }) : null;
     const publicUrl = await this.calling.getPublicUrl();
     const provider = call?.telephonyProvider ?? 'twilio';
@@ -556,6 +561,10 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       provider !== name ||
       !ACTIVE_CALL_STATUSES.includes(call.status)
     ) {
+      return HANGUP_XML;
+    }
+    if (/^(machine|fax)/.test(answeredBy)) {
+      await this.applyStatus(call, { status: 'no-answer', duration: 0, error: 'An answering machine picked up' });
       return HANGUP_XML;
     }
     if (providerCallSid && providerCallSid !== call.providerCallSid) {
@@ -708,7 +717,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         {
           status: AiCallStatus.QUEUED,
           nextAttemptAt: new Date(Date.now() + agent.retryAfterMinutes * 60 * 1000),
-          error: final === AiCallStatus.BUSY ? 'Busy — will retry' : 'No answer — will retry',
+          error: final === AiCallStatus.BUSY ? 'Busy — will retry' : `${update.error ?? 'No answer'} — will retry`,
           providerCallSid: null,
         },
       );

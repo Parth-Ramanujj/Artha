@@ -155,6 +155,8 @@ export class TwilioClient implements TelephonyProvider {
       Url: input.links.answerUrl,
       StatusCallback: input.links.statusUrl,
       StatusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
+      // Costs extra per call and can take a person for a machine, so only when asked for.
+      ...(process.env.AI_CALLING_MACHINE_DETECTION === 'true' ? { MachineDetection: 'Enable' } : {}),
       ...(input.maxSeconds ? { TimeLimit: String(input.maxSeconds) } : {}),
     });
     return { sid: String(json.sid), status: String(json.status) };
