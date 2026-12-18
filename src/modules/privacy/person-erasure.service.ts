@@ -337,6 +337,7 @@ export class PersonErasureService {
         contactPhone: '',
         contactId: null,
         conversationId: null,
+        company: null,
         notes: null,
         ...(personal ? { title: 'Deal' } : {}),
         // updatedAt stays: old wins would otherwise count as today's.

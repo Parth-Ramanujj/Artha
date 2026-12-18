@@ -188,6 +188,7 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
       contactPhone: `+91 ${phone.slice(2, 7)} ${phone.slice(7)}`,
       amount: 5000,
       stage: DealStage.WON,
+      company: 'Asha & Sons',
       notes: said,
       contactId: contact.id,
       conversationId: chat.id,
@@ -316,6 +317,7 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
 
       expect(await ds.getRepository(Deal).findOneByOrFail({ id: target.dealId })).toMatchObject({
         title: 'Deal',
+        company: null,
         contactName: 'Erased person',
         contactPhone: '',
         contactId: null,
