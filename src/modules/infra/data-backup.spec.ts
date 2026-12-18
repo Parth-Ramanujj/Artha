@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { DataSource } from 'typeorm';
+import { DateTransformer } from '../../common/transformers/date.transformer';
 import { InfraController } from './infra.controller';
 
 type Row = Record<string, unknown>;
@@ -6,11 +8,15 @@ type Row = Record<string, unknown>;
 /** Every table of the app, made by the real migrations. A new table or column is in these checks by itself. */
 describe('a backup holds everything and brings it back', () => {
   const src = `${__dirname}/../..`;
+  // The list of the app itself: a module missing there would be missing from the real backup too.
+  const app = readFileSync(`${src}/app.module.ts`, 'utf8');
+  const data = app.slice(app.indexOf("name: 'data'"));
+  const entities = [...data.matchAll(/__dirname \+ '([^']+\.entity)\{/g)].map(found => `${src}${found[1]}.ts`);
   const open = () =>
     new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: ['modules', 'engine', 'core'].map(dir => `${src}/${dir}/**/*.entity.ts`),
+      entities,
       migrations: [`${src}/database/migrations/*.ts`],
       migrationsRun: true,
     }).initialize();
@@ -36,15 +42,17 @@ describe('a backup holds everything and brings it back', () => {
   const all = async (ds: DataSource) =>
     Object.fromEntries(await Promise.all(tables.map(async t => [t, await rows(ds, t)] as const)));
 
-  /** One row with a value in every column, in the form SQLite keeps it. */
-  const fill = async (ds: DataSource, table: string) => {
+  /** One row with a value in every column, in the form the app keeps it; `mark` makes the rows of two databases differ. */
+  const fill = async (ds: DataSource, table: string, mark: number) => {
+    const entity = ds.entityMetadatas.find(m => m.tableName === table);
     const columns = await ds.query<{ name: string; type: string }[]>(`PRAGMA table_info("${table}")`);
     const value = ({ name, type }: { name: string; type: string }) => {
-      if (/int|bool|float|real|numeric/i.test(type)) return 1;
-      if (/date|time/i.test(type)) return '2026-01-02 03:04:05.678';
-      if (/^(sessionId|session_id|businessId)$/.test(name)) return 'parent';
-      if (name === 'id') return 'parent';
-      return `${table}.${name}`;
+      const column = entity?.columns.find(c => c.databaseName === name);
+      if (column?.transformer === DateTransformer) return `2026-01-0${mark}T03:04:05.678Z`;
+      if (column && ds.driver.normalizeType(column) === 'datetime') return `2026-01-0${mark} 03:04:05.678`;
+      if (/int|bool|float|real|numeric/i.test(type)) return mark;
+      if (/^(id|sessionId|session_id|businessId)$/.test(name)) return `parent${mark}`;
+      return `${table}.${name}.${mark}`;
     };
     const names = columns.map(c => `"${c.name}"`).join(', ');
     const marks = columns.map(() => '?').join(', ');
@@ -53,13 +61,12 @@ describe('a backup holds everything and brings it back', () => {
 
   it('every column of every table, also into a database that already has other data', async () => {
     expect(tables.length).toBeGreaterThan(95);
-    for (const ds of [from, to]) {
+    for (const [i, ds] of [from, to].entries()) {
       await ds.query('PRAGMA foreign_keys = OFF');
-      for (const t of tables) await fill(ds, t);
+      for (const t of tables) await fill(ds, t, i + 1);
       await ds.query(`UPDATE sessions SET name = 'shop'`);
       await ds.query('PRAGMA foreign_keys = ON');
     }
-    await to.query(`UPDATE deals SET title = 'old'`);
     const before = await all(from);
 
     const dump = JSON.parse(JSON.stringify(await controller(from).exportData())) as { tables: Record<string, Row[]> };
@@ -93,15 +100,53 @@ describe('a backup holds everything and brings it back', () => {
   });
 
   it('takes the times, booleans and objects of a Postgres backup', async () => {
-    const { tables: dump } = await controller(from).exportData();
-    const [session] = dump.sessions;
-    Object.assign(session, { createdAt: '2026-01-02T03:04:05.678Z', config: { a: [1] } });
+    const before = await all(from);
+    // Postgres gives every time as a real one, which the file holds with a T and a Z.
+    const file = JSON.stringify((await controller(from).exportData()).tables).replace(
+      /"(2026-01-01) (03:04:05\.678)"/g,
+      '"$1T$2Z"',
+    );
+    const dump = JSON.parse(file) as Record<string, Row[]>;
     Object.assign(dump.webhooks[0], { active: true });
+    Object.assign(dump.sessions[0], { config: { a: [1] } });
     const result = await controller(to).importData({ tables: dump });
 
     expect(result.warnings).toEqual([]);
-    const [saved] = await rows(to, 'sessions');
-    expect(saved).toMatchObject({ createdAt: '2026-01-02 03:04:05.678', config: '{"a":[1]}' });
-    expect((await rows(to, 'webhooks'))[0].active).toBe(1);
+    Object.assign(before.sessions[0], { config: '{"a":[1]}' });
+    expect(await all(to)).toEqual(before);
+  });
+
+  it('holds what may have been sent after the backup was made, so nobody gets it twice', async () => {
+    const { tables: dump } = await controller(from).exportData();
+    const [campaign] = dump.campaigns;
+    const [mail] = dump.sales_agent_outbox;
+    dump.campaigns = [
+      { ...campaign, id: 'c1', status: 'running' },
+      { ...campaign, id: 'c2', status: 'completed' },
+    ];
+    dump.sales_agent_outbox = [
+      { ...mail, id: 'm1', status: 'approved' },
+      { ...mail, id: 'm2', status: 'approved', sendAt: new Date(Date.now() + 3_600_000).toISOString() },
+      { ...mail, id: 'm3', status: 'sent' },
+    ];
+    const result = await controller(to).importData({ tables: dump });
+
+    expect(result.notices.join()).toContain('1 running campaign');
+    expect((await rows(to, 'campaigns')).map(c => c.status)).toEqual(['paused', 'completed']);
+    const held = (await rows(to, 'sales_agent_outbox')).map(m => m.status);
+    expect(held).toEqual(['pending_review', 'approved', 'sent']);
+  });
+
+  it('does not empty a table here that the source could not read', async () => {
+    const before = await rows(to, 'deals');
+    const source = await open();
+    await source.query('ALTER TABLE deals RENAME TO deals_away');
+    await fill(source, 'lid_mappings', 1);
+    const dump = await controller(source).exportData();
+    await source.destroy();
+
+    expect(dump.skippedTables).toEqual(['deals']);
+    expect((await controller(to).importData({ tables: dump.tables })).notices.join()).toContain('deals');
+    expect(await rows(to, 'deals')).toEqual(before);
   });
 });

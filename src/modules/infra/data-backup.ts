@@ -1,7 +1,9 @@
-import { DataSource, EntityMetadata, QueryRunner } from 'typeorm';
+import { DataSource, EntityMetadata, LessThanOrEqual, QueryRunner } from 'typeorm';
 import { DateUtils } from 'typeorm/util/DateUtils';
 import { isMissingTableError } from '../../common/utils/db-errors';
 import { isSafeSessionName } from '../../common/utils/path-safety';
+import { Campaign, CampaignStatus } from '../campaign/entities/campaign.entity';
+import { SalesOutboxItem } from '../sales-agent/entities/sales-agent.entity';
 
 export type BackupRow = Record<string, unknown>;
 /** Rows per table. The first tables ever exported kept a key of their own; every other one goes by its table name. */
@@ -47,7 +49,8 @@ export async function exportTables(
     } catch (err) {
       if (!isMissingTableError(err)) throw err;
       skipped.push(table);
-      tables[keyOf(table)] = [];
+      // Without a key the import leaves the table as it is; an empty list would empty it.
+      if (ALWAYS.includes(table)) tables[keyOf(table)] = [];
     }
   }
   // Postgres keeps its search index in a column of this table; the server makes it again.
@@ -85,7 +88,11 @@ export async function importTables(
       [table],
     )) as { name: string; type: string }[];
     if (found.length) columnsOf.set(table, new Map(found.map(c => [c.name, c.type])));
-    else if (backup[keyOf(table)]?.length) warnings.push(`This database has no table "${table}" yet`);
+    // SQLite keeps a time as text, in one of two forms that do not sort together. Which one is up to the entity.
+    if (found.length && !postgres) {
+      const { columns } = runner.connection.entityMetadatas.find(m => m.tableName === table)!;
+      for (const c of columns) columnsOf.get(table)!.set(c.databaseName, runner.connection.driver.normalizeType(c));
+    } else if (backup[keyOf(table)]?.length) warnings.push(`This database has no table "${table}" yet`);
   }
   const replaced = all.filter(t => columnsOf.has(t) && (backup[keyOf(t)] || ALWAYS.includes(t)));
   const left = all.filter(t => columnsOf.has(t) && !replaced.includes(t));
@@ -121,8 +128,30 @@ export async function importTables(
       }
     }
   }
+  if (replaced.includes('campaigns')) await pauseCampaigns(runner, notices);
+  if (replaced.includes('sales_agent_outbox')) await holdSalesMessages(runner, notices);
   if (unknown.size) notices.push(`This version has no such columns, so they were left out: ${[...unknown].join(', ')}`);
   return { counts, warnings, notices };
+}
+
+// What a backup calls unsent may have gone out since. These two would send it again; the other queues drop what is a day late.
+async function pauseCampaigns(runner: QueryRunner, notices: string[]): Promise<void> {
+  const { affected: campaigns } = await runner.manager.update(
+    Campaign,
+    { status: CampaignStatus.RUNNING },
+    { status: CampaignStatus.PAUSED },
+  );
+  if (campaigns)
+    notices.push(`Paused ${campaigns} running campaign(s): check who already got it before you start again`);
+}
+
+async function holdSalesMessages(runner: QueryRunner, notices: string[]): Promise<void> {
+  const { affected: messages } = await runner.manager.update(
+    SalesOutboxItem,
+    { status: 'approved', sendAt: LessThanOrEqual(new Date()) },
+    { status: 'pending_review', error: 'restored from a backup, so it may have been sent already' },
+  );
+  if (messages) notices.push(`${messages} due Sales Agent message(s) wait for your approval again`);
 }
 
 /** A value from a backup of either database, in the form this one takes. Times without a zone are UTC (SQLite). */
