@@ -4193,7 +4193,7 @@ export const socialAutomationApi = {
       body: JSON.stringify({ paused }),
     }),
   testAccount: (id: string) =>
-    request<{ valid: boolean; name?: string; error?: string; webhookError?: string }>(
+    request<{ valid: boolean; name?: string; error?: string; webhookError?: string; messagesError?: string }>(
       socialId('accounts', id, '/test'),
       {
         method: 'POST',
