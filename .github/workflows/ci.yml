@@ -183,7 +183,7 @@ jobs:
       # STORED body_ts tsvector). The spec self-skips unless DATABASE_TYPE=postgres, so it is a no-op
       # in the default test job and only executes here against the postgres:16 service.
       - name: Postgres FTS provider spec
-        run: npx jest src/database/migrations/__tests__/1782400000000-AddMessagesFts.pg.spec.ts src/modules/conversation/followup.postgres.spec.ts
+        run: npx jest src/database/migrations/__tests__/1782400000000-AddMessagesFts.pg.spec.ts src/modules/conversation/followup.postgres.spec.ts src/modules/ai-calling/ai-call-open-unique.spec.ts
         env:
           DATABASE_TYPE: postgres
           DATABASE_HOST: localhost

@@ -18,6 +18,7 @@ import { ProviderSettingsService } from './provider-settings.service';
 import { agentOverrides } from './provider-settings';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
+import { isUniqueViolation } from '../../common/utils/db-errors';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
 export const PUBLIC_URL_SETTING = 'publicUrl';
@@ -367,29 +368,35 @@ export class AiCallingService {
     const active = await this.callRepo.findOne({
       where: { businessId, phone, status: In([AiCallStatus.QUEUED, ...ACTIVE_CALL_STATUSES]) },
     });
-    if (active) throw new BadRequestException('This number already has a call queued or in progress');
+    const taken = () => new BadRequestException('This number already has a call queued or in progress');
+    if (active) throw taken();
     const blocked = await this.isDoNotCall(businessId, phone);
-    return this.callRepo.save(
-      this.callRepo.create({
-        businessId,
-        agentId: agent.id,
-        batchId: input.batchId ?? null,
-        leadId: input.leadId ?? null,
-        phone,
-        contactName: input.name?.trim().slice(0, 120) || null,
-        channel: 'phone',
-        greeting: input.greeting ?? null,
-        briefing: input.briefing ?? null,
-        status: blocked ? AiCallStatus.SKIPPED : AiCallStatus.QUEUED,
-        error: blocked ? 'Contact opted out (DND)' : null,
-        nextAttemptAt: blocked ? null : new Date(),
-      }),
-    );
+    const call = this.callRepo.create({
+      businessId,
+      agentId: agent.id,
+      batchId: input.batchId ?? null,
+      leadId: input.leadId ?? null,
+      phone,
+      contactName: input.name?.trim().slice(0, 120) || null,
+      channel: 'phone',
+      greeting: input.greeting ?? null,
+      briefing: input.briefing ?? null,
+      status: blocked ? AiCallStatus.SKIPPED : AiCallStatus.QUEUED,
+      error: blocked ? 'Contact opted out (DND)' : null,
+      nextAttemptAt: blocked ? null : new Date(),
+    });
+    try {
+      return await this.callRepo.save(call);
+    } catch (err) {
+      // Another request queued the number between the check and here.
+      throw isUniqueViolation(err) ? taken() : err;
+    }
   }
 
   async createBatch(
     businessId: string,
     input: { name: string; agentId?: string | null; contacts: CallContact[]; sendWhatsapp?: boolean; source?: string },
+    retry = true,
   ): Promise<AiCallBatch & { queued: number; skipped: number }> {
     const agent = await this.getAgent(businessId, input.agentId);
     const contacts: CallContact[] = [];
@@ -447,11 +454,18 @@ export class AiCallingService {
       );
     }
     // The list and its calls appear together: the dialer would otherwise close a RUNNING list that has no calls yet.
-    await this.batchRepo.manager.transaction(async manager => {
-      await manager.save(batch);
-      for (const row of rows) row.batchId = batch.id;
-      for (let i = 0; i < rows.length; i += 200) await manager.save(rows.slice(i, i + 200));
-    });
+    try {
+      await this.batchRepo.manager.transaction(async manager => {
+        await manager.save(batch);
+        for (const row of rows) row.batchId = batch.id;
+        for (let i = 0; i < rows.length; i += 200) await manager.save(rows.slice(i, i + 200));
+      });
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      // A number was queued elsewhere meanwhile and nothing was saved; the second look skips that number.
+      if (retry) return this.createBatch(businessId, input, false);
+      throw new BadRequestException('Some of these numbers are being queued elsewhere right now. Please try again');
+    }
     return { ...batch, queued: rows.length - skipped, skipped };
   }
 

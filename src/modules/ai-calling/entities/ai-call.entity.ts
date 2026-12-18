@@ -50,13 +50,18 @@ export interface CallExtraction {
   notes?: string | null;
 }
 
-/** One AI phone call: queue entry, live state and, once over, the call log. */
 /** A call whose personal data was deleted. The row stays, because its minutes count for the plan. */
 export const DELETED_CHANNEL = 'deleted';
 
+/** One AI phone call: queue entry, live state and, once over, the call log. */
 @Entity('ai_calls')
 @Index(['businessId', 'createdAt'])
 @Index(['businessId', 'status'])
+// One open phone call per number, also when two requests arrive at the same moment.
+@Index('UQ_ai_calls_open', ['businessId', 'phone'], {
+  unique: true,
+  where: `"channel" = 'phone' AND "status" IN ('queued', 'dialing', 'ringing', 'in_progress')`,
+})
 export class AiCall {
   @PrimaryGeneratedColumn('uuid')
   id: string;
