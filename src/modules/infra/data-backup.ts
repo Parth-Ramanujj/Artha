@@ -2,6 +2,7 @@ import { DataSource, EntityMetadata, LessThanOrEqual, QueryRunner } from 'typeor
 import { DateUtils } from 'typeorm/util/DateUtils';
 import { isMissingTableError } from '../../common/utils/db-errors';
 import { isSafeSessionName } from '../../common/utils/path-safety';
+import { MergeDuplicatePeople1793100000000 } from '../../database/migrations/1793100000000-MergeDuplicatePeople';
 import { Campaign, CampaignStatus } from '../campaign/entities/campaign.entity';
 import { SalesOutboxItem } from '../sales-agent/entities/sales-agent.entity';
 
@@ -101,6 +102,11 @@ export async function importTables(
   const replaced = all.filter(t => columnsOf.has(t) && (backup[keyOf(t)] || ALWAYS.includes(t)));
   const left = all.filter(t => columnsOf.has(t) && !replaced.includes(t));
   if (left.length) notices.push(`Not in this backup, so left as they are: ${left.join(', ')}`);
+  // An older backup may hold the same person twice, which the database refuses now: lift that rule, then merge them.
+  const people = ['workflow_leads', 'sales_agent_prospects'].every(t => replaced.includes(t))
+    ? new MergeDuplicatePeople1793100000000()
+    : undefined;
+  await people?.down(runner);
   for (const table of [...replaced].reverse()) await runner.query(`DELETE FROM "${table}"`);
 
   const unknown = new Set<string>();
@@ -132,6 +138,7 @@ export async function importTables(
       }
     }
   }
+  if (!warnings.length) await people?.up(runner);
   if (replaced.includes('campaigns')) await pauseCampaigns(runner, notices);
   if (replaced.includes('sales_agent_outbox')) await holdSalesMessages(runner, notices);
   if (unknown.size) notices.push(`This version has no such columns, so they were left out: ${[...unknown].join(', ')}`);

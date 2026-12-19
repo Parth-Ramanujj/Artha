@@ -138,6 +138,23 @@ describe('a backup holds everything and brings it back', () => {
     expect(held).toEqual(['pending_review', 'approved', 'sent']);
   });
 
+  it('merges the duplicates of a backup made before the database refused them', async () => {
+    const { tables: dump } = await controller(from).exportData();
+    const lead = { ...dump.workflow_leads[0], mainService: 'general', status: 'new', metadata: null };
+    dump.workflow_leads = ['l1', 'l2'].map(id => ({ ...lead, id, leadNumber: id }));
+    const prospect = { ...dump.sales_agent_prospects[0], status: 'new', phone: '919811000001' };
+    dump.sales_agent_prospects = ['p1', 'p2'].map(id => ({ ...prospect, id }));
+    const result = await controller(to).importData({ tables: dump });
+
+    expect(result).toMatchObject({ imported: true, warnings: [] });
+    const leads = await rows(to, 'workflow_leads');
+    expect(leads.map(l => l.id)).toEqual(['l1']);
+    expect(leads[0].metadata).toContain('"id":"l2"');
+    expect((await rows(to, 'sales_agent_prospects')).map(p => p.id)).toEqual(['p1']);
+    const rules = await to.query<Row[]>(`SELECT name FROM sqlite_master WHERE name LIKE 'UQ_sales_prospects_%'`);
+    expect(rules).toHaveLength(2);
+  });
+
   it('does not empty a table here that the source could not read', async () => {
     const before = await rows(to, 'deals');
     const source = await open();
