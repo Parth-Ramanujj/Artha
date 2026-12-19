@@ -223,7 +223,9 @@ describe('WAIT and retry survive a restart (SQLite)', () => {
       const id = await startRun(wf);
       await moveWakeToPast(id);
       const planEnded = jest.fn().mockResolvedValue(ended);
-      await Object.assign(newProcess(), { limits: { planEnded } }).wakeRun(id);
+      const next = newProcess();
+      Object.assign(next, { limits: { planEnded } });
+      await next.wakeRun(id);
       expect(planEnded).toHaveBeenCalledWith('biz', 'whatsapp');
       return load(id);
     };
