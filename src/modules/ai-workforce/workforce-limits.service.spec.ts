@@ -160,6 +160,59 @@ describe('WorkforceLimitsService', () => {
     await expect(workforce.setHireLimits(h.id, other, { dailyLeads: 1 })).rejects.toThrow();
   });
 
+  describe('30-day limits belong to the customer, not to the hire', () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 0, 1) + day * DAY);
+    const term = (from: number, to: number, extra: Partial<WorkforceHire> = {}) =>
+      hire('calling', { startsAt: at(from), endsAt: at(to), adminLimits: { callMinutes: 300 }, ...extra });
+    const talk = (day: number, minutes: number) =>
+      ds.getRepository(AiCall).save({
+        businessId: biz,
+        phone: `+91${day}-${minutes}`,
+        agentId: 'a',
+        voiceAgentId: 'v',
+        durationSeconds: minutes * 60,
+        answeredAt: at(day),
+        createdAt: at(day),
+      } as Partial<AiCall>);
+    const left = async (day: number) => (await limits.allowance(biz, 'calling', at(day))).remaining.callMinutes;
+
+    it('a new short hire goes on with the running 30 days', async () => {
+      await term(0, 1, { stoppedAt: at(0.8) });
+      await talk(0.5, 300);
+      await term(0.9, 1.9);
+      const again = await limits.allowance(biz, 'calling', at(1));
+      expect(again.remaining).toEqual({ callMinutes: 0 });
+      expect(again.blocked).toMatch(/It resets on 2026-01-31/);
+      await term(5, 35);
+      expect(await left(6)).toBe(0);
+      expect(await left(30.5)).toBe(300);
+    });
+
+    it('a switch to the full team goes on with it too, another agent does not', async () => {
+      await term(0, 30, { stoppedAt: at(10) });
+      await talk(5, 200);
+      await hire('sales', { startsAt: at(0), endsAt: at(60) });
+      await term(10, 40, { agentId: 'team' });
+      expect(await left(11)).toBe(100);
+      const sales = await ds.getRepository(WorkforceHire).findOneByOrFail({ agentId: 'sales' });
+      expect((await limits.usageOf(sales, at(11))).period.cycleStart).toBe(at(0).toISOString());
+    });
+
+    it('a renewal and a hire after the 30 days start full', async () => {
+      await term(0, 60); // renewed once
+      await talk(29, 300);
+      expect(await left(29.5)).toBe(0);
+      expect(await left(31)).toBe(300);
+      await talk(59, 300);
+      await term(60, 90);
+      expect(await left(61)).toBe(300);
+      await term(100, 130); // after a break: its own 30 days from day 100
+      await talk(101, 50);
+      expect(await left(125)).toBe(250);
+      expect(await left(129.9)).toBe(250);
+    });
+  });
+
   it('gives what is left under the cap, then blocks until it resets', async () => {
     await hire('sales', { adminLimits: { dailyLeads: 3 } });
     await leads(2);

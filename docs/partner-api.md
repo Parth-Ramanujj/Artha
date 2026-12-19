@@ -71,8 +71,12 @@ hire's usage (`caps`) show the caps in force:
 | Cap | Agent | What happens when it is used up |
 | --- | --- | --- |
 | `dailyLeads` | Arjun (sales), Full team | Lead searches answer `403` with the reason; resets at midnight IST |
-| `cycleLeads` | Arjun (sales), Full team | Same, until the hire's 30-day cycle ends |
+| `cycleLeads` | Arjun (sales), Full team | Same, until the customer's 30-day cycle ends |
 | `callMinutes` | Vani (calling), Full team | Queued calls wait (their `error` says why) until the cycle ends or the cap is raised |
+
+The caps belong to the customer. A new hire within 30 days of the start of an earlier one of the same agent
+(or the full team) goes on with that 30-day cycle and what was used in it; `period` in the usage answer
+shows the dates.
 
 A lead = a new business the agent found. A pincode lookup (`POST /sales-agent/lookup`) that returned
 something or used a paid map counts as one lead, and so does a search on paid maps that found nothing
