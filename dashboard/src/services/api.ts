@@ -3261,6 +3261,7 @@ export const chatbotApi = {
     if (data.model !== undefined) payload.model = data.model;
     if (data.apiEndpoint !== undefined) payload.apiEndpoint = data.apiEndpoint;
     if (data.systemPrompt !== undefined) payload.systemPrompt = data.systemPrompt;
+    if (data.temperature !== undefined) payload.temperature = Number(data.temperature);
     if (data.maxTokens !== undefined) payload.maxTokens = Number(data.maxTokens);
     if (data.maxContextMessages !== undefined) payload.maxContextMessages = Number(data.maxContextMessages);
     if (data.useKnowledgeBase !== undefined) payload.useKnowledgeBase = Boolean(data.useKnowledgeBase);
