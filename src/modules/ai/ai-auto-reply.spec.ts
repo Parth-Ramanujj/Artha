@@ -107,7 +107,7 @@ describe('AiService.autoReply', () => {
     process.env.AI_CUSTOM_API_KEY = 'nvapi-test';
     const safeFetch = jest
       .spyOn(ssrfGuard, 'withSafeFetch')
-      .mockImplementation(async (url, init, use) => use((await fetchMock(url, init)) as Response));
+      .mockImplementation(async (url, init, use) => use((await fetchMock(url, init)) as never));
     try {
       const body = JSON.stringify({ choices: [{ message: { content: 'Namaste!' } }] });
       fetchMock.mockResolvedValue({ ok: true, status: 200, text: () => Promise.resolve(body) });

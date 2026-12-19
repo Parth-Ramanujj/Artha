@@ -912,7 +912,7 @@ export class AiService implements OnModuleInit {
     if (config.provider === AiProvider.CUSTOM && config.apiEndpoint) {
       // shortcut: one key per server from .env, not per business; add a stored secret if tenants need their own.
       const key = process.env.AI_CUSTOM_API_KEY?.trim();
-      const init: RequestInit = {
+      const init = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({
