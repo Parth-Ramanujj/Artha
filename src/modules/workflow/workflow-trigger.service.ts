@@ -24,12 +24,21 @@ import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-
 
 /** Messages already answered, so a repeat of the same message gets no second reply. */
 const SEEN_MAX = 5000;
+/** People send one question as several messages: the AI waits this long and answers them together. */
+const REPLY_WAIT_MS = 2500;
+/** An answer that takes longer than this no longer holds up the next one in its chat. */
+const REPLY_MAX_MS = 120_000;
 
 @Injectable()
 export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('WorkflowTrigger');
   private readonly hookIds: string[] = [];
   private readonly seen = new Set<string>();
+  private readonly replyWaitMs: number = REPLY_WAIT_MS;
+  // shortcut: memory only, so messages that wait while the server stops stay unanswered in the inbox, and two
+  // servers on one number each answer; use a queue in the database when either happens often.
+  private readonly waiting = new Map<string, IncomingMessage[]>();
+  private readonly answering = new Map<string, Promise<void>>();
 
   constructor(
     private readonly hookManager: HookManager,
@@ -330,7 +339,46 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
       break;
     }
 
-    if (matched === 0) await this.replyWithAi(sessionId, businessId, msg, conv);
+    if (matched === 0 && this.aiService) await this.answerTogether(sessionId, businessId, msg, conv);
+  }
+
+  /** One AI answer at a time in a chat, to all messages that arrived since the last one. */
+  private async answerTogether(
+    sessionId: string,
+    businessId: string,
+    msg: IncomingMessage,
+    conv: Conversation | null,
+  ): Promise<void> {
+    const key = `${sessionId}:${msg.chatId}`;
+    const open = this.waiting.get(key);
+    if (open) {
+      open.push(msg);
+      return;
+    }
+    const messages = [msg];
+    this.waiting.set(key, messages);
+    const before = this.answering.get(key);
+    const answer = (async () => {
+      if (this.replyWaitMs > 0) await new Promise(resolve => setTimeout(resolve, this.replyWaitMs));
+      if (before) await finished(before, REPLY_MAX_MS);
+      this.waiting.delete(key);
+      // A person may have taken the chat, or been asked for, since the message came in.
+      const now = conv
+        ? await this.conversationService?.getOrCreateConversation(businessId, sessionId, msg.chatId).catch(() => conv)
+        : null;
+      const body = messages
+        .map(m => m.body?.trim())
+        .filter(Boolean)
+        .join('\n');
+      const last = messages[messages.length - 1];
+      await this.replyWithAi(sessionId, businessId, messages.length > 1 ? { ...last, body } : last, now ?? null);
+    })();
+    this.answering.set(key, answer);
+    try {
+      await answer;
+    } finally {
+      if (this.answering.get(key) === answer) this.answering.delete(key);
+    }
   }
 
   private async replyWithAi(
@@ -415,4 +463,12 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
     const raw = `${workflowId}:${sessionId}:${messageId ?? 'unknown'}`;
     return createHash('sha256').update(raw).digest('hex').substring(0, 64);
   }
+}
+
+/** Waits until the work ends, well or badly, but not longer than `maxMs`. */
+async function finished(work: Promise<void>, maxMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<void>(resolve => (timer = setTimeout(resolve, maxMs)));
+  await Promise.race([work.catch(() => {}), limit]);
+  clearTimeout(timer);
 }

@@ -154,6 +154,18 @@ export function trimHistory<T extends { content: string }>(history: T[]): T[] {
   return kept;
 }
 
+/** The turns without the messages being answered: they are stored before hooks run, and sent once, as the question. */
+export function withoutCurrent<T extends { role: string; content: string }>(turns: T[], current: string): T[] {
+  const kept = [...turns];
+  let rest = current.trim();
+  for (let last = kept.at(-1); rest && last?.role === 'user'; last = kept.at(-1)) {
+    if (rest !== last.content && !rest.endsWith(`\n${last.content}`)) break;
+    rest = rest.slice(0, rest.length - last.content.length).trim();
+    kept.pop();
+  }
+  return kept;
+}
+
 export interface AiChatRequest {
   businessId: string;
   sessionId: string;
@@ -256,15 +268,13 @@ export class AiService implements OnModuleInit {
       });
       if (recent && recent.length > 0) {
         recent.reverse();
-        conversationHistory = recent
+        const turns = recent
           .filter(m => m.body && m.body.trim())
           .map(m => ({
             role: m.direction === MessageDirection.OUTGOING ? ('assistant' as const) : ('user' as const),
             content: m.body.trim(),
           }));
-        // The message being answered is stored before hooks run; it is sent once, as the question.
-        const last = conversationHistory[conversationHistory.length - 1];
-        if (last?.role === 'user' && last.content === msg.body.trim()) conversationHistory.pop();
+        conversationHistory = withoutCurrent(turns, msg.body);
       }
     } catch {
       // Non-critical: continue without history if query fails

@@ -13,6 +13,7 @@ import {
   SAFE_REFUSAL,
   SAFETY_BOUNDARY,
   trimHistory,
+  withoutCurrent,
 } from './ai.service';
 import { assertSecretsEncrypted } from '../social-automation/entities/secret.transformer';
 import { Session } from '../session/entities/session.entity';
@@ -297,9 +298,7 @@ export class AiAgentService {
         role: m.direction === MessageDirection.OUTGOING ? 'assistant' : 'user',
         content: m.body.trim(),
       }));
-    const last = turns[turns.length - 1];
-    if (last?.role === 'user' && last.content === current) turns.pop();
-    return turns.slice(-HISTORY_TURNS);
+    return withoutCurrent(turns, current).slice(-HISTORY_TURNS);
   }
 
   // ── thinking ──

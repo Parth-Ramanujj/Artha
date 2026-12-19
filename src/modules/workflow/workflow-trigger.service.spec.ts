@@ -127,6 +127,7 @@ describe('WorkflowTriggerService', () => {
     }).compile();
 
     triggerService = module.get<WorkflowTriggerService>(WorkflowTriggerService);
+    Object.assign(triggerService, { replyWaitMs: 0 });
   });
 
   it('registers and unregisters hook lifecycle correctly', () => {
@@ -503,6 +504,83 @@ describe('WorkflowTriggerService', () => {
       await deliver();
       expect(aiService.autoReply).not.toHaveBeenCalled();
       expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', { status: 'pending' });
+    });
+
+    describe('several quick messages', () => {
+      const send = (id: string, body: string, chatId = '919876543210@c.us') =>
+        registeredHookCallback?.({
+          sessionId: 'sess-1',
+          data: {
+            fromMe: false,
+            id,
+            chatId,
+            from: chatId,
+            body,
+            type: 'text',
+            kind: 'individual',
+            timestamp: Math.floor(Date.now() / 1000),
+          },
+        });
+      const questions = () =>
+        aiService.autoReply.mock.calls.map(([, , m]: [string, string, { body: string }]) => m.body);
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        Object.assign(triggerService, { replyWaitMs: 2500 });
+        (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+        triggerService.onModuleInit();
+      });
+      afterEach(() => jest.useRealTimers());
+
+      it('get one answer to all of them, and another chat gets its own', async () => {
+        await send('1', 'hi');
+        await send('2', 'I want a price');
+        await send('3', '');
+        await send('4', 'for 2 people');
+        await send('5', 'hello', '911111111111@c.us');
+        await jest.advanceTimersByTimeAsync(2400);
+        expect(questions()).toEqual([]);
+        await jest.advanceTimersByTimeAsync(200);
+        expect(questions()).toEqual(['hi\nI want a price\nfor 2 people', 'hello']);
+      });
+
+      it('wait for the answer that is being written, so answers keep their order', async () => {
+        let finish: (outcome: string) => void = () => {};
+        aiService.autoReply.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+        await send('1', 'first');
+        await jest.advanceTimersByTimeAsync(2600);
+        await send('2', 'second');
+        await jest.advanceTimersByTimeAsync(5000);
+        await send('3', 'third');
+        expect(questions()).toEqual(['first']);
+        finish('replied');
+        await jest.advanceTimersByTimeAsync(0);
+        expect(questions()).toEqual(['first', 'second\nthird']);
+      });
+
+      it('still get an answer when the one before them failed or hangs', async () => {
+        aiService.autoReply.mockRejectedValueOnce(new Error('boom')).mockReturnValueOnce(new Promise(() => {}));
+        await send('1', 'a');
+        await jest.advanceTimersByTimeAsync(2600);
+        await send('2', 'b');
+        await jest.advanceTimersByTimeAsync(2600);
+        await send('3', 'c');
+        await jest.advanceTimersByTimeAsync(130_000);
+        expect(questions()).toEqual(['a', 'b', 'c']);
+      });
+
+      it('stay with a person who took the chat in the meantime', async () => {
+        await send('1', 'hi');
+        await jest.advanceTimersByTimeAsync(1000);
+        (conversationService.getOrCreateConversation as jest.Mock).mockResolvedValue({
+          id: 'conv-1',
+          status: 'open',
+          assignedTo: 'team-1',
+          tags: [],
+        });
+        await jest.advanceTimersByTimeAsync(2000);
+        expect(aiService.autoReply).not.toHaveBeenCalled();
+      });
     });
 
     it('does not change the conversation after a normal AI reply', async () => {
