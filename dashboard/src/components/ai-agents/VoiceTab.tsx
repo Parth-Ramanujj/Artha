@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Play, RotateCw, Square, Volume2 } from 'lucide-react';
 import { aiAgentsApi, type AiVoicesResponse, type VoiceLanguageCode } from '../../services/api';
-import { aiCreditsService } from '../../services/aiCredits';
 import { useToast } from '../Toast';
 import { inputStyle } from './styles';
 
@@ -68,7 +67,6 @@ export function VoiceTab() {
       audio.onended = () => setPlaying(false);
       await audio.play();
       setPlaying(true);
-      aiCreditsService.deduct('voice_tts', 'Voice AI Synthesis Preview', 2);
     } catch (err) {
       toast.error('Voice preview failed', err instanceof Error ? err.message : String(err));
     } finally {
@@ -178,7 +176,7 @@ export function VoiceTab() {
           </button>
           <div>
             <span style={{ fontSize: '0.875rem', fontWeight: 700 }}>
-              {loadingAudio ? 'Synthesizing...' : playing ? 'Playing — click to stop' : 'Play sample (-2 cr)'}
+              {loadingAudio ? 'Synthesizing...' : playing ? 'Playing — click to stop' : 'Play sample'}
             </span>
           </div>
         </div>

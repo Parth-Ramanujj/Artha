@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   Sparkles,
   X,
@@ -8,14 +8,12 @@ import {
   MessageSquare,
   TrendingUp,
   RotateCw,
-  Coins,
   Send,
   Loader2,
   Smile,
   ShieldCheck,
   Sliders,
 } from 'lucide-react';
-import { aiCreditsService } from '../../services/aiCredits';
 import { useToast } from '../Toast';
 import type { ChatMessageView } from '../../utils/chatMessages';
 import { aiCopilotApi, messageApi, type Chat, type CopilotMessage, type CopilotTone } from '../../services/api';
@@ -44,7 +42,6 @@ export function AiCopilot({
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<'assist' | 'tone' | 'actions'>('assist');
   const [sendingCatalog, setSendingCatalog] = useState(false);
-  const [credits, setCredits] = useState<number>(aiCreditsService.getBalance());
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [isGeneratingReplies, setIsGeneratingReplies] = useState(false);
   const [isRewriting, setIsRewriting] = useState(false);
@@ -65,16 +62,6 @@ export function AiCopilot({
     setSuggestedReplies([]);
   }
 
-  // Sync credits on global event
-  useEffect(() => {
-    const handleCreditsUpdate = (e: Event) => {
-      const custom = e as CustomEvent<{ balance: number }>;
-      setCredits(custom.detail?.balance ?? aiCreditsService.getBalance());
-    };
-    window.addEventListener('ai-credits-updated', handleCreditsUpdate);
-    return () => window.removeEventListener('ai-credits-updated', handleCreditsUpdate);
-  }, []);
-
   const contactName = activeChat?.name || undefined;
   const latestIncoming = [...messages].reverse().find(m => m.direction === 'incoming' && m.body?.trim());
 
@@ -83,12 +70,6 @@ export function AiCopilot({
       .filter(m => m.body?.trim())
       .slice(-20)
       .map(m => ({ role: m.direction === 'incoming' ? 'customer' : 'agent', text: m.body }));
-
-  const hasCredits = (amount: number) => {
-    if (aiCreditsService.getBalance() >= amount) return true;
-    toast.addToast({ type: 'warning', title: 'Insufficient AI credits. Please recharge your wallet.' });
-    return false;
-  };
 
   const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -99,14 +80,12 @@ export function AiCopilot({
       toast.addToast({ type: 'warning', title: 'No messages to summarize yet' });
       return;
     }
-    if (!hasCredits(2)) return;
     setIsSummarizing(true);
     try {
       const res = await aiCopilotApi.summary(history, contactName);
       setSummary(res.summary);
       setSentiment(res.sentiment);
-      aiCreditsService.deduct('copilot_summary', 'AI Conversation Summary', 2);
-      toast.addToast({ type: 'success', title: 'Conversation summarized (-2 credits)' });
+      toast.addToast({ type: 'success', title: 'Conversation summarized' });
     } catch (err) {
       toast.error('Could not summarize conversation', errorText(err));
     } finally {
@@ -121,13 +100,11 @@ export function AiCopilot({
       toast.addToast({ type: 'warning', title: 'No messages to reply to yet' });
       return;
     }
-    if (!hasCredits(1)) return;
     setIsGeneratingReplies(true);
     try {
       const res = await aiCopilotApi.replies(history, contactName);
       setSuggestedReplies(res.replies.map((r, i) => ({ id: `ai-${Date.now()}-${i}`, tag: r.tag, text: r.text })));
-      aiCreditsService.deduct('copilot_reply', 'AI Smart Replies Generator', 1);
-      toast.addToast({ type: 'success', title: 'Smart replies generated (-1 credit)' });
+      toast.addToast({ type: 'success', title: 'Smart replies generated' });
     } catch (err) {
       toast.error('Could not generate replies', errorText(err));
     } finally {
@@ -142,13 +119,11 @@ export function AiCopilot({
       toast.addToast({ type: 'warning', title: 'Type a message first' });
       return;
     }
-    if (!hasCredits(1)) return;
     setIsRewriting(true);
     try {
       const res = await aiCopilotApi.rewrite(text, tone, recentMessages());
       onInsertReply(res.text.trim());
-      aiCreditsService.deduct('copilot_rewrite', `Tone Rewrite (${tone})`, 1);
-      toast.addToast({ type: 'success', title: `Tone rewritten to ${tone} (-1 credit)` });
+      toast.addToast({ type: 'success', title: `Tone rewritten to ${tone}` });
     } catch (err) {
       toast.error('Could not rewrite message', errorText(err));
     } finally {
@@ -171,14 +146,12 @@ export function AiCopilot({
       toast.addToast({ type: 'warning', title: 'Type a message first' });
       return;
     }
-    if (!hasCredits(2)) return;
     const language = languageNames[selectedLanguage] || selectedLanguage;
     setIsRewriting(true);
     try {
       const res = await aiCopilotApi.translate(text, language);
       onInsertReply(res.text.trim());
-      aiCreditsService.deduct('copilot_rewrite', `Translate to ${language}`, 2);
-      toast.addToast({ type: 'success', title: `Translated to ${language} (-2 credits)` });
+      toast.addToast({ type: 'success', title: `Translated to ${language}` });
     } catch (err) {
       toast.error('Could not translate message', errorText(err));
     } finally {
@@ -225,13 +198,7 @@ export function AiCopilot({
             <Sparkles size={18} />
           </div>
           <div>
-            <div className="ai-copilot-title">
-              AI Copilot
-              <span className="ai-copilot-credit-badge">
-                <Coins size={11} />
-                {credits.toLocaleString()} credits
-              </span>
-            </div>
+            <div className="ai-copilot-title">AI Copilot</div>
           </div>
         </div>
         <button className="ai-copilot-close-btn" onClick={onClose} title="Close Copilot">
@@ -302,7 +269,7 @@ export function AiCopilot({
               </div>
               <button className="ai-btn-sm" onClick={handleSummarize} disabled={isSummarizing || !activeChat}>
                 <RotateCw size={12} className={isSummarizing ? 'spin' : ''} />
-                {summary ? 'Refresh Summary (-2 cr)' : 'Summarize conversation (-2 cr)'}
+                {summary ? 'Refresh Summary' : 'Summarize conversation'}
               </button>
             </div>
 
@@ -333,7 +300,7 @@ export function AiCopilot({
                 )}
                 {!isGeneratingReplies && suggestedReplies.length === 0 && (
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
-                    Click “Suggest replies” to draft responses from this conversation (-1 cr).
+                    Click “Suggest replies” to draft responses from this conversation.
                   </p>
                 )}
                 {suggestedReplies.map(reply => (
@@ -417,7 +384,7 @@ export function AiCopilot({
                   <option value="de">Deutsch (German)</option>
                 </select>
                 <button className="ai-btn-sm ai-btn-primary-sm" onClick={handleTranslateDraft} disabled={isRewriting}>
-                  Translate (-2 cr)
+                  Translate
                 </button>
               </div>
             </div>

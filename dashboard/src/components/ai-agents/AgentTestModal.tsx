@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Loader2, Send } from 'lucide-react';
 import { Modal } from '../Modal';
 import { aiAgentsApi, type AiAgent } from '../../services/api';
-import { aiCreditsService } from '../../services/aiCredits';
 import { inputStyle } from './styles';
 
 type Turn = { role: 'user' | 'assistant'; content: string; latencyMs?: number };
@@ -24,7 +23,6 @@ export function AgentTestModal({ agent, onClose }: { agent: AiAgent; onClose: ()
     try {
       const res = await aiAgentsApi.test(agent.id, message, history);
       setTurns(prev => [...prev, { role: 'assistant', content: res.reply, latencyMs: res.latencyMs }]);
-      aiCreditsService.deduct('agent_reply', `Test chat with ${agent.name}`, 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

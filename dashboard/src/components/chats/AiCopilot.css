@@ -58,23 +58,6 @@
   gap: 6px;
 }
 
-.ai-copilot-credit-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 12px;
-  background: rgba(99, 102, 241, 0.12);
-  color: #6366f1;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-[data-theme='dark'] .ai-copilot-credit-badge {
-  background: rgba(99, 102, 241, 0.25);
-  color: #a5b4fc;
-}
-
 .ai-copilot-close-btn {
   background: transparent;
   border: none;

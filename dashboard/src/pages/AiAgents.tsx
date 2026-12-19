@@ -18,7 +18,6 @@ import { useToast } from '../components/Toast';
 import { AgentFormModal } from '../components/ai-agents/AgentFormModal';
 import { AgentTestModal } from '../components/ai-agents/AgentTestModal';
 import { VoiceTab } from '../components/ai-agents/VoiceTab';
-import { aiCreditsService } from '../services/aiCredits';
 import {
   aiAgentsApi,
   aiAssistantApi,
@@ -125,20 +124,15 @@ export function AiAgents() {
       toast.warning('Please describe the agent you want to create');
       return;
     }
-    if (aiCreditsService.getBalance() < 10) {
-      toast.warning('Insufficient AI credits to generate new agent');
-      return;
-    }
     setIsBuilding(true);
     setBuildError(null);
     try {
       const created = await aiAgentsApi.build(builderPrompt.trim());
-      aiCreditsService.deduct('agent_reply', 'Astra AI Agent Builder', 10);
       setAgents(prev => [created, ...(prev ?? [])]);
       setBuilderPrompt('');
       setActiveTab('agents');
       setForm({ agent: created, external: false });
-      toast.success('Agent drafted — review it, then switch on auto-reply (-10 credits)');
+      toast.success('Agent drafted — review it, then switch on auto-reply');
     } catch (err) {
       setBuildError(errorText(err));
     } finally {
@@ -494,7 +488,7 @@ export function AiAgents() {
               ) : (
                 <>
                   <Sparkles size={16} />
-                  Build Agent (-10 cr)
+                  Build Agent
                 </>
               )}
             </button>
