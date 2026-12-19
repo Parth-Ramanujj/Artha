@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { BusinessService } from '../business/business.service';
 import { Session } from '../session/entities/session.entity';
+import { defaultSystemPrompt } from '../ai/default-prompt';
 import { AiConfig, AiProvider } from '../ai/entities/ai-config.entity';
 
 /** How many Groq keys the server has (the assistant's default provider). */
@@ -320,8 +321,7 @@ export class WhatsAppHealthService {
         businessId,
         provider: AiProvider.GROQ,
         model: process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b',
-        systemPrompt:
-          'You are a helpful and polite WhatsApp customer support assistant. Answer concisely and accurately.',
+        systemPrompt: defaultSystemPrompt(await this.businessService.nameOf(businessId)),
       });
     ai.enabled = true;
     if (ai.sessionScopes?.length && !ai.sessionScopes.includes(sessionId))

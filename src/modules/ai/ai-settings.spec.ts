@@ -56,4 +56,12 @@ describe('AI settings do what the page says', () => {
     expect(await errors({ temperature: 2 })).toBe(1);
     expect(await errors({ provider: 'custom', temperature: 1.5 })).toBe(0);
   });
+
+  it('starts a new business with neutral instructions that name it, switched off', async () => {
+    row = null;
+    const config = await service.getConfig('new');
+    expect(config.enabled).toBe(false);
+    expect(config.systemPrompt).toContain('assistant of Mehta Footwear');
+    expect(config.systemPrompt).not.toMatch(/insurance|investment|padosi/i);
+  });
 });

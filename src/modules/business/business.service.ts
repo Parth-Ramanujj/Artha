@@ -81,6 +81,11 @@ export class BusinessService implements OnModuleInit {
     return business;
   }
 
+  /** For texts that mention the business; null when it no longer exists. */
+  async nameOf(id: string): Promise<string | null> {
+    return (await this.businessRepo.findOne({ where: { id }, select: { id: true, name: true } }))?.name ?? null;
+  }
+
   async findBySlug(slug: string): Promise<Business | null> {
     return this.businessRepo.findOne({ where: { slug } });
   }
