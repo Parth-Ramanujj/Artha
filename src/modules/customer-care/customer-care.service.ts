@@ -12,6 +12,7 @@ import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { AiCallStatus } from '../ai-calling/entities/ai-call.entity';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
 import {
@@ -108,6 +109,7 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
     private readonly messages: MessageService,
     private readonly calling: AiCallingService,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit() {
@@ -210,6 +212,9 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
       source: input.source === 'whatsapp' ? 'whatsapp' : 'phone',
       status: 'new',
     });
+    if (await this.limits?.planEnded(businessId, 'calling')) {
+      return this.missedRepo.save({ ...row, status: 'skipped', error: "The calling agent's plan has ended" });
+    }
     if (!settings.missedCall.enabled) {
       return this.missedRepo.save({ ...row, status: 'skipped', error: 'Missed-call follow-up is turned off' });
     }
@@ -316,7 +321,8 @@ export class CustomerCareService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     const settings = await this.getSettings(row.businessId);
-    if (!settings.missedCall.enabled || !settings.missedCall.callOnNoReply) {
+    const ended = await this.limits?.planEnded(row.businessId, 'calling');
+    if (ended || !settings.missedCall.enabled || !settings.missedCall.callOnNoReply) {
       await this.missedRepo.update(row.id, { callDueAt: null });
       return;
     }

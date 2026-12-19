@@ -26,6 +26,7 @@ import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { MessageService } from '../message/message.service';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { hasDndTag } from '../conversation/dnd';
 import { isOptOut } from '../sales-agent/sales-rules';
 import { isFreshPersonalMessage, LEAD_MAX_MESSAGE_AGE_MS } from '../workflow/inbound-message-filter';
@@ -73,6 +74,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     private readonly care: CustomerCareService,
     private readonly runner: CallRunnerService,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit() {
@@ -128,6 +130,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       const settings = session?.businessId ? this.enabled.get(session.businessId) : undefined;
       if (!session?.businessId || !settings) return;
       if (settings.sessionId && settings.sessionId !== sessionId) return;
+      if (await this.limits?.planEnded(session.businessId, 'calling')) return;
       const recent = await this.linkRepo.exists({
         where: {
           sessionId,
@@ -175,7 +178,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const closed =
       !link ||
       (link.expiresAt && link.expiresAt.getTime() < Date.now()) ||
-      (await this.businesses?.suspendedIds())?.includes(link.businessId);
+      (await this.businesses?.suspendedIds())?.includes(link.businessId) ||
+      (await this.limits?.planEnded(link.businessId, 'calling'));
     if (closed) {
       throw new NotFoundException('This link has expired. Send us a message on WhatsApp for a new one.');
     }

@@ -14,6 +14,7 @@ describe('campaign delivery', () => {
   let ds: DataSource;
   let service: CampaignService;
   let sends: string[];
+  let planEnded = false;
   let suspended: string[] = [];
   let status = 'ready';
   let engine: object;
@@ -47,7 +48,13 @@ describe('campaign delivery', () => {
       { mayUseSession: () => Promise.resolve(true), suspendedIds: () => Promise.resolve(suspended) } as never,
       { get: (id: string) => (live.has(id) ? engine : undefined), keys: () => live.keys() } as never,
       ds.getRepository(Conversation),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { planEnded: () => Promise.resolve(planEnded) } as never,
     );
+    planEnded = false;
   });
 
   afterEach(async () => {
@@ -73,6 +80,34 @@ describe('campaign delivery', () => {
     suspended = [];
     await tick();
     expect(await statusOf(id)).not.toBe(CampaignStatus.SCHEDULED);
+  });
+
+  it('after the sales hire ended, nothing scheduled goes out and a running campaign is paused', async () => {
+    const running = await campaign();
+    await service.startCampaign(running, 'biz');
+    await sent(1);
+    const scheduled = await campaign({ name: 'later' });
+    const scheduledAt = new Date(Date.now() - 60_000);
+    await ds.getRepository(Campaign).update(scheduled, { status: CampaignStatus.SCHEDULED, scheduledAt });
+    await ds
+      .getRepository(ScheduledMessage)
+      .insert({ businessId: 'biz', sessionId: 'sess', chatId: PEOPLE[0], content: 'hi', scheduledAt });
+
+    planEnded = true;
+    await tick();
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(sends).toHaveLength(1);
+    expect(await statusOf(scheduled)).toBe(CampaignStatus.PAUSED);
+    expect(await statusOf(running)).toBe(CampaignStatus.PAUSED);
+    expect(await ds.getRepository(ScheduledMessage).find()).toMatchObject([
+      { status: 'failed', errorMessage: "The sales agent's plan for this business has ended" },
+    ]);
+
+    // Hired again: the person starts it, and it goes on where it stopped.
+    planEnded = false;
+    await service.startCampaign(running, 'biz');
+    await finished(running);
+    expect(sends).toHaveLength(PEOPLE.length);
   });
 
   const tick = () => (service as unknown as { checkScheduledJobs(): Promise<void> }).checkScheduledJobs();

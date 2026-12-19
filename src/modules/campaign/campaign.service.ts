@@ -27,6 +27,7 @@ import {
 import { createLogger } from '../../common/services/logger.service';
 import { sessionScopeVisible } from '../../common/security/session-scope';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { BusinessService } from '../business/business.service';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import type { Contact } from '../conversation/entities/contact.entity';
@@ -40,6 +41,7 @@ import { WalletService } from '../wallet/wallet.service';
 export const OPTED_OUT_REASON = 'Contact opted out (DND)';
 /** What a claimed row reads until its send is confirmed: the honest state after a crash. */
 const INTERRUPTED = 'Sending was interrupted; the message may have arrived';
+const PLAN_ENDED = "The sales agent's plan for this business has ended";
 const NOT_YOUR_NUMBER = 'That WhatsApp number is not available to this business';
 
 const MAX_RECIPIENTS_PER_CAMPAIGN = 10_000;
@@ -77,7 +79,13 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly lids?: LidMappingStoreService,
     // Not @Optional(): the app must not start without it. Only tests that use no segment leave it out.
     private readonly segments?: ContactSegmentService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
+
+  /** Campaigns come with the sales agent: nothing goes out by itself after its hire ended. */
+  private async assertPlanRuns(businessId: string): Promise<void> {
+    if (await this.limits?.planEnded(businessId, 'sales')) throw new Error(PLAN_ENDED);
+  }
 
   /**
    * True when the contact opted out: a DND tag on its chat in this session (set by a workflow's opt-out
@@ -209,6 +217,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
         if (!(await this.businessService.mayUseSession(msg.businessId, msg.sessionId))) {
           throw new Error(NOT_YOUR_NUMBER);
         }
+        await this.assertPlanRuns(msg.businessId);
 
         if (await this.isOptedOut(msg.businessId, msg.sessionId, msg.chatId)) {
           msg.status = ScheduledMessageStatus.CANCELLED;
@@ -254,6 +263,7 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     for (const camp of dueCampaigns) {
       this.logger.log(`Auto-starting scheduled campaign: ${camp.name} (${camp.id})`);
       try {
+        await this.assertPlanRuns(camp.businessId);
         await this.startCampaign(camp.id, camp.businessId);
       } catch (err) {
         this.logger.warn(
@@ -581,6 +591,12 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
         }
         // It stays RUNNING and goes on by itself if the business is switched back on, or the number is back.
         if ((await this.businessService.suspendedIds()).includes(campaign.businessId)) return;
+        // Paused, not waiting: a hire renewed months later must not send the rest of an old campaign by itself.
+        if (await this.limits?.planEnded(campaign.businessId, 'sales')) {
+          await this.campaignRepo.update({ id: campaignId }, { status: CampaignStatus.PAUSED });
+          this.logger.warn(`Campaign ${campaignId} paused: ${PLAN_ENDED}`);
+          return;
+        }
         const engine = this.readyEngine(campaign.sessionId);
         if (!engine) return;
 

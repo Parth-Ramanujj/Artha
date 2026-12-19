@@ -18,7 +18,7 @@ function repo<T extends { id?: string }>(rows: T[] = []) {
   };
 }
 
-function setup(opts: { enabled?: boolean; dnd?: boolean; replied?: boolean } = {}) {
+function setup(opts: { enabled?: boolean; dnd?: boolean; replied?: boolean; ended?: boolean } = {}) {
   const settings = repo([
     {
       id: 's',
@@ -50,6 +50,8 @@ function setup(opts: { enabled?: boolean; dnd?: boolean; replied?: boolean } = {
     engines as never,
     messages as never,
     calling as never,
+    undefined,
+    { planEnded: () => Promise.resolve(!!opts.ended) } as never,
   );
   return { service, missed, messages, calling, sessions, messageRepo };
 }
@@ -83,6 +85,19 @@ describe('CustomerCareService missed calls', () => {
   it('skips when turned off or the contact opted out', async () => {
     expect((await setup({ enabled: false }).service.report('b', { phone: '9876543210' })).status).toBe('skipped');
     expect((await setup({ dnd: true }).service.report('b', { phone: '9876543210' })).status).toBe('skipped');
+  });
+
+  it('sends and calls nothing after the calling hire ended', async () => {
+    const { service, missed, messages, calling } = setup({ ended: true });
+    expect(await service.report('b', { phone: '9876543210' })).toMatchObject({
+      status: 'skipped',
+      error: "The calling agent's plan has ended",
+    });
+    missed.find.mockResolvedValueOnce([{ id: 'm1', businessId: 'b', phone: '+919876543210' } as MissedCall]);
+    await service.tick();
+    expect(messages.sendText).not.toHaveBeenCalled();
+    expect(calling.queueCall).not.toHaveBeenCalled();
+    expect(missed.update).toHaveBeenCalledWith('m1', { callDueAt: null });
   });
 
   it('queues an AI call with the "no WhatsApp reply" greeting when nobody replied', async () => {

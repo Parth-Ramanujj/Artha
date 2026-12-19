@@ -6,6 +6,7 @@ import { takeAiUse } from '../../common/utils/ai-daily-limit';
 describe('public assistant', () => {
   let ds: DataSource;
   let suspended: string[];
+  let planEnded = false;
   let ai: { complete: jest.Mock; retrieveRelevantKnowledge: jest.Mock };
   let calling: Record<'getAgent' | 'createTestCall' | 'getPublicUrl' | 'isDoNotCall', jest.Mock>;
 
@@ -67,6 +68,7 @@ describe('public assistant', () => {
       { getSettings: () => Promise.resolve(settings) } as never,
       { tokens: { issue: () => 'token' } } as never,
       { suspendedIds: () => Promise.resolve(suspended) } as never,
+      { planEnded: () => Promise.resolve(planEnded) } as never,
     );
   }
 
@@ -137,6 +139,9 @@ describe('public assistant', () => {
     await expect(assistant.startVoice('t-b-off')).rejects.toThrow(/expired/);
     expect(ai.complete).not.toHaveBeenCalled();
     suspended = [];
+    planEnded = true; // the calling agent's hire ran out
+    await expect(assistant.view('t-b-off')).rejects.toThrow(/expired/);
+    planEnded = false;
     expect((await assistant.chat('t-b-off', 'hello')).reply).toBe('ok');
   });
 
