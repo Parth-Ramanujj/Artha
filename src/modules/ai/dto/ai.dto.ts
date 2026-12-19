@@ -1,6 +1,6 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsArray, MaxLength, Min, Max } from 'class-validator';
+import { IsString, IsOptional, IsIn, IsNumber, IsInt, IsBoolean, IsArray, MaxLength, Min, Max } from 'class-validator';
 import { AiProvider } from '../entities/ai-config.entity';
-import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
+import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 export class UpdateAiConfigDto {
   @IsOptional()
@@ -9,7 +9,7 @@ export class UpdateAiConfigDto {
   enabled?: boolean;
 
   @IsOptional()
-  @IsEnum(AiProvider)
+  @IsIn([AiProvider.GROQ, AiProvider.CUSTOM])
   provider?: AiProvider;
 
   @IsOptional()
@@ -26,6 +26,13 @@ export class UpdateAiConfigDto {
   @IsString()
   @MaxLength(4000)
   systemPrompt?: string;
+
+  @IsOptional()
+  @ToStrictNumber()
+  @IsNumber()
+  @Min(0)
+  @Max(1.5)
+  temperature?: number;
 
   @IsOptional()
   @IsInt()

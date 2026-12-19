@@ -54,6 +54,7 @@ interface AiConfig {
   handoffKeywords?: string;
   fallbackMessage?: string;
   maxContextMessages?: number;
+  apiEndpoint?: string | null;
 }
 
 interface ChatMessage {
@@ -233,10 +234,10 @@ export function ChatbotTraining() {
         }))
       );
       if (c) {
-        const conf = c as AiConfig;
+        const conf = c as AiConfig & { metadata?: { temperature?: number } | null };
         setConfig({
           ...conf,
-          temperature: typeof conf.temperature === 'number' ? conf.temperature : 0.7,
+          temperature: conf.metadata?.temperature ?? 0.7,
         });
       }
     } catch {
@@ -934,10 +935,8 @@ export function ChatbotTraining() {
                   title={isOwner ? undefined : 'Only the owner of this server can change the provider'}
                   onChange={e => setConfig({ ...config, provider: e.target.value })}
                 >
-                  <option value="groq">Groq (Ultra-fast LLaMA 3.3 / GPT-OSS - Recommended)</option>
-                  <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
-                  <option value="anthropic">Anthropic (Claude 3.5 Sonnet)</option>
-                  <option value="custom">Custom Endpoint / Local Ollama</option>
+                  <option value="groq">Groq (recommended)</option>
+                  <option value="custom">Custom address (OpenAI-compatible service)</option>
                 </select>
               </label>
 
@@ -947,9 +946,23 @@ export function ChatbotTraining() {
                   className="input"
                   value={config.model}
                   onChange={e => setConfig({ ...config, model: e.target.value })}
-                  placeholder="e.g. openai/gpt-oss-120b or gpt-4o"
+                  placeholder="e.g. openai/gpt-oss-120b"
                 />
               </label>
+
+              {config.provider === 'custom' && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Address
+                  <input
+                    className="input"
+                    type="url"
+                    value={config.apiEndpoint ?? ''}
+                    disabled={!isOwner}
+                    onChange={e => setConfig({ ...config, apiEndpoint: e.target.value })}
+                    placeholder="https://ai.example.com/v1/chat/completions"
+                  />
+                </label>
+              )}
             </div>
           </div>
 
@@ -1078,7 +1091,7 @@ export function ChatbotTraining() {
                   placeholder="હું સમજી શક્યો નથી. હું તમને અમારા એડવાઈઝર સાથે કનેક્ટ કરું છું."
                 />
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 400 }}>
-                  Message sent when AI cannot find relevant knowledge base matches.
+                  Sent when the AI fails or its daily limit is used up, at most once a day per chat.
                 </span>
               </label>
             </div>

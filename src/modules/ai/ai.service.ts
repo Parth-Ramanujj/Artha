@@ -105,6 +105,12 @@ export type AutoReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed';
 export const KNOWLEDGE_INTRO =
   'Use the following knowledge base documents to answer. If the answer is not in the documents, say so honestly and offer to connect with a human agent.\n\n';
 
+/** The saved creativity setting (kept in metadata), or undefined when the business never set one. */
+function temperatureOf(config: AiConfig): number | undefined {
+  const value = config.metadata?.temperature;
+  return typeof value === 'number' ? value : undefined;
+}
+
 /** A provider error that would repeat on every key (request too large, malformed). */
 class NonRetryableAiError extends Error {}
 
@@ -406,6 +412,11 @@ export class AiService implements OnModuleInit {
       });
       config = await this.configRepo.save(config);
     }
+    // OpenAI and Anthropic were once offered but never built: such a row runs on Groq with the default model.
+    if (config.provider !== AiProvider.GROQ && config.provider !== AiProvider.CUSTOM) {
+      config.provider = AiProvider.GROQ;
+      config.model = process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b';
+    }
     return config;
   }
 
@@ -418,6 +429,7 @@ export class AiService implements OnModuleInit {
     if (dto.model !== undefined) config.model = dto.model ?? null;
     if (dto.apiEndpoint !== undefined) config.apiEndpoint = dto.apiEndpoint ?? null;
     if (dto.systemPrompt !== undefined) config.systemPrompt = dto.systemPrompt ?? null;
+    if (dto.temperature !== undefined) config.metadata = { ...config.metadata, temperature: dto.temperature };
     if (dto.maxTokens !== undefined) config.maxTokens = dto.maxTokens;
     if (dto.maxContextMessages !== undefined) config.maxContextMessages = dto.maxContextMessages;
     if (dto.useKnowledgeBase !== undefined) config.useKnowledgeBase = dto.useKnowledgeBase;
@@ -426,6 +438,10 @@ export class AiService implements OnModuleInit {
     if (dto.fallbackMessage !== undefined) config.fallbackMessage = dto.fallbackMessage ?? null;
     if (dto.sessionScopes !== undefined) config.sessionScopes = dto.sessionScopes ?? null;
     config.updatedBy = apiKeyId ?? null;
+    const touchesProvider = dto.provider !== undefined || dto.apiEndpoint !== undefined;
+    if (touchesProvider && config.provider === AiProvider.CUSTOM && !config.apiEndpoint) {
+      throw new BadRequestException('Enter the address of your AI service, or choose Groq');
+    }
 
     return this.configRepo.save(config);
   }
@@ -696,9 +712,10 @@ export class AiService implements OnModuleInit {
   private async callGroq(config: AiConfig, request: AiChatRequest, knowledgeContext: string): Promise<AiChatResponse> {
     const messages = this.buildMessages(config, request, knowledgeContext);
     const { content, tokensUsed } = await this.complete(messages, {
-      model: config.model?.trim() || undefined,
+      // A custom provider without an address ends up here; its model name means nothing to Groq.
+      model: (config.provider === AiProvider.GROQ && config.model?.trim()) || undefined,
       maxTokens: config.maxTokens || 1000,
-      temperature: 0.7,
+      temperature: temperatureOf(config) ?? 0.7,
     });
 
     return {
@@ -946,6 +963,7 @@ export class AiService implements OnModuleInit {
           model: config.model || 'default',
           messages: this.buildMessages(config, request, knowledgeContext),
           max_tokens: config.maxTokens || 1000,
+          temperature: temperatureOf(config),
         }),
         signal: AbortSignal.timeout(60000),
       };
@@ -979,15 +997,7 @@ export class AiService implements OnModuleInit {
       };
     }
 
-    if (
-      config.provider === AiProvider.GROQ ||
-      config.provider === AiProvider.OPENAI ||
-      this.getGroqApiKeys().length > 0
-    ) {
-      return this.callGroq(config, request, knowledgeContext);
-    }
-
-    throw new Error('No AI provider configured. Set GROQ_API_KEY in .env or a custom endpoint in settings.');
+    return this.callGroq(config, request, knowledgeContext);
   }
 
   getAvailableModels() {
@@ -996,7 +1006,6 @@ export class AiService implements OnModuleInit {
       { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B (Groq Fast)', provider: 'groq' },
       { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B (Groq Ultra Fast)', provider: 'groq' },
       { id: 'allam-2-7b', name: 'Allam 2 7B (Groq)', provider: 'groq' },
-      { id: 'canopylabs/orpheus-v1-english', name: 'Orpheus v1 English (Groq)', provider: 'groq' },
     ];
   }
 }

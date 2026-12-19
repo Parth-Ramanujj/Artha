@@ -255,16 +255,10 @@ export function AiSettings() {
                     value={formProvider}
                     disabled={!isOwner}
                     onChange={e => {
-                      const newProv = e.target.value;
-                      setFormProvider(newProv);
-                      if (newProv === 'groq' && (!formModel || formModel.includes('gpt-4o') || formModel.includes('claude'))) {
-                        setFormModel('openai/gpt-oss-120b');
-                      }
+                      setFormProvider(e.target.value);
                     }}
                   >
                     <option value="groq">Groq AI (Ultra Fast - LLaMA, GPT-OSS, Qwen)</option>
-                    <option value="openai">OpenAI (GPT-4o, ChatGPT)</option>
-                    <option value="anthropic">Anthropic (Claude)</option>
                     <option value="custom">Custom Endpoint</option>
                   </select>
                 </div>
@@ -277,7 +271,7 @@ export function AiSettings() {
                     type="text"
                     value={formModel}
                     onChange={e => setFormModel(e.target.value)}
-                    placeholder="e.g. openai/gpt-oss-120b, qwen/qwen3.8-27b, gpt-4o"
+                    placeholder="e.g. openai/gpt-oss-120b, qwen/qwen3.8-27b"
                   />
                   {formProvider === 'groq' && (
                     <div style={{ marginTop: '0.25rem' }}>
