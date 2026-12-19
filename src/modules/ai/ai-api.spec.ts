@@ -236,6 +236,23 @@ describe('AI routes', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it('does not show the text of the provider to a customer', async () => {
+      const secret = 'limit in organization org_secret, TPM 8000';
+      fetchMock.mockImplementation(() => Promise.resolve(new Response(secret, { status: 413 })));
+      const id = idOf(await call('post', '/agents', { name: 'Greeter' }));
+      const answers = [
+        await call('post', `/agents/${id}/test`, { message: 'hi' }).expect(502),
+        await call('post', '/copilot', { task: 'rewrite', text: 'ok' }).expect(502),
+      ];
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ error: { message: secret } }), { status: 500 })),
+      );
+      const sample = { text: 'hello', language: 'en-IN', voice: 'priya' };
+      answers.push(await call('post', '/voice/preview', sample).expect(502));
+      for (const { text } of answers) expect(text).not.toMatch(/org_secret|TPM|Groq|Sarvam/);
+      expect(answers[0].text).toContain('too long');
+    });
+
     it('streams an answer, also when a line arrives in two parts', async () => {
       const chunks = [
         'data: {"choices":[{"delta":{"content":"Na"}}]}\n\ndata: {"choi',

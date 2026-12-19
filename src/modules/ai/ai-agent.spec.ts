@@ -135,7 +135,7 @@ describe('AI Copilot', () => {
 
   it('never makes up an answer when the AI fails or the draft is empty', async () => {
     complete.mockRejectedValue(new Error('Groq down'));
-    await expect(copilot.run({ task: 'replies', messages })).rejects.toThrow(/did not answer/);
+    await expect(copilot.run({ task: 'replies', messages })).rejects.toThrow(/not reachable/);
     await expect(copilot.run({ task: 'translate', text: '  ', language: 'Gujarati' })).rejects.toThrow(
       /Type a message/,
     );

@@ -85,6 +85,14 @@ function temperatureOf(config: AiConfig): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
+/** What a customer may read about a failed AI call; the reason itself is in the server log. */
+export function aiErrorForUser(err: unknown): string {
+  const reason = err instanceof Error ? err.message : String(err);
+  if (/No Groq API keys/.test(reason)) return 'The AI is not set up on this server yet.';
+  if (/HTTP 413/.test(reason)) return 'The text is too long for the AI. Make it shorter and try again.';
+  return 'The AI is busy or not reachable. Try again in a minute.';
+}
+
 /** A provider error that would repeat on every key (request too large, malformed). */
 class NonRetryableAiError extends Error {}
 
@@ -294,13 +302,7 @@ export class AiService implements OnModuleInit {
       this.logger.error(
         `AI auto-reply failed for business=${businessId}: ${err instanceof Error ? err.message : String(err)}`,
       );
-      this.note(
-        sessionId,
-        msg,
-        'ai.failed',
-        'error',
-        `AI could not answer: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
-      );
+      this.note(sessionId, msg, 'ai.failed', 'error', `AI could not answer. ${aiErrorForUser(err)}`);
       await this.apologise(sessionId, businessId, msg.chatId);
       return 'failed';
     }
@@ -722,6 +724,12 @@ export class AiService implements OnModuleInit {
     this.cut.delete(id);
   }
 
+  /** The text of a provider can name its account and limits, so it goes to the server log only. */
+  private providerError(provider: string, status: number, text: string): string {
+    this.logger.warn(`${provider} HTTP ${status}: ${text.slice(0, 500)}`);
+    return `${provider} HTTP ${status}`;
+  }
+
   private getGroqApiKeys(): string[] {
     const rawKeys = [
       process.env.GROQ_API_KEY,
@@ -845,9 +853,9 @@ export class AiService implements OnModuleInit {
           const errText = await response.text();
           // Too large / malformed fails identically on every key; rotating would only multiply the cost.
           if (response.status === 413 || response.status === 400) {
-            throw new NonRetryableAiError(`Groq HTTP ${response.status}: ${errText}`);
+            throw new NonRetryableAiError(this.providerError('Groq', response.status, errText));
           }
-          throw new Error(`Groq HTTP ${response.status}: ${errText}`);
+          throw new Error(this.providerError('Groq', response.status, errText));
         }
 
         const data = (await response.json()) as {
@@ -902,9 +910,9 @@ export class AiService implements OnModuleInit {
         if (!response.ok) {
           const errText = await response.text();
           if (response.status === 413 || response.status === 400) {
-            throw new NonRetryableAiError(`Groq HTTP ${response.status}: ${errText}`);
+            throw new NonRetryableAiError(this.providerError('Groq', response.status, errText));
           }
-          throw new Error(`Groq HTTP ${response.status}: ${errText}`);
+          throw new Error(this.providerError('Groq', response.status, errText));
         }
         this.groqKeyIndex = (keyIndex + 1) % keys.length;
         return (((await response.json()) as { text?: string }).text ?? '').trim();
@@ -970,9 +978,9 @@ export class AiService implements OnModuleInit {
       if (!response.ok || !response.body) {
         const errText = await response.text().catch(() => '');
         if (response.status === 413 || response.status === 400) {
-          throw new NonRetryableAiError(`Groq HTTP ${response.status}: ${errText}`);
+          throw new NonRetryableAiError(this.providerError('Groq', response.status, errText));
         }
-        lastError = new Error(`Groq HTTP ${response.status}: ${errText}`);
+        lastError = new Error(this.providerError('Groq', response.status, errText));
         continue;
       }
 
@@ -1039,7 +1047,7 @@ export class AiService implements OnModuleInit {
         if (!(err instanceof SsrfBlockedError)) throw err;
         throw new Error(redactSsrfError(err, this.logger, 'a custom AI endpoint call'), { cause: err });
       }
-      if (!res.ok) throw new Error(`Custom AI endpoint HTTP ${res.status}: ${res.text.slice(0, 300)}`);
+      if (!res.ok) throw new Error(this.providerError('Custom AI endpoint', res.status, res.text));
       const data = JSON.parse(res.text) as {
         choices?: Array<{ message?: { content?: string } }>;
         usage?: { total_tokens?: number };

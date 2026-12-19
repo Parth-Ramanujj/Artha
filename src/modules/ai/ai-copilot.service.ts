@@ -1,5 +1,6 @@
 import { BadGatewayException, BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { AiService } from './ai.service';
+import { createLogger } from '../../common/services/logger.service';
+import { AiService, aiErrorForUser } from './ai.service';
 import { CopilotRequestDto, VoicePreviewDto } from './dto/ai-agent.dto';
 import { parseJsonObject } from './ai-agent.service';
 
@@ -42,11 +43,14 @@ export const PREVIEW_VOICES = [
   },
 ] as const;
 
+const VOICE_FAILED = 'The voice sample could not be made. Try again in a minute.';
 const SENTIMENTS = new Set(['positive', 'neutral', 'urgent']);
 
 /** The chat Copilot for team members, and the Sarvam voice preview. Never answers with made-up text. */
 @Injectable()
 export class AiCopilotService {
+  private readonly logger = createLogger('AiCopilotService');
+
   constructor(private readonly ai: AiService) {}
 
   async run(dto: CopilotRequestDto): Promise<CopilotResult> {
@@ -130,7 +134,8 @@ export class AiCopilotService {
         { temperature: 0.4, maxTokens: 900, reasoningEffort: 'low' },
       ));
     } catch (err) {
-      throw new BadGatewayException(`The AI did not answer: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`AI call failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw new BadGatewayException(aiErrorForUser(err));
     }
     const out = content.trim().replace(/^"(.*)"$/s, '$1');
     if (!out) throw new BadGatewayException('The AI returned an empty answer. Try again.');
@@ -168,13 +173,13 @@ export class AiCopilotService {
         signal: AbortSignal.timeout(20_000),
       });
     } catch (err) {
-      throw new BadGatewayException(`Could not reach Sarvam: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`Could not reach Sarvam: ${err instanceof Error ? err.message : String(err)}`);
+      throw new BadGatewayException(VOICE_FAILED);
     }
     const json = (await res.json().catch(() => ({}))) as { audios?: string[]; error?: { message?: string } };
     if (!res.ok || !json.audios?.[0]) {
-      throw new BadGatewayException(
-        `Sarvam could not make the voice sample: ${json.error?.message ?? `HTTP ${res.status}`}`,
-      );
+      this.logger.warn(`Sarvam HTTP ${res.status}: ${json.error?.message ?? 'no audio'}`);
+      throw new BadGatewayException(VOICE_FAILED);
     }
     return { audio: json.audios[0], mimeType: 'audio/wav' };
   }

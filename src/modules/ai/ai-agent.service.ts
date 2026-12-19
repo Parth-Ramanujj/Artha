@@ -5,6 +5,7 @@ import { AgentStatus, AiAgent } from './entities/ai-agent.entity';
 import { AiAgentInputDto, AGENT_PLATFORMS } from './dto/ai-agent.dto';
 import {
   AiService,
+  aiErrorForUser,
   hasKeyword,
   INJECTION_PATTERN,
   KNOWLEDGE_INTRO,
@@ -338,7 +339,8 @@ export class AiAgentService {
     try {
       return await this.ai.complete(messages, { ...options, reasoningEffort: 'low' });
     } catch (err) {
-      throw new BadGatewayException(`The AI did not answer: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`AI call failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw new BadGatewayException(aiErrorForUser(err));
     }
   }
 
