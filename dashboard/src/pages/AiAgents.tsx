@@ -14,6 +14,7 @@ import {
   Info,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { useRole } from '../hooks/useRole';
 import { useToast } from '../components/Toast';
 import { AgentFormModal } from '../components/ai-agents/AgentFormModal';
 import { AgentTestModal } from '../components/ai-agents/AgentTestModal';
@@ -36,6 +37,7 @@ const smallBtn = { padding: '4px 10px', fontSize: '0.75rem' } as const;
 
 export function AiAgents() {
   const toast = useToast();
+  const { canWrite } = useRole();
   const [activeTab, setActiveTab] = useState<Tab>('agents');
 
   const [agents, setAgents] = useState<AiAgent[] | null>(null);
@@ -190,6 +192,7 @@ export function AiAgents() {
       <label className="toggle-switch-container">
         <input
           type="checkbox"
+          disabled={!canWrite}
           checked={agent.status === 'active'}
           onChange={e =>
             patchAgent(
@@ -204,6 +207,7 @@ export function AiAgents() {
       <label className="toggle-switch-container">
         <input
           type="checkbox"
+          disabled={!canWrite}
           checked={agent.autonomous}
           onChange={e =>
             patchAgent(agent, { autonomous: e.target.checked }, e.target.checked ? 'Auto-reply on' : 'Auto-reply off')
@@ -251,22 +255,24 @@ export function AiAgents() {
 
       <div className="agent-card-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
         {renderSwitches(agent)}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className="btn-secondary" style={smallBtn} onClick={() => setTestAgent(agent)}>
-            <MessageSquare size={12} /> Test
-          </button>
-          <button
-            className="btn-secondary"
-            style={smallBtn}
-            onClick={() => setForm({ agent, external: false })}
-            aria-label={`Edit ${agent.name}`}
-          >
-            <Pencil size={12} />
-          </button>
-          <button className="deal-delete-btn" onClick={() => handleDelete(agent)} aria-label={`Delete ${agent.name}`}>
-            <Trash2 size={14} />
-          </button>
-        </div>
+        {canWrite && (
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="btn-secondary" style={smallBtn} onClick={() => setTestAgent(agent)}>
+              <MessageSquare size={12} /> Test
+            </button>
+            <button
+              className="btn-secondary"
+              style={smallBtn}
+              onClick={() => setForm({ agent, external: false })}
+              aria-label={`Edit ${agent.name}`}
+            >
+              <Pencil size={12} />
+            </button>
+            <button className="deal-delete-btn" onClick={() => handleDelete(agent)} aria-label={`Delete ${agent.name}`}>
+              <Trash2 size={14} />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -314,28 +320,30 @@ export function AiAgents() {
 
       <div className="agent-card-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
         {renderSwitches(agent)}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            className="btn-secondary"
-            style={smallBtn}
-            onClick={() => handlePing(agent)}
-            disabled={pingingId === agent.id}
-          >
-            <RotateCw size={12} className={pingingId === agent.id ? 'animate-spin' : ''} />
-            Test connection
-          </button>
-          <button
-            className="btn-secondary"
-            style={smallBtn}
-            onClick={() => setForm({ agent, external: true })}
-            aria-label={`Edit ${agent.name}`}
-          >
-            <Pencil size={12} />
-          </button>
-          <button className="deal-delete-btn" onClick={() => handleDelete(agent)} aria-label={`Delete ${agent.name}`}>
-            <Trash2 size={14} />
-          </button>
-        </div>
+        {canWrite && (
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className="btn-secondary"
+              style={smallBtn}
+              onClick={() => handlePing(agent)}
+              disabled={pingingId === agent.id}
+            >
+              <RotateCw size={12} className={pingingId === agent.id ? 'animate-spin' : ''} />
+              Test connection
+            </button>
+            <button
+              className="btn-secondary"
+              style={smallBtn}
+              onClick={() => setForm({ agent, external: true })}
+              aria-label={`Edit ${agent.name}`}
+            >
+              <Pencil size={12} />
+            </button>
+            <button className="deal-delete-btn" onClick={() => handleDelete(agent)} aria-label={`Delete ${agent.name}`}>
+              <Trash2 size={14} />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -363,7 +371,7 @@ export function AiAgents() {
 
       <div className="ai-agents-nav-tabs">
         {tabBtn('agents', <Bot size={16} />, `AI Agents (${internalAgents.length})`)}
-        {tabBtn('builder', <Sparkles size={16} />, 'Agent Builder (Astra)')}
+        {canWrite && tabBtn('builder', <Sparkles size={16} />, 'Agent Builder (Astra)')}
         {tabBtn('external', <Globe size={16} />, `External Agents (${externalAgents.length})`)}
         {tabBtn('voice', <Mic size={16} />, 'Voice (Sarvam)')}
       </div>
@@ -372,14 +380,16 @@ export function AiAgents() {
         <>
           {tabIntro(
             'AI agents answer customers on WhatsApp using their system prompt and your Knowledge Base documents.',
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn-secondary" onClick={() => setActiveTab('builder')}>
-                <Sparkles size={16} /> Describe an agent
-              </button>
-              <button className="btn-primary" onClick={() => setForm({ agent: null, external: false })}>
-                <Plus size={16} /> New Agent
-              </button>
-            </div>,
+            canWrite && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn-secondary" onClick={() => setActiveTab('builder')}>
+                  <Sparkles size={16} /> Describe an agent
+                </button>
+                <button className="btn-primary" onClick={() => setForm({ agent: null, external: false })}>
+                  <Plus size={16} /> New Agent
+                </button>
+              </div>
+            ),
           )}
           <p
             style={{
@@ -397,7 +407,7 @@ export function AiAgents() {
           </p>
           {renderList(
             internalAgents,
-            'No agents yet — create one or describe one in the Builder tab',
+            canWrite ? 'No agents yet. Create one, or describe one in the Builder tab.' : 'No agents yet',
             renderInternalCard,
           )}
         </>
@@ -500,9 +510,11 @@ export function AiAgents() {
         <>
           {tabIntro(
             'Connect agents built on Flowise, n8n, Dify, LangChain, Botpress, or any REST webhook to WhatsApp.',
-            <button className="btn-primary" onClick={() => setForm({ agent: null, external: true })}>
-              <Plus size={16} /> Connect External Agent
-            </button>,
+            canWrite && (
+              <button className="btn-primary" onClick={() => setForm({ agent: null, external: true })}>
+                <Plus size={16} /> Connect External Agent
+              </button>
+            ),
           )}
           {renderList(externalAgents, 'No external agents connected yet', renderExternalCard)}
         </>

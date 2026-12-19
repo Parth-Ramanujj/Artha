@@ -25,7 +25,8 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { useRole } from '../hooks/useRole';
-import { isOwnerKey } from '../utils/features';
+import { canManageOwnBusiness, isOwnerKey } from '../utils/features';
+import { LoadError } from '../components/LoadError';
 import { useToast } from '../components/Toast';
 import { chatbotApi, aiApi } from '../services/api';
 import './ChatbotTraining.css';
@@ -224,11 +225,13 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : undefined
 export function ChatbotTraining() {
   const { t } = useTranslation();
   const toast = useToast();
-  const { role, allowedFeatures } = useRole();
+  const { role, allowedFeatures, canWrite } = useRole();
+  const canManage = canManageOwnBusiness(role, allowedFeatures);
   const isOwner = isOwnerKey(role, allowedFeatures);
   const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
   const [config, setConfig] = useState<AiConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<'knowledge' | 'simulator' | 'config' | 'packs'>('knowledge');
 
   // Search & Filter
@@ -275,8 +278,9 @@ export function ChatbotTraining() {
           temperature: conf.metadata?.temperature ?? 0.7,
         });
       }
-    } catch {
-      toast.error('Failed to load knowledge base data');
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(`Could not load your AI settings and documents: ${reason(err) ?? 'unknown error'}`);
     } finally {
       setLoading(false);
     }
@@ -328,8 +332,8 @@ export function ChatbotTraining() {
       }
       setShowModal(false);
       await load();
-    } catch {
-      toast.error('Failed to save document');
+    } catch (err) {
+      toast.error('Failed to save document', reason(err));
     }
   };
 
@@ -360,8 +364,9 @@ export function ChatbotTraining() {
       toast.success(`Imported ${pack.docs.length} documents from ${pack.title}!`);
       await load();
       setTab('knowledge');
-    } catch {
-      toast.error('Failed to import knowledge pack');
+    } catch (err) {
+      toast.error('Failed to import knowledge pack', reason(err));
+      await load(); // some documents may have been added
     } finally {
       setImportingPackId(null);
     }
@@ -413,11 +418,11 @@ export function ChatbotTraining() {
       };
 
       setChatHistory(prev => [...prev, aiMsg]);
-    } catch {
+    } catch (err) {
       const errorMsg: ChatMessage = {
         id: `err-${Date.now()}`,
         sender: 'ai',
-        text: 'માફ કરશો, AI પ્રોસેસિંગમાં ક્ષતિ આવી છે. કૃપા કરીને LLM Configuration માં API કી અને મોડેલ સેટિંગ્સ તપાસો.',
+        text: `AI જવાબ આપી શક્યું નહીં: ${reason(err) ?? 'unknown error'}`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         confidence: 'low',
       };
@@ -485,12 +490,12 @@ export function ChatbotTraining() {
           {/* 1-Click Master AI Toggle */}
           <button
             onClick={handleToggleMasterAi}
-            disabled={isTogglingMaster || !config}
+            disabled={isTogglingMaster || !config || !canManage}
             className={`cbt-master-toggle ${config?.enabled ? 'active' : 'inactive'}`}
             title="Click to toggle AI auto-reply on/off"
           >
             <span className="cbt-toggle-beacon" />
-            {config?.enabled ? 'AI Auto-Reply Active' : 'AI Inactive (Click to Enable)'}
+            {!config ? 'AI status unknown' : config.enabled ? 'AI Auto-Reply Active' : 'AI Inactive (Click to Enable)'}
           </button>
 
           <button
@@ -500,14 +505,15 @@ export function ChatbotTraining() {
             <Download size={14} /> Starter Packs
           </button>
 
-          <button
-            className="btn btn-primary btn-sm"
-            onClick={openCreate}
-          >
-            <Plus size={15} /> Add Document
-          </button>
+          {canWrite && (
+            <button className="btn btn-primary btn-sm" onClick={openCreate}>
+              <Plus size={15} /> Add Document
+            </button>
+          )}
         </div>
       </div>
+
+      {loadError && <LoadError message={loadError} onRetry={() => void load()} />}
 
       {/* Top KPI Metrics Cards */}
       <div className="cbt-stats-grid">
@@ -635,13 +641,15 @@ export function ChatbotTraining() {
               >
                 <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
               </button>
-              <button className="btn btn-primary btn-sm" onClick={openCreate}>
-                <Plus size={15} /> Add Document
-              </button>
+              {canWrite && (
+                <button className="btn btn-primary btn-sm" onClick={openCreate}>
+                  <Plus size={15} /> Add Document
+                </button>
+              )}
             </div>
           </div>
 
-          {filteredDocs.length === 0 ? (
+          {loadError && docs.length === 0 ? null : filteredDocs.length === 0 ? (
             <div className="cbt-empty-state">
               <BookOpen size={48} className="cbt-empty-icon" />
               <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
@@ -652,14 +660,16 @@ export function ChatbotTraining() {
                   ? 'Try searching with different keywords or switch the filter categories above.'
                   : 'Add FAQs, product details or guidelines so your AI chatbot can accurately answer queries on WhatsApp.'}
               </p>
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-                <button className="btn btn-primary" onClick={openCreate}>
-                  <Plus size={15} /> Add First Document
-                </button>
-                <button className="btn btn-secondary" onClick={() => setTab('packs')}>
-                  <Download size={15} /> Import Pre-built Pack
-                </button>
-              </div>
+              {canWrite && (
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+                  <button className="btn btn-primary" onClick={openCreate}>
+                    <Plus size={15} /> Add First Document
+                  </button>
+                  <button className="btn btn-secondary" onClick={() => setTab('packs')}>
+                    <Download size={15} /> Import Pre-built Pack
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="cbt-docs-grid">
@@ -709,21 +719,25 @@ export function ChatbotTraining() {
                         >
                           {copiedId === doc.id ? <Check size={14} color="#22c55e" /> : <Copy size={14} />}
                         </button>
-                        <button
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => openEdit(doc)}
-                          title="Edit Document"
-                        >
-                          <Edit3 size={14} />
-                        </button>
-                        <button
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => handleDelete(doc.id)}
-                          title="Delete Document"
-                          style={{ color: 'var(--danger)' }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {canWrite && (
+                          <button
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => openEdit(doc)}
+                            title="Edit Document"
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                        )}
+                        {canManage && (
+                          <button
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => handleDelete(doc.id)}
+                            title="Delete Document"
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1132,9 +1146,13 @@ export function ChatbotTraining() {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-              <button className="btn btn-primary" onClick={handleConfigSave}>
-                Save AI Configuration
-              </button>
+              {canManage ? (
+                <button className="btn btn-primary" onClick={handleConfigSave}>
+                  Save AI Configuration
+                </button>
+              ) : (
+                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Your key can only view these settings.</span>
+              )}
             </div>
           </div>
         </div>
@@ -1183,7 +1201,7 @@ export function ChatbotTraining() {
                   <button
                     className="btn btn-primary"
                     onClick={() => handleImportPack(pack)}
-                    disabled={isImporting}
+                    disabled={isImporting || !canWrite}
                     style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: 40 }}
                   >
                     {isImporting ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />}
