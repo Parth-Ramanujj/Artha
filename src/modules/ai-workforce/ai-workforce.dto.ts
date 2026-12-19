@@ -375,6 +375,18 @@ export class RenewDto {
   days?: number;
 }
 
+export class PartnerRenewDto extends RenewDto {
+  @ApiPropertyOptional({
+    description:
+      'Your own unique id for this renewal. Sending the same id again returns the hire as it is (replayed: true) and charges nothing',
+    example: 'order-1043',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[\w.:-]{1,100}$/)
+  requestId?: string;
+}
+
 /** Saarthi on her own: the AI that answers the customer's WhatsApp chats. */
 export class WhatsappAssistantDto {
   @ApiProperty() @ToStrictBoolean() @IsBoolean() enabled: boolean;

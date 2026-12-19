@@ -18,7 +18,7 @@ import {
   HireDto,
   HireQueryDto,
   PageQueryDto,
-  RenewDto,
+  PartnerRenewDto,
   HireLimitsDto,
   SearchNowDto,
   UpdatePipelineDto,
@@ -273,8 +273,8 @@ export class PartnerController {
 
   @Post('hires/:id/renew')
   @ApiOperation({ summary: 'Extend a hire by its own length, or by { days }; charged to your wallet' })
-  async renew(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RenewDto, @CurrentApiKey() key?: ApiKey) {
-    return this.workforce.renew(id, await this.workforce.partnerForKey(key), dto?.days);
+  async renew(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PartnerRenewDto, @CurrentApiKey() key?: ApiKey) {
+    return this.workforce.renew(id, await this.workforce.partnerForKey(key), dto?.days, dto?.requestId);
   }
 
   @Put('hires/:id/limits')

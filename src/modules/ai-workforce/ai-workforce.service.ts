@@ -65,6 +65,8 @@ export interface HireResult {
   replayed?: true;
 }
 
+export type RenewResult = HireView & { replayed?: true };
+
 export interface PartnerUpdate {
   name?: string;
   contact?: string | null;
@@ -544,16 +546,26 @@ export class AiWorkforceService {
     return { hireId: hire.id, apiKey: rawKey };
   }
 
-  async renew(id: string, partner: WorkforcePartner | null, days?: number): Promise<HireView> {
+  /** `requestId` (partners) = the caller's own id: the same id again returns the hire and adds and charges nothing. */
+  async renew(id: string, partner: WorkforcePartner | null, days?: number, requestId?: string): Promise<RenewResult> {
     const hire = await this.findHire(id, partner);
     const extendBy = days === undefined ? hire.days : Math.round(days);
     if (!(extendBy >= 1 && extendBy <= MAX_DAYS)) throw new BadRequestException(`days must be 1 to ${MAX_DAYS}`);
-    return this.hireLock.run(hire.id, () => this.renewOne(hire, partner, extendBy));
+    return this.hireLock.run(hire.id, () => this.renewOne(hire, partner, extendBy, requestId));
   }
 
   /** `seen` = the hire as the caller saw it: of two renewals at once, the second one sees it has moved. */
-  private async renewOne(seen: WorkforceHire, partner: WorkforcePartner | null, extendBy: number): Promise<HireView> {
+  private async renewOne(
+    seen: WorkforceHire,
+    partner: WorkforcePartner | null,
+    extendBy: number,
+    requestId?: string,
+  ): Promise<RenewResult> {
     const hire = await this.hires.findOneByOrFail({ id: seen.id });
+    const requested = requestId && `workforce-renew:${hire.id}:req:${requestId}`;
+    if (requested && (await this.wallet.hasEntry(requested))) {
+      return { ...this.view(hire, new Map()), replayed: true };
+    }
     if (hire.stoppedAt) throw new BadRequestException(STOPPED);
     if (hire.endsAt.getTime() !== seen.endsAt.getTime()) throw new ConflictException(JUST_RENEWED);
     const endsAt = addDays(new Date(Math.max(Date.now(), hire.endsAt.getTime())), extendBy);
@@ -578,7 +590,8 @@ export class AiWorkforceService {
     // The key is in another database, so it goes first: if saving fails, it gets its date back and nothing was paid.
     await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
     try {
-      if (partner && charge > 0) {
+      // With a requestId a free renewal gets a ₹0 entry, which is what remembers the id.
+      if (partner && (charge > 0 || requested)) {
         // From the current end date, so two renewals racing on the same hire collide on the unique reference.
         const reference = `workforce-renew:${hire.id}:${hire.endsAt.toISOString()}`;
         // Earlier versions charged first and refunded a failed renewal, which left its reference used up.
@@ -587,7 +600,7 @@ export class AiWorkforceService {
           partner.businessId,
           charge * 100,
           `Renew ${findAgent(hire.agentId)?.name ?? hire.agentId}, ${extendBy} days`,
-          refunded ? `${reference}:2` : reference,
+          requested || (refunded ? `${reference}:2` : reference),
           save,
         );
       } else await save(this.hires.manager);

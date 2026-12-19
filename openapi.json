@@ -20018,7 +20018,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RenewDto"
+                "$ref": "#/components/schemas/PartnerRenewDto"
               }
             }
           }
@@ -26693,6 +26693,21 @@
             "type": "number",
             "description": "Days to extend by; default = the hire's own length",
             "example": 365
+          }
+        }
+      },
+      "PartnerRenewDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "number",
+            "description": "Days to extend by; default = the hire's own length",
+            "example": 365
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Your own unique id for this renewal. Sending the same id again returns the hire as it is (replayed: true) and charges nothing",
+            "example": "order-1043"
           }
         }
       },

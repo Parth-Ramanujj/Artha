@@ -98,7 +98,7 @@ charged.
 | Your hires (paged) | `GET /ai-workforce/partner/hires?status=active&agentId=sales&customerId=&q=<name>&limit=50&offset=0` → `{ items, total }` |
 | Sync changes only | `GET /ai-workforce/partner/hires?updatedSince=2026-12-01T00:00:00Z` |
 | Usage vs limits | `GET /ai-workforce/partner/hires/<hireId>/usage` → `used.dailyLeads`, `used.cycleLeads`, `used.callMinutes`; `caps` (enforced) and `limits` (yours, shown) |
-| Renew (same length) | `POST /ai-workforce/partner/hires/<hireId>/renew` — charged again, extends from the current end date |
+| Renew (same length) | `POST /ai-workforce/partner/hires/<hireId>/renew` — charged again, extends from the current end date. Send your own `requestId` in the body: the same id again (timeout, retry) adds and charges nothing and answers `"replayed": true` |
 | Stop now | `POST /ai-workforce/partner/hires/<hireId>/stop` — the agent key stops for good, no refund |
 | Your customers | `GET /ai-workforce/partner/customers` · find one: `?externalId=<your id>` |
 | Your activity log | `GET /ai-workforce/partner/activity?severity=error&q=hires&from=<ISO>&limit=50` — every change and failed call by your keys and your hired agent keys |
@@ -150,5 +150,5 @@ agents API guide.
 | 401  | Missing or wrong partner key |
 | 403  | Not a partner key, account paused, customer limit reached, or agent not in your plan |
 | 404  | That customer or hire is not yours |
-| 409  | That agent is already active for the customer (`hireId` in the body): renew it |
+| 409  | That agent is already active for the customer (`hireId` in the body): renew it. On a renewal: the hire was renewed a moment ago, so look at its end date first |
 | 503  | That agent is switched off on this server |

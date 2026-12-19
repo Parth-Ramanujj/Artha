@@ -18,7 +18,7 @@ import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService } from './ai-workforce.service';
-import { CreatePartnerDto, WorkforceCatalogDto } from './ai-workforce.dto';
+import { CreatePartnerDto, PartnerRenewDto, RenewDto, WorkforceCatalogDto } from './ai-workforce.dto';
 import { DEFAULT_CATALOG, periodPrice, wholesaleMonthly } from './workforce-catalog';
 
 const errorsOf = async (cls: new () => object, body: unknown) =>
@@ -411,6 +411,44 @@ describe('AiWorkforceService (partners)', () => {
     );
     expect(renewed.days).toBe(30); // the hire keeps its own plan length for later default renewals
     await expect(service.renew(hire.id, partner, 0)).rejects.toThrow('days must be 1 to 3650');
+  });
+
+  it('a repeated renewal with the same requestId extends and charges once', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 10_000, 'top-up');
+    const customer = await service.createCustomer(partner, { name: 'Retry shop' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 },
+      partner,
+    );
+    const renew = (requestId: string) => service.renew(hire.id, partner, undefined, requestId);
+    const after = (months: number) => new Date(hire.endsAt.getTime() + months * 30 * 86_400_000);
+
+    // A double click, then a retry after a timeout.
+    const both = await Promise.all([renew('r-1'), renew('r-1')]);
+    expect(both.map(r => r.endsAt)).toEqual([after(1), after(1)]);
+    expect(await renew('r-1')).toMatchObject({ endsAt: after(1), replayed: true });
+    expect(await balanceOf(partner)).toBe(10_000 - 1800 * 2);
+
+    expect((await renew('r-2')).endsAt).toEqual(after(2));
+    expect(await balanceOf(partner)).toBe(10_000 - 1800 * 3);
+    // Also the first id again, after another renewal and after a stop.
+    await service.stop(hire.id, partner);
+    expect(await renew('r-1')).toMatchObject({ endsAt: after(2), status: 'stopped', replayed: true });
+
+    // In test mode nothing is charged, but the days are added once too.
+    await service.setBilling(false);
+    const free = await service.hire({ customerBusinessId: customer.businessId, agentId: 'google', days: 30 }, partner);
+    const first = await service.renew(free.hire.id, partner, undefined, 'r-1');
+    expect((await service.renew(free.hire.id, partner, undefined, 'r-1')).endsAt).toEqual(first.endsAt);
+    expect(await balanceOf(partner)).toBe(10_000 - 1800 * 3);
+  });
+
+  it('accepts a requestId on a partner renewal only', async () => {
+    expect(await errorsOf(PartnerRenewDto, { days: 30, requestId: 'order-7' })).toBe(0);
+    expect(await errorsOf(PartnerRenewDto, {})).toBe(0);
+    expect(await errorsOf(PartnerRenewDto, { requestId: 'no spaces' })).toBeGreaterThan(0);
+    expect(await errorsOf(RenewDto, { requestId: 'order-7' })).toBeGreaterThan(0); // not silently ignored
   });
 
   it('keeps partners apart and enforces every live limit', async () => {
