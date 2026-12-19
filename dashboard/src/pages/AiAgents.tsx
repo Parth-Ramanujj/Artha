@@ -185,6 +185,35 @@ export function AiAgents() {
     return <div className="agents-grid">{list.map(renderCard)}</div>;
   };
 
+  const renderSwitches = (agent: AiAgent) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <label className="toggle-switch-container">
+        <input
+          type="checkbox"
+          checked={agent.status === 'active'}
+          onChange={e =>
+            patchAgent(
+              agent,
+              { status: e.target.checked ? 'active' : 'paused' },
+              e.target.checked ? 'Agent activated' : 'Agent paused',
+            )
+          }
+        />
+        <span>Active</span>
+      </label>
+      <label className="toggle-switch-container">
+        <input
+          type="checkbox"
+          checked={agent.autonomous}
+          onChange={e =>
+            patchAgent(agent, { autonomous: e.target.checked }, e.target.checked ? 'Auto-reply on' : 'Auto-reply off')
+          }
+        />
+        <span>Auto-reply to customers</span>
+      </label>
+    </div>
+  );
+
   const renderInternalCard = (agent: AiAgent) => (
     <div key={agent.id} className="agent-card">
       <div className="agent-card-header">
@@ -221,36 +250,7 @@ export function AiAgents() {
       </div>
 
       <div className="agent-card-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <label className="toggle-switch-container">
-            <input
-              type="checkbox"
-              checked={agent.status === 'active'}
-              onChange={e =>
-                patchAgent(
-                  agent,
-                  { status: e.target.checked ? 'active' : 'paused' },
-                  e.target.checked ? 'Agent activated' : 'Agent paused',
-                )
-              }
-            />
-            <span>Active</span>
-          </label>
-          <label className="toggle-switch-container">
-            <input
-              type="checkbox"
-              checked={agent.autonomous}
-              onChange={e =>
-                patchAgent(
-                  agent,
-                  { autonomous: e.target.checked },
-                  e.target.checked ? 'Auto-reply on' : 'Auto-reply off',
-                )
-              }
-            />
-            <span>Auto-reply to customers</span>
-          </label>
-        </div>
+        {renderSwitches(agent)}
         <div style={{ display: 'flex', gap: 6 }}>
           <button className="btn-secondary" style={smallBtn} onClick={() => setTestAgent(agent)}>
             <MessageSquare size={12} /> Test
@@ -307,23 +307,23 @@ export function AiAgents() {
         </div>
         <div>
           <strong>Answers on: </strong>
-          {sessionLabel(agent.sessionId)} · <strong>Auto-reply: </strong>
-          {agent.autonomous ? 'on' : 'off'}
+          {sessionLabel(agent.sessionId)}
         </div>
         {agent.lastPingMs != null && <div>Last ping: {agent.lastPingMs} ms</div>}
       </div>
 
-      <div className="agent-card-footer">
-        <button
-          className="btn-secondary"
-          style={smallBtn}
-          onClick={() => handlePing(agent)}
-          disabled={pingingId === agent.id}
-        >
-          <RotateCw size={12} className={pingingId === agent.id ? 'animate-spin' : ''} />
-          Test connection
-        </button>
+      <div className="agent-card-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
+        {renderSwitches(agent)}
         <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            className="btn-secondary"
+            style={smallBtn}
+            onClick={() => handlePing(agent)}
+            disabled={pingingId === agent.id}
+          >
+            <RotateCw size={12} className={pingingId === agent.id ? 'animate-spin' : ''} />
+            Test connection
+          </button>
           <button
             className="btn-secondary"
             style={smallBtn}

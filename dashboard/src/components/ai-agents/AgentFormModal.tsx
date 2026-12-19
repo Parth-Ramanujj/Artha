@@ -56,7 +56,7 @@ export function AgentFormModal({ agent, external, sessions, models, onClose, onS
   const [platform, setPlatform] = useState<AgentPlatform>(agent?.externalPlatform ?? 'flowise');
   const [webhookUrl, setWebhookUrl] = useState(agent?.externalWebhookUrl ?? '');
   const [authHeader, setAuthHeader] = useState('');
-  const [responsePath, setResponsePath] = useState(agent?.responseJsonPath ?? DEFAULT_PATH.flowise);
+  const [responsePath, setResponsePath] = useState(agent ? (agent.responseJsonPath ?? '') : DEFAULT_PATH.flowise);
   const [autonomous, setAutonomous] = useState(agent?.autonomous ?? false);
   const [saving, setSaving] = useState(false);
 
