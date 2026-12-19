@@ -22,7 +22,7 @@ import { KnowledgeDocument } from './entities/knowledge-document.entity';
 describe('AI routes', () => {
   let ds: DataSource;
   let app: INestApplication;
-  let businessId: string;
+  let businessId: string; // '' = the super admin's key, which has none
 
   beforeEach(async () => {
     businessId = 'a';
@@ -42,13 +42,19 @@ describe('AI routes', () => {
           provide: getRepositoryToken(entity, 'data'),
           useValue: ds.getRepository(entity),
         })),
-        { provide: BusinessService, useValue: { nameOf: () => Promise.resolve('Shop') } },
+        {
+          provide: BusinessService,
+          useValue: {
+            nameOf: () => Promise.resolve('Shop'),
+            getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default-id' }),
+          },
+        },
         { provide: EngineRegistry, useValue: { get: () => undefined } },
       ],
     }).compile();
     app = moduleRef.createNestApplication();
     app.use((req: { apiKey?: unknown }, _res: unknown, next: () => void) => {
-      req.apiKey = { id: 'key', businessId, role: 'operator' };
+      req.apiKey = { id: 'key', businessId: businessId || null, role: 'operator' };
       next();
     });
     applyGlobalValidation(app);
@@ -194,6 +200,34 @@ describe('AI routes', () => {
     await call('delete', `/agents/${agentId}`).expect(204);
     await call('get', `/knowledge/${docId}`).expect(404);
     expect((await call('get', '/agents')).body).toEqual([]);
+  });
+
+  it('gives agents of the super admin to the default business, also those saved without one', async () => {
+    const agents = ds.getRepository(AiAgent);
+    const sessions = ds.getRepository(Session);
+    await agents.save({ businessId: '', name: 'Old' });
+    const [free, taken] = await sessions.save([{ name: 'free' }, { name: 'taken', businessId: 'a' }]);
+    businessId = '';
+    const id = idOf(await call('post', '/agents', { name: 'New', sessionId: free.id }).expect(201));
+    expect((await call('get', '/agents')).body).toHaveLength(2);
+    expect((await agents.find()).map(a => a.businessId)).toEqual(['default-id', 'default-id']);
+    await call('put', `/agents/${id}`, { sessionId: taken.id }).expect(400);
+    businessId = 'a';
+    await call('post', '/agents', { name: 'Other', sessionId: free.id }).expect(400);
+    expect((await call('get', '/agents')).body).toEqual([]);
+  });
+
+  it('has a highest number of agents per business', async () => {
+    await ds.getRepository(AiAgent).save(Array.from({ length: 50 }, (_, i) => ({ businessId: 'a', name: `${i}` })));
+    await call('post', '/agents', { name: 'One more' }).expect(400);
+    businessId = 'b';
+    await call('post', '/agents', { name: 'First' }).expect(201);
+  });
+
+  it('gives every request the settings when the first ones of a business arrive together', async () => {
+    const ai = app.get(AiService);
+    const all = await Promise.all(Array.from({ length: 10 }, () => ai.getConfig('new')));
+    expect(new Set(all.map(c => c.id)).size).toBe(1);
   });
 
   describe('with an AI', () => {

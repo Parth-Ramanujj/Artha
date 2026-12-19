@@ -396,6 +396,10 @@ export class AiService implements OnModuleInit {
     this.lastFallbackAt.set(key, Date.now());
   }
 
+  async defaultBusinessId(): Promise<string> {
+    return (await this.businessService.getOrCreateDefaultBusiness()).id;
+  }
+
   // ── Config ──
 
   async getConfig(businessId: string | null): Promise<AiConfig> {
@@ -411,7 +415,12 @@ export class AiService implements OnModuleInit {
         model: process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b',
         systemPrompt: defaultSystemPrompt(await this.businessService.nameOf(targetBusinessId)),
       });
-      config = await this.configRepo.save(config);
+      config = await this.configRepo.save(config).catch(async (err: unknown) => {
+        // Another request made the settings in the meantime.
+        const made = await this.configRepo.findOne({ where: { businessId: targetBusinessId } });
+        if (!made) throw err;
+        return made;
+      });
     }
     // OpenAI and Anthropic were once offered but never built: such a row runs on Groq with the default model.
     if (config.provider !== AiProvider.GROQ && config.provider !== AiProvider.CUSTOM) {

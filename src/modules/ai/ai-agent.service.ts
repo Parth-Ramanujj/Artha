@@ -42,6 +42,7 @@ export type AiAgentView = Omit<AiAgent, 'externalAuthToken' | 'triggerKeywords'>
 const CHAT_OWNER_MS = 60 * 60 * 1000;
 const CHAT_OWNER_MAX = 5000;
 const HISTORY_TURNS = 12;
+const MAX_AGENTS_PER_BUSINESS = 50;
 const EXTERNAL_TIMEOUT_MS = 20_000;
 const MAX_REPLY_CHARS = 4000;
 
@@ -67,6 +68,24 @@ export class AiAgentService {
     private readonly engines: EngineRegistry,
   ) {}
 
+  /** The business of a key; the super admin's key has none and works on the default business, as the settings do. */
+  async businessOf(businessId: string | null | undefined): Promise<string> {
+    if (businessId) return businessId;
+    const id = await this.ai.defaultBusinessId();
+    // Agents of the super admin used to be saved without a business, so no message ever found them.
+    await this.repo.update({ businessId: '' }, { businessId: id });
+    return id;
+  }
+
+  /** A number without a business belongs to the default one. */
+  private async ownsNumber(businessId: string, sessionId: string): Promise<boolean> {
+    const session = await this.sessionRepo.findOne({
+      where: { id: sessionId },
+      select: { id: true, businessId: true },
+    });
+    return !!session && (session.businessId || (await this.ai.defaultBusinessId())) === businessId;
+  }
+
   // ── CRUD ──
 
   view(agent: AiAgent): AiAgentView {
@@ -87,6 +106,9 @@ export class AiAgentService {
 
   async create(businessId: string, input: AiAgentInputDto): Promise<AiAgentView> {
     if (!input.name?.trim()) throw new BadRequestException('Give the agent a name');
+    if ((await this.repo.countBy({ businessId })) >= MAX_AGENTS_PER_BUSINESS) {
+      throw new BadRequestException(`A business can have ${MAX_AGENTS_PER_BUSINESS} agents. Delete one first.`);
+    }
     const agent = this.repo.create({
       businessId,
       name: input.name.trim(),
@@ -126,10 +148,7 @@ export class AiAgentService {
     }
     if (input.sessionId !== undefined) {
       const sessionId = text(input.sessionId);
-      if (
-        sessionId &&
-        !(await this.sessionRepo.findOne({ where: { id: sessionId, businessId }, select: { id: true } }))
-      ) {
+      if (sessionId && !(await this.ownsNumber(businessId, sessionId))) {
         throw new BadRequestException('That WhatsApp number does not belong to this business');
       }
       agent.sessionId = sessionId;

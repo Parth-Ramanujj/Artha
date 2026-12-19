@@ -18,60 +18,60 @@ export class AiAgentController {
     private readonly copilot: AiCopilotService,
   ) {}
 
-  private business(apiKey: ApiKey): string {
-    return apiKey?.businessId ?? '';
+  private business(apiKey: ApiKey): Promise<string> {
+    return this.agents.businessOf(apiKey?.businessId);
   }
 
   @Get('agents')
   @RequireRole(ApiKeyRole.VIEWER)
   @ApiOperation({ summary: 'List AI chat agents' })
-  list(@CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.list(this.business(apiKey));
+  async list(@CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.list(await this.business(apiKey));
   }
 
   @Post('agents')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Create an AI chat agent (built-in model or external webhook)' })
-  create(@Body() dto: AiAgentInputDto, @CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.create(this.business(apiKey), dto);
+  async create(@Body() dto: AiAgentInputDto, @CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.create(await this.business(apiKey), dto);
   }
 
   @Post('agents/build')
   @AiDailyLimit('test')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Draft an agent from a plain-language description (auto-reply starts off)' })
-  build(@Body() dto: BuildAgentDto, @CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.build(this.business(apiKey), dto.prompt);
+  async build(@Body() dto: BuildAgentDto, @CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.build(await this.business(apiKey), dto.prompt);
   }
 
   @Put('agents/:id')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Update an AI chat agent' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AiAgentInputDto, @CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.update(this.business(apiKey), id, dto);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AiAgentInputDto, @CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.update(await this.business(apiKey), id, dto);
   }
 
   @Delete('agents/:id')
   @HttpCode(204)
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Delete an AI chat agent' })
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.remove(this.business(apiKey), id);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.remove(await this.business(apiKey), id);
   }
 
   @Post('agents/:id/test')
   @AiDailyLimit('test')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Chat with an agent without sending anything to customers' })
-  test(@Param('id', ParseUUIDPipe) id: string, @Body() dto: TestAgentDto, @CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.test(this.business(apiKey), id, dto.message, dto.history);
+  async test(@Param('id', ParseUUIDPipe) id: string, @Body() dto: TestAgentDto, @CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.test(await this.business(apiKey), id, dto.message, dto.history);
   }
 
   @Post('agents/:id/ping')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Send a test message to an external agent and report its latency' })
-  ping(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
-    return this.agents.ping(this.business(apiKey), id);
+  async ping(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
+    return this.agents.ping(await this.business(apiKey), id);
   }
 
   @Get('voices')
