@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { PageTabs } from '../components/growth/PageTabs';
 import { LoadError } from '../components/LoadError';
 import { useToast } from '../components/Toast';
 import { HireModal } from '../components/ai-workforce/HireModal';
@@ -64,62 +65,52 @@ export function AiWorkforce() {
 
       <BillingSwitch />
 
-      <div className="aw-tabs" role="tablist">
-        {TABS.map(t => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={`aw-tab ${tab === t.id ? 'active' : ''}`}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="AI Workforce" prefix="aw" />
 
       {failed && (
         <LoadError message="Could not load your price list. The prices here are the suggested ones." onRetry={reload} />
       )}
 
-      {tab === 'agents' && (
-        <div className="aw-grid">
-          {agents.map(a => (
-            <section key={a.id} className="card aw-card" style={{ borderTopColor: a.color }}>
-              <h3>
-                <span aria-hidden="true">{a.emoji}</span> {a.name}
-              </h3>
-              <p className="aw-role">{a.role}</p>
-              <p>{a.tagline}</p>
-              <ul>
-                {a.highlights.map(h => (
-                  <li key={h}>{h}</li>
-                ))}
-              </ul>
-              <p className="aw-price">
-                {inr(a.monthlyPrice)}/month
-                <span className="aw-muted">
-                  {' '}
-                  · est. cost {inr(monthlyCost(a.id))} · profit {inr(a.monthlyPrice - monthlyCost(a.id))}
-                </span>
-              </p>
-              <button className="btn btn-primary" onClick={() => setHiring(a)}>
-                Hire {a.name}
-              </button>
-            </section>
-          ))}
-        </div>
-      )}
+      <div role="tabpanel" id="page-panel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'agents' && (
+          <div className="aw-grid">
+            {agents.map(a => (
+              <section key={a.id} className="card aw-card" style={{ borderTopColor: a.color }}>
+                <h3>
+                  <span aria-hidden="true">{a.emoji}</span> {a.name}
+                </h3>
+                <p className="aw-role">{a.role}</p>
+                <p>{a.tagline}</p>
+                <ul>
+                  {a.highlights.map(h => (
+                    <li key={h}>{h}</li>
+                  ))}
+                </ul>
+                <p className="aw-price">
+                  {inr(a.monthlyPrice)}/month
+                  <span className="aw-muted">
+                    {' '}
+                    · est. cost {inr(monthlyCost(a.id))} · profit {inr(a.monthlyPrice - monthlyCost(a.id))}
+                  </span>
+                </p>
+                <button className="btn btn-primary" onClick={() => setHiring(a)}>
+                  Hire {a.name}
+                </button>
+              </section>
+            ))}
+          </div>
+        )}
 
-      {tab === 'hired' && (
-        <HiredTab partners={partners} agents={agents} plans={catalog.plans} reloadKey={hiresVersion} />
-      )}
-      {tab === 'partners' && (
-        <PartnersTab partners={partners} agents={agents} plans={catalog.plans} onChanged={load} />
-      )}
-      {/* Mounted only once the saved list is in, so the editor never starts from the defaults by mistake. */}
-      {tab === 'prices' && loaded && !failed && <PriceListTab catalog={catalog} onSaved={setCatalog} />}
-      {tab === 'brochure' && !failed && <Brochure agents={agents} catalog={catalog} />}
+        {tab === 'hired' && (
+          <HiredTab partners={partners} agents={agents} plans={catalog.plans} reloadKey={hiresVersion} />
+        )}
+        {tab === 'partners' && (
+          <PartnersTab partners={partners} agents={agents} plans={catalog.plans} onChanged={load} />
+        )}
+        {/* Mounted only once the saved list is in, so the editor never starts from the defaults by mistake. */}
+        {tab === 'prices' && loaded && !failed && <PriceListTab catalog={catalog} onSaved={setCatalog} />}
+        {tab === 'brochure' && !failed && <Brochure agents={agents} catalog={catalog} />}
+      </div>
 
       {hiring && (
         <HireModal

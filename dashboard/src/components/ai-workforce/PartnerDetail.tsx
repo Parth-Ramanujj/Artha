@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Modal } from '../Modal';
-import { useToast } from '../Toast';
 import {
   workforceApi,
   type Paged,
@@ -13,6 +12,8 @@ import {
 } from '../../services/api';
 import { inr, type WorkforceAgent, type WorkforcePlan } from './agents';
 import { HiredTab } from './HiredTab';
+import { LoadError } from '../LoadError';
+import { PageTabs } from '../growth/PageTabs';
 
 interface PartnerDetailProps {
   partner: WorkforcePartnerRow;
@@ -43,32 +44,21 @@ export function PartnerDetail({ partner, partners, agents, plans, onClose }: Par
       title={`Partner — ${partner.name}`}
       className="aw-detail-modal"
       subheader={
-        <div className="aw-tabs" role="tablist">
-          {TABS.map(t => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              className={`aw-tab ${tab === t.id ? 'active' : ''}`}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Partner" prefix="aw" panelId="partner-panel" />
       }
     >
-      {tab === 'overview' && <OverviewPane partnerId={partner.id} agents={agents} />}
-      {tab === 'hires' && <HiredTab partners={partners} agents={agents} plans={plans} partnerId={partner.id} />}
-      {tab === 'activity' && <ActivityPane partnerId={partner.id} />}
-      {tab === 'wallet' && <WalletPane partnerId={partner.id} />}
-      {tab === 'customers' && <CustomersPane partnerId={partner.id} />}
+      <div role="tabpanel" id="partner-panel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'overview' && <OverviewPane partnerId={partner.id} agents={agents} />}
+        {tab === 'hires' && <HiredTab partners={partners} agents={agents} plans={plans} partnerId={partner.id} />}
+        {tab === 'activity' && <ActivityPane partnerId={partner.id} />}
+        {tab === 'wallet' && <WalletPane partnerId={partner.id} />}
+        {tab === 'customers' && <CustomersPane partner={partner} />}
+      </div>
     </Modal>
   );
 }
 
 function OverviewPane({ partnerId, agents }: { partnerId: string; agents: WorkforceAgent[] }) {
-  const toast = useToast();
   const [period, setPeriod] = useState<'7d' | '30d' | '90d'>('30d');
   const [o, setO] = useState<WorkforceOverview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -80,21 +70,11 @@ function OverviewPane({ partnerId, agents }: { partnerId: string; agents: Workfo
     workforceApi
       .partnerOverview(partnerId, period)
       .then(setO)
-      .catch(err => {
-        setFailed(errorText(err));
-        toast.error('Could not load overview', errorText(err));
-      });
-  }, [partnerId, period, attempt, toast]);
+      .catch(err => setFailed(errorText(err)));
+  }, [partnerId, period, attempt]);
 
   if (failed) {
-    return (
-      <div className="aw-filters">
-        <span className="aw-bad">Could not load the overview: {failed}</span>
-        <button className="btn btn-secondary" onClick={() => setAttempt(n => n + 1)}>
-          Try again
-        </button>
-      </div>
-    );
+    return <LoadError message={`Could not load the overview: ${failed}`} onRetry={() => setAttempt(n => n + 1)} />;
   }
   if (!o) return <p className="aw-muted">Loading…</p>;
   const tiles: [string, string | number, string?][] = [
@@ -157,8 +137,8 @@ function OverviewPane({ partnerId, agents }: { partnerId: string; agents: Workfo
 
 /** Shared paging for the list panes. */
 function usePaged<T>(fetch: (offset: number) => Promise<Paged<T>>) {
-  const toast = useToast();
   const [page, setPage] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null);
   // Other filters, other list: its first page, not the page number of the old one.
   const [shown, setShown] = useState(() => fetch);
   if (shown !== fetch) {
@@ -167,10 +147,14 @@ function usePaged<T>(fetch: (offset: number) => Promise<Paged<T>>) {
   }
   const [data, setData] = useState<Paged<T> | null>(null);
   const load = useCallback(() => {
+    setFailed(null);
     fetch(page * PAGE)
       .then(setData)
-      .catch(err => toast.error('Could not load', errorText(err)));
-  }, [fetch, page, toast]);
+      .catch(err => {
+        setData(null); // not the rows of other filters
+        setFailed(errorText(err));
+      });
+  }, [fetch, page]);
   useEffect(load, [load]);
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1;
   const pager =
@@ -187,7 +171,8 @@ function usePaged<T>(fetch: (offset: number) => Promise<Paged<T>>) {
         </button>
       </div>
     ) : null;
-  return { data, pager };
+  const error = failed && <LoadError message={`Could not load: ${failed}`} onRetry={load} />;
+  return { data, pager, error };
 }
 
 function ActivityPane({ partnerId }: { partnerId: string }) {
@@ -210,7 +195,7 @@ function ActivityPane({ partnerId }: { partnerId: string }) {
       }),
     [partnerId, severity, q, from],
   );
-  const { data, pager } = usePaged<WorkforceActivityRow>(fetch);
+  const { data, pager, error } = usePaged<WorkforceActivityRow>(fetch);
 
   return (
     <div>
@@ -237,7 +222,9 @@ function ActivityPane({ partnerId }: { partnerId: string }) {
         Every change (hire, renew, stop, customer added…) and every failed call made with this partner's keys and the
         agent keys it hired. Successful reads are counted, not listed.
       </p>
-      {!data ? (
+      {error ? (
+        error
+      ) : !data ? (
         <p className="aw-muted">Loading…</p>
       ) : data.items.length === 0 ? (
         <p className="aw-muted">No activity matches.</p>
@@ -289,7 +276,8 @@ function WalletPane({ partnerId }: { partnerId: string }) {
     (offset: number) => workforceApi.partnerLedger(partnerId, { limit: PAGE, offset }),
     [partnerId],
   );
-  const { data, pager } = usePaged<WalletTx>(fetch);
+  const { data, pager, error } = usePaged<WalletTx>(fetch);
+  if (error) return error;
   if (!data) return <p className="aw-muted">Loading…</p>;
   if (!data.items.length) return <p className="aw-muted">No wallet movements yet.</p>;
   return (
@@ -321,16 +309,27 @@ function WalletPane({ partnerId }: { partnerId: string }) {
   );
 }
 
-function CustomersPane({ partnerId }: { partnerId: string }) {
-  const toast = useToast();
+const CUSTOMERS_PAGE = 200;
+
+function CustomersPane({ partner }: { partner: WorkforcePartnerRow }) {
   const [rows, setRows] = useState<WorkforceCustomerRow[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
-  useEffect(() => {
-    workforceApi
-      .partnerCustomers(partnerId, { limit: 200 })
-      .then(setRows)
-      .catch(err => toast.error('Could not load customers', errorText(err)));
-  }, [partnerId, toast]);
+  const load = useCallback(
+    (offset: number) => {
+      setFailed(null);
+      workforceApi
+        .partnerCustomers(partner.id, { limit: CUSTOMERS_PAGE, offset })
+        .then(more => setRows(r => (offset && r ? [...r, ...more] : more)))
+        .catch(err => setFailed(errorText(err)));
+    },
+    [partner.id],
+  );
+  useEffect(() => load(0), [load]);
+  const error = failed && (
+    <LoadError message={`Could not load customers: ${failed}`} onRetry={() => load(rows?.length ?? 0)} />
+  );
+  if (!rows && error) return error;
   if (!rows) return <p className="aw-muted">Loading…</p>;
   const f = filter.trim().toLowerCase();
   const shown = f
@@ -346,7 +345,11 @@ function CustomersPane({ partnerId }: { partnerId: string }) {
           value={filter}
           onChange={e => setFilter(e.target.value)}
         />
-        <span className="aw-muted">{rows.length} customers</span>
+        <span className="aw-muted">
+          {rows.length < partner.customerCount
+            ? `newest ${rows.length} of ${partner.customerCount} customers`
+            : `${rows.length} customers`}
+        </span>
       </div>
       <div className="aw-table-wrap">
         <table className="aw-table">
@@ -368,6 +371,12 @@ function CustomersPane({ partnerId }: { partnerId: string }) {
           </tbody>
         </table>
       </div>
+      {error}
+      {!error && rows.length < partner.customerCount && (
+        <button className="btn btn-secondary" onClick={() => load(rows.length)}>
+          Load more
+        </button>
+      )}
     </div>
   );
 }

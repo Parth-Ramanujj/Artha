@@ -10,6 +10,7 @@ import {
   type WorkforceUsage,
 } from '../../services/api';
 import { inr, planLabel, type Caps, type WorkforceAgent, type WorkforcePlan } from './agents';
+import { LoadError } from '../LoadError';
 import { CapInputs } from './CapInputs';
 import { KeyDialog } from './KeyDialog';
 import { escapeCsvCell } from '../../utils/csv';
@@ -50,12 +51,18 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
   const [editCaps, setEditCaps] = useState<Caps>({});
   const [usage, setUsage] = useState<{ hire: WorkforceHireRow; data: WorkforceUsage | null } | null>(null);
 
+  const [failed, setFailed] = useState<string | null>(null);
+
   const load = useCallback(() => {
+    setFailed(null);
     workforceApi
       .hires({ ...query, limit: PAGE, offset: page * PAGE })
       .then(setData)
-      .catch(err => toast.error('Could not load hires', errorText(err)));
-  }, [query, page, toast]);
+      .catch(err => {
+        setData(null); // not the rows of other filters
+        setFailed(errorText(err));
+      });
+  }, [query, page]);
 
   useEffect(load, [load, reloadKey]);
 
@@ -218,7 +225,9 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
         </button>
       </div>
 
-      {!data ? (
+      {failed ? (
+        <LoadError message={`Could not load hires: ${failed}`} onRetry={load} />
+      ) : !data ? (
         <p className="aw-muted">Loading…</p>
       ) : data.items.length === 0 ? (
         <p className="aw-muted">No hires match.</p>
