@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { NotFoundException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
@@ -19,6 +20,8 @@ import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import { CreatePartnerDto, PartnerRenewDto, RenewDto, WorkforceCatalogDto } from './ai-workforce.dto';
+import { PartnerController } from './partner.controller';
+import { BusinessScopeGuard } from '../auth/guards/business-scope.guard';
 import { DEFAULT_CATALOG, periodPrice, wholesaleMonthly } from './workforce-catalog';
 
 const errorsOf = async (cls: new () => object, body: unknown) =>
@@ -217,6 +220,8 @@ describe('AiWorkforceService (partners)', () => {
 
   describe('when the database fails half-way', () => {
     const input = { agentId: 'sales', days: 30 };
+    // Not toThrow: with several suites in one process, the driver's error is not this one's Error.
+    const blip = { message: expect.stringContaining('db_blip') as string };
     const setup = async () => {
       const partner = await newPartner();
       await wallet.adjust(partner.businessId, 10000, 'Top up');
@@ -238,9 +243,9 @@ describe('AiWorkforceService (partners)', () => {
       const renewedTo = new Date(hire.endsAt.getTime() + 30 * 86_400_000);
 
       auth.update.mockRejectedValueOnce(new Error('db_blip')); // the key
-      await expect(service.renew(hire.id, partner)).rejects.toThrow('db_blip');
+      await expect(service.renew(hire.id, partner)).rejects.toMatchObject(blip);
       const repair = await breakHires('UPDATE'); // the hire
-      await expect(service.renew(hire.id, partner)).rejects.toThrow('db_blip');
+      await expect(service.renew(hire.id, partner)).rejects.toMatchObject(blip);
       await repair();
       expect(await balanceOf(partner)).toBe(10000 - 1800);
       expect((await stored(hire.id)).endsAt).toEqual(hire.endsAt);
@@ -255,7 +260,7 @@ describe('AiWorkforceService (partners)', () => {
     it('a hire that could not be saved takes no money and leaves no key', async () => {
       const { partner, input } = await setup();
       const repair = await breakHires('INSERT');
-      await expect(service.hire(input, partner)).rejects.toThrow('db_blip');
+      await expect(service.hire(input, partner)).rejects.toMatchObject(blip);
       await repair();
       expect(await balanceOf(partner)).toBe(10000);
       expect(await ds.getRepository(WalletTransaction).countBy({ type: 'charge' })).toBe(0);
@@ -449,6 +454,22 @@ describe('AiWorkforceService (partners)', () => {
     expect(await errorsOf(PartnerRenewDto, {})).toBe(0);
     expect(await errorsOf(PartnerRenewDto, { requestId: 'no spaces' })).toBeGreaterThan(0);
     expect(await errorsOf(RenewDto, { requestId: 'order-7' })).toBeGreaterThan(0); // not silently ignored
+  });
+
+  it.each([
+    ['suspended', { isActive: false }],
+    ['deleted', null],
+  ])('the partner API refuses a partner whose business is %s', async (_name, business) => {
+    const request = { apiKey: { businessId: 'b', role: 'operator' } };
+    const context = {
+      getHandler: () => () => undefined,
+      getClass: () => PartnerController,
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as never;
+    const guard = (found: unknown) =>
+      new BusinessScopeGuard(new Reflector(), { findOne: () => Promise.resolve(found) } as never).canActivate(context);
+    await expect(guard(business)).rejects.toMatchObject({ status: 403 });
+    await expect(guard({ isActive: true })).resolves.toBe(true);
   });
 
   it('keeps partners apart and enforces every live limit', async () => {

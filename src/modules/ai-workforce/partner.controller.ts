@@ -4,6 +4,7 @@ import { serverOriginFor } from '../integrations/google/google.controller';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
+import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { AiWorkforceService } from './ai-workforce.service';
 import {
   ActivityQueryDto,
@@ -38,6 +39,7 @@ const date = (v?: string) => (v ? new Date(v) : undefined);
 @ApiTags('ai-workforce-partner')
 @Controller('ai-workforce/partner')
 @RequireRole(ApiKeyRole.OPERATOR)
+@RequireActiveBusiness()
 export class PartnerController {
   constructor(
     private readonly workforce: AiWorkforceService,

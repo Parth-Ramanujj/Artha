@@ -148,7 +148,7 @@ agents API guide.
 | ---- | ------- |
 | 400  | Bad input, or not enough wallet balance |
 | 401  | Missing or wrong partner key |
-| 403  | Not a partner key, account paused, customer limit reached, or agent not in your plan |
+| 403  | Not a partner key, account paused or deactivated, customer limit reached, or agent not in your plan |
 | 404  | That customer or hire is not yours |
 | 409  | That agent is already active for the customer (`hireId` in the body): renew it. On a renewal: the hire was renewed a moment ago, so look at its end date first |
 | 503  | That agent is switched off on this server |
