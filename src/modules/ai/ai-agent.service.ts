@@ -14,6 +14,7 @@ import {
   SAFETY_BOUNDARY,
   trimHistory,
 } from './ai.service';
+import { assertSecretsEncrypted } from '../social-automation/entities/secret.transformer';
 import { Session } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -134,7 +135,10 @@ export class AiAgentService {
     if (input.isExternal !== undefined) agent.isExternal = input.isExternal;
     if (input.externalPlatform !== undefined) agent.externalPlatform = input.externalPlatform;
     if (input.externalWebhookUrl !== undefined) agent.externalWebhookUrl = text(input.externalWebhookUrl);
-    if (input.externalAuthHeader !== undefined) agent.externalAuthToken = text(input.externalAuthHeader);
+    if (input.externalAuthHeader !== undefined) {
+      agent.externalAuthToken = text(input.externalAuthHeader);
+      if (agent.externalAuthToken) assertSecretsEncrypted();
+    }
     if (input.responseJsonPath !== undefined) agent.responseJsonPath = text(input.responseJsonPath);
 
     if (agent.isExternal) {

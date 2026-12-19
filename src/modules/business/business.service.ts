@@ -6,6 +6,9 @@ import { BusinessMembership, BusinessRole } from './entities/business-membership
 import { CreateBusinessDto } from './dto/create-business.dto';
 import { UpdateBusinessDto } from './dto/update-business.dto';
 import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto';
+import { AiAgent } from '../ai/entities/ai-agent.entity';
+import { AiConfig } from '../ai/entities/ai-config.entity';
+import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
@@ -105,7 +108,10 @@ export class BusinessService implements OnModuleInit {
 
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
-    await this.businessRepo.remove(business);
+    await this.businessRepo.manager.transaction(async manager => {
+      for (const entity of [AiConfig, AiAgent, KnowledgeDocument]) await manager.delete(entity, { businessId: id });
+      await manager.remove(business);
+    });
     this.logger.log('Business deleted', { businessId: id });
   }
 

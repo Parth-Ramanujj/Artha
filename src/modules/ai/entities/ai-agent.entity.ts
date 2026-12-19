@@ -1,4 +1,6 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import type { ValueTransformer } from 'typeorm';
+import { secretTransformer } from '../../social-automation/entities/secret.transformer';
 import { jsonColumnType } from '../../../common/utils/column-types';
 
 export enum AgentStatus {
@@ -6,6 +8,16 @@ export enum AgentStatus {
   PAUSED = 'paused',
   DRAFT = 'draft',
 }
+
+/** Longest webhook login that still fits its 500-character column once it is encrypted. */
+export const MAX_AUTH_HEADER_CHARS = 330;
+
+/** Encrypts the login like the social tokens. A longer one saved before this limit stays readable text: it would not fit. */
+const authHeaderTransformer: ValueTransformer = {
+  to: (value: unknown): unknown =>
+    typeof value === 'string' && value.length > MAX_AUTH_HEADER_CHARS ? value : secretTransformer.to(value),
+  from: (value: unknown): unknown => secretTransformer.from(value),
+};
 
 @Entity('ai_agents')
 export class AiAgent {
@@ -50,7 +62,7 @@ export class AiAgent {
   externalWebhookUrl: string | null;
 
   /** Authorization header value for the external webhook, e.g. "Bearer …"; never returned by the API. */
-  @Column({ type: 'varchar', length: 500, nullable: true })
+  @Column({ type: 'varchar', length: 500, nullable: true, transformer: authHeaderTransformer })
   externalAuthToken: string | null;
 
   /** flowise, n8n, dify, langchain, botpress or custom: decides the request body shape. */

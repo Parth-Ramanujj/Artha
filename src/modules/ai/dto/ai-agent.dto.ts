@@ -13,7 +13,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { AgentStatus } from '../entities/ai-agent.entity';
+import { AgentStatus, MAX_AUTH_HEADER_CHARS } from '../entities/ai-agent.entity';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 export const AGENT_PLATFORMS = ['flowise', 'n8n', 'dify', 'langchain', 'botpress', 'custom'] as const;
@@ -39,7 +39,7 @@ export class AiAgentInputDto {
   @IsOptional() @IsIn(AGENT_PLATFORMS) externalPlatform?: AgentPlatform | null;
   @IsOptional() @IsString() @MaxLength(500) externalWebhookUrl?: string | null;
   /** '' clears the stored header; leaving it out keeps it. */
-  @IsOptional() @IsString() @MaxLength(500) externalAuthHeader?: string;
+  @IsOptional() @IsString() @MaxLength(MAX_AUTH_HEADER_CHARS) externalAuthHeader?: string;
   @IsOptional() @IsString() @MaxLength(200) responseJsonPath?: string | null;
 }
 

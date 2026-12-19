@@ -163,6 +163,7 @@ export function AgentFormModal({ agent, external, sessions, models, onClose, onS
               <input
                 type="password"
                 autoComplete="off"
+                maxLength={330}
                 placeholder={agent?.hasAuthHeader ? 'unchanged' : 'Bearer your_secret_token'}
                 value={authHeader}
                 onChange={e => setAuthHeader(e.target.value)}
