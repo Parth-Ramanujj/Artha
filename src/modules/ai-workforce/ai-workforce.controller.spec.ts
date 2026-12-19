@@ -422,6 +422,25 @@ describe('AiWorkforceService (partners)', () => {
     expect(periodPrice(0, 30, DEFAULT_CATALOG.plans)).toBe(0);
   });
 
+  it('an expired hire is not renewed while a newer one of the same agent runs', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 50_000, 'top-up');
+    const { businessId } = await service.createCustomer(partner, { name: 'Came back' });
+    const hire = () => service.hire({ customerBusinessId: businessId, agentId: 'sales', days: 30 }, partner);
+    const old = (await hire()).hire;
+    await ds.getRepository(WorkforceHire).update(old.id, { endsAt: new Date(Date.now() - 86_400_000) });
+    const current = (await hire()).hire;
+    const before = await balanceOf(partner);
+
+    const conflict = { status: 409, response: { hireId: current.id } };
+    await expect(service.renew(old.id, partner)).rejects.toMatchObject(conflict);
+    await expect(service.editHire(old.id, { endsAt: '2030-01-01T00:00:00.000Z' })).rejects.toMatchObject(conflict);
+    expect(await balanceOf(partner)).toBe(before);
+
+    await service.stop(current.id, partner);
+    expect((await service.renew(old.id, partner)).status).toBe('active');
+  });
+
   it('renews by a chosen number of days and charges for those days', async () => {
     const partner = await newPartner({ agentPrices: { google: 600 } });
     await wallet.adjust(partner.businessId, 20_000, 'top-up');

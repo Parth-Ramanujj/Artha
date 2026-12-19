@@ -530,6 +530,12 @@ export class AiWorkforceService {
     return live;
   }
 
+  /** A hire that ran out may come back only if the customer has not got the agent in another way since. */
+  private async assertMayRunAgain(hire: WorkforceHire) {
+    const agent = findAgent(hire.agentId);
+    if (agent && hire.endsAt <= new Date()) await this.assertNotRunning(hire.customerBusinessId, agent);
+  }
+
   private async replayOf(partner: WorkforcePartner | null, requestId: string | undefined) {
     if (!requestId) return null;
     const existing = await this.hires.findOne({ where: { partnerId: partner ? partner.id : IsNull(), requestId } });
@@ -579,7 +585,7 @@ export class AiWorkforceService {
     const hire = await this.findHire(id, partner);
     const extendBy = days === undefined ? hire.days : Math.round(days);
     if (!(extendBy >= 1 && extendBy <= MAX_DAYS)) throw new BadRequestException(`days must be 1 to ${MAX_DAYS}`);
-    return this.hireLock.run(hire.id, () => this.renewOne(hire, partner, extendBy, requestId));
+    return this.hireLock.run(hire.customerBusinessId, () => this.renewOne(hire, partner, extendBy, requestId));
   }
 
   /** `seen` = the hire as the caller saw it: of two renewals at once, the second one sees it has moved. */
@@ -596,6 +602,7 @@ export class AiWorkforceService {
     }
     if (hire.stoppedAt) throw new BadRequestException(STOPPED);
     if (hire.endsAt.getTime() !== seen.endsAt.getTime()) throw new ConflictException(JUST_RENEWED);
+    await this.assertMayRunAgain(hire);
     const endsAt = addDays(new Date(Math.max(Date.now(), hire.endsAt.getTime())), extendBy);
     // A revoked or deleted key cannot be brought back, so the renewal would be paid for nothing.
     const key = await this.auth.findOne(hire.id).catch((err: unknown) => {
@@ -663,6 +670,7 @@ export class AiWorkforceService {
     if (dto.endsAt) {
       const endsAt = new Date(dto.endsAt);
       if (hire.stoppedAt) throw new BadRequestException('A stopped hire cannot be extended');
+      if (endsAt > new Date()) await this.assertMayRunAgain(hire);
       await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
       hire.endsAt = endsAt;
     }
