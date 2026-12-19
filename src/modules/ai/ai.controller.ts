@@ -1,4 +1,16 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  Query,
+  HttpCode,
+  HttpStatus,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { AiService } from './ai.service';
 import {
@@ -50,6 +62,16 @@ export class AiController {
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Update AI configuration' })
   async updateConfig(@Body() dto: UpdateAiConfigDto, @CurrentApiKey() apiKey: ApiKey) {
+    if (apiKey?.businessId) {
+      // The custom address receives the server's own AI key, so only the server owner chooses where it goes.
+      const now = await this.aiService.getConfig(apiKey.businessId);
+      if (
+        (dto.provider !== undefined && dto.provider !== now.provider) ||
+        (dto.apiEndpoint !== undefined && (dto.apiEndpoint || null) !== (now.apiEndpoint || null))
+      ) {
+        throw new ForbiddenException('Only the owner of this server can change the AI provider or its address');
+      }
+    }
     return this.aiService.updateConfig(this.getBusinessId(apiKey), dto, apiKey?.id);
   }
 

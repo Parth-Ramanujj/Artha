@@ -15,6 +15,12 @@ import { createLogger } from '../../common/services/logger.service';
 import { BusinessService } from '../business/business.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
+import {
+  isSsrfProtectionEnabled,
+  redactSsrfError,
+  SsrfBlockedError,
+  withSafeFetch,
+} from '../../common/security/ssrf-guard';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-logs.service';
 
@@ -821,7 +827,7 @@ export class AiService implements OnModuleInit {
     if (config.provider === AiProvider.CUSTOM && config.apiEndpoint) {
       // shortcut: one key per server from .env, not per business; add a stored secret if tenants need their own.
       const key = process.env.AI_CUSTOM_API_KEY?.trim();
-      const res = await fetch(config.apiEndpoint, {
+      const init: RequestInit = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({
@@ -830,11 +836,21 @@ export class AiService implements OnModuleInit {
           max_tokens: config.maxTokens || 1000,
         }),
         signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) {
-        throw new Error(`Custom AI endpoint HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      };
+      let res: { ok: boolean; status: number; text: string };
+      try {
+        res = await withSafeFetch(
+          config.apiEndpoint,
+          init,
+          async r => ({ ok: r.ok, status: r.status, text: await r.text() }),
+          { guard: isSsrfProtectionEnabled() },
+        );
+      } catch (err) {
+        if (!(err instanceof SsrfBlockedError)) throw err;
+        throw new Error(redactSsrfError(err, this.logger, 'a custom AI endpoint call'), { cause: err });
       }
-      const data = (await res.json()) as {
+      if (!res.ok) throw new Error(`Custom AI endpoint HTTP ${res.status}: ${res.text.slice(0, 300)}`);
+      const data = JSON.parse(res.text) as {
         choices?: Array<{ message?: { content?: string } }>;
         usage?: { total_tokens?: number };
         reply?: string;
