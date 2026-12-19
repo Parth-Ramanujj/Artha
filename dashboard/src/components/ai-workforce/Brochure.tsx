@@ -1,5 +1,6 @@
 import { GST_RATE, inr, type WorkforceAgent, type WorkforceCatalog } from './agents';
 import { useCatalog } from './useCatalog';
+import { LoadError } from '../LoadError';
 import './Brochure.css';
 
 /** Printable brochure (Ctrl+P → Save as PDF). Also served without login at /brochure to share with customers. */
@@ -10,7 +11,8 @@ interface BrochureProps {
 
 /** Public /brochure route: loads the saved price list itself. */
 export function PublicBrochure() {
-  const { agents, catalog, loaded } = useCatalog();
+  const { agents, catalog, loaded, failed, reload } = useCatalog();
+  if (failed) return <LoadError message="Could not load the prices." onRetry={reload} />;
   return loaded ? <Brochure agents={agents} catalog={catalog} /> : null;
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { LoadError } from '../components/LoadError';
 import { useToast } from '../components/Toast';
 import { HireModal } from '../components/ai-workforce/HireModal';
 import { HiredTab } from '../components/ai-workforce/HiredTab';
@@ -36,7 +37,7 @@ export function AiWorkforce() {
   const [hiresVersion, setHiresVersion] = useState(0);
   const [partners, setPartners] = useState<WorkforcePartnerRow[]>([]);
   const [hiring, setHiring] = useState<WorkforceAgent | null>(null);
-  const { catalog, agents, loaded, setCatalog } = useCatalog();
+  const { catalog, agents, loaded, failed, reload, setCatalog } = useCatalog();
 
   const load = useCallback(() => {
     Promise.all([businessApi.list(), workforceApi.partners()])
@@ -77,6 +78,10 @@ export function AiWorkforce() {
         ))}
       </div>
 
+      {failed && (
+        <LoadError message="Could not load your price list. The prices here are the suggested ones." onRetry={reload} />
+      )}
+
       {tab === 'agents' && (
         <div className="aw-grid">
           {agents.map(a => (
@@ -113,8 +118,8 @@ export function AiWorkforce() {
         <PartnersTab partners={partners} agents={agents} plans={catalog.plans} onChanged={load} />
       )}
       {/* Mounted only once the saved list is in, so the editor never starts from the defaults by mistake. */}
-      {tab === 'prices' && loaded && <PriceListTab catalog={catalog} onSaved={setCatalog} />}
-      {tab === 'brochure' && <Brochure agents={agents} catalog={catalog} />}
+      {tab === 'prices' && loaded && !failed && <PriceListTab catalog={catalog} onSaved={setCatalog} />}
+      {tab === 'brochure' && !failed && <Brochure agents={agents} catalog={catalog} />}
 
       {hiring && (
         <HireModal
