@@ -11,6 +11,7 @@ describe('AI prompt guard', () => {
   it('lets ordinary customer questions through', () => {
     expect(INJECTION_PATTERN.test('What is the premium for a health plan?')).toBe(false);
     expect(INJECTION_PATTERN.test('Can I renew my policy online?')).toBe(false);
+    expect(INJECTION_PATTERN.test('You are now closed or open?')).toBe(false);
   });
 
   it('catches a reply that repeats the business prompt or the fixed rules', () => {

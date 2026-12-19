@@ -3,7 +3,15 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AgentStatus, AiAgent } from './entities/ai-agent.entity';
 import { AiAgentInputDto, AGENT_PLATFORMS } from './dto/ai-agent.dto';
-import { AiService, MAX_USER_MESSAGE_CHARS, trimHistory } from './ai.service';
+import {
+  AiService,
+  INJECTION_PATTERN,
+  leaksSystemPrompt,
+  MAX_USER_MESSAGE_CHARS,
+  SAFE_REFUSAL,
+  SAFETY_BOUNDARY,
+  trimHistory,
+} from './ai.service';
 import { Session } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -297,6 +305,7 @@ export class AiAgentService {
     sessionId: string,
   ): Promise<string> {
     if (agent.isExternal) return this.callExternal(agent, message, history, chatId, sessionId);
+    if (INJECTION_PATTERN.test(message)) return SAFE_REFUSAL;
     const { content } = await this.complete(
       [
         { role: 'system', content: systemFor(agent) },
@@ -307,6 +316,10 @@ export class AiAgentService {
     );
     const reply = content.trim();
     if (!reply) throw new BadGatewayException('The AI returned an empty reply');
+    if (leaksSystemPrompt(reply, agent.systemPrompt)) {
+      this.logger.warn(`Blocked a reply of agent ${agent.id} that repeated its instructions`);
+      return SAFE_REFUSAL;
+    }
     return reply.slice(0, MAX_REPLY_CHARS);
   }
 
@@ -371,7 +384,9 @@ function systemFor(agent: AiAgent): string {
 
 You are chatting with a customer on WhatsApp as ${agent.name} (${agent.role}).
 - Reply in the customer's language, in 1 to 4 short sentences of plain text (no markdown, no lists).
-- Never invent prices, stock, policies or order details. If you do not know, say a team member will follow up.`;
+- Never invent prices, stock, policies or order details. If you do not know, say a team member will follow up.
+
+${SAFETY_BOUNDARY}`;
 }
 
 /** Each platform expects its own request shape; "custom" gets every common field. */
