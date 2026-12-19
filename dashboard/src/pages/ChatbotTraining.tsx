@@ -870,7 +870,7 @@ export function ChatbotTraining() {
                   }}
                 >
                   <RefreshCw size={14} className="animate-spin" color="var(--primary)" />
-                  <span>PadosiAgent is analyzing knowledge base...</span>
+                  <span>The AI is writing an answer...</span>
                 </div>
               )}
             </div>
@@ -905,7 +905,7 @@ export function ChatbotTraining() {
                 <Sparkles size={16} color="#6366f1" /> 1-Click Test Prompts
               </div>
               <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.4 }}>
-                Click any question to simulate how PadosiAgent references your knowledge base:
+                Click any question to see how the AI answers from your knowledge base:
               </p>
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {sampleQuestions.map((q, idx) => (
