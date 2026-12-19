@@ -19231,7 +19231,7 @@
             "description": ""
           }
         },
-        "summary": "Issue another partner API key (e.g. when one leaked); shown once",
+        "summary": "Replace the partner API key (e.g. when it leaked): the old keys stop working at once; shown once",
         "tags": [
           "ai-workforce"
         ]

@@ -164,7 +164,9 @@ export function PartnersTab({ partners, agents, plans, onChanged }: PartnersTabP
                       className="btn btn-secondary"
                       disabled={saving}
                       onClick={() =>
-                        window.confirm(`Issue another API key for ${p.name}? Their current keys keep working.`) &&
+                        window.confirm(
+                          `Make a new API key for ${p.name}? Their current key stops working at once, and so does their software until they use the new one.`,
+                        ) &&
                         act(async () => {
                           const key = await workforceApi.newPartnerKey(p.id);
                           setShownKey({ partner: p.name, key: key.key });

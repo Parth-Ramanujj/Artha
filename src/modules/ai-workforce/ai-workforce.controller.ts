@@ -192,7 +192,9 @@ export class AiWorkforceController {
   @Post('partners/:id/keys')
   @RequireRole(ApiKeyRole.ADMIN)
   @RequireUnscopedKey()
-  @ApiOperation({ summary: 'Issue another partner API key (e.g. when one leaked); shown once' })
+  @ApiOperation({
+    summary: 'Replace the partner API key (e.g. when it leaked): the old keys stop working at once; shown once',
+  })
   newPartnerKey(@Param('id', ParseUUIDPipe) id: string) {
     return this.workforce.newPartnerKey(id);
   }
