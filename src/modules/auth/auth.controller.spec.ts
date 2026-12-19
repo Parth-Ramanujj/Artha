@@ -126,6 +126,25 @@ describe('AuthController — API-key lifecycle audit logging', () => {
     expect(lastContextFor(AuditAction.API_KEY_REVOKED)?.metadata?.targetKeyId).toBe('k1');
   });
 
+  it("refuses to revoke or delete a running hire's key: the hire has to be stopped instead", async () => {
+    const limits = { isRunningHireKey: jest.fn((id: string) => Promise.resolve(id === 'hired')) };
+    const guarded = new AuthController(
+      authService as never,
+      auditService as never,
+      undefined,
+      undefined,
+      limits as never,
+    );
+    await expect(guarded.revoke('hired', makeReq(), actor)).rejects.toThrow('Stop it in Sell AI Agents');
+    await expect(guarded.delete('hired', makeReq(), actor)).rejects.toThrow('Stop it in Sell AI Agents');
+    expect(authService.revoke).not.toHaveBeenCalled();
+    expect(authService.delete).not.toHaveBeenCalled();
+    await guarded.revoke('k1', makeReq(), actor);
+    await guarded.delete('k1', makeReq(), actor);
+    expect(authService.revoke).toHaveBeenCalledWith('k1');
+    expect(authService.delete).toHaveBeenCalledWith('k1');
+  });
+
   it('exports all credentials and logs INFRA_DATA_EXPORTED', async () => {
     const mockExportResult = {
       version: '1.0.0',

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
@@ -65,11 +66,20 @@ describe('AiWorkforceService (partners)', () => {
       keys.set(id, { expiresAt: dto.expiresAt, businessId: dto.businessId });
       return Promise.resolve({ apiKey: { id, keyPrefix: 'owa_test', ...dto }, rawKey: `raw-${id}` });
     }),
+    findOne: jest.fn((id: string) => {
+      const key = keys.get(id);
+      return key
+        ? Promise.resolve({ id, isActive: !key.revoked })
+        : Promise.reject(new NotFoundException(`API key with id '${id}' not found`));
+    }),
     delete: jest.fn((id: string) => Promise.resolve(void keys.delete(id))),
     update: jest.fn((id: string, dto: { expiresAt?: string }) =>
       Promise.resolve(void Object.assign(keys.get(id)!, dto)),
     ),
-    revoke: jest.fn((id: string) => Promise.resolve(void Object.assign(keys.get(id)!, { revoked: true }))),
+    revoke: jest.fn(async (id: string) => {
+      await auth.findOne(id);
+      Object.assign(keys.get(id)!, { revoked: true });
+    }),
     reissueSecret: jest.fn((id: string) =>
       Promise.resolve({ apiKey: { id, keyPrefix: 'owa_new' }, rawKey: `new-${id}` }),
     ),
@@ -184,6 +194,25 @@ describe('AiWorkforceService (partners)', () => {
     await service.renew(hire.id, partner);
     await expect(service.renew(hire.id, partner)).rejects.toThrow();
     expect(await balanceOf(partner)).toBe(10000 - 1800 * 2);
+  });
+
+  it.each([
+    ['revoked', (id: string) => auth.revoke(id)],
+    ['deleted', (id: string) => auth.delete(id)],
+  ])('does not charge to renew a hire whose key was %s; stop and hire again works', async (_name, breakKey) => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 10000, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const input = { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 };
+    const { hire } = await service.hire(input, partner);
+    await breakKey(hire.id);
+
+    await expect(service.renew(hire.id, partner)).rejects.toThrow('Stop this hire and hire the agent again');
+    expect(await balanceOf(partner)).toBe(10000 - 1800);
+    expect((await ds.getRepository(WorkforceHire).findOneByOrFail({ id: hire.id })).endsAt).toEqual(hire.endsAt);
+
+    await service.stop(hire.id, partner);
+    await expect(service.hire(input, partner)).resolves.toMatchObject({ hire: { status: 'active' } });
   });
 
   it('a new partner key revokes the old ones', async () => {

@@ -103,6 +103,15 @@ describe('WorkforceLimitsService', () => {
     expect(await limits.planEnded(biz, 'sales')).toBe(false);
   });
 
+  it('knows the key of a running hire', async () => {
+    expect(await limits.isRunningHireKey((await hire('sales')).id)).toBe(true);
+    expect(await limits.isRunningHireKey((await hire('sales', { stoppedAt: new Date() })).id)).toBe(false);
+    expect(await limits.isRunningHireKey((await hire('sales', { endsAt: new Date(Date.now() - 1000) })).id)).toBe(
+      false,
+    );
+    expect(await limits.isRunningHireKey(randomUUID())).toBe(false);
+  });
+
   it('takes the hire cap over the partner cap over the price list', async () => {
     await workforce.saveCatalog({
       ...DEFAULT_CATALOG,

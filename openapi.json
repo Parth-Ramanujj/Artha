@@ -293,7 +293,7 @@
             "description": "API key deleted"
           },
           "409": {
-            "description": "The key is the last usable admin key."
+            "description": "The key is the last usable admin key, or belongs to a hired agent."
           }
         },
         "summary": "Delete API key (admin only)",
@@ -327,7 +327,7 @@
             }
           },
           "409": {
-            "description": "The key is the last usable admin key."
+            "description": "The key is the last usable admin key, or belongs to a hired agent."
           }
         },
         "summary": "Revoke API key (admin only)",

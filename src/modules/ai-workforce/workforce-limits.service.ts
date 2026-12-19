@@ -96,6 +96,12 @@ export class WorkforceLimitsService {
     return sold.length ? sold.filter(h => !h.stoppedAt && h.endsAt.getTime() > now.getTime()) : null;
   }
 
+  /** Whether this API key is the key of an agent that runs now (a hire has the id of its key). */
+  async isRunningHireKey(keyId: string, now = new Date()): Promise<boolean> {
+    const hire = await this.hires.findOne({ where: { id: keyId } });
+    return !!hire && !hire.stoppedAt && hire.endsAt > now;
+  }
+
   /** The business had this agent and no longer has it. A used-up cap is not an ended plan. */
   async planEnded(businessId: string, agentId: string, now = new Date()): Promise<boolean> {
     return (await this.liveHires(businessId, agentId, now))?.length === 0;

@@ -11,6 +11,7 @@ import {
   HttpStatus,
   Optional,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -21,6 +22,7 @@ import { CreateApiKeyDto, UpdateApiKeyDto, ApiKeyResponseDto, ApiKeyCreatedRespo
 import { RequireRole, CurrentApiKey, RequireUnscopedKey } from './decorators/auth.decorators';
 import { type ApiKey, ApiKeyRole } from './entities/api-key.entity';
 import { AuditService } from '../audit/audit.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { AuditAction } from './../audit/entities/audit-log.entity';
 
 @ApiTags('auth')
@@ -36,7 +38,16 @@ export class AuthController {
     private readonly credentialsExportService?: CredentialsExportService,
     @Optional()
     private readonly credentialsImportService?: CredentialsImportService,
+    @Optional()
+    private readonly workforceLimits?: WorkforceLimitsService,
   ) {}
+
+  /** Taking away a hired agent's key here would leave its hire "active" without a key. Stopping the hire revokes it. */
+  private async assertNotHired(id: string): Promise<void> {
+    if (await this.workforceLimits?.isRunningHireKey(id)) {
+      throw new ConflictException('This key belongs to a hired agent. Stop it in Sell AI Agents > Hired instead.');
+    }
+  }
 
   // Build the request-context block for an API-key lifecycle audit entry: who did it (the admin key from
   // the guard), the resolved client IP, and the HTTP method/path.
@@ -234,9 +245,10 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete API key (admin only)' })
   @ApiResponse({ status: 204, description: 'API key deleted' })
-  @ApiResponse({ status: 409, description: 'The key is the last usable admin key.' })
+  @ApiResponse({ status: 409, description: 'The key is the last usable admin key, or belongs to a hired agent.' })
   async delete(@Param('id') id: string, @Req() req: Request, @CurrentApiKey() actor?: ApiKey): Promise<void> {
     const target = await this.authService.findOne(id);
+    await this.assertNotHired(id);
     await this.authService.delete(id);
     await this.auditService.logInfo(AuditAction.API_KEY_DELETED, {
       ...this.auditContext(req, actor),
@@ -249,12 +261,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke API key (admin only)' })
   @ApiResponse({ status: 200, description: 'The revoked API key (isActive now false).', type: ApiKeyResponseDto })
-  @ApiResponse({ status: 409, description: 'The key is the last usable admin key.' })
+  @ApiResponse({ status: 409, description: 'The key is the last usable admin key, or belongs to a hired agent.' })
   async revoke(
     @Param('id') id: string,
     @Req() req: Request,
     @CurrentApiKey() actor?: ApiKey,
   ): Promise<ApiKeyResponseDto> {
+    await this.assertNotHired(id);
     const k = await this.authService.revoke(id);
     await this.auditService.logInfo(AuditAction.API_KEY_REVOKED, {
       ...this.auditContext(req, actor),

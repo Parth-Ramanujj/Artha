@@ -550,6 +550,14 @@ export class AiWorkforceService {
     const extendBy = days === undefined ? hire.days : Math.round(days);
     if (!(extendBy >= 1 && extendBy <= MAX_DAYS)) throw new BadRequestException(`days must be 1 to ${MAX_DAYS}`);
     const endsAt = addDays(new Date(Math.max(Date.now(), hire.endsAt.getTime())), extendBy);
+    // A revoked or deleted key cannot be brought back, so the renewal would be paid for nothing.
+    const key = await this.auth.findOne(hire.id).catch((err: unknown) => {
+      if (err instanceof NotFoundException) return null;
+      throw err;
+    });
+    if (!key?.isActive) {
+      throw new BadRequestException("This agent's key was revoked. Stop this hire and hire the agent again.");
+    }
     let charge = 0;
     // From the current end date, so two renewals racing on the same hire collide on the unique reference.
     const reference = `workforce-renew:${hire.id}:${hire.endsAt.toISOString()}`;
