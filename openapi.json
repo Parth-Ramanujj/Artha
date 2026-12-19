@@ -10869,6 +10869,24 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "summary",
+            "required": false,
+            "in": "query",
+            "description": "Leave out the full texts",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Only with summary: text in the title or content",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10923,6 +10941,24 @@
             "in": "query",
             "schema": {
               "type": "number"
+            }
+          },
+          {
+            "name": "summary",
+            "required": false,
+            "in": "query",
+            "description": "Leave out the full texts",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Only with summary: text in the title or content",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -26696,21 +26732,6 @@
           }
         }
       },
-      "PartnerRenewDto": {
-        "type": "object",
-        "properties": {
-          "days": {
-            "type": "number",
-            "description": "Days to extend by; default = the hire's own length",
-            "example": 365
-          },
-          "requestId": {
-            "type": "string",
-            "description": "Your own unique id for this renewal. Sending the same id again returns the hire as it is (replayed: true) and charges nothing",
-            "example": "order-1043"
-          }
-        }
-      },
       "CreatePartnerDto": {
         "type": "object",
         "properties": {}
@@ -27041,6 +27062,21 @@
           "agentId",
           "days"
         ]
+      },
+      "PartnerRenewDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "number",
+            "description": "Days to extend by; default = the hire's own length",
+            "example": 365
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Your own unique id for this renewal. Sending the same id again returns the hire as it is (replayed: true) and charges nothing",
+            "example": "order-1043"
+          }
+        }
       },
       "HireLimitsDto": {
         "type": "object",
