@@ -29,7 +29,8 @@ describe('what an AI agent answers', () => {
     );
     complete = jest.spyOn(service, 'complete').mockResolvedValue({ content: 'AI answer' });
     const repo = { find: () => Promise.resolve([agent]), increment: jest.fn() };
-    agents = new AiAgentService(repo as never, {} as never, messages, service, engines);
+    const chats = { findOne: () => Promise.resolve(null) } as never;
+    agents = new AiAgentService(repo as never, {} as never, messages, service, engines, chats);
   });
 
   it('has the fixed safety rules after its own instructions', async () => {

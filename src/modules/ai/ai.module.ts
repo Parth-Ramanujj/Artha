@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiConfig } from './entities/ai-config.entity';
 import { KnowledgeDocument } from './entities/knowledge-document.entity';
 import { Session } from '../session/entities/session.entity';
+import { Conversation } from '../conversation/entities/conversation.entity';
 import { Message } from '../message/entities/message.entity';
 import { AiService } from './ai.service';
 import { AiController } from './ai.controller';
@@ -14,7 +15,7 @@ import { AiAgentController } from './ai-agent.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AiConfig, KnowledgeDocument, AiAgent, Session, Message], 'data'),
+    TypeOrmModule.forFeature([AiConfig, KnowledgeDocument, AiAgent, Session, Message, Conversation], 'data'),
     WhatsAppLogsModule,
   ],
   controllers: [AiController, AiAgentController],

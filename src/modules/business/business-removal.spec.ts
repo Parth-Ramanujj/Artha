@@ -85,7 +85,14 @@ describe('AI data of a business', () => {
 
   describe('the login of an external agent', () => {
     const create = (externalAuthHeader: string) =>
-      new AiAgentService(ds.getRepository(AiAgent), {} as never, {} as never, {} as never, {} as never).create('b', {
+      new AiAgentService(
+        ds.getRepository(AiAgent),
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ).create('b', {
         name: 'x',
         isExternal: true,
         externalWebhookUrl: 'https://example.com/hook',

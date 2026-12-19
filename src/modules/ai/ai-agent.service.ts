@@ -18,6 +18,7 @@ import {
   withoutCurrent,
 } from './ai.service';
 import { assertSecretsEncrypted } from '../social-automation/entities/secret.transformer';
+import { Conversation } from '../conversation/entities/conversation.entity';
 import { Session } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -40,7 +41,6 @@ export type AiAgentView = Omit<AiAgent, 'externalAuthToken' | 'triggerKeywords'>
 
 // A chat that an agent answered stays with it for follow-ups that no longer contain its keyword.
 const CHAT_OWNER_MS = 60 * 60 * 1000;
-const CHAT_OWNER_MAX = 5000;
 const HISTORY_TURNS = 12;
 const MAX_AGENTS_PER_BUSINESS = 50;
 const EXTERNAL_TIMEOUT_MS = 20_000;
@@ -56,9 +56,6 @@ const BUILDER_PROMPT = `You design WhatsApp customer-chat AI agents for a busine
 @Injectable()
 export class AiAgentService {
   private readonly logger = createLogger('AiAgentService');
-  // shortcut: chat ownership lives in this process; a restart or a second instance forgets it (follow-ups
-  // then route by keyword again). Move it to the conversation row if agents must stick across restarts.
-  private readonly chatOwner = new Map<string, { agentId: string; at: number }>();
 
   constructor(
     @InjectRepository(AiAgent, 'data') private readonly repo: Repository<AiAgent>,
@@ -66,6 +63,7 @@ export class AiAgentService {
     @InjectRepository(Message, 'data') private readonly messageRepo: Repository<Message>,
     private readonly ai: AiService,
     private readonly engines: EngineRegistry,
+    @InjectRepository(Conversation, 'data') private readonly conversationRepo: Repository<Conversation>,
   ) {}
 
   /** The business of a key; the super admin's key has none and works on the default business, as the settings do. */
@@ -256,7 +254,9 @@ export class AiAgentService {
         order: { createdAt: 'ASC' },
       })
     ).filter(a => !a.sessionId || a.sessionId === sessionId);
-    const agent = this.pick(agents, `${sessionId}:${msg.chatId}`, body);
+    if (agents.length === 0) return 'skipped';
+    const ownerId = await this.ownerOf(sessionId, msg.chatId);
+    const agent = this.pick(agents, ownerId, body);
     if (!agent) return 'skipped';
     const engine = this.engines.get(sessionId);
     if (!engine) return 'skipped';
@@ -264,8 +264,6 @@ export class AiAgentService {
     if (await this.ai.handOffIfAsked(sessionId, businessId, msg)) return 'handoff';
     if (!(await this.ai.mayAnswer(sessionId, businessId, msg))) return 'failed';
 
-    const key = `${sessionId}:${msg.chatId}`;
-    const isNewChat = this.chatOwner.get(key)?.agentId !== agent.id;
     let reply: string | undefined;
     try {
       const history = await this.history(sessionId, msg.chatId, body);
@@ -278,30 +276,30 @@ export class AiAgentService {
       if (!reply) await this.ai.apologise(sessionId, businessId, msg.chatId);
       return 'failed';
     }
-    this.own(key, agent.id);
-    if (isNewChat) await this.repo.increment({ id: agent.id }, 'conversationsHandled', 1);
+    await this.own(sessionId, msg.chatId, agent.id);
+    if (ownerId !== agent.id) await this.repo.increment({ id: agent.id }, 'conversationsHandled', 1);
     return 'replied';
   }
 
-  private pick(agents: AiAgent[], chatKey: string, body: string): AiAgent | null {
-    if (agents.length === 0) return null;
+  private pick(agents: AiAgent[], ownerId: string | null, body: string): AiAgent | null {
     const byKeyword = agents.find(a => (a.triggerKeywords ?? []).some(k => hasKeyword(body, k)));
     if (byKeyword) return byKeyword;
-    const owner = this.chatOwner.get(chatKey);
-    if (owner && Date.now() - owner.at < CHAT_OWNER_MS) {
-      const current = agents.find(a => a.id === owner.agentId);
-      if (current) return current;
-    }
-    return agents.find(a => !a.triggerKeywords?.length) ?? null;
+    const owner = agents.find(a => a.id === ownerId);
+    return owner ?? agents.find(a => !a.triggerKeywords?.length) ?? null;
   }
 
-  private own(key: string, agentId: string): void {
-    if (this.chatOwner.size >= CHAT_OWNER_MAX) {
-      const oldest = this.chatOwner.keys().next().value;
-      if (oldest !== undefined) this.chatOwner.delete(oldest);
-    }
-    this.chatOwner.delete(key);
-    this.chatOwner.set(key, { agentId, at: Date.now() });
+  /** The agent that answered this chat within the last hour. Kept in the conversation, so it survives a restart. */
+  private async ownerOf(sessionId: string, chatId: string): Promise<string | null> {
+    const conv = await this.conversationRepo.findOne({ where: { sessionId, chatId } });
+    const owner = conv?.metadata?.aiAgent as { id: string; at: string } | undefined;
+    return owner && Date.now() - new Date(owner.at).getTime() < CHAT_OWNER_MS ? owner.id : null;
+  }
+
+  private async own(sessionId: string, chatId: string, agentId: string): Promise<void> {
+    const conv = await this.conversationRepo.findOne({ where: { sessionId, chatId } });
+    if (!conv) return;
+    conv.metadata = { ...conv.metadata, aiAgent: { id: agentId, at: new Date().toISOString() } };
+    await this.conversationRepo.save(conv);
   }
 
   /** Recent turns of the chat, without the message being answered (it is stored before hooks run). */

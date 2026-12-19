@@ -63,6 +63,7 @@ describe('AI limits', () => {
       { find: () => Promise.resolve(long) } as never,
       service,
       { get: () => ({ sendTextMessage }) } as never,
+      { findOne: () => Promise.resolve(null) } as never,
     );
     expect(await agents.autoReply('s', 'agent-biz', msg('a1'))).toBe('replied');
     expect(JSON.stringify(complete.mock.calls[0]).length).toBeLessThan(8000);

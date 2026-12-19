@@ -8,6 +8,7 @@ import { DataSource } from 'typeorm';
 import { applyGlobalValidation } from '../../config/app-validation';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { BusinessService } from '../business/business.service';
+import { Conversation } from '../conversation/entities/conversation.entity';
 import { Message } from '../message/entities/message.entity';
 import { Session } from '../session/entities/session.entity';
 import { AiAgentController } from './ai-agent.controller';
@@ -29,7 +30,7 @@ describe('AI routes', () => {
     ds = await new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [AiConfig, AiAgent, KnowledgeDocument, Session, Message],
+      entities: [AiConfig, AiAgent, KnowledgeDocument, Session, Message, Conversation],
       synchronize: true,
     }).initialize();
     const moduleRef = await Test.createTestingModule({
@@ -38,7 +39,7 @@ describe('AI routes', () => {
         AiService,
         AiAgentService,
         AiCopilotService,
-        ...[AiConfig, AiAgent, KnowledgeDocument, Session, Message].map(entity => ({
+        ...[AiConfig, AiAgent, KnowledgeDocument, Session, Message, Conversation].map(entity => ({
           provide: getRepositoryToken(entity, 'data'),
           useValue: ds.getRepository(entity),
         })),

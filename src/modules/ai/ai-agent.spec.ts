@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { AiAgent, AgentStatus } from './entities/ai-agent.entity';
+import { Conversation } from '../conversation/entities/conversation.entity';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { AiAgentService, extractReply } from './ai-agent.service';
 import { AiCopilotService } from './ai-copilot.service';
@@ -10,6 +11,7 @@ describe('AI chat agents', () => {
   let agents: AiAgentService;
   let complete: jest.Mock;
   let sendTextMessage: jest.Mock;
+  let restart: () => void;
   const apologise = jest.fn();
   const BIZ = 'biz-1';
   const msg = (body: string, chatId = '919876543210@c.us') => ({ id: 'm1', chatId, body }) as IncomingMessage;
@@ -18,26 +20,33 @@ describe('AI chat agents', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [AiAgent, Session],
+      entities: [AiAgent, Session, Conversation],
       synchronize: true,
     });
     await ds.initialize();
     complete = jest.fn().mockResolvedValue({ content: 'જી, હું મદદ કરીશ.' });
     sendTextMessage = jest.fn().mockResolvedValue({ id: 'out' });
-    agents = new AiAgentService(
-      ds.getRepository(AiAgent),
-      ds.getRepository(Session),
-      { find: jest.fn().mockResolvedValue([]) } as never,
-      {
-        complete,
-        mayAnswer: () => Promise.resolve(true),
-        handOffIfAsked: () => Promise.resolve(false),
-        getConfig: () => Promise.resolve({}),
-        knowledgeFor: () => Promise.resolve(''),
-        apologise,
-      } as never,
-      { get: () => ({ sendTextMessage }) } as never,
-    );
+    const make = () =>
+      new AiAgentService(
+        ds.getRepository(AiAgent),
+        ds.getRepository(Session),
+        { find: jest.fn().mockResolvedValue([]) } as never,
+        {
+          complete,
+          mayAnswer: () => Promise.resolve(true),
+          handOffIfAsked: () => Promise.resolve(false),
+          getConfig: () => Promise.resolve({}),
+          knowledgeFor: () => Promise.resolve(''),
+          apologise,
+        } as never,
+        { get: () => ({ sendTextMessage }) } as never,
+        ds.getRepository(Conversation),
+      );
+    agents = make();
+    restart = () => (agents = make());
+    for (const chatId of ['919876543210@c.us', '919000000000@c.us']) {
+      await ds.getRepository(Conversation).save({ businessId: BIZ, sessionId: 's1', chatId, metadata: { kept: 1 } });
+    }
   });
 
   afterEach(() => ds.destroy());
@@ -71,6 +80,7 @@ describe('AI chat agents', () => {
     await live('Support');
     expect(await agents.autoReply('s1', BIZ, msg('What is the PRICE of the term plan?'))).toBe('replied');
     expect((complete.mock.calls[0] as [Array<{ content: string }>])[0][0].content).toContain('You are Sales.');
+    restart(); // the agent of a chat is remembered in the conversation, not in this process
     expect(await agents.autoReply('s1', BIZ, msg('ok, 2 members'))).toBe('replied');
     expect((complete.mock.calls[1] as [Array<{ content: string }>])[0][0].content).toContain('You are Sales.');
     await agents.autoReply('s1', BIZ, msg('hello', '919000000000@c.us'));
@@ -78,6 +88,14 @@ describe('AI chat agents', () => {
     expect(sendTextMessage).toHaveBeenCalledTimes(3);
     const saved = await ds.getRepository(AiAgent).findOneByOrFail({ id: sales.id });
     expect(saved.conversationsHandled).toBe(1);
+    const chats = ds.getRepository(Conversation);
+    const chat = await chats.findOneByOrFail({ chatId: '919876543210@c.us' });
+    expect(chat.metadata).toMatchObject({ kept: 1, aiAgent: { id: sales.id } });
+    const at = new Date(Date.now() - 61 * 60_000).toISOString();
+    await chats.update(chat.id, { metadata: { aiAgent: { id: sales.id, at } } });
+    complete.mockClear();
+    await agents.autoReply('s1', BIZ, msg('one more thing'));
+    expect((complete.mock.calls[0] as [Array<{ content: string }>])[0][0].content).toContain('You are Support.');
   });
 
   it('reports a photo without text only when an agent answers this chat', async () => {
