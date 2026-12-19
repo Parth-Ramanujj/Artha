@@ -99,19 +99,22 @@ export function cleanCaps(agentId: string, input: Record<string, unknown> | null
   return Object.keys(out).length ? out : null;
 }
 
-/** The cap in force: set on the hire, else on the partner for that agent, else on the price list. */
+/**
+ * The cap in force: set on the hire, else on the partner for that agent, else on the price list.
+ * `share` is the part of a 30-day cap the customer's days give; a cap typed for the hire itself is taken as it is.
+ */
 export function capsFor(
   catalog: SavedCatalog,
   agentId: string,
   partner: { agentLimits: Record<string, Caps> | null } | null,
   hire: { adminLimits: Caps | null; limits?: Record<string, number> | null } | null,
+  share: (m: LimitMetric) => number = () => 1,
 ): Caps {
   const out: Caps = {};
   for (const m of metricsOf(agentId)) {
-    const cap =
-      hire?.adminLimits?.[m] ??
-      partner?.agentLimits?.[agentId]?.[m] ??
-      catalog.agents.find(a => a.id === agentId)?.limits?.[m];
+    const general = partner?.agentLimits?.[agentId]?.[m] ?? catalog.agents.find(a => a.id === agentId)?.limits?.[m];
+    // toFixed: 300 × 1/30 must not round up to 11.
+    const cap = hire?.adminLimits?.[m] ?? (general && Math.ceil(Number((general * share(m)).toFixed(6))));
     // The partner's own limit for its customer can only tighten what the super admin allows.
     const own = hire?.limits?.[m];
     if (cap !== undefined || own !== undefined) out[m] = Math.min(cap ?? Infinity, own ?? Infinity);

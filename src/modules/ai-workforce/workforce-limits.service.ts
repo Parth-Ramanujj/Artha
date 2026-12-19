@@ -30,6 +30,27 @@ const CYCLE_MS = 30 * DAY_MS;
 /** Start of the 30-day cycle that `at` falls in, when the first one began at `first`. */
 const cycleStartAt = (first: number, at: number) => first + Math.floor(Math.max(0, at - first) / CYCLE_MS) * CYCLE_MS;
 
+const endOf = (h: WorkforceHire) => Math.min(h.endsAt.getTime(), h.stoppedAt?.getTime() ?? Infinity);
+
+/**
+ * When the hire's 30-day cycles began. The caps belong to the customer: a hire that starts before the cycle of
+ * an earlier one is over goes on with that cycle, so stopping and hiring again does not give a full cap.
+ */
+function firstCycleOf(hire: WorkforceHire, related: WorkforceHire[]): number {
+  const start = hire.startsAt.getTime();
+  let first = start;
+  let lastEnd = -Infinity;
+  for (const h of related
+    .filter(h => h.startsAt.getTime() <= start)
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())) {
+    const from = h.startsAt.getTime();
+    // The last moment it ran, not the end itself: a full 30 days ends with its cycle.
+    if (lastEnd === -Infinity || from >= cycleStartAt(first, lastEnd - 1) + CYCLE_MS) first = from;
+    lastEnd = Math.max(lastEnd, endOf(h));
+  }
+  return first;
+}
+
 export interface HireUsage {
   /** The caps in force: the super admin's (hire, else partner, else price list), tightened by the partner's own limit for the hire. */
   caps: Caps;
@@ -61,9 +82,19 @@ export class WorkforceLimitsService {
   /** The caps in force for one hire and what its customer used: today (IST) and in this 30-day cycle. */
   async usageOf(hire: WorkforceHire, now = new Date()): Promise<HireUsage> {
     const partner = hire.partnerId ? await this.partners.findOne({ where: { id: hire.partnerId } }) : null;
-    const caps = capsFor(await this.workforce.catalog(), hire.agentId, partner, hire);
-    const cycleStart = new Date(cycleStartAt(await this.firstCycleOf(hire), now.getTime()));
+    const related = await this.relatedHires(hire);
+    const cycleStart = new Date(cycleStartAt(firstCycleOf(hire, related), now.getTime()));
     const cycleEnd = new Date(cycleStart.getTime() + CYCLE_MS);
+    // A 30-day cap is for 30 hired days: fewer days in this cycle give their part of it.
+    const share = (m: LimitMetric) => {
+      if (m === 'dailyLeads') return 1;
+      const hired = related
+        .filter(h => metricsOf(h.agentId).includes(m))
+        .map(h => Math.min(endOf(h), cycleEnd.getTime()) - Math.max(h.startsAt.getTime(), cycleStart.getTime()))
+        .reduce((sum, ms) => sum + Math.max(0, ms), 0);
+      return Math.min(1, hired / CYCLE_MS);
+    };
+    const caps = capsFor(await this.workforce.catalog(), hire.agentId, partner, hire, share);
     const today = startOfIstDay(now);
     const businessId = hire.customerBusinessId;
     const metrics = metricsOf(hire.agentId);
@@ -98,29 +129,15 @@ export class WorkforceLimitsService {
     };
   }
 
-  /**
-   * When the hire's 30-day cycles began. The caps belong to the customer: a hire that starts before the cycle of
-   * an earlier one is over goes on with that cycle, so stopping and hiring again does not give a full cap.
-   */
-  private async firstCycleOf(hire: WorkforceHire): Promise<number> {
+  /** This hire and every other one of the customer that has a cap in common with it. */
+  private async relatedHires(hire: WorkforceHire): Promise<WorkforceHire[]> {
     const metrics = metricsOf(hire.agentId);
     const agentIds = CATALOG_AGENTS.map(a => a.id).filter(id => metricsOf(id).some(m => metrics.includes(m)));
-    const earlier = agentIds.length
-      ? await this.hires.find({ where: { customerBusinessId: hire.customerBusinessId, agentId: In(agentIds) } })
-      : [];
-    const start = hire.startsAt.getTime();
-    let first = start;
-    let lastEnd = -Infinity;
-    for (const h of earlier
-      .filter(h => h.id !== hire.id && h.startsAt.getTime() <= start)
-      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
-      .concat(hire)) {
-      const from = h.startsAt.getTime();
-      // The last moment it ran, not the end itself: a full 30 days ends with its cycle.
-      if (lastEnd === -Infinity || from >= cycleStartAt(first, lastEnd - 1) + CYCLE_MS) first = from;
-      lastEnd = Math.max(lastEnd, Math.min(h.endsAt.getTime(), h.stoppedAt?.getTime() ?? Infinity));
-    }
-    return first;
+    if (!agentIds.length) return [hire];
+    const all = await this.hires.find({
+      where: { customerBusinessId: hire.customerBusinessId, agentId: In(agentIds) },
+    });
+    return [...all.filter(h => h.id !== hire.id), hire];
   }
 
   /** The hires of these agents that run now; null when the business was never sold one. */

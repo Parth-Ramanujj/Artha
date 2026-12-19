@@ -97,7 +97,13 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
     // End of the chosen day, local time, so the agent works through that whole day.
     const endsAt = new Date(`${editEnd}T23:59:59`).toISOString();
     const limits = Object.keys(editCaps).length ? editCaps : null;
-    if (await run(editing.id, () => workforceApi.editHire(editing.id, { price: editPrice, endsAt, limits }), 'Hire updated')) {
+    if (
+      await run(
+        editing.id,
+        () => workforceApi.editHire(editing.id, { price: editPrice, endsAt, limits }),
+        'Hire updated',
+      )
+    ) {
       setEditing(null);
     }
   };
@@ -359,7 +365,10 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
       )}
 
       {usage && (
-        <Modal onClose={() => setUsage(null)} title={`Usage — ${usage.hire.agentName} for ${usage.hire.customerName ?? 'customer'}`}>
+        <Modal
+          onClose={() => setUsage(null)}
+          title={`Usage — ${usage.hire.agentName} for ${usage.hire.customerName ?? 'customer'}`}
+        >
           {!usage.data ? (
             <p className="aw-muted">Loading…</p>
           ) : Object.keys(usage.data.used).length === 0 &&
@@ -396,7 +405,8 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
               </table>
               <p className="aw-muted">
                 Leads are new businesses found; a pincode lookup, or a paid map search with nothing new, counts as one.
-                When your cap is used up, lead searches stop and calls wait until it resets. This cycle:{' '}
+                When your cap is used up, lead searches stop and calls wait until it resets. A 30-day cap is shared out
+                by days: a 3-day hire gets a tenth of it, unless you set a cap for this hire. This cycle:{' '}
                 {new Date(usage.data.period.cycleStart).toLocaleDateString('en-IN')} –{' '}
                 {new Date(usage.data.period.cycleEnd).toLocaleDateString('en-IN')}.
               </p>

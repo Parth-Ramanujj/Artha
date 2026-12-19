@@ -200,6 +200,32 @@ describe('WorkforceLimitsService', () => {
       expect(await left(30.5)).toBe(300);
     });
 
+    it('a plan shorter than 30 days gets its share of the 30-day limits by days', async () => {
+      await workforce.updatePartner(partner.id, {
+        agentLimits: { calling: { callMinutes: 300 }, sales: { dailyLeads: 25, cycleLeads: 1000 } },
+      });
+      const plain = { adminLimits: null };
+      const day = await term(0, 1, plain);
+      expect(await left(0.5)).toBe(10);
+      await talk(0.5, 10);
+      expect((await limits.allowance(biz, 'calling', at(0.6))).blocked).toMatch(/limit is used up/);
+
+      await ds.getRepository(WorkforceHire).update(day.id, { endsAt: at(3) }); // renewed by two days
+      expect(await left(0.6)).toBe(20);
+      await term(4, 5, plain); // the days of every hire in the cycle count
+      expect(await left(4.5)).toBe(30);
+
+      const sales = await hire('sales', { startsAt: at(0), endsAt: at(3) });
+      expect((await limits.usageOf(sales, at(1))).caps).toEqual({ dailyLeads: 25, cycleLeads: 100 });
+
+      await term(100, 145, plain); // 45 days: a full cycle, then half of one
+      expect(await left(101)).toBe(300);
+      expect(await left(131)).toBe(150);
+
+      await term(200, 201, { adminLimits: { callMinutes: 50 } }); // set for this hire: as typed
+      expect(await left(200.5)).toBe(50);
+    });
+
     it('a switch to the full team goes on with it too, another agent does not', async () => {
       await term(0, 30, { stoppedAt: at(10) });
       await talk(5, 200);

@@ -78,6 +78,10 @@ The caps belong to the customer. A new hire within 30 days of the start of an ea
 (or the full team) goes on with that 30-day cycle and what was used in it; `period` in the usage answer
 shows the dates.
 
+The 30-day caps are for 30 hired days. Fewer days in the cycle give their part: with a cap of 300 minutes a
+1-day hire gets 10, and renewing it adds the minutes of the new days. `caps` in the usage answer already shows
+the part. A cap set for one hire is taken as it is, and `dailyLeads` is always the full number.
+
 A lead = a new business the agent found. A pincode lookup (`POST /sales-agent/lookup`) that returned
 something or used a paid map counts as one lead, and so does a search on paid maps that found nothing
 new. Deleting searches does not give leads back. Also without a cap, one search stops after 500 paid map
