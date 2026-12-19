@@ -64,16 +64,20 @@ export interface PageQuery {
 }
 
 /**
- * A partner's hire charges and top-ups since `since`, in paise. Built on the entity (not the raw table
+ * What a partner paid for hires (less refunds) and what was topped up (payments, and manual entries with their
+ * corrections) since `since`, in paise. Built on the entity (not the raw table
  * name) so TypeORM quotes the camelCase columns: Postgres folds unquoted names to lowercase and fails.
  */
 export const partnerMoneyQuery = (data: DataSource, businessId: string, since: Date) =>
   data
     .getRepository(WalletTransaction)
     .createQueryBuilder('t')
-    .select('COALESCE(SUM(CASE WHEN t.amountPaise < 0 THEN 0 - t.amountPaise ELSE 0 END), 0)', 'spent')
+    .select(
+      'COALESCE(SUM(CASE WHEN t.reference LIKE :hire OR t.reference LIKE :refund THEN 0 - t.amountPaise ELSE 0 END), 0)',
+      'spent',
+    )
     .addSelect(
-      'COALESCE(SUM(CASE WHEN t.amountPaise > 0 AND t.type = :adj THEN t.amountPaise ELSE 0 END), 0)',
+      'COALESCE(SUM(CASE WHEN t.reference LIKE :adj OR t.type = :recharge THEN t.amountPaise ELSE 0 END), 0)',
       'credited',
     )
     .where('t.businessId = :businessId AND t.createdAt >= :since AND t.status = :ok', {
@@ -81,7 +85,7 @@ export const partnerMoneyQuery = (data: DataSource, businessId: string, since: D
       since,
       ok: 'success',
     })
-    .setParameter('adj', 'adjustment');
+    .setParameters({ hire: 'workforce-%', refund: 'refund:workforce-%', adj: 'adj:%', recharge: 'recharge' });
 
 const page = (limit = 50, offset = 0) => ({ take: Math.min(Math.max(limit, 1), 200), skip: Math.max(offset, 0) });
 

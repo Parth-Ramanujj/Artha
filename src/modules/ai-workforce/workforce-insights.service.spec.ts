@@ -503,6 +503,29 @@ describe('WorkforceInsightsService', () => {
     expect(o.hiresPerDay.reduce((s, d) => s + d.hires, 0)).toBe(1);
   });
 
+  it('a correction is not money spent on hires, and a payment is a top-up', async () => {
+    const entry = (type: string, reference: string, rupees: number, status = 'success') =>
+      ds.getRepository(WalletTransaction).insert({
+        businessId: a.businessId,
+        type,
+        status,
+        amountPaise: rupees * 100,
+        description: 'x',
+        reference,
+      } as never);
+    await entry('adjustment', 'adj:1', 50_000);
+    await entry('adjustment', 'adj:2', -45_000); // the first one was a typing mistake
+    expect(await insights.overview(a.id, '7d')).toMatchObject({ spent: 0, credited: 5000 });
+
+    await entry('recharge', 'order_1', 2000);
+    await entry('recharge', 'order_2', 9000, 'pending');
+    await entry('charge', 'workforce-hire:1', -1800);
+    await entry('charge', 'workforce-renew:1', -600);
+    await entry('adjustment', 'refund:workforce-renew:1', 600);
+    await entry('charge', 'msg:s:1', -1);
+    expect(await insights.overview(a.id, '7d')).toMatchObject({ spent: 1800, credited: 7000 });
+  });
+
   it('finds a customer by the partner’s own id', async () => {
     await customer(a, 'Shop', 'padosi-agent-7');
     await customer(b, 'Shop B', 'padosi-agent-7');
