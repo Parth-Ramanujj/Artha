@@ -349,15 +349,20 @@ export function AiAgents() {
   );
 
   const tabBtn = (tab: Tab, icon: ReactNode, label: string) => (
-    <button className={`ai-agents-tab-btn ${activeTab === tab ? 'active' : ''}`} onClick={() => setActiveTab(tab)}>
+    <button
+      role="tab"
+      aria-selected={activeTab === tab}
+      className={`ai-agents-tab-btn ${activeTab === tab ? 'active' : ''}`}
+      onClick={() => setActiveTab(tab)}
+    >
       {icon}
       {label}
     </button>
   );
 
   const tabIntro = (text: string, action: ReactNode) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-      <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>{text}</p>
+    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+      <p style={{ margin: 0, flex: '1 1 240px', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>{text}</p>
       {action}
     </div>
   );
@@ -369,7 +374,7 @@ export function AiAgents() {
         subtitle="Manage AI agents that answer WhatsApp chats, build agents from a description, connect external agents, and preview voices"
       />
 
-      <div className="ai-agents-nav-tabs">
+      <div className="ai-agents-nav-tabs" role="tablist" aria-label="AI Agents">
         {tabBtn('agents', <Bot size={16} />, `AI Agents (${internalAgents.length})`)}
         {canWrite && tabBtn('builder', <Sparkles size={16} />, 'Agent Builder (Astra)')}
         {tabBtn('external', <Globe size={16} />, `External Agents (${externalAgents.length})`)}

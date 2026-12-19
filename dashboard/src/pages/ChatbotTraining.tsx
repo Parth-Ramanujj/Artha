@@ -928,6 +928,7 @@ export function ChatbotTraining() {
                 className="input input-sm"
                 style={{ flex: 1, borderRadius: 24, padding: '10px 18px', height: 42 }}
                 placeholder="Type a message (Gujarati, Hindi, or English)..."
+                aria-label="Test message"
                 value={testPrompt}
                 onChange={e => setTestPrompt(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleSendTestQuery()}
@@ -935,6 +936,7 @@ export function ChatbotTraining() {
               />
               <button
                 className="btn btn-primary"
+                aria-label="Send test message"
                 onClick={() => handleSendTestQuery()}
                 disabled={testingAi || !testPrompt.trim()}
                 style={{ borderRadius: '50%', width: 42, height: 42, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
@@ -1094,6 +1096,7 @@ export function ChatbotTraining() {
             <textarea
               className="input"
               rows={6}
+              aria-label="System instructions"
               value={config.systemPrompt}
               onChange={e => setConfig({ ...config, systemPrompt: e.target.value })}
               placeholder="Instruct the AI on persona, rules, and language..."
@@ -1128,6 +1131,7 @@ export function ChatbotTraining() {
                 </div>
                 <input
                   type="range"
+                  aria-label="Temperature"
                   min="0"
                   max="1.5"
                   step="0.05"
