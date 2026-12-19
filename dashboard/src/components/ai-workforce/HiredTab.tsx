@@ -11,6 +11,7 @@ import {
 } from '../../services/api';
 import { inr, planLabel, type Caps, type WorkforceAgent, type WorkforcePlan } from './agents';
 import { CapInputs } from './CapInputs';
+import { escapeCsvCell } from '../../utils/csv';
 
 interface HiredTabProps {
   partners: WorkforcePartnerRow[];
@@ -127,7 +128,6 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
       rows.push(...chunk.items);
       if (rows.length >= chunk.total || !chunk.items.length) break;
     }
-    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const head = ['Customer', 'Sold by', 'Agent', 'Days', 'Price', 'Wholesale', 'Source', 'Starts', 'Ends', 'Status'];
     const lines = rows.map(h =>
       [
@@ -142,7 +142,7 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
         h.endsAt,
         h.status,
       ]
-        .map(cell)
+        .map(escapeCsvCell)
         .join(','),
     );
     const url = URL.createObjectURL(new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' }));
@@ -200,7 +200,7 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
             ))}
           </select>
         )}
-        <button className="btn btn-secondary" onClick={exportCsv} disabled={!data?.total}>
+        <button className="btn btn-secondary" onClick={() => exportCsv().catch(err => toast.error('Could not export hires', errorText(err)))} disabled={!data?.total}>
           <Download size={14} /> CSV
         </button>
       </div>
