@@ -185,7 +185,7 @@ describe('wallet ledger', () => {
     expect(await balance()).toBe(490);
   });
 
-  it('spends only what the balance covers and refunds a failed purchase', async () => {
+  it('spends only what the balance covers, and nothing when the purchase fails', async () => {
     await service.adjust('b1', 1000, 'Partner top-up');
     await expect(service.spend('b1', 60_000, 'Hire Arjun', 'hire:1')).resolves.toBe(40_000);
     await expect(service.spend('b1', 50_000, 'Hire Vani', 'hire:2')).rejects.toThrow('Not enough wallet balance');
@@ -193,7 +193,11 @@ describe('wallet ledger', () => {
     // The same purchase reference can never be charged twice.
     await expect(service.spend('b1', 10_000, 'Hire Arjun', 'hire:1')).rejects.toThrow();
     expect(await balance()).toBe(40_000);
-    await service.refund('b1', 60_000, 'Hire failed', 'refund:hire:1');
-    expect(await balance()).toBe(100_000);
+    // The purchase is saved together with the charge: both or neither.
+    const failing = () => Promise.reject(new Error('could not save it'));
+    await expect(service.spend('b1', 10_000, 'Hire Vani', 'hire:3', failing)).rejects.toThrow('could not save it');
+    expect(await balance()).toBe(40_000);
+    expect(await service.hasEntry('hire:3')).toBe(false);
+    expect(await service.hasEntry('hire:1')).toBe(true);
   });
 });

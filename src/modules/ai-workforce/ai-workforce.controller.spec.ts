@@ -215,6 +215,77 @@ describe('AiWorkforceService (partners)', () => {
     await expect(service.hire(input, partner)).resolves.toMatchObject({ hire: { status: 'active' } });
   });
 
+  describe('when the database fails half-way', () => {
+    const input = { agentId: 'sales', days: 30 };
+    const setup = async () => {
+      const partner = await newPartner();
+      await wallet.adjust(partner.businessId, 10000, 'Top up');
+      const customer = await service.createCustomer(partner, { name: 'Cafe' });
+      return { partner, input: { ...input, customerBusinessId: customer.businessId } };
+    };
+    /** The hires table refuses this write until the returned function is called. */
+    const breakHires = async (write: 'INSERT' | 'UPDATE') => {
+      await ds.query(
+        `CREATE TRIGGER broken BEFORE ${write} ON workforce_hires BEGIN INSERT INTO db_blip VALUES (1); END`,
+      );
+      return () => ds.query('DROP TRIGGER broken');
+    };
+    const stored = (id: string) => ds.getRepository(WorkforceHire).findOneByOrFail({ id });
+
+    it('a renewal that failed takes no money, changes no date, and works the next time', async () => {
+      const { partner, input } = await setup();
+      const { hire } = await service.hire(input, partner);
+      const renewedTo = new Date(hire.endsAt.getTime() + 30 * 86_400_000);
+
+      auth.update.mockRejectedValueOnce(new Error('db_blip')); // the key
+      await expect(service.renew(hire.id, partner)).rejects.toThrow('db_blip');
+      const repair = await breakHires('UPDATE'); // the hire
+      await expect(service.renew(hire.id, partner)).rejects.toThrow('db_blip');
+      await repair();
+      expect(await balanceOf(partner)).toBe(10000 - 1800);
+      expect((await stored(hire.id)).endsAt).toEqual(hire.endsAt);
+      expect(keys.get(hire.id)?.expiresAt).toBe(hire.endsAt.toISOString());
+
+      await expect(service.renew(hire.id, partner)).resolves.toMatchObject({ endsAt: renewedTo });
+      expect(await balanceOf(partner)).toBe(10000 - 1800 * 2);
+      expect((await stored(hire.id)).wholesaleCharged).toBe(1800 * 2);
+      expect(keys.get(hire.id)?.expiresAt).toBe(renewedTo.toISOString());
+    });
+
+    it('a hire that could not be saved takes no money and leaves no key', async () => {
+      const { partner, input } = await setup();
+      const repair = await breakHires('INSERT');
+      await expect(service.hire(input, partner)).rejects.toThrow('db_blip');
+      await repair();
+      expect(await balanceOf(partner)).toBe(10000);
+      expect(await ds.getRepository(WalletTransaction).countBy({ type: 'charge' })).toBe(0);
+      expect(keys.size).toBe(1); // the partner's own
+      await expect(service.hire(input, partner)).resolves.toMatchObject({ hire: { status: 'active' } });
+    });
+
+    it('a renewal that failed and was refunded by an older version can be paid again', async () => {
+      const { partner, input } = await setup();
+      const { hire } = await service.hire(input, partner);
+      const reference = `workforce-renew:${hire.id}:${hire.endsAt.toISOString()}`;
+      await wallet.spend(partner.businessId, 180_000, 'Renew', reference);
+      await wallet.adjust(partner.businessId, 1800, 'Refund');
+      await ds.getRepository(WalletTransaction).update({ description: 'Refund' }, { reference: `refund:${reference}` });
+      await expect(service.renew(hire.id, partner)).resolves.toBeDefined();
+      expect(await balanceOf(partner)).toBe(10000 - 1800 * 2);
+    });
+
+    it('a stop during a renewal wins', async () => {
+      const { partner, input } = await setup();
+      const { hire } = await service.hire(input, partner);
+      auth.update.mockImplementationOnce(async () => {
+        await ds.getRepository(WorkforceHire).update(hire.id, { stoppedAt: new Date() });
+      });
+      await expect(service.renew(hire.id, partner)).rejects.toThrow('stopped');
+      expect((await stored(hire.id)).stoppedAt).not.toBeNull();
+      expect(await balanceOf(partner)).toBe(10000 - 1800);
+    });
+  });
+
   it('two hires of the same agent at once: one goes through and is charged, the other is told it runs', async () => {
     const partner = await newPartner();
     await wallet.adjust(partner.businessId, 10000, 'Top up');

@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { IsNull, In, MoreThan, Repository } from 'typeorm';
+import { EntityManager, IsNull, In, MoreThan, Repository } from 'typeorm';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { AuthService } from '../auth/auth.service';
 import { KeyedAsyncLock } from '../integration/ordering-lock';
@@ -35,6 +35,8 @@ import {
 const CATALOG_KEY = 'catalog';
 const BILLING_KEY = 'billing';
 const MAX_DAYS = 3650;
+const STOPPED = 'A stopped hire cannot be renewed; hire the agent again';
+const JUST_RENEWED = 'This hire was renewed a moment ago. Look at its new end date before you renew it again.';
 export const HIRE_SOURCES = ['purchase', 'growth_plan', 'admin', 'direct'] as const;
 export type HireSource = (typeof HIRE_SOURCES)[number];
 
@@ -390,7 +392,7 @@ export class AiWorkforceService {
 
   /**
    * Hire an agent for a customer business. For a partner the wholesale price is taken from its wallet
-   * first; if anything after that fails, the key is removed and the money given back.
+   * together with saving the hire; if that fails, the key is removed and nothing was paid.
    */
   hire(input: HireInput, partner: WorkforcePartner | null): Promise<HireResult> {
     // One at a time per customer and agent, or two requests both see "not running yet" and both pay.
@@ -449,40 +451,34 @@ export class AiWorkforceService {
       expiresAt: endsAt.toISOString(),
     });
 
-    if (partner && charge > 0) {
-      try {
+    try {
+      const saved = this.hires.create({
+        id: apiKey.id,
+        partnerId: partner?.id ?? null,
+        customerBusinessId: input.customerBusinessId,
+        agentId: agent.id,
+        keyPrefix: apiKey.keyPrefix,
+        days,
+        price: partner ? 0 : Math.max(0, Math.round(input.price ?? 0)),
+        setupFee: partner ? 0 : Math.max(0, Math.round(input.setupFee ?? 0)),
+        wholesaleCharged: charge,
+        startsAt,
+        endsAt,
+        stoppedAt: null,
+        requestId: input.requestId ?? null,
+        source: partner ? (input.source ?? 'purchase') : 'direct',
+        limits,
+      });
+      const save = async (m: EntityManager) => void (await m.save(saved));
+      if (partner && charge > 0) {
         await this.wallet.spend(
           partner.businessId,
           charge * 100,
           `${agent.name} for ${customerName}, ${days} days`,
           `workforce-hire:${apiKey.id}`,
+          save,
         );
-      } catch (err) {
-        await this.auth.delete(apiKey.id).catch(() => undefined);
-        throw err;
-      }
-    }
-
-    try {
-      const saved = await this.hires.save(
-        this.hires.create({
-          id: apiKey.id,
-          partnerId: partner?.id ?? null,
-          customerBusinessId: input.customerBusinessId,
-          agentId: agent.id,
-          keyPrefix: apiKey.keyPrefix,
-          days,
-          price: partner ? 0 : Math.max(0, Math.round(input.price ?? 0)),
-          setupFee: partner ? 0 : Math.max(0, Math.round(input.setupFee ?? 0)),
-          wholesaleCharged: charge,
-          startsAt,
-          endsAt,
-          stoppedAt: null,
-          requestId: input.requestId ?? null,
-          source: partner ? (input.source ?? 'purchase') : 'direct',
-          limits,
-        }),
-      );
+      } else await save(this.hires.manager);
       this.record(AuditAction.WORKFORCE_HIRE_CREATED, {
         hireId: saved.id,
         partnerId: saved.partnerId,
@@ -495,14 +491,6 @@ export class AiWorkforceService {
       return { hire: this.view(saved, new Map([[input.customerBusinessId, customerName]])), apiKey: rawKey };
     } catch (err) {
       await this.auth.delete(apiKey.id).catch(() => undefined);
-      if (partner && charge > 0) {
-        await this.wallet.refund(
-          partner.businessId,
-          charge * 100,
-          `Refund: ${agent.name} hire failed`,
-          `workforce-refund:${apiKey.id}`,
-        );
-      }
       // Two copies of the same request raced: the other one won, so answer with its hire.
       if (isUniqueConstraintError(err)) {
         const replayed = await this.replayOf(partner, input.requestId);
@@ -558,9 +546,16 @@ export class AiWorkforceService {
 
   async renew(id: string, partner: WorkforcePartner | null, days?: number): Promise<HireView> {
     const hire = await this.findHire(id, partner);
-    if (hire.stoppedAt) throw new BadRequestException('A stopped hire cannot be renewed; hire the agent again');
     const extendBy = days === undefined ? hire.days : Math.round(days);
     if (!(extendBy >= 1 && extendBy <= MAX_DAYS)) throw new BadRequestException(`days must be 1 to ${MAX_DAYS}`);
+    return this.hireLock.run(hire.id, () => this.renewOne(hire, partner, extendBy));
+  }
+
+  /** `seen` = the hire as the caller saw it: of two renewals at once, the second one sees it has moved. */
+  private async renewOne(seen: WorkforceHire, partner: WorkforcePartner | null, extendBy: number): Promise<HireView> {
+    const hire = await this.hires.findOneByOrFail({ id: seen.id });
+    if (hire.stoppedAt) throw new BadRequestException(STOPPED);
+    if (hire.endsAt.getTime() !== seen.endsAt.getTime()) throw new ConflictException(JUST_RENEWED);
     const endsAt = addDays(new Date(Math.max(Date.now(), hire.endsAt.getTime())), extendBy);
     // A revoked or deleted key cannot be brought back, so the renewal would be paid for nothing.
     const key = await this.auth.findOne(hire.id).catch((err: unknown) => {
@@ -571,31 +566,39 @@ export class AiWorkforceService {
       throw new BadRequestException("This agent's key was revoked. Stop this hire and hire the agent again.");
     }
     let charge = 0;
-    // From the current end date, so two renewals racing on the same hire collide on the unique reference.
-    const reference = `workforce-renew:${hire.id}:${hire.endsAt.toISOString()}`;
     if (partner) {
       this.assertActive(partner);
       charge = await this.chargeFor(partner, hire.agentId, extendBy);
-      if (charge > 0) {
+    }
+    const save = async (m: EntityManager) => {
+      const wholesaleCharged = hire.wholesaleCharged + charge;
+      const res = await m.update(WorkforceHire, { id: hire.id, stoppedAt: IsNull() }, { endsAt, wholesaleCharged });
+      if (!res.affected) throw new BadRequestException(STOPPED);
+    };
+    // The key is in another database, so it goes first: if saving fails, it gets its date back and nothing was paid.
+    await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
+    try {
+      if (partner && charge > 0) {
+        // From the current end date, so two renewals racing on the same hire collide on the unique reference.
+        const reference = `workforce-renew:${hire.id}:${hire.endsAt.toISOString()}`;
+        // Earlier versions charged first and refunded a failed renewal, which left its reference used up.
+        const refunded = await this.wallet.hasEntry(`refund:${reference}`);
         await this.wallet.spend(
           partner.businessId,
           charge * 100,
           `Renew ${findAgent(hire.agentId)?.name ?? hire.agentId}, ${extendBy} days`,
-          reference,
+          refunded ? `${reference}:2` : reference,
+          save,
         );
-      }
-    }
-    try {
-      await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
+      } else await save(this.hires.manager);
     } catch (err) {
-      if (partner && charge > 0) {
-        await this.wallet.refund(partner.businessId, charge * 100, 'Refund: renewal failed', `refund:${reference}`);
-      }
+      // Its date as it is now: another server may have renewed the hire meanwhile.
+      const now = await this.hires.findOneBy({ id: hire.id });
+      if (now) await this.auth.update(hire.id, { expiresAt: now.endsAt.toISOString() });
+      if (isUniqueConstraintError(err)) throw new ConflictException(JUST_RENEWED);
       throw err;
     }
-    hire.endsAt = endsAt;
-    hire.wholesaleCharged += charge;
-    const saved = await this.hires.save(hire);
+    const saved = await this.hires.findOneByOrFail({ id: hire.id });
     this.record(AuditAction.WORKFORCE_HIRE_RENEWED, {
       hireId: hire.id,
       partnerId: hire.partnerId,

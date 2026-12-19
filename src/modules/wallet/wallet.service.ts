@@ -400,8 +400,14 @@ export class WalletService {
    * Takes a fixed amount for a purchase (an AI agent hire) only when the balance covers it — the
    * conditional decrement makes two purchases racing for the last rupees unable to both pass.
    */
-  async spend(businessId: string, amountPaise: number, description: string, reference: string): Promise<number> {
-    if (amountPaise <= 0) return (await this.getWallet(businessId)).balancePaise;
+  async spend(
+    businessId: string,
+    amountPaise: number,
+    description: string,
+    reference: string,
+    purchase?: (m: EntityManager) => Promise<void>,
+  ): Promise<number> {
+    if (amountPaise <= 0 && !purchase) return (await this.getWallet(businessId)).balancePaise;
     await this.getWallet(businessId);
     return this.dataSource.transaction(async m => {
       const res = await m.decrement(
@@ -427,26 +433,14 @@ export class WalletService {
         reference,
         razorpayPaymentId: null,
       });
+      await purchase?.(m);
       return after;
     });
   }
 
-  /** Gives back a `spend` whose purchase could not be completed. */
-  async refund(businessId: string, amountPaise: number, description: string, reference: string): Promise<void> {
-    if (amountPaise <= 0) return;
-    await this.dataSource.transaction(async m => {
-      const after = await this.applyDelta(m, businessId, amountPaise);
-      await m.insert(WalletTransaction, {
-        businessId,
-        type: 'adjustment',
-        status: 'success',
-        amountPaise,
-        balanceAfterPaise: after,
-        description,
-        reference,
-        razorpayPaymentId: null,
-      });
-    });
+  /** Whether the ledger has an entry with this reference. */
+  hasEntry(reference: string): Promise<boolean> {
+    return this.txs.exists({ where: { reference } });
   }
 
   async setDefaultRates(rates: WalletRates) {
