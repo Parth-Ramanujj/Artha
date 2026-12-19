@@ -5,7 +5,11 @@ const path = require('path');
 const outDir = path.resolve(__dirname, '../../brag-video/assets/screenshots');
 fs.mkdirSync(outDir, { recursive: true });
 
-const API_KEY = 'owa_k1_4c2f0f60c48635718f6828aef51e565e38182714f039a1f8f1fb789cb96f470e';
+const API_KEY = process.env.ARTHA_API_KEY;
+if (!API_KEY) {
+  console.error('Set ARTHA_API_KEY to an Artha admin key first.');
+  process.exit(1);
+}
 
 async function capture() {
   const browser = await puppeteer.launch({

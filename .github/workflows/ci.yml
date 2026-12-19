@@ -32,6 +32,10 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      # A real admin key was once pasted into helper scripts. The docs hold made-up examples only.
+      - name: No API keys in the code
+        run: '! git grep -nE "owa_k1_[0-9a-f]{64}" -- ":!docs"'
+
       # `nest build` uses tsconfig.build.json which excludes **/*spec.ts, and ts-jest/eslint don't
       # full-program type-check specs — so without this gate, type errors in spec files are invisible
       # to CI. tsconfig.json already includes both `src` and `test`, so this is the cheapest full-program
