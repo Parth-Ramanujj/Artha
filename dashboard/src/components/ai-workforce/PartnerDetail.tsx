@@ -159,6 +159,12 @@ function OverviewPane({ partnerId, agents }: { partnerId: string; agents: Workfo
 function usePaged<T>(fetch: (offset: number) => Promise<Paged<T>>) {
   const toast = useToast();
   const [page, setPage] = useState(0);
+  // Other filters, other list: its first page, not the page number of the old one.
+  const [shown, setShown] = useState(() => fetch);
+  if (shown !== fetch) {
+    setShown(() => fetch);
+    setPage(0);
+  }
   const [data, setData] = useState<Paged<T> | null>(null);
   const load = useCallback(() => {
     fetch(page * PAGE)
@@ -181,7 +187,7 @@ function usePaged<T>(fetch: (offset: number) => Promise<Paged<T>>) {
         </button>
       </div>
     ) : null;
-  return { data, pager, resetPage: () => setPage(0) };
+  return { data, pager };
 }
 
 function ActivityPane({ partnerId }: { partnerId: string }) {
