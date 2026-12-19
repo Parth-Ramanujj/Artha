@@ -4,6 +4,7 @@ import { useToast } from '../Toast';
 import { workforceApi } from '../../services/api';
 import { DEFAULT_CATALOG, DEFAULT_HIREABLE, inr, type Caps, type WorkforceCatalog, type WorkforcePlan } from './agents';
 import { CapInputs } from './CapInputs';
+import { monthlyCost } from './costs';
 
 interface PriceListTabProps {
   catalog: WorkforceCatalog;
@@ -95,7 +96,7 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
                       onChange={limits => setAgent(a.id, { limits })}
                     />
                   </td>
-                  <td className={price > a.estMonthlyCost ? '' : 'aw-bad'}>{inr(a.estMonthlyCost)}</td>
+                  <td className={price > monthlyCost(a.id) ? '' : 'aw-bad'}>{inr(monthlyCost(a.id))}</td>
                 </tr>
               );
             })}

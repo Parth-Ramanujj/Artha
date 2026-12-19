@@ -10,6 +10,7 @@ import {
   discountFor,
   suggestedPrice,
 } from './agents.ts';
+import { monthlyCost } from './costs.ts';
 
 const plans = DEFAULT_CATALOG.plans;
 
@@ -37,7 +38,7 @@ test('applyCatalog uses saved prices and keeps defaults for agents not in the li
 
 test('every agent sells at a profit', () => {
   for (const a of DEFAULT_HIREABLE) {
-    assert.ok(a.monthlyPrice > a.estMonthlyCost * 2, `${a.name} margin too thin`);
+    assert.ok(monthlyCost(a.id) > 0 && a.monthlyPrice > monthlyCost(a.id) * 2, `${a.name} margin too thin`);
   }
   assert.equal(WORKFORCE_AGENTS.length, 6);
   assert.ok(TEAM_BUNDLE.monthlyPrice < WORKFORCE_AGENTS.reduce((s, a) => s + a.monthlyPrice, 0));

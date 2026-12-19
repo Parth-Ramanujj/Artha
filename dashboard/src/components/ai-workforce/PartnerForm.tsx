@@ -1,4 +1,5 @@
 import { inr, metricsOf, type Caps, type WorkforceAgent } from './agents';
+import { monthlyCost } from './costs';
 import { CapInputs } from './CapInputs';
 
 export interface PartnerDraft {
@@ -108,7 +109,7 @@ export function PartnerForm({ draft, agents, onChange }: PartnerFormProps) {
                       onChange={e => setFixedPrice(a.id, e.target.value)}
                     />
                   </td>
-                  <td className={pays < a.estMonthlyCost ? 'aw-bad' : ''}>
+                  <td className={pays < monthlyCost(a.id) ? 'aw-bad' : ''}>
                     {allowed(a.id) ? inr(pays) : '—'}
                   </td>
                 </tr>

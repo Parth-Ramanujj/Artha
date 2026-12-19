@@ -10,8 +10,6 @@ export interface WorkforceAgent {
   highlights: string[];
   /** Suggested price per month, INR, before GST. */
   monthlyPrice: number;
-  /** Rough running cost per month (AI tokens, APIs, server share) — admin-only, for the profit view. */
-  estMonthlyCost: number;
   /** Usage included in the price, shown on the brochure. */
   includes?: string;
   /** Usage caps from the saved price list (enforced on every hire unless a partner or hire sets its own). */
@@ -33,7 +31,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Automatic workflows and follow-ups',
     ],
     monthlyPrice: 1999,
-    estMonthlyCost: 600,
     includes: 'Up to 3,000 AI replies / month',
   },
   {
@@ -50,7 +47,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Comment and DM auto-replies',
     ],
     monthlyPrice: 2499,
-    estMonthlyCost: 900,
     includes: 'Up to 60 AI posts / month',
   },
   {
@@ -67,7 +63,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Automatic follow-ups on quiet leads',
     ],
     monthlyPrice: 2999,
-    estMonthlyCost: 900,
     includes: 'Up to 1,000 new leads / month',
   },
   {
@@ -84,8 +79,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Call summaries and lead scoring',
     ],
     monthlyPrice: 4999,
-    // ~₹3.5/min telephony + voice AI for the 300 included minutes, plus server share.
-    estMonthlyCost: 1300,
     includes: '300 call minutes / month, then ₹8 per minute',
   },
   {
@@ -102,7 +95,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Sync with Google Sheets and other CRMs',
     ],
     monthlyPrice: 1499,
-    estMonthlyCost: 300,
   },
   {
     id: 'google',
@@ -118,7 +110,6 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Covers all your business locations',
     ],
     monthlyPrice: 999,
-    estMonthlyCost: 250,
   },
 ];
 
@@ -132,7 +123,6 @@ export const TEAM_BUNDLE: WorkforceAgent = {
   color: '#8B5CF6',
   highlights: ['Every agent above', 'One API key for your whole business', 'Priority setup and support'],
   monthlyPrice: 9999,
-  estMonthlyCost: WORKFORCE_AGENTS.reduce((sum, a) => sum + a.estMonthlyCost, 0),
 };
 
 export const DEFAULT_HIREABLE: WorkforceAgent[] = [...WORKFORCE_AGENTS, TEAM_BUNDLE];
@@ -201,9 +191,6 @@ export function discountFor(days: number, plans: WorkforcePlan[]): number {
 export function suggestedPrice(monthlyPrice: number, days: number, plans: WorkforcePlan[]): number {
   return Math.round(((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans)) / 10) * 10;
 }
-
-/** Running cost for the period, from the per-month estimate. */
-export const costFor = (estMonthlyCost: number, days: number) => (estMonthlyCost * days) / DAYS_PER_MONTH;
 
 export function planLabel(days: number, plans: WorkforcePlan[]): string {
   return plans.find(p => p.days === days)?.label ?? `${days} days`;

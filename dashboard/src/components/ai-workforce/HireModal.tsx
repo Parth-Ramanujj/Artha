@@ -6,13 +6,13 @@ import { workforceApi, type Business } from '../../services/api';
 import {
   GST_RATE,
   addDays,
-  costFor,
   inr,
   planLabel,
   suggestedPrice,
   type WorkforceAgent,
   type WorkforceCatalog,
 } from './agents';
+import { monthlyCost } from './costs';
 
 interface HireModalProps {
   agent: WorkforceAgent;
@@ -42,7 +42,7 @@ export function HireModal({ agent, businesses, catalog, onClose, onHired }: Hire
   };
 
   const setupFee = withSetup ? catalog.setupFee : 0;
-  const cost = costFor(agent.estMonthlyCost, days);
+  const cost = (monthlyCost(agent.id) * days) / 30;
   const profit = price - cost;
   const endsAt = addDays(new Date(), days);
   const business = businesses.find(b => b.id === businessId);

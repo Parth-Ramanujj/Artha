@@ -8,6 +8,7 @@ import { Brochure } from '../components/ai-workforce/Brochure';
 import { PriceListTab } from '../components/ai-workforce/PriceListTab';
 import { useCatalog } from '../components/ai-workforce/useCatalog';
 import { inr, type WorkforceAgent } from '../components/ai-workforce/agents';
+import { monthlyCost } from '../components/ai-workforce/costs';
 import { PartnersTab } from '../components/ai-workforce/PartnersTab';
 import { BillingSwitch } from '../components/ai-workforce/BillingSwitch';
 import {
@@ -94,7 +95,7 @@ export function AiWorkforce() {
                 {inr(a.monthlyPrice)}/month
                 <span className="aw-muted">
                   {' '}
-                  · est. cost {inr(a.estMonthlyCost)} · profit {inr(a.monthlyPrice - a.estMonthlyCost)}
+                  · est. cost {inr(monthlyCost(a.id))} · profit {inr(a.monthlyPrice - monthlyCost(a.id))}
                 </span>
               </p>
               <button className="btn btn-primary" onClick={() => setHiring(a)}>
