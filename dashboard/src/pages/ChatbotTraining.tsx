@@ -28,7 +28,7 @@ import { useRole } from '../hooks/useRole';
 import { canManageOwnBusiness, isOwnerKey } from '../utils/features';
 import { LoadError } from '../components/LoadError';
 import { useToast } from '../components/Toast';
-import { chatbotApi, aiApi } from '../services/api';
+import { aiApi } from '../services/api';
 import './ChatbotTraining.css';
 
 interface KnowledgeDoc {
@@ -267,7 +267,7 @@ export function ChatbotTraining() {
   const load = async () => {
     setLoading(true);
     try {
-      const [d, c] = await Promise.all([chatbotApi.listDocs(), chatbotApi.getConfig()]);
+      const [d, c] = await Promise.all([aiApi.listDocs(), aiApi.getConfig()]);
       const rawDocs = Array.isArray(d) ? d : [];
       setDocs(
         (rawDocs as KnowledgeDoc[]).map(item => ({
@@ -304,7 +304,7 @@ export function ChatbotTraining() {
     }
     let current = true;
     const timer = setTimeout(() => {
-      chatbotApi
+      aiApi
         .listDocs(query)
         .then(list => current && setFound(new Set((list as KnowledgeDoc[]).map(d => d.id))))
         .catch(err => current && toast.error('Could not search the documents', reason(err)));
@@ -318,7 +318,7 @@ export function ChatbotTraining() {
 
   const withText = async (doc: KnowledgeDoc, show: (full: FullDoc) => void) => {
     try {
-      show((await chatbotApi.getDoc(doc.id)) as FullDoc);
+      show((await aiApi.getDoc(doc.id)) as FullDoc);
     } catch (err) {
       toast.error('Could not open the document', reason(err));
     }
@@ -341,7 +341,7 @@ export function ChatbotTraining() {
     setIsTogglingMaster(true);
     const newStatus = !config.enabled;
     try {
-      await chatbotApi.updateConfig({ enabled: newStatus });
+      await aiApi.updateConfig({ enabled: newStatus });
       setConfig(prev => (prev ? { ...prev, enabled: newStatus } : null));
       toast.success(newStatus ? 'AI Assistant Activated' : 'AI Assistant Paused');
     } catch (err) {
@@ -359,10 +359,10 @@ export function ChatbotTraining() {
     setSavingDoc(true);
     try {
       if (editDoc) {
-        await chatbotApi.updateDoc(editDoc.id, form);
+        await aiApi.updateDoc(editDoc.id, form);
         toast.success('Document updated successfully');
       } else {
-        await chatbotApi.createDoc(form);
+        await aiApi.createDoc(form);
         toast.success('Knowledge document added');
       }
       setShowModal(false);
@@ -377,7 +377,7 @@ export function ChatbotTraining() {
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this knowledge document?')) return;
     try {
-      await chatbotApi.deleteDoc(id);
+      await aiApi.deleteDoc(id);
       toast.success('Document deleted');
       await load();
     } catch (err) {
@@ -401,10 +401,10 @@ export function ChatbotTraining() {
     setImportingPackId(pack.packId);
     try {
       const key = (title: string) => title.trim().toLowerCase();
-      const existing = new Set(((await chatbotApi.listDocs()) as KnowledgeDoc[]).map(d => key(d.title)));
+      const existing = new Set(((await aiApi.listDocs()) as KnowledgeDoc[]).map(d => key(d.title)));
       const missing = pack.docs.filter(d => !existing.has(key(d.title)));
       for (const doc of missing) {
-        await chatbotApi.createDoc(doc);
+        await aiApi.createDoc(doc);
       }
       const skipped = pack.docs.length - missing.length;
       toast.success(
@@ -424,7 +424,7 @@ export function ChatbotTraining() {
   const handleConfigSave = async () => {
     if (!config) return;
     try {
-      await chatbotApi.updateConfig(config as unknown as Record<string, unknown>);
+      await aiApi.updateConfig(config as unknown as Record<string, unknown>);
       toast.success('AI Configuration updated successfully');
     } catch (err) {
       toast.error('Failed to update AI configuration', reason(err));
@@ -1146,6 +1146,27 @@ export function ChatbotTraining() {
                   onChange={e => setConfig({ ...config, maxTokens: parseInt(e.target.value, 10) || 2000 })}
                 />
               </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                Earlier messages the AI reads
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={config.maxContextMessages ?? 10}
+                  onChange={e => setConfig({ ...config, maxContextMessages: parseInt(e.target.value, 10) || 10 })}
+                />
+              </label>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                <input
+                  type="checkbox"
+                  checked={config.useKnowledgeBase ?? true}
+                  onChange={e => setConfig({ ...config, useKnowledgeBase: e.target.checked })}
+                />
+                Answer from the Knowledge Base
+              </label>
             </div>
           </div>
 
@@ -1162,6 +1183,15 @@ export function ChatbotTraining() {
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-primary)' }}>
               <UserCheck size={18} color="#10b981" /> Human Advisor Handoff & Guardrails
             </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16 }}>
+              <input
+                type="checkbox"
+                checked={config.autoHandoff ?? true}
+                onChange={e => setConfig({ ...config, autoHandoff: e.target.checked })}
+              />
+              Hand the chat to a person when a keyword below is used
+            </label>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>

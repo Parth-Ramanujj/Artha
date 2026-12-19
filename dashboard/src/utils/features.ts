@@ -50,7 +50,6 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
   '/ab-testing': 'workflows',
   '/campaigns': 'campaigns',
   '/campaign-analytics': 'campaigns',
-  '/ai': 'ai',
   '/ai-agents': 'ai',
   '/chatbot-training': 'ai',
   '/ai-calling': 'aiCalling',
@@ -85,7 +84,6 @@ export function canManageOwnBusiness(role: UserRole | null, allowedFeatures: rea
 
 /** Pages whose API refuses viewers. */
 const OPERATOR_ROUTES = new Set([
-  '/ai',
   '/assignment-rules',
   '/growth',
   '/library',

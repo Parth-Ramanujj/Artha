@@ -26,7 +26,6 @@ const Plugins = lazy(() => import('./pages/Plugins'));
 const Conversations = lazy(() => import('./pages/Conversations').then(m => ({ default: m.Conversations })));
 const Workflows = lazy(() => import('./pages/Workflows').then(m => ({ default: m.Workflows })));
 const Campaigns = lazy(() => import('./pages/Campaigns').then(m => ({ default: m.Campaigns })));
-const AiSettings = lazy(() => import('./pages/AiSettings').then(m => ({ default: m.AiSettings })));
 const Workspaces = lazy(() => import('./pages/Workspaces').then(m => ({ default: m.Workspaces })));
 const CannedResponses = lazy(() => import('./pages/CannedResponses').then(m => ({ default: m.CannedResponses })));
 const Notifications = lazy(() => import('./pages/Notifications').then(m => ({ default: m.Notifications })));
@@ -191,7 +190,7 @@ function AppContent() {
               <Route path="conversations" element={<Conversations />} />
               <Route path="workflows" element={<Workflows />} />
               <Route path="campaigns" element={<Campaigns />} />
-              {canOpen('/ai') && <Route path="ai" element={<AiSettings />} />}
+              <Route path="ai" element={<Navigate to="/chatbot-training" replace />} />
               {role === 'admin' && <Route path="infrastructure" element={<Infrastructure />} />}
               {role === 'admin' && <Route path="plugins" element={<Plugins />} />}
               <Route path="canned-responses" element={<CannedResponses />} />

@@ -21,7 +21,7 @@ import { AgentTestModal } from '../components/ai-agents/AgentTestModal';
 import { VoiceTab } from '../components/ai-agents/VoiceTab';
 import {
   aiAgentsApi,
-  aiAssistantApi,
+  aiApi,
   sessionApi,
   type AiAgent,
   type AiAgentInput,
@@ -70,7 +70,7 @@ export function AiAgents() {
       .list()
       .then(setSessions)
       .catch(() => {});
-    aiAssistantApi
+    aiApi
       .getModels()
       .then(setModels)
       .catch(() => {});

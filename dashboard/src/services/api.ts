@@ -2590,19 +2590,6 @@ export interface AiConfig {
   updatedAt: string;
 }
 
-export interface KnowledgeDocument {
-  id: string;
-  businessId: string;
-  title: string;
-  fileType: string;
-  content: string;
-  /** The start of the text; the short list has this in place of `content`. */
-  excerpt?: string;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface AiModel {
   id: string;
   name: string;
@@ -2619,28 +2606,57 @@ export interface AiChatResponse {
 
 export const aiApi = {
   getConfig: () => request<AiConfig>('/ai/config'),
-  updateConfig: (data: Partial<AiConfig>) =>
-    request<AiConfig>('/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
   getModels: () => request<AiModel[]>('/ai/models'),
   chat: (data: {
     message: string;
     sessionId?: string;
     conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   }) => request<AiChatResponse>('/ai/chat', { method: 'POST', body: JSON.stringify(data) }),
-  listDocuments: (params?: { limit?: number; offset?: number; summary?: boolean }) => {
-    const query = new URLSearchParams();
-    if (params?.limit) query.set('limit', String(params.limit));
-    if (params?.offset) query.set('offset', String(params.offset));
-    if (params?.summary) query.set('summary', 'true');
-    const qs = query.toString();
-    return request<KnowledgeDocument[]>(`/ai/knowledge${qs ? `?${qs}` : ''}`);
+  /** All documents without their full text; `search` also looks in the full texts. */
+  listDocs: (search = '') =>
+    request<unknown[]>(`/ai/knowledge?summary=true&limit=100&search=${encodeURIComponent(search)}`),
+  getDoc: (id: string) => request<unknown>(`/ai/knowledge/${id}`),
+  createDoc: (data: Record<string, unknown>) =>
+    request<unknown>('/ai/knowledge', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: data.title,
+        content: data.content,
+        fileType: data.fileType || data.type || 'faq',
+        type: data.type || data.fileType || 'faq',
+      }),
+    }),
+  updateDoc: (id: string, data: Record<string, unknown>) =>
+    request<unknown>(`/ai/knowledge/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title: data.title,
+        content: data.content,
+        fileType: data.fileType || data.type,
+        type: data.type || data.fileType,
+      }),
+    }),
+  deleteDoc: (id: string) => request<void>(`/ai/knowledge/${id}`, { method: 'DELETE' }),
+  updateConfig: (data: Record<string, unknown>) => {
+    const payload: Record<string, unknown> = {};
+    if (data.enabled !== undefined) payload.enabled = Boolean(data.enabled);
+    if (data.provider !== undefined) payload.provider = data.provider;
+    if (data.model !== undefined) payload.model = data.model;
+    if (data.apiEndpoint !== undefined) payload.apiEndpoint = data.apiEndpoint;
+    if (data.systemPrompt !== undefined) payload.systemPrompt = data.systemPrompt;
+    if (data.temperature !== undefined) payload.temperature = Number(data.temperature);
+    if (data.maxTokens !== undefined) payload.maxTokens = Number(data.maxTokens);
+    if (data.maxContextMessages !== undefined) payload.maxContextMessages = Number(data.maxContextMessages);
+    if (data.useKnowledgeBase !== undefined) payload.useKnowledgeBase = Boolean(data.useKnowledgeBase);
+    if (data.autoHandoff !== undefined) payload.autoHandoff = Boolean(data.autoHandoff);
+    if (data.handoffKeywords !== undefined) payload.handoffKeywords = data.handoffKeywords;
+    if (data.fallbackMessage !== undefined) payload.fallbackMessage = data.fallbackMessage;
+    if (data.sessionScopes !== undefined) payload.sessionScopes = data.sessionScopes;
+    return request<AiConfig>('/ai/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
   },
-  getDocument: (id: string) => request<KnowledgeDocument>(`/ai/knowledge/${id}`),
-  createDocument: (data: { title: string; fileType: string; content: string }) =>
-    request<KnowledgeDocument>('/ai/knowledge', { method: 'POST', body: JSON.stringify(data) }),
-  updateDocument: (id: string, data: { title?: string; content?: string }) =>
-    request<KnowledgeDocument>(`/ai/knowledge/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  deleteDocument: (id: string) => request<void>(`/ai/knowledge/${id}`, { method: 'DELETE' }),
 };
 
 export interface Business {
@@ -3234,55 +3250,6 @@ export const workflowAnalyticsApi = {
 // Chatbot Training (knowledge docs via AI endpoints)
 // =============================================================================
 
-export const chatbotApi = {
-  /** All documents without their full text; `search` also looks in the full texts. */
-  listDocs: (search = '') =>
-    request<unknown[]>(`/ai/knowledge?summary=true&limit=100&search=${encodeURIComponent(search)}`),
-  getDoc: (id: string) => request<unknown>(`/ai/knowledge/${id}`),
-  getConfig: () => request<unknown>('/ai/config'),
-  createDoc: (data: Record<string, unknown>) =>
-    request<unknown>('/ai/knowledge', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: data.title,
-        content: data.content,
-        fileType: data.fileType || data.type || 'faq',
-        type: data.type || data.fileType || 'faq',
-      }),
-    }),
-  updateDoc: (id: string, data: Record<string, unknown>) =>
-    request<unknown>(`/ai/knowledge/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        title: data.title,
-        content: data.content,
-        fileType: data.fileType || data.type,
-        type: data.type || data.fileType,
-      }),
-    }),
-  deleteDoc: (id: string) => request<void>(`/ai/knowledge/${id}`, { method: 'DELETE' }),
-  updateConfig: (data: Record<string, unknown>) => {
-    const payload: Record<string, unknown> = {};
-    if (data.enabled !== undefined) payload.enabled = Boolean(data.enabled);
-    if (data.provider !== undefined) payload.provider = data.provider;
-    if (data.model !== undefined) payload.model = data.model;
-    if (data.apiEndpoint !== undefined) payload.apiEndpoint = data.apiEndpoint;
-    if (data.systemPrompt !== undefined) payload.systemPrompt = data.systemPrompt;
-    if (data.temperature !== undefined) payload.temperature = Number(data.temperature);
-    if (data.maxTokens !== undefined) payload.maxTokens = Number(data.maxTokens);
-    if (data.maxContextMessages !== undefined) payload.maxContextMessages = Number(data.maxContextMessages);
-    if (data.useKnowledgeBase !== undefined) payload.useKnowledgeBase = Boolean(data.useKnowledgeBase);
-    if (data.autoHandoff !== undefined) payload.autoHandoff = Boolean(data.autoHandoff);
-    if (data.handoffKeywords !== undefined) payload.handoffKeywords = data.handoffKeywords;
-    if (data.fallbackMessage !== undefined) payload.fallbackMessage = data.fallbackMessage;
-    if (data.sessionScopes !== undefined) payload.sessionScopes = data.sessionScopes;
-    return request<unknown>('/ai/config', {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
-  },
-};
-
 export const advisorAlertApi = {
   list: () => request<Array<{ sessionId: string; advisorChatId: string; advisorName?: string }>>('/advisor-alerts'),
   register: (data: { sessionId: string; advisorChatId: string; advisorName?: string }) =>
@@ -3535,30 +3502,6 @@ export const remindersApi = {
 // =============================================================================
 // AI Assistant & Copilot API
 // =============================================================================
-
-export const aiAssistantApi = {
-  chat: (data: {
-    message: string;
-    conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
-    sessionId?: string;
-    chatId?: string;
-  }) =>
-    request<{
-      reply: string;
-      handoff: boolean;
-      confidence: 'high' | 'medium' | 'low';
-      sourceDocs?: string[];
-      tokensUsed?: number;
-    }>('/ai/chat', { method: 'POST', body: JSON.stringify(data) }),
-  getConfig: () => request<unknown>('/ai/config'),
-  updateConfig: (data: Record<string, unknown>) =>
-    request<unknown>('/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
-  getModels: () => request<Array<{ id: string; name: string; provider: string }>>('/ai/models'),
-  listDocuments: () => request<unknown[]>('/ai/documents'),
-  createDocument: (data: Record<string, unknown>) =>
-    request<unknown>('/ai/documents', { method: 'POST', body: JSON.stringify(data) }),
-  deleteDocument: (id: string) => request<void>(`/ai/documents/${id}`, { method: 'DELETE' }),
-};
 
 export type AgentPlatform = 'flowise' | 'n8n' | 'dify' | 'langchain' | 'botpress' | 'custom';
 
