@@ -15,6 +15,7 @@ describe('sheet summary workflow', () => {
       .fn<Promise<unknown>, [Array<{ content: string }>]>()
       .mockResolvedValue({ content: '• 2 orders, ₹8,000 total' }),
     chat: jest.fn(),
+    takeDailyAnswer: jest.fn().mockResolvedValue(true),
   };
   const scheduledMessageRepo = { create: jest.fn((x: unknown) => x), save: jest.fn().mockResolvedValue({ id: 's1' }) };
   const integrations: Record<string, { id: string; type: IntegrationType }> = {
@@ -110,5 +111,14 @@ describe('sheet summary workflow', () => {
     });
     expect(scheduledMessageRepo.save).toHaveBeenCalledTimes(1);
     expect(scheduledMessageRepo.create).toHaveBeenCalledWith(expect.objectContaining({ chatId: '919876543210@c.us' }));
+  });
+
+  it('fails the AI step with a reason when the daily AI answers are used up', async () => {
+    jest.clearAllMocks();
+    aiService.takeDailyAnswer.mockResolvedValue(false);
+    await executor.execute(workflow, { id: 'run2', steps: [], triggerData: {} } as unknown as WorkflowRun, ctx);
+    expect(aiService.complete).not.toHaveBeenCalled();
+    expect(messageService.sendText).not.toHaveBeenCalled();
+    expect(workflowService.updateRunStatus.mock.calls.at(-1)?.[1]).toBe(RunStatus.FAILED);
   });
 });

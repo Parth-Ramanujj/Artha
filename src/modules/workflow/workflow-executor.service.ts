@@ -24,7 +24,7 @@ import { ConversationService } from '../conversation/conversation.service';
 import { ConversationStatus } from '../conversation/entities/conversation.entity';
 import { MessageService } from '../message/message.service';
 import { metaTemplateComponents, readMetaTemplate } from '../campaign/campaign-meta-template';
-import { AiService } from '../ai/ai.service';
+import { AiService, DAILY_ANSWERS_USED } from '../ai/ai.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { phoneOfChat } from './inbound-message-filter';
 import { AgentService } from './agent.service';
@@ -1734,6 +1734,9 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       const system = action.config['systemPrompt']
         ? this.interpolateVariables(str(action.config['systemPrompt']), ctx, run)
         : 'Summarize the data clearly and briefly for a busy business owner. Use short bullet points.';
+      if (ctx.businessId && !(await this.aiService.takeDailyAnswer(ctx.businessId))) {
+        throw new Error(`The AI step did not run: ${DAILY_ANSWERS_USED}`);
+      }
       const { content } = await this.aiService.complete(
         [
           { role: 'system', content: system },
@@ -1749,6 +1752,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       sessionId: ctx.sessionId,
       chatId: ctx.chatId,
       message,
+      countsAsAnswer: true,
     });
 
     const dryRun = this.isDryRun(ctx, action);

@@ -16,7 +16,8 @@ describe('AI limits', () => {
     sendTextMessage = jest.fn().mockResolvedValue({ id: 'out' });
     service = new AiService(
       {
-        findOne: () => Promise.resolve({ enabled: true, provider: 'groq', fallbackMessage: 'Team will reply' }),
+        findOne: () =>
+          Promise.resolve({ enabled: true, provider: 'groq', autoHandoff: true, fallbackMessage: 'Team will reply' }),
       } as never,
       {} as never,
       { find: () => Promise.resolve([]) } as never,
@@ -68,6 +69,15 @@ describe('AI limits', () => {
     jest.spyOn(service, 'mayAnswer').mockResolvedValue(false);
     expect(await agents.autoReply('s', 'agent-biz', msg('a1'))).toBe('failed');
     expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the AI answers of a workflow too, and hands over at the limit', async () => {
+    const ask = () =>
+      service.chat({ businessId: 'flow-biz', sessionId: 's', chatId: 'c', message: 'hi', countsAsAnswer: true });
+    for (let i = 0; i < AI_PER_DAY.answer; i++) expect((await ask()).reply).toBe('AI answer');
+    expect(await ask()).toMatchObject({ reply: 'Team will reply', handoff: true });
+    expect(complete).toHaveBeenCalledTimes(AI_PER_DAY.answer);
+    expect(await service.takeDailyAnswer('flow-biz')).toBe(false);
   });
 
   it.each([

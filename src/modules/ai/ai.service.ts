@@ -96,6 +96,7 @@ export function hasKeyword(message: string, keyword: string): boolean {
   const end = /[a-z0-9]$/i.test(keyword) ? '(?=s?(?![\\p{L}\\p{M}\\p{N}]))' : '';
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${word}${end}`, 'iu').test(message);
 }
+export const DAILY_ANSWERS_USED = 'all AI answers for today are used up';
 const FALLBACK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_MEMORY_MAX = 5000;
 
@@ -166,6 +167,8 @@ export interface AiChatRequest {
   chatId: string;
   message: string;
   conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  /** A workflow answer to a customer: it uses up the daily answers, and the limit works like a failed AI. */
+  countsAsAnswer?: boolean;
 }
 
 export interface AiChatResponse {
@@ -347,16 +350,18 @@ export class AiService implements OnModuleInit {
   async mayAnswer(sessionId: string, businessId: string, msg: IncomingMessage): Promise<boolean> {
     let why = '';
     if (!takeChatAnswer(`${sessionId}:${msg.chatId}`)) why = 'this chat got too many AI answers in one hour';
-    else if (
-      !takeAiUse(businessId, 'answer') &&
-      businessId !== (await this.businessService.getOrCreateDefaultBusiness()).id
-    ) {
-      why = 'all AI answers for today are used up';
-    }
+    else if (!(await this.takeDailyAnswer(businessId))) why = DAILY_ANSWERS_USED;
     if (!why) return true;
     this.note(sessionId, msg, 'ai.skipped', 'warning', `AI did not reply: ${why}. The chat is left for the team.`);
     await this.apologise(sessionId, businessId, msg.chatId);
     return false;
+  }
+
+  /** Counts one AI answer of the day; false when they are used up. The server owner's own business has no limit. */
+  async takeDailyAnswer(businessId: string): Promise<boolean> {
+    return (
+      takeAiUse(businessId, 'answer') || businessId === (await this.businessService.getOrCreateDefaultBusiness()).id
+    );
   }
 
   /** At most one apology per chat per day. Never throws: the caller still has to hand the chat to the team. */
@@ -544,6 +549,8 @@ export class AiService implements OnModuleInit {
     }
 
     try {
+      if (request.countsAsAnswer && !(await this.takeDailyAnswer(targetBusinessId)))
+        throw new Error(DAILY_ANSWERS_USED);
       return await this.generateReply(config, { ...request, businessId: targetBusinessId });
     } catch (err) {
       this.logger.error(
