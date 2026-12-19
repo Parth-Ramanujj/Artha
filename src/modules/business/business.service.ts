@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { Business } from './entities/business.entity';
 import { BusinessMembership, BusinessRole } from './entities/business-membership.entity';
 import { CreateBusinessDto } from './dto/create-business.dto';
@@ -9,6 +9,8 @@ import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto'
 import { AiAgent } from '../ai/entities/ai-agent.entity';
 import { AiConfig } from '../ai/entities/ai-config.entity';
 import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
+import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
+import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
@@ -106,12 +108,17 @@ export class BusinessService implements OnModuleInit {
     return this.businessRepo.save(business);
   }
 
+  /** Its AI data and its place with a partner go too. Its hires stay, stopped, for the accounts. */
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
     await this.businessRepo.manager.transaction(async manager => {
-      for (const entity of [AiConfig, AiAgent, KnowledgeDocument]) await manager.delete(entity, { businessId: id });
+      for (const entity of [AiConfig, AiAgent, KnowledgeDocument, WorkforceCustomer]) {
+        await manager.delete(entity, { businessId: id });
+      }
+      await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });
       await manager.remove(business);
     });
+    await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
     this.logger.log('Business deleted', { businessId: id });
   }
 

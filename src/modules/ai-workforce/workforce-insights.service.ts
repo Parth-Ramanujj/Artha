@@ -567,6 +567,13 @@ export class WorkforceInsightsService {
     return { google, social };
   }
 
+  /** Deletes a customer of the partner with its business; its WhatsApp numbers are logged out first. */
+  deleteCustomer(partner: WorkforcePartner, customerId: string): Promise<void> {
+    return this.workforce.removeCustomer(partner, customerId, async () => {
+      for (const s of await this.sessions().findAll(null, {}, customerId)) await this.sessions().delete(s.id);
+    });
+  }
+
   /** Customers of a partner, optionally the one with this externalId (exact). */
   listCustomers(partner: WorkforcePartner, f: { externalId?: string; limit?: number; offset?: number }) {
     const { take, skip } = page(f.limit ?? 200, f.offset);

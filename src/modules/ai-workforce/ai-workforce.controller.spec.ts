@@ -451,6 +451,24 @@ describe('AiWorkforceService (partners)', () => {
     });
   });
 
+  it('deletes only its own customer, and only when no agent runs for it', async () => {
+    const [mine, other] = [await newPartner(), await newPartner()];
+    await wallet.adjust(mine.businessId, 5000, 'top-up');
+    const { businessId } = await service.createCustomer(mine, { name: 'Leaving' });
+    const { hire } = await service.hire({ customerBusinessId: businessId, agentId: 'sales', days: 30 }, mine);
+    const before = jest.fn(() => Promise.resolve());
+
+    await expect(service.removeCustomer(other, businessId, before)).rejects.toThrow('Customer not found');
+    await expect(service.removeCustomer(mine, businessId, before)).rejects.toMatchObject({ status: 409 });
+    expect(before).not.toHaveBeenCalled();
+    expect(businesses.remove).not.toHaveBeenCalled();
+
+    await service.stop(hire.id, mine);
+    await service.removeCustomer(mine, businessId, before);
+    expect(before).toHaveBeenCalledTimes(1);
+    expect(businesses.remove).toHaveBeenCalledWith(businessId);
+  });
+
   it('charges at least ₹10 for a very cheap agent, and nothing for a free one', () => {
     expect(periodPrice(140, 1, DEFAULT_CATALOG.plans)).toBe(10);
     expect(periodPrice(0, 30, DEFAULT_CATALOG.plans)).toBe(0);

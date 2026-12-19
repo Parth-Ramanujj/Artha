@@ -390,6 +390,23 @@ export class AiWorkforceService {
     return customer;
   }
 
+  /**
+   * Deletes a customer and its business for good, refused while an agent runs for it. `before` runs after the
+   * check, under the same lock as hiring, so no hire can start in between.
+   */
+  removeCustomer(partner: WorkforcePartner, businessId: string, before: () => Promise<void>): Promise<void> {
+    return this.hireLock.run(businessId, async () => {
+      await this.customerOf(partner, businessId);
+      const endsAt = MoreThan(textDate(new Date()) as Date);
+      if (await this.hires.exists({ where: { customerBusinessId: businessId, stoppedAt: IsNull(), endsAt } })) {
+        throw new ConflictException('An agent still runs for this customer. Stop its hires first.');
+      }
+      await before();
+      await this.businesses.remove(businessId);
+      this.record(AuditAction.WORKFORCE_CUSTOMER_DELETED, { partnerId: partner.id, customerBusinessId: businessId });
+    });
+  }
+
   // ── hires ──
 
   view(h: WorkforceHire, names: Map<string, string>): HireView {

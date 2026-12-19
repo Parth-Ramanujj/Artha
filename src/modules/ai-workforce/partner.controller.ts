@@ -1,4 +1,17 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+  Req,
+} from '@nestjs/common';
 import type { Request } from 'express';
 import { serverOriginFor } from '../integrations/google/google.controller';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -63,6 +76,15 @@ export class PartnerController {
   @ApiOperation({ summary: 'Add a customer (counts toward your customer limit)' })
   async createCustomer(@Body() dto: CreateCustomerDto, @CurrentApiKey() key?: ApiKey) {
     return this.workforce.createCustomer(await this.workforce.partnerForKey(key), dto);
+  }
+
+  @Delete('customers/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Delete a customer and its data for good (frees its place in your limit); 409 while an agent runs for it',
+  })
+  async deleteCustomer(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
+    await this.insights.deleteCustomer(await this.workforce.partnerForKey(key), id);
   }
 
   @Get('hires')

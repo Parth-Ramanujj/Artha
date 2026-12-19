@@ -3,6 +3,8 @@ import { AiAgentService } from '../ai/ai-agent.service';
 import { AiAgent } from '../ai/entities/ai-agent.entity';
 import { AiConfig } from '../ai/entities/ai-config.entity';
 import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
+import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
+import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { Session } from '../session/entities/session.entity';
 import { BusinessService } from './business.service';
 import { Business } from './entities/business.entity';
@@ -10,6 +12,7 @@ import { Business } from './entities/business.entity';
 describe('AI data of a business', () => {
   let ds: DataSource;
   let businesses: BusinessService;
+  const updateKeys = jest.fn(() => Promise.resolve({ affected: 1 }));
   const savedKey = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
   const stored = async () =>
     (await ds.query<Array<{ t: string }>>('SELECT "externalAuthToken" AS t FROM ai_agents')).map(r => r.t);
@@ -19,11 +22,16 @@ describe('AI data of a business', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Business, AiConfig, AiAgent, KnowledgeDocument, Session],
+      entities: [Business, AiConfig, AiAgent, KnowledgeDocument, Session, WorkforceCustomer, WorkforceHire],
       synchronize: true,
     });
     await ds.initialize();
-    businesses = new BusinessService(ds.getRepository(Business), {} as never, {} as never, ds.getRepository(Session));
+    businesses = new BusinessService(
+      ds.getRepository(Business),
+      {} as never,
+      { update: updateKeys } as never,
+      ds.getRepository(Session),
+    );
   });
   afterEach(async () => {
     if (savedKey === undefined) delete process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
@@ -45,6 +53,34 @@ describe('AI data of a business', () => {
       expect((await ds.getRepository(entity).find()).map(r => r.businessId)).toEqual([stays.id]);
     }
     expect(await ds.getRepository(Business).count()).toBe(1);
+  });
+
+  it('frees the place with the partner, stops its hires and closes its keys', async () => {
+    const ids: string[] = [];
+    for (const name of ['Gone', 'Stays']) {
+      const { id } = await businesses.create({ name });
+      ids.push(id);
+      await ds.getRepository(WorkforceCustomer).save({ businessId: id, partnerId: 'p', name, externalId: name });
+      await ds.getRepository(WorkforceHire).save({
+        id: `hire-${name}`,
+        partnerId: 'p',
+        customerBusinessId: id,
+        agentId: 'sales',
+        keyPrefix: 'owa_x',
+        days: 30,
+        startsAt: new Date(),
+        endsAt: new Date(Date.now() + 86_400_000),
+        stoppedAt: null,
+      });
+    }
+    await businesses.remove(ids[0]);
+    expect((await ds.getRepository(WorkforceCustomer).find()).map(c => c.name)).toEqual(['Stays']);
+    const hires = await ds.getRepository(WorkforceHire).find({ order: { id: 'ASC' } });
+    expect(hires.map(h => [h.id, !!h.stoppedAt])).toEqual([
+      ['hire-Gone', true],
+      ['hire-Stays', false],
+    ]);
+    expect(updateKeys).toHaveBeenCalledWith({ businessId: ids[0] }, { isActive: false });
   });
 
   describe('the login of an external agent', () => {

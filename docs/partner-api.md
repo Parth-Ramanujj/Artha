@@ -106,6 +106,7 @@ charged.
 | Renew (same length) | `POST /ai-workforce/partner/hires/<hireId>/renew` — charged again, extends from the current end date. Send your own `requestId` in the body: the same id again (timeout, retry) adds and charges nothing and answers `"replayed": true` |
 | Stop now | `POST /ai-workforce/partner/hires/<hireId>/stop` — the agent key stops for good, no refund |
 | Your customers | `GET /ai-workforce/partner/customers` · find one: `?externalId=<your id>` |
+| Delete a customer | `DELETE /ai-workforce/partner/customers/<id>` — for good, with its data and WhatsApp connection; frees its place in your limit. `409` while an agent runs for it: stop its hires first |
 | Your activity log | `GET /ai-workforce/partner/activity?severity=error&q=hires&from=<ISO>&limit=50` — every change and failed call by your keys and your hired agent keys |
 | Your wallet history | `GET /ai-workforce/partner/ledger?from=<ISO>&limit=50` |
 
