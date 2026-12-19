@@ -33,6 +33,14 @@ function daysSinceRatingAsked(conv: Conversation): number {
   return typeof at === 'string' ? (Date.now() - new Date(at).getTime()) / DAY_MS : Infinity;
 }
 
+/** The customer asked for a person: the AI stays quiet until the chat is closed or let go, at most this long. */
+const HOLD_FOR_PERSON_MS = DAY_MS;
+
+export function isHeldForPerson(conv: Pick<Conversation, 'metadata'>): boolean {
+  const at = conv.metadata?.heldForPersonAt;
+  return typeof at === 'string' && Date.now() - new Date(at).getTime() < HOLD_FOR_PERSON_MS;
+}
+
 @Injectable()
 export class ConversationService {
   private readonly logger = new Logger(ConversationService.name);
@@ -162,6 +170,11 @@ export class ConversationService {
     const askRating = closing && dto.askRating !== false && daysSinceRatingAsked(conv) >= ASK_RATING_EVERY_DAYS;
     if (askRating) conv.metadata = { ...conv.metadata, ratingAskedAt: new Date().toISOString() };
 
+    // Closed, or no longer assigned to anyone: the person is done, so the AI may answer again.
+    if (closing || (previousAssignee && dto.assignedTo === null)) {
+      conv.metadata = { ...conv.metadata, heldForPersonAt: undefined };
+    }
+
     if (dto.status !== undefined) conv.status = dto.status;
     if (dto.assignedTo !== undefined) conv.assignedTo = dto.assignedTo;
     if (dto.assignedName !== undefined) conv.assignedName = dto.assignedName;
@@ -170,6 +183,14 @@ export class ConversationService {
     const saved = await this.conversationRepo.save(conv);
     this.runPostUpdateHooks(saved, previousAssignee, askRating);
     return saved;
+  }
+
+  /** Leaves the chat to the team after the customer asked for a person. */
+  async holdForPerson(id: string, businessId: string | null): Promise<void> {
+    const conv = await this.findOneConversation(id, businessId);
+    conv.status = ConversationStatus.PENDING;
+    conv.metadata = { ...conv.metadata, heldForPersonAt: new Date().toISOString() };
+    await this.conversationRepo.save(conv);
   }
 
   private runPostUpdateHooks(conv: Conversation, previousAssignee: string | null, askRating: boolean) {

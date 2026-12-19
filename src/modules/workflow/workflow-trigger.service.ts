@@ -11,7 +11,7 @@ import { createLogger } from '../../common/services/logger.service';
 import { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 import { createHash } from 'crypto';
 import { BusinessService } from '../business/business.service';
-import { ConversationService } from '../conversation/conversation.service';
+import { ConversationService, isHeldForPerson } from '../conversation/conversation.service';
 import { Conversation, ConversationStatus } from '../conversation/entities/conversation.entity';
 import { AiService } from '../ai/ai.service';
 import { AiAgentService } from '../ai/ai-agent.service';
@@ -349,9 +349,20 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    if (conv && isHeldForPerson(conv)) {
+      this.note(
+        sessionId,
+        msg,
+        'ai.skipped',
+        'warning',
+        'AI did not reply: the customer asked for a person. It answers again when the chat is closed in Shared Inbox, or after 24 hours.',
+      );
+      return;
+    }
+
     // A business agent whose keyword (or chat) this is answers instead of the general assistant, never both.
     const agentOutcome = this.aiAgents ? await this.aiAgents.autoReply(sessionId, businessId, msg) : 'skipped';
-    if (agentOutcome !== 'skipped') {
+    if (agentOutcome === 'replied' || agentOutcome === 'failed') {
       const failed = agentOutcome === 'failed';
       this.note(
         sessionId,
@@ -365,12 +376,10 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
     }
     const outcome =
       agentOutcome === 'skipped' ? await this.aiService.autoReply(sessionId, businessId, msg) : agentOutcome;
-    if (
-      (outcome === 'handoff' || outcome === 'failed') &&
-      conv &&
-      this.conversationService &&
-      conv.status !== ConversationStatus.PENDING
-    ) {
+    if (!conv || !this.conversationService) return;
+    if (outcome === 'handoff') {
+      await this.conversationService.holdForPerson(conv.id, businessId);
+    } else if (outcome === 'failed' && conv.status !== ConversationStatus.PENDING) {
       await this.conversationService.updateConversation(conv.id, businessId, { status: ConversationStatus.PENDING });
     }
   }

@@ -7,7 +7,7 @@ import { Conversation, ConversationStatus } from './entities/conversation.entity
 import { Contact } from './entities/contact.entity';
 import { Deal } from './entities/deal.entity';
 import { ContactConsent } from '../campaign/entities/contact-consent.entity';
-import { ConversationService } from './conversation.service';
+import { ConversationService, isHeldForPerson } from './conversation.service';
 
 describe('ConversationService (real queries)', () => {
   let ds: DataSource;
@@ -118,6 +118,20 @@ describe('ConversationService (real queries)', () => {
       await service.reopenOnReply(await service.findOneConversation(a2.id, 'A'), '1');
       expect((await service.findOneConversation(a2.id, 'A')).status).toBe(OPEN);
     });
+  });
+
+  it('keeps the AI out of a chat for a person until it is closed or let go', async () => {
+    const held = async () => isHeldForPerson(await service.findOneConversation(a1.id, 'A'));
+    await service.holdForPerson(a1.id, 'A');
+    expect((await service.findOneConversation(a1.id, 'A')).status).toBe(ConversationStatus.PENDING);
+    await service.updateConversation(a1.id, 'A', { status: ConversationStatus.OPEN, assignedTo: 'asha' });
+    expect(await held()).toBe(true);
+    await service.updateConversation(a1.id, 'A', { assignedTo: null });
+    expect(await held()).toBe(false);
+
+    await service.holdForPerson(a1.id, 'A');
+    await service.updateConversation(a1.id, 'A', { status: ConversationStatus.CLOSED });
+    expect(await held()).toBe(false);
   });
 
   it('names a group after the group, not after whoever wrote', async () => {

@@ -1302,9 +1302,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!this.conversationService || !ctx.conversationId) {
       return { handoff: false, reason: 'No conversation context' };
     }
-    await this.conversationService.updateConversation(ctx.conversationId, ctx.businessId, {
-      status: ConversationStatus.PENDING,
-    });
+    await this.conversationService.holdForPerson(ctx.conversationId, ctx.businessId);
     return { handoff: true, conversationId: ctx.conversationId };
   }
 
@@ -1759,9 +1757,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (res.handoff && this.conversationService && ctx.conversationId && !dryRun) {
-      await this.conversationService.updateConversation(ctx.conversationId, ctx.businessId, {
-        status: ConversationStatus.PENDING,
-      });
+      await this.conversationService.holdForPerson(ctx.conversationId, ctx.businessId);
     }
 
     return {

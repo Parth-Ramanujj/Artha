@@ -84,6 +84,18 @@ export function leaksSystemPrompt(reply: string, systemPrompt?: string | null): 
   const probe = systemPrompt?.trim().slice(0, 60) ?? '';
   return probe.length >= 40 && reply.includes(probe);
 }
+const HANDOFF_REPLY = 'Connecting you with a human agent. Please wait.';
+
+/**
+ * Whether the keyword stands as a word of its own: "call" is not in "recall" or "locally". A plural "s"
+ * is fine, and Indian-language words keep their endings (માણસ is in માણસને).
+ */
+export function hasKeyword(message: string, keyword: string): boolean {
+  if (!keyword) return false;
+  const word = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const end = /[a-z0-9]$/i.test(keyword) ? '(?=s?(?![\\p{L}\\p{M}\\p{N}]))' : '';
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${word}${end}`, 'iu').test(message);
+}
 const FALLBACK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_MEMORY_MAX = 5000;
 
@@ -228,17 +240,7 @@ export class AiService implements OnModuleInit {
       return 'skipped';
     }
 
-    if (this.shouldHandoff(msg.body, config)) {
-      await engine.sendTextMessage(msg.chatId, 'Connecting you with a human agent. Please wait.');
-      this.note(
-        sessionId,
-        msg,
-        'ai.handoff',
-        'info',
-        'AI handed the chat to a person (the message had a handoff keyword).',
-      );
-      return 'handoff';
-    }
+    if (await this.handOffIfAsked(sessionId, businessId, msg)) return 'handoff';
 
     if (!(await this.mayAnswer(sessionId, businessId, msg))) return 'failed';
 
@@ -314,6 +316,25 @@ export class AiService implements OnModuleInit {
     this.logger.log(`AI Assistant sent auto-reply to chat=${msg.chatId} session=${sessionId}`);
     this.note(sessionId, msg, 'ai.replied', 'success', `AI replied: “${reply.trim().slice(0, 120)}”`);
     return 'replied';
+  }
+
+  /** True when the customer asked for a person and the chat should go to the team. Agents ask this too. */
+  async handOffIfAsked(sessionId: string, businessId: string, msg: IncomingMessage): Promise<boolean> {
+    if (!this.shouldHandoff(msg.body, await this.getConfig(businessId))) return false;
+    try {
+      await this.engines.get(sessionId)?.sendTextMessage(msg.chatId, HANDOFF_REPLY);
+    } catch (err) {
+      // The team must get the chat even when this courtesy message cannot be sent.
+      this.logger.warn(`Could not send the handoff message: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    this.note(
+      sessionId,
+      msg,
+      'ai.handoff',
+      'info',
+      'AI handed the chat to a person (the message had a handoff keyword).',
+    );
+    return true;
   }
 
   /**
@@ -519,7 +540,7 @@ export class AiService implements OnModuleInit {
 
     if (this.shouldHandoff(request.message, config)) {
       return {
-        reply: 'Connecting you with a human agent. Please wait.',
+        reply: HANDOFF_REPLY,
         handoff: true,
         confidence: 'high',
       };
@@ -555,10 +576,8 @@ export class AiService implements OnModuleInit {
   }
 
   private shouldHandoff(message: string, config: AiConfig): boolean {
-    if (!config.handoffKeywords) return false;
-    const keywords = config.handoffKeywords.split(',').map(k => k.trim().toLowerCase());
-    const lower = message.toLowerCase();
-    return keywords.some(k => k && lower.includes(k));
+    if (config.autoHandoff === false || !config.handoffKeywords) return false;
+    return config.handoffKeywords.split(',').some(k => hasKeyword(message, k.trim()));
   }
 
   async retrieveRelevantKnowledge(businessId: string, query: string): Promise<string> {

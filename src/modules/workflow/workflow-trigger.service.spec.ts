@@ -108,6 +108,7 @@ describe('WorkflowTriggerService', () => {
     conversationService = {
       getOrCreateConversation: jest.fn().mockResolvedValue({ id: 'conv-1', status: 'open', tags: [] } as any),
       updateConversation: jest.fn().mockResolvedValue({}),
+      holdForPerson: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -174,7 +175,7 @@ describe('WorkflowTriggerService', () => {
       await new Promise(resolve => setImmediate(resolve));
     };
     await receive('ended-1');
-    workflowService.getPublishedWorkflowsForTrigger!.mockResolvedValue([]);
+    (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
     await receive('ended-2');
     expect(planEnded).toHaveBeenCalledWith('biz-1', 'whatsapp');
     expect(conversationService.getOrCreateConversation).toHaveBeenCalledTimes(2); // the chat is still kept
@@ -444,9 +445,33 @@ describe('WorkflowTriggerService', () => {
       expect(aiService.autoReply).not.toHaveBeenCalled();
     });
 
-    it.each(['failed', 'handoff'])('hands the conversation to the team when the AI %s', async outcome => {
+    it.each(['assistant', 'agent'])('keeps the chat for a person after a handoff by the %s', async who => {
       (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
-      aiService.autoReply.mockResolvedValue(outcome);
+      (who === 'agent' ? aiAgents : aiService).autoReply.mockResolvedValue('handoff');
+      await deliver();
+      expect(conversationService.holdForPerson).toHaveBeenCalledWith('conv-1', 'biz-1');
+    });
+
+    it.each([
+      [1, 0],
+      [25, 1],
+    ])('%s hours after a handoff the AI answers %s times', async (hours, answers) => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      (conversationService.getOrCreateConversation as jest.Mock).mockResolvedValue({
+        id: 'conv-1',
+        status: 'open',
+        assignedTo: null,
+        tags: [],
+        metadata: { heldForPersonAt: new Date(Date.now() - hours * 3600_000).toISOString() },
+      });
+      await deliver();
+      expect(aiAgents.autoReply).toHaveBeenCalledTimes(answers);
+      expect(aiService.autoReply).toHaveBeenCalledTimes(answers);
+    });
+
+    it('hands the conversation to the team when the AI fails', async () => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      aiService.autoReply.mockResolvedValue('failed');
       await deliver();
       expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', { status: 'pending' });
     });

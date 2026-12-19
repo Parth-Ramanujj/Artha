@@ -81,6 +81,7 @@ describe('WorkflowExecutor', () => {
 
     conversationService = {
       updateConversation: jest.fn().mockResolvedValue({} as any),
+      holdForPerson: jest.fn().mockResolvedValue(undefined),
       findOneConversation: jest.fn().mockResolvedValue({ id: 'conv-1', tags: ['vip'] } as any),
       getOrCreateContact: jest.fn().mockResolvedValue({ id: 'contact-1' } as any),
       findContactByWaId: jest.fn().mockResolvedValue({ id: 'contact-1' } as any),
@@ -547,9 +548,7 @@ describe('WorkflowExecutor', () => {
 
       await executor.execute(wf, { ...mockRun }, ctx);
 
-      expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', {
-        status: ConversationStatus.PENDING,
-      });
+      expect(conversationService.holdForPerson).toHaveBeenCalledWith('conv-1', 'biz-1');
     });
 
     it('executes CREATE_CONTACT and UPDATE_CONTACT actions', async () => {

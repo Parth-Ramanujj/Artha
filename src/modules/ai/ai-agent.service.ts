@@ -16,7 +16,7 @@ import {
 } from '../../common/security/ssrf-guard';
 import { createLogger } from '../../common/services/logger.service';
 
-export type AgentReplyOutcome = 'skipped' | 'replied' | 'failed';
+export type AgentReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed';
 type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
 /** What the API returns: the webhook auth header never leaves the server. */
@@ -226,6 +226,7 @@ export class AiAgentService {
     if (!agent) return 'skipped';
     const engine = this.engines.get(sessionId);
     if (!engine) return 'skipped';
+    if (await this.ai.handOffIfAsked(sessionId, businessId, msg)) return 'handoff';
     if (!(await this.ai.mayAnswer(sessionId, businessId, msg))) return 'failed';
 
     const key = `${sessionId}:${msg.chatId}`;

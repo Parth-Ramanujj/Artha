@@ -27,7 +27,7 @@ describe('AI chat agents', () => {
       ds.getRepository(AiAgent),
       ds.getRepository(Session),
       { find: jest.fn().mockResolvedValue([]) } as never,
-      { complete, mayAnswer: () => Promise.resolve(true) } as never,
+      { complete, mayAnswer: () => Promise.resolve(true), handOffIfAsked: () => Promise.resolve(false) } as never,
       { get: () => ({ sendTextMessage }) } as never,
     );
   });
