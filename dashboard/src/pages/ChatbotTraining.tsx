@@ -248,6 +248,7 @@ export function ChatbotTraining() {
   const [editDoc, setEditDoc] = useState<KnowledgeDoc | null>(null);
   const [form, setForm] = useState({ title: '', content: '', type: 'faq' });
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [savingDoc, setSavingDoc] = useState(false);
   const [importingPackId, setImportingPackId] = useState<string | null>(null);
   const [isTogglingMaster, setIsTogglingMaster] = useState(false);
 
@@ -355,6 +356,7 @@ export function ChatbotTraining() {
       toast.error('Title and content are required');
       return;
     }
+    setSavingDoc(true);
     try {
       if (editDoc) {
         await chatbotApi.updateDoc(editDoc.id, form);
@@ -367,6 +369,8 @@ export function ChatbotTraining() {
       await load();
     } catch (err) {
       toast.error('Failed to save document', reason(err));
+    } finally {
+      setSavingDoc(false);
     }
   };
 
@@ -396,10 +400,17 @@ export function ChatbotTraining() {
   const handleImportPack = async (pack: typeof PRESET_KNOWLEDGE_PACKS[0]) => {
     setImportingPackId(pack.packId);
     try {
-      for (const doc of pack.docs) {
+      const key = (title: string) => title.trim().toLowerCase();
+      const existing = new Set(((await chatbotApi.listDocs()) as KnowledgeDoc[]).map(d => key(d.title)));
+      const missing = pack.docs.filter(d => !existing.has(key(d.title)));
+      for (const doc of missing) {
         await chatbotApi.createDoc(doc);
       }
-      toast.success(`Imported ${pack.docs.length} documents from ${pack.title}!`);
+      const skipped = pack.docs.length - missing.length;
+      toast.success(
+        missing.length ? `Imported ${missing.length} documents from ${pack.title}` : 'You already have these documents',
+        missing.length && skipped ? `${skipped} were already there` : undefined
+      );
       await load();
       setTab('knowledge');
     } catch (err) {
@@ -1301,8 +1312,8 @@ export function ChatbotTraining() {
               <button className="btn btn-secondary" onClick={() => setShowModal(false)}>
                 {t('common.cancel', 'Cancel')}
               </button>
-              <button className="btn btn-primary" onClick={handleSave}>
-                {editDoc ? 'Update Document' : 'Save Document'}
+              <button className="btn btn-primary" onClick={handleSave} disabled={savingDoc}>
+                {savingDoc ? 'Saving...' : editDoc ? 'Update Document' : 'Save Document'}
               </button>
             </div>
           </div>
