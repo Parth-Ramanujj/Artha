@@ -158,9 +158,10 @@ export function discountFor(days: number, plans: CatalogPlan[]): number {
   return (reached?.discountPct ?? 0) / 100;
 }
 
-/** Price for the whole period (a month = 30 days) after the plan discount, rounded to ₹10. */
+/** Price for the whole period (a month = 30 days) after the plan discount, rounded to ₹10; ₹10 at least unless free. */
 export function periodPrice(monthlyPrice: number, days: number, plans: CatalogPlan[]): number {
-  return Math.round((((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans))) / 10) * 10;
+  const exact = ((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans));
+  return exact > 0 ? Math.max(10, Math.round(exact / 10) * 10) : 0;
 }
 
 /** A partner's monthly cost for an agent: their fixed price if set, else retail minus their discount. */

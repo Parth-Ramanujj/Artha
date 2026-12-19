@@ -417,6 +417,11 @@ describe('AiWorkforceService (partners)', () => {
     expect(await balanceOf(partner)).toBe(before);
   });
 
+  it('charges at least ₹10 for a very cheap agent, and nothing for a free one', () => {
+    expect(periodPrice(140, 1, DEFAULT_CATALOG.plans)).toBe(10);
+    expect(periodPrice(0, 30, DEFAULT_CATALOG.plans)).toBe(0);
+  });
+
   it('renews by a chosen number of days and charges for those days', async () => {
     const partner = await newPartner({ agentPrices: { google: 600 } });
     await wallet.adjust(partner.businessId, 20_000, 'top-up');

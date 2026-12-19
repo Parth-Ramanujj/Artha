@@ -19,6 +19,8 @@ test('suggestedPrice charges per day and applies the plan discount', () => {
   assert.equal(suggestedPrice(1000, 15, plans), 500);
   assert.equal(suggestedPrice(1000, 90, plans), 2850); // 5% off
   assert.equal(suggestedPrice(1000, 180, plans), 5400); // 10% off
+  assert.equal(suggestedPrice(140, 1, plans), 10); // never rounded down to free
+  assert.equal(suggestedPrice(0, 30, plans), 0);
 });
 
 test('a custom length gets the discount of the longest plan it reaches', () => {

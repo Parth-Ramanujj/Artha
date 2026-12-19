@@ -187,9 +187,10 @@ export function discountFor(days: number, plans: WorkforcePlan[]): number {
   return (reached?.discountPct ?? 0) / 100;
 }
 
-/** Suggested price for the whole period (a month = 30 days), rounded to ₹10, before GST. */
+/** Suggested price for the whole period (a month = 30 days), rounded to ₹10 (₹10 at least unless free), before GST. */
 export function suggestedPrice(monthlyPrice: number, days: number, plans: WorkforcePlan[]): number {
-  return Math.round(((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans)) / 10) * 10;
+  const exact = ((monthlyPrice * days) / DAYS_PER_MONTH) * (1 - discountFor(days, plans));
+  return exact > 0 ? Math.max(10, Math.round(exact / 10) * 10) : 0;
 }
 
 export function planLabel(days: number, plans: WorkforcePlan[]): string {
