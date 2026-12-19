@@ -19,7 +19,7 @@ import {
   UpdateKnowledgeDocumentDto,
   AiChatRequestDto,
 } from './dto/ai.dto';
-import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 
@@ -60,6 +60,7 @@ export class AiController {
 
   @Put('config')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update AI configuration' })
   async updateConfig(@Body() dto: UpdateAiConfigDto, @CurrentApiKey() apiKey: ApiKey) {
     if (apiKey?.businessId) {
@@ -119,6 +120,7 @@ export class AiController {
 
   @Delete(['knowledge/:id', 'documents/:id'])
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Delete a knowledge document' })
   @ApiParam({ name: 'id' })
   @HttpCode(HttpStatus.NO_CONTENT)

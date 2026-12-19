@@ -24,6 +24,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { useRole } from '../hooks/useRole';
+import { isOwnerKey } from '../utils/features';
 import { useToast } from '../components/Toast';
 import { chatbotApi, aiApi } from '../services/api';
 import './ChatbotTraining.css';
@@ -181,9 +183,13 @@ Focus on immediate answers, required documents, and next steps.`,
   },
 ];
 
+const reason = (err: unknown) => (err instanceof Error ? err.message : undefined);
+
 export function ChatbotTraining() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { role, allowedFeatures } = useRole();
+  const isOwner = isOwnerKey(role, allowedFeatures);
   const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
   const [config, setConfig] = useState<AiConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -264,8 +270,8 @@ export function ChatbotTraining() {
       await chatbotApi.updateConfig({ enabled: newStatus });
       setConfig(prev => (prev ? { ...prev, enabled: newStatus } : null));
       toast.success(newStatus ? 'AI Assistant Activated' : 'AI Assistant Paused');
-    } catch {
-      toast.error('Failed to update AI status');
+    } catch (err) {
+      toast.error('Failed to update AI status', reason(err));
     } finally {
       setIsTogglingMaster(false);
     }
@@ -297,8 +303,8 @@ export function ChatbotTraining() {
       await chatbotApi.deleteDoc(id);
       toast.success('Document deleted');
       await load();
-    } catch {
-      toast.error('Failed to delete document');
+    } catch (err) {
+      toast.error('Failed to delete document', reason(err));
     }
   };
 
@@ -330,8 +336,8 @@ export function ChatbotTraining() {
     try {
       await chatbotApi.updateConfig(config as unknown as Record<string, unknown>);
       toast.success('AI Configuration updated successfully');
-    } catch {
-      toast.error('Failed to update AI configuration');
+    } catch (err) {
+      toast.error('Failed to update AI configuration', reason(err));
     }
   };
 
@@ -924,6 +930,8 @@ export function ChatbotTraining() {
                 <select
                   className="input"
                   value={config.provider}
+                  disabled={!isOwner}
+                  title={isOwner ? undefined : 'Only the owner of this server can change the provider'}
                   onChange={e => setConfig({ ...config, provider: e.target.value })}
                 >
                   <option value="groq">Groq (Ultra-fast LLaMA 3.3 / GPT-OSS - Recommended)</option>

@@ -5,12 +5,14 @@ import { aiApi, type AiConfig, type KnowledgeDocument, type AiChatResponse } fro
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useRole } from '../hooks/useRole';
+import { isOwnerKey } from '../utils/features';
 import { useToast } from '../components/Toast';
 import './AiSettings.css';
 
 export function AiSettings() {
   const { t } = useTranslation();
-  const { isAdmin, canWrite } = useRole();
+  const { isAdmin, canWrite, role, allowedFeatures } = useRole();
+  const isOwner = isOwnerKey(role, allowedFeatures);
   const toast = useToast();
   const [tab, setTab] = useState<'config' | 'knowledge'>('config');
   const [config, setConfig] = useState<AiConfig | null>(null);
@@ -251,6 +253,7 @@ export function AiSettings() {
                   <select
                     className="form-select"
                     value={formProvider}
+                    disabled={!isOwner}
                     onChange={e => {
                       const newProv = e.target.value;
                       setFormProvider(newProv);
@@ -303,6 +306,7 @@ export function AiSettings() {
                       className="form-input"
                       type="text"
                       value={formApiEndpoint}
+                      disabled={!isOwner}
                       onChange={e => setFormApiEndpoint(e.target.value)}
                       placeholder="https://api.example.com/v1/chat"
                     />

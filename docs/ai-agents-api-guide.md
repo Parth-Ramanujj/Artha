@@ -69,8 +69,8 @@ Events include `message.received`, `message.sent`, `message.ack`, `session.qr`, 
 Workflows: create `POST /workflows`, test `POST /workflows/:id/test`, make live `POST /workflows/:id/publish`,
 stop `POST /workflows/:id/disable`, remove `DELETE /workflows/:id`.
 
-**Needs the platform owner:** changing the AI settings page (`PUT /ai/config`); a partner can switch the
-assistant on with `PUT /ai-workforce/partner/customers/<id>/whatsapp-assistant`.
+**Needs the platform owner:** changing the AI provider or its custom address. Everything else in the AI settings
+(`PUT /ai/config`) the customer changes with their own key; a partner can switch the assistant on with `PUT /ai-workforce/partner/customers/<id>/whatsapp-assistant`.
 
 ## 📣 Mira — Social Media Agent (`agentId: social`)
 

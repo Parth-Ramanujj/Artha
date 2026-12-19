@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { OWN_BUSINESS_KEY } from '../auth/decorators/auth.decorators';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
@@ -15,6 +16,11 @@ describe('who may change the AI settings', () => {
   } as unknown as AiService);
 
   beforeEach(() => updateConfig.mockClear());
+
+  it.each(['updateConfig', 'removeDocument'] as const)('lets a business use %s for itself', route => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(Reflect.getMetadata(OWN_BUSINESS_KEY, AiController.prototype[route])).toBe(true);
+  });
 
   it('lets a customer switch its AI off, also when the page sends the unchanged provider along', async () => {
     const dto = { enabled: false, provider: AiProvider.GROQ, apiEndpoint: '' };
