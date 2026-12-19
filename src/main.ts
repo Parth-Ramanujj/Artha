@@ -244,6 +244,7 @@ async function bootstrap() {
         req.path === '/socket.io' ||
         req.path.startsWith('/mcp/') ||
         req.path === '/mcp' ||
+        req.path === '/privacy-policy.html' || // a page of its own, linked from Meta's app review
         req.path.startsWith('/assets/');
       const documentRequest =
         req.method === 'GET' &&
