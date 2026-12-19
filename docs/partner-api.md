@@ -59,6 +59,8 @@ How your customer (or their developer) uses that key, agent by agent: [ai-agents
   `"replayed": true` and `"apiKey": null`. Nothing is charged twice.
 - The agent is already **active** for that customer → `409` with `hireId` of the running hire. Renew that
   hire instead of hiring again.
+- The **full team** is active for that customer → `409` without `hireId`: it already includes every agent.
+- Hiring `team` while a single agent runs works, and `notice` names the hire you can stop.
 
 Optional fields: `source` (`purchase`, `growth_plan`, `admin` — for your own reports) and `limits` (your
 plan's allowances, shown next to usage, never blocked by Artha; use `dailyLeads`/`cycleLeads` for Arjun and
@@ -150,5 +152,5 @@ agents API guide.
 | 401  | Missing or wrong partner key |
 | 403  | Not a partner key, account paused or deactivated, customer limit reached, or agent not in your plan |
 | 404  | That customer or hire is not yours |
-| 409  | That agent is already active for the customer (`hireId` in the body): renew it. On a renewal: the hire was renewed a moment ago, so look at its end date first |
+| 409  | That agent is already active for the customer (`hireId` in the body): renew it. Without `hireId`, the full team already includes it. On a renewal: the hire was renewed a moment ago, so look at its end date first |
 | 503  | That agent is switched off on this server |

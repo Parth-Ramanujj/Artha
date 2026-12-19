@@ -29,6 +29,7 @@ import {
   periodPrice,
   wholesaleMonthly,
   type Caps,
+  type CatalogAgent,
   type SavedCatalog,
 } from './workforce-catalog';
 
@@ -63,6 +64,8 @@ export interface HireResult {
   hire: HireView;
   apiKey: string | null;
   replayed?: true;
+  /** Something to know about this hire, e.g. that the customer pays for an agent twice. */
+  notice?: string;
 }
 
 export type RenewResult = HireView & { replayed?: true };
@@ -397,9 +400,9 @@ export class AiWorkforceService {
    * together with saving the hire; if that fails, the key is removed and nothing was paid.
    */
   hire(input: HireInput, partner: WorkforcePartner | null): Promise<HireResult> {
-    // One at a time per customer and agent, or two requests both see "not running yet" and both pay.
+    // One at a time per customer, or two requests both see "not running yet" and both pay.
     // shortcut: in-process lock, so it covers one server; use a database lock before running two.
-    return this.hireLock.run(`${input.customerBusinessId}:${input.agentId}`, () => this.hireOne(input, partner));
+    return this.hireLock.run(input.customerBusinessId, () => this.hireOne(input, partner));
   }
 
   private async hireOne(input: HireInput, partner: WorkforcePartner | null): Promise<HireResult> {
@@ -415,20 +418,7 @@ export class AiWorkforceService {
     if (replay) return replay;
 
     // One running hire per customer and agent; extend it with renew instead of paying twice.
-    const running = await this.hires.findOne({
-      where: {
-        customerBusinessId: input.customerBusinessId,
-        agentId: agent.id,
-        stoppedAt: IsNull(),
-        endsAt: MoreThan(textDate(new Date()) as Date),
-      },
-    });
-    if (running) {
-      throw new ConflictException({
-        message: `${agent.name} is already active for this customer until ${running.endsAt.toISOString()}. Renew that hire instead.`,
-        hireId: running.id,
-      });
-    }
+    const running = await this.assertNotRunning(input.customerBusinessId, agent);
 
     let customerName: string;
     let charge = 0;
@@ -490,7 +480,14 @@ export class AiWorkforceService {
         charged: charge,
         source: saved.source,
       });
-      return { hire: this.view(saved, new Map([[input.customerBusinessId, customerName]])), apiKey: rawKey };
+      const inTeam = agent.id === 'team' ? running.map(h => findAgent(h.agentId)?.name ?? h.agentId) : [];
+      return {
+        hire: this.view(saved, new Map([[input.customerBusinessId, customerName]])),
+        apiKey: rawKey,
+        ...(inTeam.length && {
+          notice: `${inTeam.join(', ')} also runs for this customer as a separate hire. The full team includes it, so you can stop that hire.`,
+        }),
+      };
     } catch (err) {
       await this.auth.delete(apiKey.id).catch(() => undefined);
       // Two copies of the same request raced: the other one won, so answer with its hire.
@@ -500,6 +497,28 @@ export class AiWorkforceService {
       }
       throw err;
     }
+  }
+
+  /** Refuses an agent the customer has already, alone or in the full team. Answers with its other running hires. */
+  private async assertNotRunning(customerBusinessId: string, agent: CatalogAgent): Promise<WorkforceHire[]> {
+    const live = await this.hires.find({
+      where: { customerBusinessId, stoppedAt: IsNull(), endsAt: MoreThan(textDate(new Date()) as Date) },
+    });
+    const same = live.find(h => h.agentId === agent.id);
+    if (same) {
+      throw new ConflictException({
+        message: `${agent.name} is already active for this customer until ${same.endsAt.toISOString()}. Renew that hire instead.`,
+        hireId: same.id,
+      });
+    }
+    const team = live.find(h => h.agentId === 'team');
+    if (team) {
+      // Without hireId: a caller that renews that hire by itself would pay for the whole team.
+      throw new ConflictException(
+        `${agent.name} is part of the Full AI Team, which is active for this customer until ${team.endsAt.toISOString()}.`,
+      );
+    }
+    return live;
   }
 
   private async replayOf(partner: WorkforcePartner | null, requestId: string | undefined) {

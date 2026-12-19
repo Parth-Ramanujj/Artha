@@ -399,6 +399,24 @@ describe('AiWorkforceService (partners)', () => {
     expect(audit.logInfo).toHaveBeenCalledWith('workforce_hire_created', expect.anything());
   });
 
+  it('does not sell one agent again while the full team runs; the team may follow a single agent', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 50_000, 'top-up');
+    const { businessId } = await service.createCustomer(partner, { name: 'Team shop' });
+    const hire = (agentId: string) => service.hire({ customerBusinessId: businessId, agentId, days: 30 }, partner);
+
+    const sales = await hire('sales');
+    expect(sales).not.toHaveProperty('notice');
+    expect((await hire('team')).notice).toContain('Arjun also runs');
+    const before = await balanceOf(partner);
+    const refused = await hire('google').catch((err: unknown) => err);
+    expect(refused).toMatchObject({ status: 409 });
+    expect((refused as Error).message).toContain('part of the Full AI Team');
+    // A partner's software renews the hire named here, and the team costs far more than this agent.
+    expect((refused as { response: object }).response).not.toHaveProperty('hireId');
+    expect(await balanceOf(partner)).toBe(before);
+  });
+
   it('renews by a chosen number of days and charges for those days', async () => {
     const partner = await newPartner({ agentPrices: { google: 600 } });
     await wallet.adjust(partner.businessId, 20_000, 'top-up');
