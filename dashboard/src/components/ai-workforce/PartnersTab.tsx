@@ -275,8 +275,8 @@ export function PartnersTab({ partners, agents, plans, onChanged }: PartnersTabP
             </button>
           </div>
           <p className="aw-muted">
-            It only works on the partner API ({API_BASE}/ai-workforce/partner). It cannot open your dashboard or other
-            customers' data.
+            It is for the partner API ({API_BASE}/ai-workforce/partner). It also opens the partner's own workspace,
+            wallet and WhatsApp numbers, but never your settings or another customer's data. If it leaks, make a new key.
           </p>
         </Modal>
       )}
