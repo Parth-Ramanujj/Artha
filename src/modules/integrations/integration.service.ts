@@ -6,6 +6,10 @@ import { readableBusinessIds } from './owner-scope';
 import { Integration, IntegrationType, IntegrationStatus } from './entities/integration.entity';
 import { CreateIntegrationDto, UpdateIntegrationDto } from './dto/integration.dto';
 import * as nodemailer from 'nodemailer';
+import type { Transporter } from 'nodemailer';
+import { isIP } from 'net';
+import { createLogger } from '../../common/services/logger.service';
+import { isSsrfProtectionEnabled, redactSsrfError, resolveSafeHost } from '../../common/security/ssrf-guard';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { GoogleWorkspaceService, isGoogleType } from './google/google-workspace.service';
 
@@ -20,6 +24,8 @@ export interface SmtpConfig {
   fromName?: string;
 }
 
+/** The ports mail servers listen on for sending. */
+const MAIL_PORTS = [25, 465, 587, 2525];
 const BREVO_API = 'https://api.brevo.com/v3';
 const BREVO_TIMEOUT_MS = 20_000;
 
@@ -77,6 +83,8 @@ export interface EmailMessage {
 
 @Injectable()
 export class IntegrationService {
+  private readonly logger = createLogger('IntegrationService');
+
   constructor(
     @InjectRepository(Integration, 'data') private readonly repo: Repository<Integration>,
     @Optional() private readonly google?: GoogleWorkspaceService,
@@ -239,14 +247,24 @@ export class IntegrationService {
   /** Logs in to the SMTP server with the saved settings; nothing is sent. */
   async verifySmtp(config: Record<string, unknown> | null | undefined) {
     const smtp = readSmtpConfig(config);
-    const transport = this.smtpTransport(smtp);
+    if (!MAIL_PORTS.includes(smtp.port)) {
+      return { success: false, message: `SMTP login failed: the port must be one of ${MAIL_PORTS.join(', ')}` };
+    }
+    let transport: Transporter | undefined;
     try {
+      transport = await this.smtpTransport(smtp);
       await transport.verify();
       return { success: true, message: `Connected to ${smtp.host}:${smtp.port} as ${smtp.username}` };
     } catch (err) {
-      return { success: false, message: `SMTP login failed: ${(err as Error).message}` };
+      // The server's own words stay in the log: they would tell the caller what runs on that address.
+      this.logger.warn(`SMTP check of ${smtp.host}:${smtp.port} failed: ${(err as Error).message}`);
+      const reason =
+        (err as { code?: string }).code === 'EAUTH'
+          ? 'the mail server refused this username or password'
+          : 'no working mail server at this host and port';
+      return { success: false, message: `SMTP login failed: ${reason}` };
     } finally {
-      transport.close();
+      transport?.close();
     }
   }
 
@@ -276,7 +294,7 @@ export class IntegrationService {
       throw new BadRequestException('This integration is not an email integration');
     }
     const smtp = readSmtpConfig(integration.config);
-    const transport = this.smtpTransport(smtp);
+    const transport = await this.smtpTransport(smtp);
     try {
       const info = await transport.sendMail({
         from: smtp.fromName ? `"${smtp.fromName.replace(/"/g, '')}" <${smtp.fromAddress}>` : smtp.fromAddress,
@@ -316,14 +334,22 @@ export class IntegrationService {
     return { success: true, messageId: body.messageId ?? '' };
   }
 
-  private smtpTransport(smtp: SmtpConfig) {
+  /** Customers type the host, so it must be a public address, and the connection goes to the address checked. */
+  private async smtpTransport(smtp: SmtpConfig): Promise<Transporter> {
+    const vetted = isSsrfProtectionEnabled()
+      ? await resolveSafeHost(smtp.host).catch(err => {
+          throw new BadRequestException(redactSsrfError(err, this.logger, 'a mail server'));
+        })
+      : null;
     return nodemailer.createTransport({
-      host: smtp.host,
+      host: (vetted?.find(a => a.family === 4) ?? vetted?.[0])?.address ?? smtp.host,
+      tls: { servername: isIP(smtp.host) ? undefined : smtp.host },
       port: smtp.port,
       secure: smtp.secure,
       auth: { user: smtp.username, pass: smtp.password },
       connectionTimeout: 10000,
       greetingTimeout: 10000,
+      socketTimeout: 10000,
     });
   }
 

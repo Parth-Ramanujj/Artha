@@ -1,3 +1,4 @@
+import { createServer } from 'net';
 import { BadRequestException } from '@nestjs/common';
 import { IntegrationService, readBrevoConfig, readSmtpConfig } from './integration.service';
 import { IntegrationType } from './entities/integration.entity';
@@ -66,5 +67,28 @@ describe('email (SMTP) integration', () => {
     const result = await service.verifySmtp({ ...good, host: '127.0.0.1', port: 1 });
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/SMTP login failed/);
+  });
+
+  it('does not say what runs inside the network, and never connects there', async () => {
+    let connections = 0;
+    const inside = createServer(socket => {
+      connections++;
+      socket.end('secret-banner v1.2\r\n');
+    });
+    // On a mail port, so the refusal comes from the address and not from the port list.
+    await new Promise<void>(done => inside.listen(2525, '127.0.0.1', done));
+    try {
+      const answers = await Promise.all(
+        ['127.0.0.1', 'localhost', '10.0.0.5'].map(host => service.verifySmtp({ ...good, host, port: 2525 })),
+      );
+      expect(new Set(answers.map(a => a.message)).size).toBe(1);
+      expect(answers[0]).toEqual({
+        success: false,
+        message: 'SMTP login failed: no working mail server at this host and port',
+      });
+      expect(connections).toBe(0);
+    } finally {
+      await new Promise(done => inside.close(done));
+    }
   });
 });
