@@ -829,7 +829,7 @@ select:focus {
 .page-header {
   padding-bottom: 1.25rem;
   border-bottom: 1px solid var(--border);
-  animation: pageIn 0.35s var(--ease) both;
+  animation: pageIn 0.35s var(--ease) backwards;
 }
 .page-header__title-group h1 {
   font-weight: 800;
@@ -851,9 +851,10 @@ select:focus {
   height: 22px;
 }
 
-/* Content below the header eases in, so route changes feel smooth instead of popping. */
+/* Content below the header eases in, so route changes feel smooth instead of popping. `backwards`, not `both`: an
+   animation that keeps its end state makes the content the frame of position: fixed, and dialogs land inside it. */
 .page-header ~ * {
-  animation: pageIn 0.4s var(--ease) 0.05s both;
+  animation: pageIn 0.4s var(--ease) 0.05s backwards;
 }
 @keyframes pageIn {
   from {

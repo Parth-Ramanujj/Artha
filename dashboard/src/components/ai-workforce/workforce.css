@@ -1,4 +1,15 @@
 /* Shared by the AI Workforce page and its hire modal (which may render outside the page); every class is aw-prefixed. */
+.ai-workforce {
+  padding: 1.5rem 2rem;
+}
+.ai-workforce .card {
+  padding: 1.25rem;
+}
+@media (max-width: 768px) {
+  .ai-workforce {
+    padding: 1rem;
+  }
+}
 .aw-tabs {
   display: flex;
   gap: 0.25rem;
