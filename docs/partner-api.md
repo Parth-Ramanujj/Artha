@@ -90,6 +90,9 @@ new. Deleting searches does not give leads back. Also without a cap, one search 
 requests and one business after 1500 a day (IST); the answer then has a `notice`. When a hire has ended
 or was stopped, its lead searches and queued calls stop the same way; renewing lets them carry on.
 
+While `billingEnabled` in `GET …/me` is `false` (test mode) hires and renewals are free, but a hire can run at
+most 30 days from today: a longer one gets `400`.
+
 If your wallet does not have enough balance you get `400 Not enough wallet balance` and nothing is
 charged.
 

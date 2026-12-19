@@ -36,6 +36,8 @@ import {
 const CATALOG_KEY = 'catalog';
 const BILLING_KEY = 'billing';
 const MAX_DAYS = 3650;
+/** How far ahead a partner's hire may run while pricing is off, or a short test gives years for free. */
+const TEST_DAYS = 30;
 const STOPPED = 'A stopped hire cannot be renewed; hire the agent again';
 const JUST_RENEWED = 'This hire was renewed a moment ago. Look at its new end date before you renew it again.';
 export const HIRE_SOURCES = ['purchase', 'growth_plan', 'admin', 'direct'] as const;
@@ -139,8 +141,15 @@ export class AiWorkforceService {
   }
 
   /** What a partner's wallet pays for an agent over `days`, or 0 while pricing is switched off. */
-  private async chargeFor(partner: WorkforcePartner, agentId: string, days: number): Promise<number> {
-    if (!(await this.billingEnabled())) return 0;
+  private async chargeFor(partner: WorkforcePartner, agentId: string, days: number, endsAt: Date): Promise<number> {
+    if (!(await this.billingEnabled())) {
+      if (endsAt > addDays(new Date(), TEST_DAYS)) {
+        throw new BadRequestException(
+          `Pricing is off (test mode): a free hire can run at most ${TEST_DAYS} days from today. Ask the platform owner to switch pricing on.`,
+        );
+      }
+      return 0;
+    }
     const catalog = await this.catalog();
     return periodPrice(wholesaleMonthly(catalog, agentId, partner), days, catalog.plans);
   }
@@ -420,6 +429,8 @@ export class AiWorkforceService {
     // One running hire per customer and agent; extend it with renew instead of paying twice.
     const running = await this.assertNotRunning(input.customerBusinessId, agent);
 
+    const startsAt = new Date();
+    const endsAt = addDays(startsAt, days);
     let customerName: string;
     let charge = 0;
     if (partner) {
@@ -428,13 +439,11 @@ export class AiWorkforceService {
         throw new ForbiddenException(`You are not set up to sell ${agent.name}`);
       }
       customerName = (await this.customerOf(partner, input.customerBusinessId)).name;
-      charge = await this.chargeFor(partner, agent.id, days);
+      charge = await this.chargeFor(partner, agent.id, days, endsAt);
     } else {
       customerName = (await this.businesses.findOne(input.customerBusinessId)).name;
     }
 
-    const startsAt = new Date();
-    const endsAt = addDays(startsAt, days);
     const { apiKey, rawKey } = await this.auth.createApiKey({
       name: `${agent.name} (${agent.role}) - ${customerName}`.slice(0, 100),
       role: ApiKeyRole.OPERATOR,
@@ -599,7 +608,7 @@ export class AiWorkforceService {
     let charge = 0;
     if (partner) {
       this.assertActive(partner);
-      charge = await this.chargeFor(partner, hire.agentId, extendBy);
+      charge = await this.chargeFor(partner, hire.agentId, extendBy, endsAt);
     }
     const save = async (m: EntityManager) => {
       const wholesaleCharged = hire.wholesaleCharged + charge;

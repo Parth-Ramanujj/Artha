@@ -466,7 +466,7 @@ describe('AiWorkforceService (partners)', () => {
 
     // In test mode nothing is charged, but the days are added once too.
     await service.setBilling(false);
-    const free = await service.hire({ customerBusinessId: customer.businessId, agentId: 'google', days: 30 }, partner);
+    const free = await service.hire({ customerBusinessId: customer.businessId, agentId: 'google', days: 5 }, partner);
     const first = await service.renew(free.hire.id, partner, undefined, 'r-1');
     expect((await service.renew(free.hire.id, partner, undefined, 'r-1')).endsAt).toEqual(first.endsAt);
     expect(await balanceOf(partner)).toBe(10_000 - 1800 * 3);
@@ -531,12 +531,14 @@ describe('AiWorkforceService (partners)', () => {
 
     await service.setBilling(false);
     expect((await service.partnerOverview(partner)).billingEnabled).toBe(false);
-    const { hire } = await service.hire(
-      { customerBusinessId: customer.businessId, agentId: 'calling', days: 365 },
-      partner,
-    );
+    const calling = (days: number) =>
+      service.hire({ customerBusinessId: customer.businessId, agentId: 'calling', days }, partner);
+    await expect(calling(31)).rejects.toThrow('at most 30 days');
+    const { hire } = await calling(20);
     expect(hire.wholesaleCharged).toBe(0);
-    await service.renew(hire.id, partner);
+    await service.renew(hire.id, partner, 5);
+    // Neither do many free renewals add up to a long hire.
+    await expect(service.renew(hire.id, partner, 20)).rejects.toThrow('at most 30 days');
     expect(await balanceOf(partner)).toBe(0);
 
     await service.setBilling(true);

@@ -43,7 +43,7 @@ export function BillingSwitch() {
       <span className="aw-muted">
         {enabled
           ? 'Partners pay your wholesale price from their wallet for every hire and renewal.'
-          : 'Test mode: partner hires and renewals are free. Switch on before real partners start.'}
+          : 'Test mode: partner hires and renewals are free, for at most 30 days ahead. Switch on before real partners start.'}
       </span>
     </div>
   );
