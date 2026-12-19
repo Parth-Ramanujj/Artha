@@ -79,7 +79,7 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
       'Call summaries and lead scoring',
     ],
     monthlyPrice: 4999,
-    includes: '300 call minutes / month, then ₹8 per minute',
+    includes: '300 call minutes / month',
   },
   {
     id: 'crm',
