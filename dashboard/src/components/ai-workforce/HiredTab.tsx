@@ -11,6 +11,7 @@ import {
 } from '../../services/api';
 import { inr, planLabel, type Caps, type WorkforceAgent, type WorkforcePlan } from './agents';
 import { CapInputs } from './CapInputs';
+import { KeyDialog } from './KeyDialog';
 import { escapeCsvCell } from '../../utils/csv';
 
 interface HiredTabProps {
@@ -85,6 +86,17 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
       setBusyId(null);
     }
   };
+
+  const [newKey, setNewKey] = useState<{ hire: WorkforceHireRow; apiKey: string } | null>(null);
+  const replaceKey = (h: WorkforceHireRow) =>
+    window.confirm(
+      `Make a new API key for ${h.agentName} of ${h.customerName ?? 'this customer'}? The key they use now stops working at once.`,
+    ) &&
+    run(
+      h.id,
+      async () => setNewKey({ hire: h, apiKey: (await workforceApi.newHireKey(h.id)).apiKey }),
+      'New key issued',
+    );
 
   const openEdit = (h: WorkforceHireRow) => {
     setEditing(h);
@@ -273,6 +285,15 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
                           <button className="btn btn-secondary" disabled={busyId === h.id} onClick={() => openEdit(h)}>
                             Edit
                           </button>
+                          {h.status === 'active' && (
+                            <button
+                              className="btn btn-secondary"
+                              disabled={busyId === h.id}
+                              onClick={() => replaceKey(h)}
+                            >
+                              New key
+                            </button>
+                          )}
                           <button
                             className="btn btn-secondary"
                             disabled={busyId === h.id}
@@ -307,6 +328,17 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
             Next
           </button>
         </div>
+      )}
+
+      {newKey && (
+        <KeyDialog
+          title={`New key — ${newKey.hire.agentName} for ${newKey.hire.customerName ?? 'customer'}`}
+          giveTo="the customer"
+          apiKey={newKey.apiKey}
+          onClose={() => setNewKey(null)}
+        >
+          <p className="aw-muted">The old key no longer works. The hire and its end date stay the same.</p>
+        </KeyDialog>
       )}
 
       {editing && (

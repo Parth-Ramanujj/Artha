@@ -109,6 +109,14 @@ export class AiWorkforceController {
     return this.workforce.editHire(id, dto);
   }
 
+  @Post('hires/:id/key')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireUnscopedKey()
+  @ApiOperation({ summary: 'Replace the API key of a running hire (lost or leaked); the old key stops working' })
+  newHireKey(@Param('id', ParseUUIDPipe) id: string) {
+    return this.workforce.newHireKey(id, null);
+  }
+
   @Post('hires/:id/renew')
   @RequireRole(ApiKeyRole.ADMIN)
   @RequireUnscopedKey()

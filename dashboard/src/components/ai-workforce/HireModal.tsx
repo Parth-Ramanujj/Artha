@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { Modal } from '../Modal';
 import { useToast } from '../Toast';
 import { workforceApi, type Business } from '../../services/api';
@@ -13,6 +13,7 @@ import {
   type WorkforceCatalog,
 } from './agents';
 import { monthlyCost } from './costs';
+import { KeyDialog } from './KeyDialog';
 
 interface HireModalProps {
   agent: WorkforceAgent;
@@ -33,7 +34,7 @@ export function HireModal({ agent, businesses, catalog, onClose, onHired }: Hire
   const [price, setPrice] = useState(suggestedPrice(agent.monthlyPrice, plans[0]?.days ?? 30, plans));
   const [withSetup, setWithSetup] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [rawKey, setRawKey] = useState<string | null>(null);
+  const [hired, setHired] = useState<{ apiKey: string; notice?: string } | null>(null);
 
   const pickDays = (d: number) => {
     const clean = Math.max(1, Math.min(3650, Math.round(d) || 1));
@@ -52,8 +53,7 @@ export function HireModal({ agent, businesses, catalog, onClose, onHired }: Hire
     setSaving(true);
     try {
       // The server issues the key (limited to this agent, expiring at the plan end) and records the hire.
-      const { apiKey } = await workforceApi.hire({ customerId: business.id, agentId: agent.id, days, price, setupFee });
-      setRawKey(apiKey);
+      setHired(await workforceApi.hire({ customerId: business.id, agentId: agent.id, days, price, setupFee }));
       onHired();
     } catch (err) {
       toast.error('Could not hire agent', errorText(err));
@@ -62,33 +62,20 @@ export function HireModal({ agent, businesses, catalog, onClose, onHired }: Hire
     }
   };
 
-  if (rawKey) {
+  if (hired) {
     return (
-      <Modal
-        onClose={onClose}
+      <KeyDialog
         title={`${agent.name} hired for ${business?.name}`}
-        footer={
-          <button className="btn btn-primary" onClick={onClose}>
-            Done
-          </button>
-        }
+        giveTo="the customer"
+        apiKey={hired.apiKey}
+        onClose={onClose}
       >
-        <p>Give this API key to the customer. It is shown only once.</p>
-        <div className="aw-key">
-          <code>{rawKey}</code>
-          <button
-            className="btn btn-secondary"
-            aria-label="Copy API key"
-            onClick={() => navigator.clipboard.writeText(rawKey).then(() => toast.success('API key copied'))}
-          >
-            <Copy size={14} />
-          </button>
-        </div>
+        {hired.notice && <p className="aw-bad">{hired.notice}</p>}
         <p className="aw-muted">
           It works only for {agent.name}'s features and stops on {endsAt.toLocaleDateString('en-IN')}. The customer can
           also log in to the dashboard with it.
         </p>
-      </Modal>
+      </KeyDialog>
     );
   }
 

@@ -1313,9 +1313,10 @@ export const workforceApi = {
   hires: (q: WorkforceHireQuery = {}) => request<Paged<WorkforceHireRow>>(`/ai-workforce/hires${toQuery(q)}`),
   hireUsage: (id: string) => request<WorkforceUsage>(`/ai-workforce/hires/${id}/usage`),
   hire: (data: { customerId: string; agentId: string; days: number; price: number; setupFee: number }) =>
-    request<{ hire: WorkforceHireRow; apiKey: string }>('/ai-workforce/hires', jsonBody('POST', data)),
+    request<{ hire: WorkforceHireRow; apiKey: string; notice?: string }>('/ai-workforce/hires', jsonBody('POST', data)),
   editHire: (id: string, data: { price?: number; endsAt?: string; limits?: Caps | null }) =>
     request<WorkforceHireRow>(`/ai-workforce/hires/${id}`, jsonBody('PUT', data)),
+  newHireKey: (id: string) => request<{ apiKey: string }>(`/ai-workforce/hires/${id}/key`, { method: 'POST' }),
   renewHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/renew`, { method: 'POST' }),
   stopHire: (id: string) => request<WorkforceHireRow>(`/ai-workforce/hires/${id}/stop`, { method: 'POST' }),
 

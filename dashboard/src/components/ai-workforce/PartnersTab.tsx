@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Copy, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Modal } from '../Modal';
 import { useToast } from '../Toast';
 import { walletApi, workforceApi, type WorkforcePartnerRow } from '../../services/api';
 import { inr, type WorkforceAgent, type WorkforcePlan } from './agents';
+import { KeyDialog } from './KeyDialog';
 import { PartnerForm, type PartnerDraft } from './PartnerForm';
 import { PartnerDetail } from './PartnerDetail';
 
@@ -254,31 +255,17 @@ export function PartnersTab({ partners, agents, plans, onChanged }: PartnersTabP
       )}
 
       {shownKey && (
-        <Modal
-          onClose={() => setShownKey(null)}
+        <KeyDialog
           title={`Partner API key — ${shownKey.partner}`}
-          footer={
-            <button className="btn btn-primary" onClick={() => setShownKey(null)}>
-              Done
-            </button>
-          }
+          giveTo="the partner"
+          apiKey={shownKey.key}
+          onClose={() => setShownKey(null)}
         >
-          <p>Give this key to the partner. It is shown only once.</p>
-          <div className="aw-key">
-            <code>{shownKey.key}</code>
-            <button
-              className="btn btn-secondary"
-              aria-label="Copy API key"
-              onClick={() => navigator.clipboard.writeText(shownKey.key).then(() => toast.success('API key copied'))}
-            >
-              <Copy size={14} />
-            </button>
-          </div>
           <p className="aw-muted">
             It is for the partner API ({API_BASE}/ai-workforce/partner). It also opens the partner's own workspace,
             wallet and WhatsApp numbers, but never your settings or another customer's data. If it leaks, make a new key.
           </p>
-        </Modal>
+        </KeyDialog>
       )}
       {detail && (
         <PartnerDetail partner={detail} partners={partners} agents={agents} plans={plans} onClose={() => setDetail(null)} />
