@@ -74,7 +74,8 @@ export const DAILY_ANSWERS_USED = 'all AI answers for today are used up';
 const FALLBACK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_MEMORY_MAX = 5000;
 
-export type AutoReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed';
+/** 'no_text': the AI answers this chat but cannot read the message (a photo, a voice note). */
+export type AutoReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed' | 'no_text';
 
 export const KNOWLEDGE_INTRO =
   'Use the following knowledge base documents to answer. If the answer is not in the documents, say so honestly and offer to connect with a human agent.\n\n';
@@ -228,11 +229,6 @@ export class AiService implements OnModuleInit {
    * person should pick the conversation up.
    */
   async autoReply(sessionId: string, businessId: string, msg: IncomingMessage): Promise<AutoReplyOutcome> {
-    if (!msg.body?.trim()) {
-      this.note(sessionId, msg, 'ai.skipped', 'info', 'AI did not reply: the message has no text (photo, sticker, …).');
-      return 'skipped';
-    }
-
     const config = await this.getConfig(businessId);
     if (!config.enabled) {
       this.note(
@@ -260,6 +256,8 @@ export class AiService implements OnModuleInit {
       this.note(sessionId, msg, 'ai.skipped', 'warning', 'AI did not reply: this number is not connected.');
       return 'skipped';
     }
+
+    if (!msg.body?.trim()) return 'no_text';
 
     if (await this.handOffIfAsked(sessionId, businessId, msg)) return 'handoff';
 

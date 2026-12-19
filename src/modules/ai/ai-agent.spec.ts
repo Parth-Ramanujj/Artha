@@ -80,6 +80,13 @@ describe('AI chat agents', () => {
     expect(saved.conversationsHandled).toBe(1);
   });
 
+  it('reports a photo without text only when an agent answers this chat', async () => {
+    expect(await agents.autoReply('s1', BIZ, msg(''))).toBe('skipped');
+    await live('Support');
+    expect(await agents.autoReply('s1', BIZ, msg(''))).toBe('no_text');
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('leaves the message to the general assistant when no live agent fits', async () => {
     await agents.create(BIZ, { name: 'Draft', autonomous: false });
     await agents.create(BIZ, { name: 'Paused', autonomous: true, status: AgentStatus.PAUSED });

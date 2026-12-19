@@ -5,6 +5,7 @@ import { AgentStatus, AiAgent } from './entities/ai-agent.entity';
 import { AiAgentInputDto, AGENT_PLATFORMS } from './dto/ai-agent.dto';
 import {
   AiService,
+  AutoReplyOutcome,
   aiErrorForUser,
   hasKeyword,
   INJECTION_PATTERN,
@@ -29,7 +30,6 @@ import {
 } from '../../common/security/ssrf-guard';
 import { createLogger } from '../../common/services/logger.service';
 
-export type AgentReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed';
 type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
 /** What the API returns: the webhook auth header never leaves the server. */
@@ -248,9 +248,8 @@ export class AiAgentService {
    * contains (an agent without keywords takes the rest). 'skipped' leaves the message to the default
    * AI assistant; 'failed' means a person should pick the chat up.
    */
-  async autoReply(sessionId: string, businessId: string, msg: IncomingMessage): Promise<AgentReplyOutcome> {
-    const body = msg.body?.trim();
-    if (!body) return 'skipped';
+  async autoReply(sessionId: string, businessId: string, msg: IncomingMessage): Promise<AutoReplyOutcome> {
+    const body = msg.body?.trim() ?? '';
     const agents = (
       await this.repo.find({
         where: { businessId, status: AgentStatus.ACTIVE, autonomous: true },
@@ -261,6 +260,7 @@ export class AiAgentService {
     if (!agent) return 'skipped';
     const engine = this.engines.get(sessionId);
     if (!engine) return 'skipped';
+    if (!body) return 'no_text';
     if (await this.ai.handOffIfAsked(sessionId, businessId, msg)) return 'handoff';
     if (!(await this.ai.mayAnswer(sessionId, businessId, msg))) return 'failed';
 

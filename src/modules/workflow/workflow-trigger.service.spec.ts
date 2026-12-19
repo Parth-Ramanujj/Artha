@@ -498,6 +498,36 @@ describe('WorkflowTriggerService', () => {
       expect(aiService.autoReply).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['image', 1],
+      ['voice', 1],
+      ['document', 1],
+      ['sticker', 0],
+      ['unknown', 0],
+    ])('a %s without text is left for the team %s times', async (type, times) => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      aiService.autoReply.mockResolvedValue('no_text');
+      triggerService.onModuleInit();
+      await registeredHookCallback?.({
+        sessionId: 'sess-1',
+        data: {
+          fromMe: false,
+          id: `media-${type}`,
+          chatId: '919876543210@c.us',
+          from: '919876543210@c.us',
+          body: '',
+          type,
+          kind: 'individual',
+          timestamp: Math.floor(Date.now() / 1000),
+        },
+      });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(conversationService.updateConversation).toHaveBeenCalledTimes(times);
+      if (times) {
+        expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', { status: 'pending' });
+      }
+    });
+
     it('hands the chat to the team when the business agent fails', async () => {
       (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
       aiAgents.autoReply.mockResolvedValue('failed');

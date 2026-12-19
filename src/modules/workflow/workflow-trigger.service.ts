@@ -24,6 +24,8 @@ import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-
 
 /** Messages already answered, so a repeat of the same message gets no second reply. */
 const SEEN_MAX = 5000;
+/** Without text the AI cannot read these, but the customer expects an answer; a sticker needs none. */
+const FOR_A_PERSON = new Set(['image', 'video', 'audio', 'voice', 'document', 'location', 'contact']);
 /** People send one question as several messages: the AI waits this long and answers them together. */
 const REPLY_WAIT_MS = 2500;
 /** An answer that takes longer than this no longer holds up the next one in its chat. */
@@ -429,10 +431,15 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
     }
     const outcome =
       agentOutcome === 'skipped' ? await this.aiService.autoReply(sessionId, businessId, msg) : agentOutcome;
+    const forTeam = outcome === 'no_text' && FOR_A_PERSON.has(msg.type);
+    if (outcome === 'no_text') {
+      const why = `AI did not reply: the message has no text (${msg.type}).`;
+      this.note(sessionId, msg, 'ai.skipped', 'info', forTeam ? `${why} The chat is left for the team.` : why);
+    }
     if (!conv || !this.conversationService) return;
     if (outcome === 'handoff') {
       await this.conversationService.holdForPerson(conv.id, businessId);
-    } else if (outcome === 'failed' && conv.status !== ConversationStatus.PENDING) {
+    } else if ((outcome === 'failed' || forTeam) && conv.status !== ConversationStatus.PENDING) {
       await this.conversationService.updateConversation(conv.id, businessId, { status: ConversationStatus.PENDING });
     }
   }
