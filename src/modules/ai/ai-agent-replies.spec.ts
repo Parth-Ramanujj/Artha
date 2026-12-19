@@ -49,4 +49,15 @@ describe('what an AI agent answers', () => {
     expect(complete).not.toHaveBeenCalled();
     expect(sendTextMessage).toHaveBeenCalledWith(trick.chatId, expect.stringContaining('Sorry, I can only help'));
   });
+
+  it.each([
+    ['hi', 'My delivery from Delhi is late, this is serious', 'skipped'],
+    ['hi', 'Hi!', 'replied'],
+    ['price', 'What are your prices?', 'replied'],
+    ['ભાવ', 'જૂતાનો ભાવ શું છે', 'replied'],
+    ['ભાવ', 'ભાવમાં ફેર છે?', 'replied'],
+  ])('keyword "%s" and message "%s": %s', async (keyword, body, outcome) => {
+    agent.triggerKeywords = [keyword];
+    expect(await agents.autoReply('s', 'b', msg(body))).toBe(outcome);
+  });
 });

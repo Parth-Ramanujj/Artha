@@ -5,6 +5,7 @@ import { AgentStatus, AiAgent } from './entities/ai-agent.entity';
 import { AiAgentInputDto, AGENT_PLATFORMS } from './dto/ai-agent.dto';
 import {
   AiService,
+  hasKeyword,
   INJECTION_PATTERN,
   leaksSystemPrompt,
   MAX_USER_MESSAGE_CHARS,
@@ -256,8 +257,7 @@ export class AiAgentService {
 
   private pick(agents: AiAgent[], chatKey: string, body: string): AiAgent | null {
     if (agents.length === 0) return null;
-    const text = body.toLowerCase();
-    const byKeyword = agents.find(a => (a.triggerKeywords ?? []).some(k => k && text.includes(k)));
+    const byKeyword = agents.find(a => (a.triggerKeywords ?? []).some(k => hasKeyword(body, k)));
     if (byKeyword) return byKeyword;
     const owner = this.chatOwner.get(chatKey);
     if (owner && Date.now() - owner.at < CHAT_OWNER_MS) {
