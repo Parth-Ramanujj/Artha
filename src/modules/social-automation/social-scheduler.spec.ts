@@ -103,6 +103,34 @@ describe('scheduled posts and approval', () => {
     expect(published).toHaveLength(2);
   });
 
+  it("once Mira's hire has ended, posts wait and comments are not answered", async () => {
+    let ended = true;
+    const planEnded = jest.fn(() => Promise.resolve(ended));
+    Object.assign(service, { limits: { planEnded } });
+    const due = await post('approved');
+    const comment = {
+      platform: 'instagram' as const,
+      postId: 'p',
+      commentId: 'c1',
+      commentText: 'price?',
+      targetAccountId: '178',
+    };
+    await service.tick(NOW);
+    await service.tick(NOW);
+    expect(planEnded).toHaveBeenCalledWith('biz', 'social');
+    expect(published).toEqual([]);
+    expect(await stored(due.id)).toMatchObject({
+      status: 'scheduled',
+      error: 'Waiting: the plan of the agent has ended',
+    });
+    expect(await service.handleIncomingComment(comment)).toBeNull();
+
+    ended = false; // renewed
+    await service.tick(NOW);
+    expect(published).toEqual(['tok: approved']);
+    expect(await service.handleIncomingComment(comment)).toMatchObject({ commentId: 'c1' });
+  });
+
   it('checks approval and time again for each post, after the earlier ones went out', async () => {
     await post('first', { scheduledAt: minutes(-5) });
     const moved = await post('moved', { scheduledAt: minutes(-4) });

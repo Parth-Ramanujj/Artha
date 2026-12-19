@@ -20,6 +20,7 @@ import { DateTransformer } from '../../common/transformers/date.transformer';
 import { notDndSql } from './dnd';
 import { ReminderService } from './reminder.service';
 import { BusinessService } from '../business/business.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
 const SCHEDULER_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_SENDS_PER_TICK = 50;
@@ -106,6 +107,7 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly engineRegistry?: EngineRegistry,
     @Optional() private readonly reminders?: ReminderService,
     @Optional() private readonly businessService?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit() {
@@ -128,6 +130,8 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
         const morning = rule.trigger === (FollowupTrigger.LEAD_MORNING as string);
         if (!morning && !SCHEDULABLE_TRIGGERS.includes(rule.trigger)) continue;
         try {
+          // Follow-ups come with the sales agent and with the CRM agent.
+          if (rule.businessId && (await this.limits?.planEnded(rule.businessId, ['sales', 'crm']))) continue;
           await this.markRecoveries(rule);
           const budget = MAX_SENDS_PER_TICK - sent;
           sent += await (morning

@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThanOrEqual, Repository } from 'typeorm';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { AiService } from '../ai/ai.service';
 import { IntegrationService } from '../integrations/integration.service';
 import {
@@ -86,6 +87,7 @@ export class SocialReportsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly ai?: AiService,
     @Optional() private readonly integrations?: IntegrationService,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -107,6 +109,7 @@ export class SocialReportsService implements OnModuleInit, OnModuleDestroy {
       });
       for (const account of accounts) {
         if (!readReportSettings(account.reportSettings).enabled) continue;
+        if (await this.limits?.planEnded(account.businessId, 'social')) continue;
         for (const period of ['week', 'month'] as const) {
           const range = lastFullPeriod(period, now, tz());
           // On the first day after the period, wait until SEND_HOUR local time.

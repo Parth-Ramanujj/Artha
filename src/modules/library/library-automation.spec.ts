@@ -351,6 +351,13 @@ describe('library posts and automations', () => {
     await finish(service.tick());
     expect(sends).toEqual([]);
     suspended = [];
+    let ended = true; // Mira's hire
+    const planEnded = jest.fn(() => Promise.resolve(ended));
+    Object.assign(service, { limits: { planEnded } });
+    await finish(service.tick());
+    expect(planEnded).toHaveBeenCalledWith('mine', 'social');
+    expect(sends).toEqual([]);
+    ended = false;
     await finish(service.tick());
     expect(sends).toHaveLength(1);
   });

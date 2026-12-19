@@ -16,6 +16,7 @@ import { StorageService } from '../../common/storage/storage.service';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { CampaignService } from '../campaign/campaign.service';
 import { localDayBounds } from '../growth/growth-rules';
 import { MessageService } from '../message/message.service';
@@ -85,6 +86,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
     private readonly ai: AiService,
     private readonly engines: EngineRegistry,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -429,6 +431,7 @@ export class LibraryService implements OnModuleInit, OnModuleDestroy {
       });
       let started = 0;
       for (const a of due) {
+        if (await this.limits?.planEnded(a.businessId, 'social')) continue;
         const plan = this.decide(a, now);
         if (plan === 'wait') {
           const lastError = `${OFFLINE}${a.schedule.kind === 'once' ? ' within 24 hours.' : ' today.'}`;

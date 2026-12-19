@@ -35,6 +35,7 @@ import { ScheduledMessage, ScheduledMessageStatus } from '../campaign/entities/s
 import { createLogger } from '../../common/services/logger.service';
 import { containsKeyword, parseKeywords } from './keyword-match';
 import { DND_TAG, OPT_OUT_KEYWORDS } from '../conversation/dnd';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import {
   isSsrfProtectionEnabled,
   redactSsrfError,
@@ -330,6 +331,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     private readonly googleService?: GoogleWorkspaceService,
     @Optional()
     private readonly whatsappForms?: WhatsAppFormService,
+    @Optional()
+    private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -412,6 +415,13 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (!workflow || workflow.status !== WorkflowStatus.PUBLISHED) {
         await this.workflowService.updateRunStatus(run.id, RunStatus.CANCELLED, {
           failureReason: workflow ? 'Workflow is no longer published' : 'Workflow no longer exists',
+        });
+        return 'woken';
+      }
+      const agentId = /^(ig|fb|tg):/.test(wake.ctx.chatId ?? '') ? 'social' : 'whatsapp';
+      if (await this.limits?.planEnded(run.businessId, agentId)) {
+        await this.workflowService.updateRunStatus(run.id, RunStatus.CANCELLED, {
+          failureReason: "The agent's plan has ended",
         });
         return 'woken';
       }

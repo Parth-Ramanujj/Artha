@@ -116,6 +116,18 @@ describe('SocialInboxService', () => {
     isEcho,
   });
 
+  it("keeps a DM but does not answer it once Mira's hire has ended", async () => {
+    let ended = true;
+    const planEnded = jest.fn(() => Promise.resolve(ended));
+    Object.assign(inbox, { limits: { planEnded } });
+    expect(await inbox.handleIncomingMessage(incoming('e1', 'price?'))).toMatchObject({ text: 'price?' });
+    expect(planEnded).toHaveBeenCalledWith('b', 'social');
+    expect(social.dmAutoReply).not.toHaveBeenCalled();
+    ended = false;
+    await inbox.handleIncomingMessage(incoming('e2', 'price?'));
+    expect(social.dmAutoReply).toHaveBeenCalledTimes(1);
+  });
+
   it('stores each message once and groups it into one thread', async () => {
     await inbox.handleIncomingMessage(incoming('m1', 'price?'));
     await inbox.handleIncomingMessage(incoming('m1', 'price?')); // Meta retry

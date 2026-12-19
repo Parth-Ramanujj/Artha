@@ -6,6 +6,7 @@ import { EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface'
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { CampaignService } from '../campaign/campaign.service';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation, ConversationStatus } from '../conversation/entities/conversation.entity';
@@ -65,10 +66,12 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
     private readonly ai: AiService,
     private readonly engines: EngineRegistry,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   /** 'run' now, 'wait' for the number to come back today, or 'skip' a time that belongs to an earlier day. */
-  private decide(s: GrowthSettings, time: string, due: Date, now: Date): 'run' | 'wait' | 'skip' {
+  private async decide(s: GrowthSettings, time: string, due: Date, now: Date): Promise<'run' | 'wait' | 'skip'> {
+    if (await this.limits?.planEnded(s.businessId, 'social')) return 'skip';
     const today = localDay(s.timezone, now).date;
     if (localDay(s.timezone, due).date !== today && now < this.todayAt(s, time, now)) return 'skip';
     if (!s.sessionId || this.engines.get(s.sessionId)?.getStatus() === EngineStatus.READY) return 'run';
@@ -99,7 +102,7 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
         take: 200,
       });
       for (const s of dueSummaries) {
-        const plan = this.decide(s, s.summaryTime, s.summaryNextRunAt!, now);
+        const plan = await this.decide(s, s.summaryTime, s.summaryNextRunAt!, now);
         if (plan === 'wait') {
           if (s.summaryLastError !== OFFLINE) await this.settingsRepo.update(s.id, { summaryLastError: OFFLINE });
           continue;
@@ -123,7 +126,7 @@ export class GrowthSchedulerService implements OnModuleInit, OnModuleDestroy {
         take: 200,
       });
       for (const s of dueGreetings) {
-        const plan = this.decide(s, s.greetingTime, s.greetingsNextRunAt!, now);
+        const plan = await this.decide(s, s.greetingTime, s.greetingsNextRunAt!, now);
         if (plan === 'wait') {
           if (s.greetingsLastError !== OFFLINE) await this.settingsRepo.update(s.id, { greetingsLastError: OFFLINE });
           continue;

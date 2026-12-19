@@ -240,6 +240,19 @@ describe('Google reviews', () => {
       await expect(gbp.publish(me, (await rows()).a.id, {})).rejects.toThrow('must not offer rewards');
     });
 
+    it("the timer leaves a business alone once Kirti's hire has ended", async () => {
+      await connect();
+      let ended = true;
+      const planEnded = jest.fn(() => Promise.resolve(ended));
+      Object.assign(service, { limits: { planEnded } });
+      await service.tick();
+      expect(planEnded).toHaveBeenCalledWith(me.businessId, 'google');
+      expect(api.gbpReviews).not.toHaveBeenCalled();
+      ended = false;
+      await service.tick();
+      expect(api.gbpReviews).toHaveBeenCalledTimes(1);
+    });
+
     it('the timer syncs a business when its time has come, and waits after an error', async () => {
       await connect({ syncMinutes: 30 });
       await service.tick();

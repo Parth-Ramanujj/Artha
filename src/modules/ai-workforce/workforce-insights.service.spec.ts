@@ -322,6 +322,12 @@ describe('WorkforceInsightsService', () => {
     ).toEqual({ enabled: true, instructions: 'Be kind.' });
     await insights.updateWhatsappAssistant(a, shop.businessId, { enabled: false, instructions: '' });
     expect(await insights.whatsappAssistant(a, shop.businessId)).toEqual({ enabled: false, instructions: 'Be kind.' });
+
+    // After the hire ended it can still be switched off, not on.
+    await insights.updateWhatsappAssistant(a, shop.businessId, { enabled: true });
+    await ds.getRepository(WorkforceHire).update({ agentId: 'whatsapp' }, { stoppedAt: new Date() });
+    await expect(insights.updateWhatsappAssistant(a, shop.businessId, { enabled: true })).rejects.toThrow('Hire');
+    expect((await insights.updateWhatsappAssistant(a, shop.businessId, { enabled: false })).enabled).toBe(false);
   });
 
   it('connects a Cloud API number only when Meta accepts it, and makes it the sales sender', async () => {

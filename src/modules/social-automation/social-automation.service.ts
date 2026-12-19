@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { In, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { BusinessService } from '../business/business.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { AiService } from '../ai/ai.service';
 import {
   CreateCommentRuleDto,
@@ -241,6 +242,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly commentAgent?: SocialCommentAgentService,
     @Optional() private readonly alerts?: SocialAlertService,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -1195,6 +1197,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       for (const account of await this.accountRepo.find({
         where: { ...(await notSuspended(this.businesses)), platform: 'youtube', status: 'connected' },
       })) {
+        if (await this.limits?.planEnded(account.businessId, 'social')) continue;
         try {
           for (const comment of await this.youtube.newComments(account)) await this.handleIncomingComment(comment);
           if (!agentPaused() && !account.paused) await this.youtubeStudio?.pollExtras(account, now);
@@ -1272,8 +1275,9 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
           );
         continue;
       }
-      if (account?.paused) {
-        const error = `Waiting: ${account.accountName} is paused`;
+      const ended = await this.limits?.planEnded(post.businessId, 'social');
+      if (ended || account?.paused) {
+        const error = ended ? 'Waiting: the plan of the agent has ended' : `Waiting: ${account!.accountName} is paused`;
         if (post.error !== error) await this.postRepo.update({ id: post.id, status: 'scheduled' }, { error });
         continue;
       }
@@ -1520,6 +1524,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
 
     const businessId = account.businessId;
     if ((await this.businesses?.suspendedIds())?.includes(businessId)) return null;
+    if (await this.limits?.planEnded(businessId, 'social')) return null;
     if (await this.logRepo.exists({ where: { businessId, commentId: event.commentId } })) return null;
 
     const commentText = event.commentText.slice(0, MAX_COMMENT_CHARS);

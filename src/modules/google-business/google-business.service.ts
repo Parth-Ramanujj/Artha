@@ -5,11 +5,13 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AiService } from '../ai/ai.service';
 import { notSuspended } from '../business/suspended';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { BusinessService } from '../business/business.service';
 import { CampaignService, OPTED_OUT_REASON } from '../campaign/campaign.service';
 import { MessageService } from '../message/message.service';
@@ -73,6 +75,7 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
     private readonly messages: MessageService,
     private readonly businesses: BusinessService,
     private readonly campaigns: CampaignService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit() {
@@ -89,6 +92,7 @@ export class GoogleBusinessService implements OnModuleInit, OnModuleDestroy {
       await this.configs.find({ where: { ...(await notSuspended(this.businesses)), enabled: true } })
     ).filter(c => !c.lastSyncAt || now.getTime() - c.lastSyncAt.getTime() >= c.syncMinutes * 60_000);
     for (const config of due) {
+      if (await this.limits?.planEnded(config.businessId, 'google')) continue;
       await this.sync(config, now).catch(async err => {
         this.logger.error(`Google Business sync failed for ${config.businessId}: ${errMsg(err)}`);
         // Without the time, a broken connection would be tried again every minute; the owner sees the reason.

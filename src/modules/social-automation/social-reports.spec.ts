@@ -264,6 +264,15 @@ describe('SocialReportsService', () => {
     expect(await ds.getRepository(SocialReport).count({ where: { period: 'week' } })).toBe(1);
   });
 
+  it("makes no report once Mira's hire has ended", async () => {
+    const planEnded = jest.fn().mockResolvedValue(true);
+    Object.assign(service, { limits: { planEnded } });
+    await service.tick(new Date('2026-12-07T04:30:00Z'));
+    expect(planEnded).toHaveBeenCalledWith('b', 'social');
+    expect(complete).not.toHaveBeenCalled();
+    expect(await ds.getRepository(SocialReport).count()).toBe(0);
+  });
+
   it('settings are cleaned when saved', async () => {
     const saved = await service.saveSettings('b', account.id, {
       enabled: true,

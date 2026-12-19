@@ -6,6 +6,7 @@ import { SocialAccount, SocialMessage, SocialPlatform } from './entities/social-
 import { MetaGraphService } from './services/meta-graph.service';
 import { telegramSendFile, telegramSendMessage } from './services/telegram.api';
 import { SocialAutomationService } from './social-automation.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { AiDownError, SocialDmAgentService } from './social-dm-agent.service';
 import { needsHuman, REPLY_WINDOW_MS, SocialSafetyService } from './social-safety.service';
 import { ConversationService } from '../conversation/conversation.service';
@@ -77,6 +78,7 @@ export class SocialInboxService implements OnModuleInit {
     @Optional() @InjectRepository(Session, 'data') private readonly sessionRepo?: Repository<Session>,
     @Optional() private readonly dmAgent?: SocialDmAgentService,
     @Optional() private readonly businesses?: BusinessService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   /** Lets workflow "send message" / question steps answer Instagram (ig:) and Facebook (fb:) chats. */
@@ -173,8 +175,10 @@ export class SocialInboxService implements OnModuleInit {
     return saved;
   }
 
-  private async suspended(account: SocialAccount): Promise<boolean> {
-    return !!(await this.businesses?.suspendedIds())?.includes(account.businessId);
+  /** The business is deactivated, or the hire of its social media agent has ended. */
+  private async suspended({ businessId }: SocialAccount): Promise<boolean> {
+    if ((await this.businesses?.suspendedIds())?.includes(businessId)) return true;
+    return (await this.limits?.planEnded(businessId, 'social')) ?? false;
   }
 
   /** Throws only when the AI is down, so the event is tried again; after the last try a person is told. */

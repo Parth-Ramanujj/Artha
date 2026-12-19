@@ -214,6 +214,28 @@ describe('WAIT and retry survive a restart (SQLite)', () => {
     expect(sentTexts()).toEqual([]);
   });
 
+  it('does not continue a run of an agent whose hire ended while it slept', async () => {
+    const wf = await saveWorkflow([
+      { id: 'pause', type: ActionType.WAIT, config: { seconds: 60 } },
+      { id: 'later', type: ActionType.SEND_MESSAGE, config: { message: 'Offer' } },
+    ]);
+    const wake = async (ended: boolean) => {
+      const id = await startRun(wf);
+      await moveWakeToPast(id);
+      const planEnded = jest.fn().mockResolvedValue(ended);
+      await Object.assign(newProcess(), { limits: { planEnded } }).wakeRun(id);
+      expect(planEnded).toHaveBeenCalledWith('biz', 'whatsapp');
+      return load(id);
+    };
+    expect(await wake(true)).toMatchObject({
+      status: RunStatus.CANCELLED,
+      failureReason: "The agent's plan has ended",
+    });
+    expect(sentTexts()).toEqual([]);
+    expect((await wake(false)).status).toBe(RunStatus.COMPLETED);
+    expect(sentTexts()).toEqual(['Offer']);
+  });
+
   it('an operator can cancel a sleeping run, and it then stays cancelled', async () => {
     const wf = await saveWorkflow([
       { id: 'pause', type: ActionType.WAIT, config: { seconds: 60 } },

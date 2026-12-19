@@ -68,6 +68,18 @@ describe('FollowupService no_reply / conversation_idle rules (SQLite)', () => {
     expect(sentTo()).toEqual(['911111111111@c.us']);
   });
 
+  it('sends nothing once the hires it belongs to have ended', async () => {
+    let ended = true;
+    const planEnded = jest.fn(() => Promise.resolve(ended));
+    Object.assign(service, { limits: { planEnded } });
+    await addRule(FollowupTrigger.NO_REPLY);
+    await addConversation('911111111111@c.us', minutesAgo(90), minutesAgo(120));
+    await expect(service.runScheduler(now)).resolves.toBe(0);
+    expect(planEnded).toHaveBeenCalledWith('biz', ['sales', 'crm']);
+    ended = false;
+    await expect(service.runScheduler(now)).resolves.toBe(1);
+  });
+
   it('leaves alone a customer still waiting for the business, one who never wrote, and groups', async () => {
     await addRule(FollowupTrigger.NO_REPLY);
     await addConversation('912222222222@c.us', minutesAgo(90), minutesAgo(90));

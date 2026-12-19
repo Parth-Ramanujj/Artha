@@ -103,6 +103,18 @@ describe('WorkforceLimitsService', () => {
     expect(await limits.planEnded(biz, 'sales')).toBe(false);
   });
 
+  it('work that belongs to two agents goes on while one of them runs', async () => {
+    const ended = { endsAt: new Date(Date.now() - 1000) };
+    expect(await limits.planEnded(biz, ['sales', 'crm'])).toBe(false); // never sold
+    await hire('sales', ended);
+    expect(await limits.planEnded(biz, ['sales', 'crm'])).toBe(true);
+    const crm = await hire('crm');
+    expect(await limits.planEnded(biz, ['sales', 'crm'])).toBe(false);
+    await ds.getRepository(WorkforceHire).update(crm.id, ended);
+    await hire('team');
+    expect(await limits.planEnded(biz, ['sales', 'crm'])).toBe(false);
+  });
+
   it('knows the key of a running hire', async () => {
     expect(await limits.isRunningHireKey((await hire('sales')).id)).toBe(true);
     expect(await limits.isRunningHireKey((await hire('sales', { stoppedAt: new Date() })).id)).toBe(false);

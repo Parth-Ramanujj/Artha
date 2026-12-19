@@ -65,7 +65,7 @@ function setup() {
     await jest.advanceTimersByTimeAsync(2_000);
     await done;
   };
-  return { world, settings, logs, tick };
+  return { world, settings, logs, tick, service };
 }
 
 describe('greeting scheduler', () => {
@@ -83,6 +83,16 @@ describe('greeting scheduler', () => {
     await tick(at(13));
     expect(world.sent).toBe(1);
     expect(settings.greetingsLastError).toBeNull();
+  });
+
+  it("sends no greeting once Mira's hire has ended, and looks again tomorrow", async () => {
+    const { world, settings, tick, service } = setup();
+    const planEnded = jest.fn().mockResolvedValue(true);
+    Object.assign(service, { limits: { planEnded } });
+    await tick(at(10));
+    expect(planEnded).toHaveBeenCalledWith(settings.businessId, 'social');
+    expect(world.sent).toBe(0);
+    expect(settings.greetingsNextRunAt).toEqual(at(34));
   });
 
   it('tries a failed greeting again an hour later, for three hours', async () => {

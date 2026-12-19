@@ -493,7 +493,8 @@ export class WorkforceInsightsService {
 
   async updateWhatsappAssistant(partner: WorkforcePartner, customerId: string, dto: WhatsappAssistantDto) {
     await this.ownCustomer(partner, customerId);
-    await this.assertHired(customerId, ['whatsapp', 'team'], 'Saarthi (WhatsApp agent)');
+    // Switching off always works, also after the hire ended.
+    if (dto.enabled) await this.assertHired(customerId, ['whatsapp', 'team'], 'Saarthi (WhatsApp agent)');
     const config = await this.moduleRef.get(AiService, { strict: false }).updateConfig(customerId, {
       enabled: dto.enabled,
       ...(dto.instructions?.trim() ? { systemPrompt: dto.instructions.trim() } : {}),

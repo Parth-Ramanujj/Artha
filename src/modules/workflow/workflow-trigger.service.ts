@@ -19,6 +19,7 @@ import { Optional } from '@nestjs/common';
 import { isFreshPersonalMessage, WORKFLOW_MAX_MESSAGE_AGE_MS } from './inbound-message-filter';
 import { DND_TAG, hasDndTag, isOptInMessage } from '../conversation/dnd';
 import { SALES_AGENT_TAG } from '../sales-agent/sales-rules';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-logs.service';
 
 /** Messages already answered, so a repeat of the same message gets no second reply. */
@@ -45,6 +46,8 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
     private readonly aiAgents?: AiAgentService,
     @Optional()
     private readonly logs?: WhatsAppLogsService,
+    @Optional()
+    private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -197,6 +200,17 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if (await this.limits?.planEnded(businessId, 'whatsapp')) {
+      this.note(
+        sessionId,
+        msg,
+        'ai.skipped',
+        'warning',
+        'No automatic answer: the plan of the WhatsApp agent has ended. Renew it to switch it on again.',
+      );
+      return;
+    }
+
     // Shared by a resumed run and a new one, so tags, assignment, handoff and {{name}} keep working
     // after the first question.
     const ctx: TriggerContext = {
@@ -345,7 +359,7 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
         failed ? 'ai.failed' : 'ai.replied',
         failed ? 'error' : 'success',
         failed
-          ? 'An AI agent (AI Agents page) took this message but could not answer — check its model / webhook there.'
+          ? 'An AI agent (AI Agents page) took this message but could not answer. Unless another line says why, check its model / webhook there.'
           : 'An AI agent (AI Agents page) answered this message.',
       );
     }

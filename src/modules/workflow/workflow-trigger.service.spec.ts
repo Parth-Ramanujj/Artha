@@ -152,6 +152,41 @@ describe('WorkflowTriggerService', () => {
     expect(workflowService.createRun).not.toHaveBeenCalled();
   });
 
+  it("stays quiet once Saarthi's hire has ended: no workflow, no AI agent, no assistant", async () => {
+    const planEnded = jest.fn().mockResolvedValue(true);
+    Object.assign(triggerService, { limits: { planEnded } });
+    triggerService.onModuleInit();
+    const receive = async (id: string) => {
+      await registeredHookCallback?.({
+        sessionId: 'sess-1',
+        data: {
+          fromMe: false,
+          id,
+          chatId: '919876543210@c.us',
+          from: '919876543210@c.us',
+          to: 'bot@c.us',
+          body: 'Hello bot',
+          type: 'text',
+          kind: 'individual',
+          timestamp: Math.floor(Date.now() / 1000),
+        },
+      });
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    await receive('ended-1');
+    workflowService.getPublishedWorkflowsForTrigger!.mockResolvedValue([]);
+    await receive('ended-2');
+    expect(planEnded).toHaveBeenCalledWith('biz-1', 'whatsapp');
+    expect(conversationService.getOrCreateConversation).toHaveBeenCalledTimes(2); // the chat is still kept
+    expect(workflowService.createRun).not.toHaveBeenCalled();
+    expect(aiAgents.autoReply).not.toHaveBeenCalled();
+    expect(aiService.autoReply).not.toHaveBeenCalled();
+
+    planEnded.mockResolvedValue(false);
+    await receive('running-1');
+    expect(aiService.autoReply).toHaveBeenCalledTimes(1);
+  });
+
   it('triggers published workflows on incoming message', async () => {
     triggerService.onModuleInit();
 
