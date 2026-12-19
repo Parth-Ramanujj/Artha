@@ -10,6 +10,7 @@ describe('AI chat agents', () => {
   let agents: AiAgentService;
   let complete: jest.Mock;
   let sendTextMessage: jest.Mock;
+  const apologise = jest.fn();
   const BIZ = 'biz-1';
   const msg = (body: string, chatId = '919876543210@c.us') => ({ id: 'm1', chatId, body }) as IncomingMessage;
 
@@ -33,6 +34,7 @@ describe('AI chat agents', () => {
         handOffIfAsked: () => Promise.resolve(false),
         getConfig: () => Promise.resolve({}),
         knowledgeFor: () => Promise.resolve(''),
+        apologise,
       } as never,
       { get: () => ({ sendTextMessage }) } as never,
     );
@@ -86,11 +88,12 @@ describe('AI chat agents', () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
-  it('reports a failed reply without sending anything', async () => {
+  it('reports a failed reply and lets the customer know', async () => {
     await live('Support');
     complete.mockRejectedValue(new Error('Groq down'));
     expect(await agents.autoReply('s1', BIZ, msg('hello'))).toBe('failed');
     expect(sendTextMessage).not.toHaveBeenCalled();
+    expect(apologise).toHaveBeenCalledWith('s1', BIZ, '919876543210@c.us');
   });
 
   it('drafts an agent from a description, with auto-reply off', async () => {

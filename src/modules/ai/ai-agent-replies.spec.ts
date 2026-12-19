@@ -69,4 +69,22 @@ describe('what an AI agent answers', () => {
     agent.triggerKeywords = [keyword];
     expect(await agents.autoReply('s', 'b', msg(body))).toBe(outcome);
   });
+
+  describe('when WhatsApp or the AI fails', () => {
+    it('tells the customer when the AI of an agent fails', async () => {
+      complete.mockRejectedValue(new Error('429'));
+      expect(await agents.autoReply('s', 'b', msg('hello'))).toBe('failed');
+      expect(sendTextMessage.mock.calls).toEqual([['c-hello', expect.stringContaining('Our team will get back')]]);
+    });
+
+    it.each(['agent', 'assistant'])('still reports it for the team when the apology fails too (%s)', async who => {
+      complete.mockRejectedValue(new Error('429'));
+      sendTextMessage.mockRejectedValueOnce(new Error('offline'));
+      const answer = () => (who === 'agent' ? agents : service).autoReply('s', 'b', msg('hello'));
+      expect(await answer()).toBe('failed');
+      expect(await answer()).toBe('failed'); // not told yet, so it tries again
+      expect(await answer()).toBe('failed');
+      expect(sendTextMessage).toHaveBeenCalledTimes(2);
+    });
+  });
 });

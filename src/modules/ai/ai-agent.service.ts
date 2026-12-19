@@ -241,14 +241,16 @@ export class AiAgentService {
 
     const key = `${sessionId}:${msg.chatId}`;
     const isNewChat = this.chatOwner.get(key)?.agentId !== agent.id;
+    let reply: string | undefined;
     try {
       const history = await this.history(sessionId, msg.chatId, body);
-      const reply = await this.replyFor(agent, body, history, msg.chatId, sessionId);
+      reply = await this.replyFor(agent, body, history, msg.chatId, sessionId);
       await engine.sendTextMessage(msg.chatId, reply);
     } catch (err) {
       this.logger.warn(
         `Agent ${agent.id} could not answer chat ${msg.chatId}: ${err instanceof Error ? err.message : String(err)}`,
       );
+      if (!reply) await this.ai.apologise(sessionId, businessId, msg.chatId);
       return 'failed';
     }
     this.own(key, agent.id);

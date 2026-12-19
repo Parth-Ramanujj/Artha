@@ -293,7 +293,7 @@ export class AiService implements OnModuleInit {
         'error',
         `AI could not answer: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
       );
-      await this.apologise(sessionId, msg.chatId, config);
+      await this.apologise(sessionId, businessId, msg.chatId);
       return 'failed';
     }
 
@@ -355,25 +355,24 @@ export class AiService implements OnModuleInit {
     }
     if (!why) return true;
     this.note(sessionId, msg, 'ai.skipped', 'warning', `AI did not reply: ${why}. The chat is left for the team.`);
-    try {
-      await this.apologise(sessionId, msg.chatId, await this.getConfig(businessId));
-    } catch (err) {
-      this.logger.warn(`Could not send the fallback message: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    await this.apologise(sessionId, businessId, msg.chatId);
     return false;
   }
 
-  /** At most one apology per chat per day; the conversation is handed to the team either way. */
-  private async apologise(sessionId: string, chatId: string, config: AiConfig): Promise<void> {
+  /** At most one apology per chat per day. Never throws: the caller still has to hand the chat to the team. */
+  async apologise(sessionId: string, businessId: string, chatId: string): Promise<void> {
     const key = `${sessionId}:${chatId}`;
     if (Date.now() - (this.lastFallbackAt.get(key) ?? 0) <= FALLBACK_COOLDOWN_MS) return;
     this.rememberFallback(key);
-    await this.engines
-      .get(sessionId)
-      ?.sendTextMessage(
-        chatId,
-        config.fallbackMessage ?? 'Thanks for your message! Our team will get back to you shortly.',
-      );
+    try {
+      const { fallbackMessage } = await this.getConfig(businessId);
+      await this.engines
+        .get(sessionId)
+        ?.sendTextMessage(chatId, fallbackMessage ?? 'Thanks for your message! Our team will get back to you shortly.');
+    } catch (err) {
+      this.lastFallbackAt.delete(key); // not told yet, so the next failure may try again
+      this.logger.warn(`Could not send the fallback message: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   private rememberFallback(key: string): void {
