@@ -14,28 +14,29 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { AgentStatus, MAX_AUTH_HEADER_CHARS } from '../entities/ai-agent.entity';
+import { OptionalNotNull } from '../../../common/utils/optional-not-null';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 export const AGENT_PLATFORMS = ['flowise', 'n8n', 'dify', 'langchain', 'botpress', 'custom'] as const;
 export type AgentPlatform = (typeof AGENT_PLATFORMS)[number];
 
 export class AiAgentInputDto {
-  @IsOptional() @IsString() @MinLength(1) @MaxLength(100) name?: string;
-  @IsOptional() @IsString() @MaxLength(100) role?: string;
+  @OptionalNotNull() @IsString() @MinLength(1) @MaxLength(100) name?: string;
+  @OptionalNotNull() @IsString() @MaxLength(100) role?: string;
   @IsOptional() @IsString() @MaxLength(1000) description?: string | null;
-  @IsOptional() @IsString() @MaxLength(100) model?: string;
-  @IsOptional() @ToStrictNumber() @IsNumber() @Min(0) @Max(1) temperature?: number;
+  @OptionalNotNull() @IsString() @MaxLength(100) model?: string;
+  @OptionalNotNull() @ToStrictNumber() @IsNumber() @Min(0) @Max(1) temperature?: number;
   @IsOptional() @IsString() @MaxLength(8000) systemPrompt?: string | null;
-  @IsOptional() @IsIn(Object.values(AgentStatus)) status?: AgentStatus;
-  @IsOptional() @ToStrictBoolean() @IsBoolean() autonomous?: boolean;
-  @IsOptional()
+  @OptionalNotNull() @IsIn(Object.values(AgentStatus)) status?: AgentStatus;
+  @OptionalNotNull() @ToStrictBoolean() @IsBoolean() autonomous?: boolean;
+  @OptionalNotNull()
   @IsArray()
   @ArrayMaxSize(30)
   @IsString({ each: true })
   @MaxLength(50, { each: true })
   triggerKeywords?: string[];
   @IsOptional() @IsString() @MaxLength(36) sessionId?: string | null;
-  @IsOptional() @ToStrictBoolean() @IsBoolean() isExternal?: boolean;
+  @OptionalNotNull() @ToStrictBoolean() @IsBoolean() isExternal?: boolean;
   @IsOptional() @IsIn(AGENT_PLATFORMS) externalPlatform?: AgentPlatform | null;
   @IsOptional() @IsString() @MaxLength(500) externalWebhookUrl?: string | null;
   /** '' clears the stored header; leaving it out keeps it. */

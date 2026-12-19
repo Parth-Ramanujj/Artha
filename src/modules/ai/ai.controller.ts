@@ -9,7 +9,9 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  BadRequestException,
   ForbiddenException,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
@@ -84,13 +86,11 @@ export class AiController {
   @ApiQuery({ name: 'offset', required: false, type: Number })
   async findAllDocuments(
     @CurrentApiKey() apiKey: ApiKey,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
   ) {
-    return this.aiService.findAllDocuments(this.getBusinessId(apiKey), {
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
+    if ((limit ?? 1) < 1 || (offset ?? 0) < 0) throw new BadRequestException('limit starts at 1 and offset at 0');
+    return this.aiService.findAllDocuments(this.getBusinessId(apiKey), { limit, offset });
   }
 
   @Get(['knowledge/:id', 'documents/:id'])

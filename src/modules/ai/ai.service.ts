@@ -28,6 +28,12 @@ import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-
 
 const MAX_DOCUMENT_CONTENT_LENGTH = 500_000;
 const MAX_DOCUMENTS_PER_BUSINESS = 100;
+const DOCUMENT_TYPES = ['text', 'markdown', 'faq', 'csv', 'json', 'product', 'guideline', 'custom'];
+
+function checkDocumentType(type: string): void {
+  if (DOCUMENT_TYPES.includes(type)) return;
+  throw new BadRequestException(`File type "${type}" not supported. Allowed: ${DOCUMENT_TYPES.join(', ')}`);
+}
 
 // Prompt budget: long stored messages (bot menus, agent cards) once pushed a request to ~65k tokens
 // against an 8k tokens-per-minute plan, so every message is capped and the history has a total cap.
@@ -452,13 +458,8 @@ export class AiService implements OnModuleInit {
       throw new BadRequestException(`Maximum of ${String(MAX_DOCUMENTS_PER_BUSINESS)} documents per business reached`);
     }
 
-    const allowedTypes = ['text', 'markdown', 'faq', 'csv', 'json', 'product', 'guideline', 'custom'];
     const resolvedFileType = dto.fileType || dto.type || 'faq';
-    if (!allowedTypes.includes(resolvedFileType)) {
-      throw new BadRequestException(
-        `File type "${resolvedFileType}" not supported. Allowed: ${allowedTypes.join(', ')}`,
-      );
-    }
+    checkDocumentType(resolvedFileType);
 
     const doc = this.docRepo.create({
       businessId: targetBusinessId,
@@ -481,7 +482,10 @@ export class AiService implements OnModuleInit {
 
     if (dto.title !== undefined) doc.title = dto.title;
     const resolvedFileType = dto.fileType || dto.type;
-    if (resolvedFileType !== undefined) doc.fileType = resolvedFileType;
+    if (resolvedFileType && resolvedFileType !== doc.fileType) {
+      checkDocumentType(resolvedFileType);
+      doc.fileType = resolvedFileType;
+    }
     if (dto.content !== undefined) {
       if (dto.content.length > MAX_DOCUMENT_CONTENT_LENGTH) {
         throw new BadRequestException(
