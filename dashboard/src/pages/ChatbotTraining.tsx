@@ -1234,6 +1234,10 @@ export function ChatbotTraining() {
                 <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Your key can only view these settings.</span>
               )}
             </div>
+            <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '16px 0 0' }}>
+              To write an answer, messages of your customers are sent to an AI provider. Tell your customers this in your own
+              privacy notice. <a href="/privacy-policy.html" target="_blank" rel="noreferrer">How Artha describes it</a>
+            </p>
           </div>
         </div>
       )}
