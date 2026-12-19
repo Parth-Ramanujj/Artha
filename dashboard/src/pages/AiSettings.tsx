@@ -94,7 +94,7 @@ export function AiSettings() {
         .finally(() => setLoading(false));
     } else {
       aiApi
-        .listDocuments({ limit: 50 })
+        .listDocuments({ limit: 100, summary: true })
         .then(setDocuments)
         .catch(err => {
           toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to load knowledge documents');
@@ -163,7 +163,7 @@ export function AiSettings() {
         content: docContent.trim(),
       });
       toast.success(t('ai.docCreated', 'Document Added'), t('ai.docCreatedDesc', 'Knowledge document saved to the knowledge base.'));
-      const docs = await aiApi.listDocuments({ limit: 50 });
+      const docs = await aiApi.listDocuments({ limit: 100, summary: true });
       setDocuments(docs);
       setShowAddDocModal(false);
       setDocTitle('');
@@ -482,7 +482,7 @@ export function AiSettings() {
                     <td>
                       <div style={{ fontWeight: 600 }}>{doc.title}</div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {doc.content}
+                        {doc.excerpt ?? doc.content}
                       </div>
                     </td>
                     <td><span style={{ textTransform: 'uppercase', fontSize: '0.75rem', fontWeight: 600 }}>{doc.fileType}</span></td>

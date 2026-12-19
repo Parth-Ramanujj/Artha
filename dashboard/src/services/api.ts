@@ -2595,6 +2595,8 @@ export interface KnowledgeDocument {
   title: string;
   fileType: string;
   content: string;
+  /** The start of the text; the short list has this in place of `content`. */
+  excerpt?: string;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -2624,10 +2626,11 @@ export const aiApi = {
     sessionId?: string;
     conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   }) => request<AiChatResponse>('/ai/chat', { method: 'POST', body: JSON.stringify(data) }),
-  listDocuments: (params?: { limit?: number; offset?: number }) => {
+  listDocuments: (params?: { limit?: number; offset?: number; summary?: boolean }) => {
     const query = new URLSearchParams();
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.offset) query.set('offset', String(params.offset));
+    if (params?.summary) query.set('summary', 'true');
     const qs = query.toString();
     return request<KnowledgeDocument[]>(`/ai/knowledge${qs ? `?${qs}` : ''}`);
   },
@@ -3231,7 +3234,10 @@ export const workflowAnalyticsApi = {
 // =============================================================================
 
 export const chatbotApi = {
-  listDocs: () => request<unknown[]>('/ai/knowledge'),
+  /** All documents without their full text; `search` also looks in the full texts. */
+  listDocs: (search = '') =>
+    request<unknown[]>(`/ai/knowledge?summary=true&limit=100&search=${encodeURIComponent(search)}`),
+  getDoc: (id: string) => request<unknown>(`/ai/knowledge/${id}`),
   getConfig: () => request<unknown>('/ai/config'),
   createDoc: (data: Record<string, unknown>) =>
     request<unknown>('/ai/knowledge', {

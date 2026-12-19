@@ -34,7 +34,8 @@ import './ChatbotTraining.css';
 interface KnowledgeDoc {
   id: string;
   title: string;
-  content: string;
+  excerpt: string;
+  contentLength: number;
   type?: string;
   fileType?: string;
   status?: string;
@@ -42,6 +43,8 @@ interface KnowledgeDoc {
   createdAt: string;
   updatedAt: string;
 }
+
+type FullDoc = KnowledgeDoc & { content: string };
 
 interface AiConfig {
   enabled: boolean;
@@ -236,11 +239,12 @@ export function ChatbotTraining() {
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
+  const [found, setFound] = useState<Set<string> | null>(null);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all');
 
   // Modals
   const [showModal, setShowModal] = useState(false);
-  const [viewDoc, setViewDoc] = useState<KnowledgeDoc | null>(null);
+  const [viewDoc, setViewDoc] = useState<FullDoc | null>(null);
   const [editDoc, setEditDoc] = useState<KnowledgeDoc | null>(null);
   const [form, setForm] = useState({ title: '', content: '', type: 'faq' });
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -290,13 +294,42 @@ export function ChatbotTraining() {
     void load();
   }, []);
 
+  // The list has no full texts, so the server looks in them.
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) {
+      setFound(null);
+      return;
+    }
+    let current = true;
+    const timer = setTimeout(() => {
+      chatbotApi
+        .listDocs(query)
+        .then(list => current && setFound(new Set((list as KnowledgeDoc[]).map(d => d.id))))
+        .catch(err => current && toast.error('Could not search the documents', reason(err)));
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toast is not part of the search
+  }, [searchQuery, docs]);
+
+  const withText = async (doc: KnowledgeDoc, show: (full: FullDoc) => void) => {
+    try {
+      show((await chatbotApi.getDoc(doc.id)) as FullDoc);
+    } catch (err) {
+      toast.error('Could not open the document', reason(err));
+    }
+  };
+
   const openCreate = () => {
     setEditDoc(null);
     setForm({ title: '', content: '', type: 'faq' });
     setShowModal(true);
   };
 
-  const openEdit = (doc: KnowledgeDoc) => {
+  const openEdit = (doc: FullDoc) => {
     setEditDoc(doc);
     setForm({ title: doc.title, content: doc.content, type: doc.type || doc.fileType || 'faq' });
     setShowModal(true);
@@ -348,8 +381,13 @@ export function ChatbotTraining() {
     }
   };
 
-  const handleCopyContent = (text: string, id: string) => {
-    void navigator.clipboard.writeText(text);
+  const handleCopyContent = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      toast.error('Your browser did not allow copying');
+      return;
+    }
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
     toast.success('Content copied to clipboard');
@@ -435,14 +473,11 @@ export function ChatbotTraining() {
   // Filtered documents
   const filteredDocs = useMemo(() => {
     return docs.filter(doc => {
-      const matchesSearch =
-        searchQuery === '' ||
-        doc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        doc.content.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch = !found || found.has(doc.id);
       const matchesType = selectedTypeFilter === 'all' || (doc.type || doc.fileType) === selectedTypeFilter;
       return matchesSearch && matchesType;
     });
-  }, [docs, searchQuery, selectedTypeFilter]);
+  }, [docs, found, selectedTypeFilter]);
 
   // Document type counts
   const typeCounts = useMemo(() => {
@@ -696,25 +731,25 @@ export function ChatbotTraining() {
                       </div>
 
                       <div className="cbt-doc-preview">
-                        {doc.content}
+                        {doc.excerpt}
                       </div>
                     </div>
 
                     <div className="cbt-doc-footer">
                       <div>
-                        {doc.content.length} chars &bull; {Math.ceil(doc.content.split(/\s+/).filter(Boolean).length)} words
+                        {doc.contentLength} chars
                       </div>
                       <div className="cbt-doc-actions">
                         <button
                           className="btn btn-ghost btn-xs"
-                          onClick={() => setViewDoc(doc)}
+                          onClick={() => void withText(doc, setViewDoc)}
                           title="View Document Details"
                         >
                           <Eye size={14} />
                         </button>
                         <button
                           className="btn btn-ghost btn-xs"
-                          onClick={() => handleCopyContent(doc.content, doc.id)}
+                          onClick={() => void withText(doc, full => void handleCopyContent(full.content, doc.id))}
                           title="Copy Content"
                         >
                           {copiedId === doc.id ? <Check size={14} color="#22c55e" /> : <Copy size={14} />}
@@ -722,7 +757,7 @@ export function ChatbotTraining() {
                         {canWrite && (
                           <button
                             className="btn btn-ghost btn-xs"
-                            onClick={() => openEdit(doc)}
+                            onClick={() => void withText(doc, openEdit)}
                             title="Edit Document"
                           >
                             <Edit3 size={14} />
@@ -1307,7 +1342,7 @@ export function ChatbotTraining() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
               <button
                 className="btn btn-secondary"
-                onClick={() => handleCopyContent(viewDoc.content, viewDoc.id)}
+                onClick={() => void handleCopyContent(viewDoc.content, viewDoc.id)}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
                 {copiedId === viewDoc.id ? <Check size={14} color="#22c55e" /> : <Copy size={14} />} Copy Text
