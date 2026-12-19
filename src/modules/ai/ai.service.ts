@@ -97,6 +97,41 @@ export function acceptsReasoningEffort(model: string): boolean {
   return /gpt-oss/i.test(model);
 }
 
+const KNOWLEDGE_PIECE_CHARS = 1000;
+const MAX_KNOWLEDGE_PIECES = 6;
+const MAX_SEARCH_WORDS = 30;
+
+/**
+ * The words of a question as they are looked up in the documents: any script, without punctuation, and
+ * English plurals shortened ("deliveries" finds "delivery"). Matching is by text, not by meaning.
+ */
+function searchWords(query: string): string[] {
+  const words = query
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(w => w.length > 2)
+    .map(w => (/^[a-z]{5,}$/.test(w) ? w.replace(/(ies|es|s|y)$/, '') : w));
+  return [...new Set(words)].slice(0, MAX_SEARCH_WORDS);
+}
+
+/** Cuts a document into pieces of about 1,000 characters, at a line or word end where there is one. */
+function splitText(text: string): string[] {
+  const pieces: string[] = [];
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(start + KNOWLEDGE_PIECE_CHARS, text.length);
+    if (end < text.length) {
+      const window = text.slice(start, end);
+      const line = window.lastIndexOf('\n');
+      const cut = line > KNOWLEDGE_PIECE_CHARS / 2 ? line : window.lastIndexOf(' ');
+      if (cut > KNOWLEDGE_PIECE_CHARS / 2) end = start + cut;
+    }
+    const piece = text.slice(start, end).trim();
+    if (piece) pieces.push(piece);
+    start = end;
+  }
+  return pieces;
+}
+
 /** Newest-first within the budget, returned in chronological order. */
 export function trimHistory<T extends { content: string }>(history: T[]): T[] {
   const kept: T[] = [];
@@ -534,31 +569,51 @@ export class AiService implements OnModuleInit {
 
     if (docs.length === 0) return '';
 
-    const queryLower = query.toLowerCase();
-    const queryWords = queryLower.split(/\s+/).filter(w => w.length > 2);
+    const words = searchWords(query);
+    if (words.length === 0) return '';
+    const pieces = docs.flatMap((doc, docIndex) => {
+      const title = doc.title.toLowerCase();
+      const content = doc.content.toLowerCase();
+      if (!words.some(w => title.includes(w) || content.includes(w))) return [];
+      return splitText(doc.content).map((text, index) => {
+        const lower = text.toLowerCase();
+        return {
+          docIndex,
+          index,
+          text,
+          inTitle: words.map(w => title.includes(w)),
+          inText: words.map(w => lower.includes(w)),
+        };
+      });
+    });
 
-    const scored = docs.map(doc => {
-      const contentLower = doc.content.toLowerCase();
-      const titleLower = doc.title.toLowerCase();
-      let score = 0;
-      for (const word of queryWords) {
-        if (titleLower.includes(word)) score += 3;
-        if (contentLower.includes(word)) score += 1;
+    // A word found in few pieces says more than one found everywhere ("what", "price").
+    const weights = words.map((_, w) =>
+      Math.log(1 + pieces.length / (1 + pieces.filter(p => p.inText[w] || p.inTitle[w]).length)),
+    );
+    const score = (p: (typeof pieces)[number]) =>
+      weights.reduce((sum, weight, w) => sum + weight * (Number(p.inText[w]) + Number(p.inTitle[w])), 0);
+    const hits = pieces
+      .map(piece => ({ piece, score: score(piece) }))
+      .filter(h => h.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_KNOWLEDGE_PIECES)
+      .map(h => h.piece);
+
+    // Free places go to the text around the best pieces: an answer often stands just after the matching words.
+    const chosen = new Set(hits);
+    for (const hit of hits) {
+      for (const step of [1, -1]) {
+        const next = pieces.find(p => p.docIndex === hit.docIndex && p.index === hit.index + step);
+        if (next && chosen.size < MAX_KNOWLEDGE_PIECES) chosen.add(next);
       }
-      return { doc, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    const relevant = scored.filter(s => s.score > 0).slice(0, 3);
-
-    if (relevant.length === 0) return '';
-
-    const chunks = relevant.map(r => {
-      const preview = r.doc.content.substring(0, 2000);
-      return `[${r.doc.title}]\n${preview}`;
-    });
-
-    return chunks.join('\n\n---\n\n');
+    }
+    return [...new Set(hits.map(h => h.docIndex))]
+      .map(docIndex => {
+        const parts = [...chosen].filter(p => p.docIndex === docIndex).sort((a, b) => a.index - b.index);
+        return `[${docs[docIndex].title}]\n${parts.map(p => p.text).join('\n')}`;
+      })
+      .join('\n\n---\n\n');
   }
 
   private getGroqApiKeys(): string[] {

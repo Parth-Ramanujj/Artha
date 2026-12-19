@@ -876,7 +876,7 @@ export function ChatbotTraining() {
                 RAG In-Memory Context
               </div>
               <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.45 }}>
-                <strong style={{ color: 'var(--primary)' }}>{docs.length} active documents</strong> loaded. Queries semantically match against these documents for high-accuracy answers.
+                <strong style={{ color: 'var(--primary)' }}>{docs.length} active documents</strong> loaded. The AI gets the parts that share words with the question, so write documents in the language your customers use.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 {docs.slice(0, 4).map(d => (
