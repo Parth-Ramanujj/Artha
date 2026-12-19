@@ -52,6 +52,8 @@
                 "workforce_hire_renewed",
                 "workforce_hire_edited",
                 "workforce_hire_stopped",
+                "workforce_customer_deleted",
+                "workforce_prices_changed",
                 "workforce_billing_changed",
                 "social_outbound",
                 "social_token_refresh_failed",
@@ -18934,6 +18936,30 @@
         ]
       }
     },
+    "/api/ai-workforce/hires/{id}/key": {
+      "post": {
+        "operationId": "AiWorkforceController_newHireKey",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Replace the API key of a running hire (lost or leaked); the old key stops working",
+        "tags": [
+          "ai-workforce"
+        ]
+      }
+    },
     "/api/ai-workforce/hires/{id}/renew": {
       "post": {
         "operationId": "AiWorkforceController_renew",
@@ -19331,6 +19357,30 @@
           }
         },
         "summary": "Add a customer (counts toward your customer limit)",
+        "tags": [
+          "ai-workforce-partner"
+        ]
+      }
+    },
+    "/api/ai-workforce/partner/customers/{id}": {
+      "delete": {
+        "operationId": "PartnerController_deleteCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a customer and its data for good (frees its place in your limit); 409 while an agent runs for it",
         "tags": [
           "ai-workforce-partner"
         ]
