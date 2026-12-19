@@ -7,6 +7,7 @@ import {
   AiService,
   hasKeyword,
   INJECTION_PATTERN,
+  KNOWLEDGE_INTRO,
   leaksSystemPrompt,
   MAX_USER_MESSAGE_CHARS,
   SAFE_REFUSAL,
@@ -306,9 +307,11 @@ export class AiAgentService {
   ): Promise<string> {
     if (agent.isExternal) return this.callExternal(agent, message, history, chatId, sessionId);
     if (INJECTION_PATTERN.test(message)) return SAFE_REFUSAL;
+    const config = await this.ai.getConfig(agent.businessId);
+    const knowledge = await this.ai.knowledgeFor(config, agent.businessId, message);
     const { content } = await this.complete(
       [
-        { role: 'system', content: systemFor(agent) },
+        { role: 'system', content: systemFor(agent, knowledge) },
         ...trimHistory(history),
         { role: 'user', content: message.slice(0, MAX_USER_MESSAGE_CHARS) },
       ],
@@ -378,14 +381,14 @@ export class AiAgentService {
   }
 }
 
-function systemFor(agent: AiAgent): string {
+function systemFor(agent: AiAgent, knowledge: string): string {
   const base = agent.systemPrompt?.trim() || `You are ${agent.name}, ${agent.role}.`;
   return `${base}
 
 You are chatting with a customer on WhatsApp as ${agent.name} (${agent.role}).
 - Reply in the customer's language, in 1 to 4 short sentences of plain text (no markdown, no lists).
 - Never invent prices, stock, policies or order details. If you do not know, say a team member will follow up.
-
+${knowledge && `\n${KNOWLEDGE_INTRO}${knowledge}\n`}
 ${SAFETY_BOUNDARY}`;
 }
 

@@ -15,7 +15,7 @@ describe('what an AI agent answers', () => {
 
   beforeEach(() => {
     config = { enabled: true, provider: 'groq', useKnowledgeBase: true };
-    agent = { id: 'a', name: 'A', role: 'R', model: 'm', temperature: 0.5, systemPrompt: PROMPT };
+    agent = { id: 'a', businessId: 'b', name: 'A', role: 'R', model: 'm', temperature: 0.5, systemPrompt: PROMPT };
     sendTextMessage = jest.fn().mockResolvedValue({ id: 'out' });
     const engines = { get: () => ({ sendTextMessage }) } as never;
     const messages = { find: () => Promise.resolve([]) } as never;
@@ -48,6 +48,15 @@ describe('what an AI agent answers', () => {
     expect(await (who === 'agent' ? agents : service).autoReply('s', 'b', trick)).toBe('replied');
     expect(complete).not.toHaveBeenCalled();
     expect(sendTextMessage).toHaveBeenCalledWith(trick.chatId, expect.stringContaining('Sorry, I can only help'));
+  });
+
+  it('knows the trained documents, unless the Knowledge Base is switched off', async () => {
+    await agents.autoReply('s', 'b', msg('what do shoes cost'));
+    expect(system()).toContain('999 rupees');
+    complete.mockClear();
+    config.useKnowledgeBase = false;
+    await agents.autoReply('s', 'b', msg('what do shoes cost'));
+    expect(system()).not.toContain('999 rupees');
   });
 
   it.each([

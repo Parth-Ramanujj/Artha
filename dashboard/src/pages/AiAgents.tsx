@@ -377,7 +377,7 @@ export function AiAgents() {
       {activeTab === 'agents' && (
         <>
           {tabIntro(
-            'AI agents answer customers on WhatsApp using their system prompt.',
+            'AI agents answer customers on WhatsApp using their system prompt and your Knowledge Base documents.',
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn-secondary" onClick={() => setActiveTab('builder')}>
                 <Sparkles size={16} /> Describe an agent

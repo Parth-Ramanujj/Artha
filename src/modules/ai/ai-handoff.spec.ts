@@ -23,7 +23,7 @@ describe('asking for a person', () => {
       engines,
     );
     complete = jest.spyOn(service, 'complete').mockResolvedValue({ content: 'AI answer' });
-    const agent = { id: 'a', name: 'A', role: 'R', model: 'm', temperature: 0.5 };
+    const agent = { id: 'a', businessId: 'b', name: 'A', role: 'R', model: 'm', temperature: 0.5 };
     const repo = { find: () => Promise.resolve([agent]), increment: jest.fn() };
     agents = new AiAgentService(repo as never, {} as never, messages, service, engines);
   });

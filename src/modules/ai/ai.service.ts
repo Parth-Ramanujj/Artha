@@ -101,6 +101,9 @@ const FALLBACK_MEMORY_MAX = 5000;
 
 export type AutoReplyOutcome = 'skipped' | 'replied' | 'handoff' | 'failed';
 
+export const KNOWLEDGE_INTRO =
+  'Use the following knowledge base documents to answer. If the answer is not in the documents, say so honestly and offer to connect with a human agent.\n\n';
+
 /** A provider error that would repeat on every key (request too large, malformed). */
 class NonRetryableAiError extends Error {}
 
@@ -563,15 +566,18 @@ export class AiService implements OnModuleInit {
       this.logger.warn(`Blocked likely prompt injection for business=${request.businessId}`);
       return { reply: SAFE_REFUSAL, handoff: false, confidence: 'high' };
     }
-    const knowledgeContext = config.useKnowledgeBase
-      ? await this.retrieveRelevantKnowledge(request.businessId, request.message)
-      : '';
+    const knowledgeContext = await this.knowledgeFor(config, request.businessId, request.message);
     const res = await this.callProvider(config, request, knowledgeContext);
     if (leaksSystemPrompt(res.reply, config.systemPrompt)) {
       this.logger.warn(`Blocked AI reply that leaked system instructions for business=${request.businessId}`);
       return { ...res, reply: SAFE_REFUSAL };
     }
     return res;
+  }
+
+  /** The documents that fit the question, or '' when the business switched the Knowledge Base off. */
+  async knowledgeFor(config: AiConfig, businessId: string, message: string): Promise<string> {
+    return config.useKnowledgeBase ? this.retrieveRelevantKnowledge(businessId, message) : '';
   }
 
   private shouldHandoff(message: string, config: AiConfig): boolean {
@@ -656,10 +662,7 @@ export class AiService implements OnModuleInit {
     const systemParts: string[] = [];
     if (config.systemPrompt) systemParts.push(config.systemPrompt);
     if (knowledgeContext) {
-      systemParts.push(
-        'Use the following knowledge base documents to answer. If the answer is not in the documents, say so honestly and offer to connect with a human agent.\n\n' +
-          knowledgeContext,
-      );
+      systemParts.push(KNOWLEDGE_INTRO + knowledgeContext);
     }
     systemParts.push(SAFETY_BOUNDARY);
 

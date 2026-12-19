@@ -51,7 +51,7 @@ describe('AI limits', () => {
   });
 
   it('asks an AI agent the same question first, and cuts a long history', async () => {
-    const agent = { id: 'a', name: 'A', role: 'R', model: 'm', temperature: 0.5 };
+    const agent = { id: 'a', businessId: 'b', name: 'A', role: 'R', model: 'm', temperature: 0.5 };
     const long = Array.from({ length: 12 }, (_, i) => ({
       body: 'x'.repeat(4000),
       direction: i % 2 ? 'outgoing' : 'incoming',
