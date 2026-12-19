@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
@@ -24,6 +24,9 @@ import {
 import { ToStrictBoolean, ToStrictNumber } from '../../common/utils/strict-boolean';
 import { DISCOVER_CHOICES, type DiscoverChoice } from '../sales-agent/discovery.service';
 
+/** Spaces around a name are dropped before its length is checked, so a name of spaces is refused. */
+const Trim = () => Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value));
+
 export class WorkforceAgentPriceDto {
   @IsString()
   @Matches(/^[a-z0-9-]{1,20}$/)
@@ -47,6 +50,7 @@ export class WorkforceAgentPriceDto {
 }
 
 export class WorkforcePlanDto {
+  @Trim()
   @IsString()
   @MinLength(1)
   @MaxLength(30)
@@ -166,6 +170,7 @@ export class EditHireDto {
 
 export class CreateCustomerDto {
   @ApiProperty({ description: "Your customer's name", example: 'Shree Ganesh Traders' })
+  @Trim()
   @IsString()
   @MinLength(2)
   @MaxLength(100)
@@ -180,6 +185,7 @@ export class CreateCustomerDto {
 
 export class UpdatePartnerDto {
   @IsOptional()
+  @Trim()
   @IsString()
   @MinLength(2)
   @MaxLength(100)

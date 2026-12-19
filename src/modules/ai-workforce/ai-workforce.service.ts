@@ -155,6 +155,15 @@ export class AiWorkforceService {
   }
 
   async saveCatalog(catalog: SavedCatalog): Promise<SavedCatalog> {
+    // Of two entries for one agent or one length only the first would count, and the other look saved.
+    const ids = catalog.agents.map(a => a.id);
+    this.assertAgents(ids);
+    if (!ids.length) throw new BadRequestException('The price list needs at least one agent');
+    if (new Set(ids).size < ids.length) throw new BadRequestException('An agent is in the price list twice');
+    if (new Set(catalog.plans.map(p => p.days)).size < catalog.plans.length) {
+      throw new BadRequestException('Two plans have the same number of days');
+    }
+    const before = await this.catalog();
     catalog = {
       ...catalog,
       agents: catalog.agents.map(({ limits, ...a }) => {
@@ -163,6 +172,7 @@ export class AiWorkforceService {
       }),
     };
     await this.settings.save({ key: CATALOG_KEY, value: JSON.stringify(catalog) });
+    this.record(AuditAction.WORKFORCE_PRICES_CHANGED, { before, after: catalog });
     return catalog;
   }
 

@@ -19,7 +19,7 @@ import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService } from './ai-workforce.service';
-import { CreatePartnerDto, PartnerRenewDto, RenewDto, WorkforceCatalogDto } from './ai-workforce.dto';
+import { CreateCustomerDto, CreatePartnerDto, PartnerRenewDto, RenewDto, WorkforceCatalogDto } from './ai-workforce.dto';
 import { PartnerController } from './partner.controller';
 import { BusinessScopeGuard } from '../auth/guards/business-scope.guard';
 import { DEFAULT_CATALOG, periodPrice, wholesaleMonthly } from './workforce-catalog';
@@ -47,6 +47,12 @@ describe('AI Workforce DTOs', () => {
     ['cost field smuggled in', { ...valid, agents: [{ id: 'sales', monthlyPrice: 1, estMonthlyCost: 5 }] }],
   ])('rejects a price list with %s', async (_name, body) => {
     expect(await errorsOf(WorkforceCatalogDto, body)).toBeGreaterThan(0);
+  });
+
+  it('a name of spaces is no name', async () => {
+    expect(await errorsOf(CreateCustomerDto, { name: '   ' })).toBeGreaterThan(0);
+    expect(await errorsOf(CreatePartnerDto, { name: '   ' })).toBeGreaterThan(0);
+    expect(plainToInstance(CreateCustomerDto, { name: ' Shop ' }).name).toBe('Shop');
   });
 
   it('needs a name to create a partner', async () => {
@@ -415,6 +421,27 @@ describe('AiWorkforceService (partners)', () => {
     // A partner's software renews the hire named here, and the team costs far more than this agent.
     expect((refused as { response: object }).response).not.toHaveProperty('hireId');
     expect(await balanceOf(partner)).toBe(before);
+  });
+
+  it('refuses a price list with unknown or repeated entries, and logs what a change replaced', async () => {
+    const list = { setupFee: 0, agents: [{ id: 'crm', monthlyPrice: 1200 }], plans: DEFAULT_CATALOG.plans };
+    const bad: Array<[object, string]> = [
+      [{ agents: [{ id: 'ghost', monthlyPrice: 1 }] }, 'Unknown agent id: ghost'],
+      [{ agents: [{ id: 'crm', monthlyPrice: 0 }, ...list.agents] }, 'twice'],
+      [{ agents: [] }, 'at least one agent'],
+      [{ plans: [list.plans[0], { ...list.plans[0], label: 'Again' }] }, 'same number of days'],
+    ];
+    for (const [change, message] of bad) {
+      await expect(service.saveCatalog({ ...list, ...change })).rejects.toThrow(message);
+    }
+    expect(await service.savedCatalog()).toBeNull();
+
+    await service.saveCatalog(list);
+    await service.saveCatalog({ ...list, agents: [{ id: 'crm', monthlyPrice: 1500 }] });
+    const price = (monthlyPrice: number) => expect.objectContaining({ agents: [{ id: 'crm', monthlyPrice }] }) as object;
+    expect(audit.logInfo).toHaveBeenLastCalledWith('workforce_prices_changed', {
+      metadata: { before: price(1200), after: price(1500) },
+    });
   });
 
   it('charges at least ₹10 for a very cheap agent, and nothing for a free one', () => {

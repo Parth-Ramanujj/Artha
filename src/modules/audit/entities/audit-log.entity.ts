@@ -61,6 +61,7 @@ export enum AuditAction {
   WORKFORCE_HIRE_RENEWED = 'workforce_hire_renewed',
   WORKFORCE_HIRE_EDITED = 'workforce_hire_edited',
   WORKFORCE_HIRE_STOPPED = 'workforce_hire_stopped',
+  WORKFORCE_PRICES_CHANGED = 'workforce_prices_changed',
   WORKFORCE_BILLING_CHANGED = 'workforce_billing_changed',
 
   // Instagram/Facebook agent: every outbound action (live, dry-run, blocked, held for a person).
