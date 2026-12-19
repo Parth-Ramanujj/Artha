@@ -50,58 +50,60 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
     <div className="aw-pricelist">
       <section className="card">
         <h3>Agent prices (per month, ₹ before GST)</h3>
-        <table className="aw-table">
-          <thead>
-            <tr>
-              <th>Agent</th>
-              <th>Price / month</th>
-              <th>Included usage (shown on brochure)</th>
-              <th>Usage caps (enforced, empty = no cap)</th>
-              <th>Est. cost / month</th>
-            </tr>
-          </thead>
-          <tbody>
-            {DEFAULT_HIREABLE.map(a => {
-              const row = priceOf(a.id);
-              const price = row?.monthlyPrice ?? a.monthlyPrice;
-              return (
-                <tr key={a.id}>
-                  <td>
-                    {a.emoji} {a.name} <span className="aw-muted">{a.role}</span>
-                  </td>
-                  <td>
-                    <input
-                      className="input input-sm"
-                      type="number"
-                      min={0}
-                      aria-label={`${a.name} price per month`}
-                      value={price}
-                      onChange={e => setAgent(a.id, { monthlyPrice: num(e.target.value) })}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      className="input input-sm aw-wide"
-                      maxLength={120}
-                      aria-label={`${a.name} included usage`}
-                      value={row ? (row.includes ?? '') : (a.includes ?? '')}
-                      onChange={e => setAgent(a.id, { includes: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <CapInputs
-                      agentId={a.id}
-                      agentName={a.name}
-                      value={row?.limits}
-                      onChange={limits => setAgent(a.id, { limits })}
-                    />
-                  </td>
-                  <td className={price > monthlyCost(a.id) ? '' : 'aw-bad'}>{inr(monthlyCost(a.id))}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="aw-table-wrap">
+          <table className="aw-table">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Price / month</th>
+                <th>Included usage (shown on brochure)</th>
+                <th>Usage caps (enforced, empty = no cap)</th>
+                <th>Est. cost / month</th>
+              </tr>
+            </thead>
+            <tbody>
+              {DEFAULT_HIREABLE.map(a => {
+                const row = priceOf(a.id);
+                const price = row?.monthlyPrice ?? a.monthlyPrice;
+                return (
+                  <tr key={a.id}>
+                    <td>
+                      {a.emoji} {a.name} <span className="aw-muted">{a.role}</span>
+                    </td>
+                    <td>
+                      <input
+                        className="input input-sm"
+                        type="number"
+                        min={0}
+                        aria-label={`${a.name} price per month`}
+                        value={price}
+                        onChange={e => setAgent(a.id, { monthlyPrice: num(e.target.value) })}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="input input-sm aw-wide"
+                        maxLength={120}
+                        aria-label={`${a.name} included usage`}
+                        value={row ? (row.includes ?? '') : (a.includes ?? '')}
+                        onChange={e => setAgent(a.id, { includes: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <CapInputs
+                        agentId={a.id}
+                        agentName={a.name}
+                        value={row?.limits}
+                        onChange={limits => setAgent(a.id, { limits })}
+                      />
+                    </td>
+                    <td className={price > monthlyCost(a.id) ? '' : 'aw-bad'}>{inr(monthlyCost(a.id))}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         <small className="aw-muted">
           Caps apply to every hire of the agent, also partners' customers. When a cap is used up, lead searches stop
           and queued calls wait until it resets or you raise it. A partner or a single hire can get its own caps.
@@ -124,63 +126,65 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
           A plan's price = monthly price × days ÷ 30, minus its discount. A custom length gets the discount of the
           longest plan it reaches.
         </p>
-        <table className="aw-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Days</th>
-              <th>Discount %</th>
-              <th aria-label="Remove" />
-            </tr>
-          </thead>
-          <tbody>
-            {draft.plans.map((p, i) => (
-              <tr key={i}>
-                <td>
-                  <input
-                    className="input input-sm"
-                    maxLength={30}
-                    aria-label="Plan name"
-                    value={p.label}
-                    onChange={e => setPlan(i, { label: e.target.value })}
-                  />
-                </td>
-                <td>
-                  <input
-                    className="input input-sm"
-                    type="number"
-                    min={1}
-                    max={3650}
-                    aria-label={`${p.label} days`}
-                    value={p.days}
-                    onChange={e => setPlan(i, { days: Math.min(3650, Math.round(num(e.target.value))) })}
-                  />
-                </td>
-                <td>
-                  <input
-                    className="input input-sm"
-                    type="number"
-                    min={0}
-                    max={90}
-                    aria-label={`${p.label} discount percent`}
-                    value={p.discountPct}
-                    onChange={e => setPlan(i, { discountPct: Math.min(90, num(e.target.value)) })}
-                  />
-                </td>
-                <td>
-                  <button
-                    className="btn btn-icon"
-                    aria-label={`Remove ${p.label}`}
-                    disabled={draft.plans.length <= 1}
-                    onClick={() => setDraft(d => ({ ...d, plans: d.plans.filter((_, j) => j !== i) }))}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </td>
+        <div className="aw-table-wrap">
+          <table className="aw-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Days</th>
+                <th>Discount %</th>
+                <th aria-label="Remove" />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {draft.plans.map((p, i) => (
+                <tr key={i}>
+                  <td>
+                    <input
+                      className="input input-sm"
+                      maxLength={30}
+                      aria-label="Plan name"
+                      value={p.label}
+                      onChange={e => setPlan(i, { label: e.target.value })}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      className="input input-sm"
+                      type="number"
+                      min={1}
+                      max={3650}
+                      aria-label={`${p.label} days`}
+                      value={p.days}
+                      onChange={e => setPlan(i, { days: Math.min(3650, Math.round(num(e.target.value))) })}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      className="input input-sm"
+                      type="number"
+                      min={0}
+                      max={90}
+                      aria-label={`${p.label} discount percent`}
+                      value={p.discountPct}
+                      onChange={e => setPlan(i, { discountPct: Math.min(90, num(e.target.value)) })}
+                    />
+                  </td>
+                  <td>
+                    <button
+                      className="btn btn-icon"
+                      aria-label={`Remove ${p.label}`}
+                      disabled={draft.plans.length <= 1}
+                      onClick={() => setDraft(d => ({ ...d, plans: d.plans.filter((_, j) => j !== i) }))}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <button
           className="btn btn-secondary"
           disabled={draft.plans.length >= 12}
