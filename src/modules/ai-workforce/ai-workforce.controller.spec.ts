@@ -215,6 +215,23 @@ describe('AiWorkforceService (partners)', () => {
     await expect(service.hire(input, partner)).resolves.toMatchObject({ hire: { status: 'active' } });
   });
 
+  it('two hires of the same agent at once: one goes through and is charged, the other is told it runs', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 10000, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const input = { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 };
+
+    const results = await Promise.allSettled([service.hire(input, partner), service.hire(input, partner)]);
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find(r => r.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+    expect(await balanceOf(partner)).toBe(10000 - 1800);
+    expect(await ds.getRepository(WorkforceHire).count()).toBe(1);
+
+    // A failed hire does not block the next one.
+    await expect(service.hire({ ...input, agentId: 'google', days: 0 }, partner)).rejects.toThrow('days must be');
+    await expect(service.hire({ ...input, agentId: 'google' }, partner)).resolves.toBeDefined();
+  });
+
   it('a new partner key revokes the old ones', async () => {
     const partner = await newPartner();
     const [oldId] = [...keys.keys()];

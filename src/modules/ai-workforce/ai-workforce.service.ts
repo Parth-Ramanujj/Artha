@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { IsNull, In, MoreThan, Repository } from 'typeorm';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { AuthService } from '../auth/auth.service';
+import { KeyedAsyncLock } from '../integration/ordering-lock';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -56,6 +57,12 @@ export interface HireView extends WorkforceHire {
   customerName: string | null;
 }
 
+export interface HireResult {
+  hire: HireView;
+  apiKey: string | null;
+  replayed?: true;
+}
+
 export interface PartnerUpdate {
   name?: string;
   contact?: string | null;
@@ -83,6 +90,8 @@ export const textDate = (d: Date): Date | string => (process.env.DATABASE_TYPE =
  */
 @Injectable()
 export class AiWorkforceService {
+  private readonly hireLock = new KeyedAsyncLock();
+
   constructor(
     @InjectRepository(AiWorkforceSetting, 'data') private readonly settings: Repository<AiWorkforceSetting>,
     @InjectRepository(WorkforcePartner, 'data') private readonly partners: Repository<WorkforcePartner>,
@@ -383,10 +392,13 @@ export class AiWorkforceService {
    * Hire an agent for a customer business. For a partner the wholesale price is taken from its wallet
    * first; if anything after that fails, the key is removed and the money given back.
    */
-  async hire(
-    input: HireInput,
-    partner: WorkforcePartner | null,
-  ): Promise<{ hire: HireView; apiKey: string | null; replayed?: true }> {
+  hire(input: HireInput, partner: WorkforcePartner | null): Promise<HireResult> {
+    // One at a time per customer and agent, or two requests both see "not running yet" and both pay.
+    // shortcut: in-process lock, so it covers one server; use a database lock before running two.
+    return this.hireLock.run(`${input.customerBusinessId}:${input.agentId}`, () => this.hireOne(input, partner));
+  }
+
+  private async hireOne(input: HireInput, partner: WorkforcePartner | null): Promise<HireResult> {
     const agent = findAgent(input.agentId);
     if (!agent) throw new BadRequestException(`Unknown agent id: ${input.agentId}`);
     const days = Math.round(input.days);
