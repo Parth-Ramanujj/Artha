@@ -48,6 +48,7 @@ const ALLOWLIST = new Map<string, string>([
   ['partner.controller.ts :: me', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: customers', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: createCustomer', 'partner-scoped via partnerForKey(apiKey)'],
+  ['partner.controller.ts :: deleteCustomer', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: hires', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: hire', 'partner-scoped via partnerForKey(apiKey)'],
   ['partner.controller.ts :: renew', 'partner-scoped via partnerForKey(apiKey)'],
