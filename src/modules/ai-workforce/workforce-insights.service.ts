@@ -265,7 +265,7 @@ export class WorkforceInsightsService {
 
     const keyIds = await this.keyIdsOf(partner);
     const calls = await this.audit.countByKeys(keyIds, since);
-    const keys = keyIds.length ? (await this.auth.findAll()).filter(k => keyIds.includes(k.id)) : [];
+    const keys = await this.auth.usageOf(keyIds);
 
     return {
       partner: { id: partner.id, name: partner.name, isActive: partner.isActive, maxCustomers: partner.maxCustomers },

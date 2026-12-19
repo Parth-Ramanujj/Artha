@@ -1,6 +1,22 @@
-import { Repository, Between, MoreThanOrEqual } from 'typeorm';
+import { DataSource, Repository, Between, MoreThanOrEqual } from 'typeorm';
 import { AuditService } from './audit.service';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
+
+describe('a partner with very many hires', () => {
+  it('finds and counts the rows of 40,000 keys (SQLite takes fewer parameters than that)', async () => {
+    const ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [AuditLog], synchronize: true });
+    await ds.initialize();
+    const service = new AuditService(ds.getRepository(AuditLog));
+    await service.logInfo(AuditAction.API_REQUEST, { apiKeyId: 'key-39999' });
+    await service.logError(AuditAction.API_REQUEST, { apiKeyId: 'key-7' });
+    await service.logInfo(AuditAction.API_REQUEST, { apiKeyId: 'someone-else' });
+    const keys = Array.from({ length: 40_000 }, (_, i) => `key-${i}`);
+    expect((await service.findAll({ apiKeyIds: keys })).total).toBe(2);
+    expect((await service.findAll({ apiKeyIds: keys, severity: AuditSeverity.ERROR })).total).toBe(1);
+    expect(await service.countByKeys(keys, new Date(0))).toEqual({ requests: 2, errors: 1 });
+    await ds.destroy();
+  });
+});
 
 describe('AuditService', () => {
   let service: AuditService;

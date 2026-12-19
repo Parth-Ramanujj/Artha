@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { inList } from '../../common/utils/in-list';
 import { Repository, Between, LessThan, LessThanOrEqual, In, Like, MoreThanOrEqual } from 'typeorm';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
 import { ApiKey } from '../auth/entities/api-key.entity';
@@ -214,7 +215,7 @@ ${trace}`
     if (options.apiKeyId) where.apiKeyId = options.apiKeyId;
     if (options.apiKeyIds) {
       if (!options.apiKeyIds.length) return { data: [], total: 0 };
-      where.apiKeyId = In(options.apiKeyIds);
+      where.apiKeyId = inList(options.apiKeyIds);
     }
     // LIKE wildcards and escapes are dropped from the search text, so it only ever matches as plain text.
     if (options.pathContains) where.path = Like(`%${options.pathContains.replace(/[\\%_]/g, '')}%`);
@@ -255,7 +256,7 @@ ${trace}`
   /** Recorded requests and errors of these keys since `since`: changes and failures (successful reads are not logged). */
   async countByKeys(apiKeyIds: string[], since: Date): Promise<{ requests: number; errors: number }> {
     if (!apiKeyIds.length) return { requests: 0, errors: 0 };
-    const base = { apiKeyId: In(apiKeyIds), createdAt: MoreThanOrEqual(since) };
+    const base = { apiKeyId: inList(apiKeyIds), createdAt: MoreThanOrEqual(since) };
     const [requests, errors] = await Promise.all([
       this.auditRepository.count({ where: base }),
       this.auditRepository.count({ where: { ...base, severity: In([AuditSeverity.WARN, AuditSeverity.ERROR]) } }),

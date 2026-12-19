@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
+import { inList } from '../../common/utils/in-list';
 import { Equal, IsNull, MoreThan, Not, Repository, In } from 'typeorm';
 import { randomBytes } from 'crypto';
 import { ipMatches } from '../../common/utils/ip';
@@ -241,6 +242,11 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
   findByBusinessIds(businessIds: string[]): Promise<ApiKey[]> {
     if (!businessIds.length) return Promise.resolve([]);
     return this.apiKeyRepository.find({ where: { businessId: In(businessIds) }, order: { createdAt: 'DESC' } });
+  }
+
+  /** How often, and when last, each of these keys was used. */
+  usageOf(ids: string[]): Promise<Array<Pick<ApiKey, 'usageCount' | 'lastUsedAt'>>> {
+    return this.apiKeyRepository.find({ where: { id: inList(ids) }, select: { usageCount: true, lastUsedAt: true } });
   }
 
   async findOne(id: string): Promise<ApiKey> {

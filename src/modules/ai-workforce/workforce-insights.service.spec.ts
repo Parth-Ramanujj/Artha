@@ -99,7 +99,7 @@ describe('WorkforceInsightsService', () => {
     findByBusinessIds: jest.fn((ids: string[]) =>
       Promise.resolve(ids.filter(id => partnerKeys.has(id)).map(id => ({ id: partnerKeys.get(id) }))),
     ),
-    findAll: jest.fn(() => Promise.resolve([])),
+    usageOf: jest.fn(() => Promise.resolve([])),
   };
   const wallet = {
     getWallet: jest.fn(() => Promise.resolve({ balancePaise: 12_300 })),

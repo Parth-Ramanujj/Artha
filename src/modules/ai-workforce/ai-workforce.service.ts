@@ -172,17 +172,27 @@ export class AiWorkforceService {
     const partners = await this.partners.find({ order: { createdAt: 'DESC' } });
     if (!partners.length) return [];
     const ids = partners.map(p => p.id);
-    const [customers, hires] = await Promise.all([
-      this.customers.find({ where: { partnerId: In(ids) }, select: { partnerId: true } }),
-      this.hires.find({ where: { partnerId: In(ids) }, select: { partnerId: true, endsAt: true, stoppedAt: true } }),
+    const perPartner = async (rows: Repository<WorkforceCustomer> | Repository<WorkforceHire>, where: object) => {
+      const counted = await (rows as Repository<WorkforceHire>)
+        .createQueryBuilder('r')
+        .select('r.partnerId', 'id')
+        .addSelect('COUNT(*)', 'n')
+        .where({ partnerId: In(ids), ...where })
+        .groupBy('r.partnerId')
+        .getRawMany<{ id: string; n: string | number }>();
+      return new Map(counted.map(c => [c.id, Number(c.n)]));
+    };
+    const running = { stoppedAt: IsNull(), endsAt: MoreThan(textDate(new Date()) as Date) };
+    const [customers, active] = await Promise.all([
+      perPartner(this.customers, {}),
+      perPartner(this.hires, running),
     ]);
-    const now = Date.now();
     return Promise.all(
       partners.map(async p => ({
         ...p,
         walletBalance: (await this.wallet.getWallet(p.businessId)).balancePaise / 100,
-        customerCount: customers.filter(c => c.partnerId === p.id).length,
-        activeHires: hires.filter(h => h.partnerId === p.id && !h.stoppedAt && h.endsAt.getTime() >= now).length,
+        customerCount: customers.get(p.id) ?? 0,
+        activeHires: active.get(p.id) ?? 0,
       })),
     );
   }
