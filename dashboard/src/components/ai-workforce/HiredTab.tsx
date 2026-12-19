@@ -382,8 +382,8 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
                   <tr>
                     <th>Measure</th>
                     <th>Used</th>
-                    <th>Your cap (enforced)</th>
-                    <th>Partner's plan (shown)</th>
+                    <th>Limit in force</th>
+                    <th>Partner's own limit</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -396,7 +396,7 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
                       <tr key={k}>
                         <td>{LIMIT_LABEL[k] ?? k}</td>
                         <td className={over(cap) || over(limit) ? 'aw-bad' : ''}>{used ?? '—'}</td>
-                        <td>{cap ?? 'no cap'}</td>
+                        <td>{cap ?? 'none'}</td>
                         <td>{limit ?? '—'}</td>
                       </tr>
                     );
@@ -405,7 +405,8 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
               </table>
               <p className="aw-muted">
                 Leads are new businesses found; a pincode lookup, or a paid map search with nothing new, counts as one.
-                When your cap is used up, lead searches stop and calls wait until it resets. A 30-day cap is shared out
+                The limit in force is the lower of your cap and the partner's own limit. When it is used up, lead
+                searches stop and calls wait until it resets. A 30-day cap is shared out
                 by days: a 3-day hire gets a tenth of it, unless you set a cap for this hire. This cycle:{' '}
                 {new Date(usage.data.period.cycleStart).toLocaleDateString('en-IN')} –{' '}
                 {new Date(usage.data.period.cycleEnd).toLocaleDateString('en-IN')}.

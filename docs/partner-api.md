@@ -63,8 +63,8 @@ How your customer (or their developer) uses that key, agent by agent: [ai-agents
 - Hiring `team` while a single agent runs works, and `notice` names the hire you can stop.
 
 Optional fields: `source` (`purchase`, `growth_plan`, `admin` — for your own reports) and `limits` (your
-plan's allowances, shown next to usage, never blocked by Artha; use `dailyLeads`/`cycleLeads` for Arjun and
-`callMinutes` for Vani so they line up with usage).
+own limits for this hire: `dailyLeads`/`cycleLeads` for Arjun, `callMinutes` for Vani). **Artha enforces them**:
+lead searches and calls stop at the lower of your limit and the platform owner's cap. Other names are only shown.
 
 **Usage caps (set by the platform owner, enforced).** The platform owner can cap usage per agent, per
 partner or per hire. Your price list (`GET /ai-workforce/partner/me` → `agents[].limits`) and each
@@ -102,7 +102,7 @@ charged.
 | --- | --- |
 | Your hires (paged) | `GET /ai-workforce/partner/hires?status=active&agentId=sales&customerId=&q=<name>&limit=50&offset=0` → `{ items, total }` |
 | Sync changes only | `GET /ai-workforce/partner/hires?updatedSince=2026-12-01T00:00:00Z` |
-| Usage vs limits | `GET /ai-workforce/partner/hires/<hireId>/usage` → `used.dailyLeads`, `used.cycleLeads`, `used.callMinutes`; `caps` (enforced) and `limits` (yours, shown) |
+| Usage vs limits | `GET /ai-workforce/partner/hires/<hireId>/usage` → `used.dailyLeads`, `used.cycleLeads`, `used.callMinutes`; `caps` (what is in force: the lower of the platform owner's and yours) and `limits` (yours) |
 | Renew (same length) | `POST /ai-workforce/partner/hires/<hireId>/renew` — charged again, extends from the current end date. Send your own `requestId` in the body: the same id again (timeout, retry) adds and charges nothing and answers `"replayed": true` |
 | Stop now | `POST /ai-workforce/partner/hires/<hireId>/stop` — the agent key stops for good, no refund |
 | Your customers | `GET /ai-workforce/partner/customers` · find one: `?externalId=<your id>` |

@@ -60,7 +60,7 @@ export class WorkforceHire {
   @Column({ type: 'varchar', length: 20, default: 'direct' })
   source: string;
 
-  /** Plan allowances to show next to usage, e.g. {"dailyLeads":25,"callMinutes":300}. Display only. */
+  /** The partner's own limits, e.g. {"dailyLeads":25,"callMinutes":300}. Enforced: they tighten the caps (capsFor). */
   @Column({ type: jsonColumnType(), nullable: true })
   limits: Record<string, number> | null;
 
