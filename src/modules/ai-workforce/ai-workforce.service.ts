@@ -193,10 +193,7 @@ export class AiWorkforceService {
       return new Map(counted.map(c => [c.id, Number(c.n)]));
     };
     const running = { stoppedAt: IsNull(), endsAt: MoreThan(textDate(new Date()) as Date) };
-    const [customers, active] = await Promise.all([
-      perPartner(this.customers, {}),
-      perPartner(this.hires, running),
-    ]);
+    const [customers, active] = await Promise.all([perPartner(this.customers, {}), perPartner(this.hires, running)]);
     return Promise.all(
       partners.map(async p => ({
         ...p,

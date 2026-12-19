@@ -4,7 +4,12 @@ import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entit
 
 describe('a partner with very many hires', () => {
   it('finds and counts the rows of 40,000 keys (SQLite takes fewer parameters than that)', async () => {
-    const ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [AuditLog], synchronize: true });
+    const ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [AuditLog],
+      synchronize: true,
+    });
     await ds.initialize();
     const service = new AuditService(ds.getRepository(AuditLog));
     await service.logInfo(AuditAction.API_REQUEST, { apiKeyId: 'key-39999' });

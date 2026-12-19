@@ -19,7 +19,13 @@ import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { AiWorkforceService } from './ai-workforce.service';
-import { CreateCustomerDto, CreatePartnerDto, PartnerRenewDto, RenewDto, WorkforceCatalogDto } from './ai-workforce.dto';
+import {
+  CreateCustomerDto,
+  CreatePartnerDto,
+  PartnerRenewDto,
+  RenewDto,
+  WorkforceCatalogDto,
+} from './ai-workforce.dto';
 import { PartnerController } from './partner.controller';
 import { BusinessScopeGuard } from '../auth/guards/business-scope.guard';
 import { DEFAULT_CATALOG, periodPrice, wholesaleMonthly } from './workforce-catalog';
@@ -438,7 +444,8 @@ describe('AiWorkforceService (partners)', () => {
 
     await service.saveCatalog(list);
     await service.saveCatalog({ ...list, agents: [{ id: 'crm', monthlyPrice: 1500 }] });
-    const price = (monthlyPrice: number) => expect.objectContaining({ agents: [{ id: 'crm', monthlyPrice }] }) as object;
+    const price = (monthlyPrice: number) =>
+      expect.objectContaining({ agents: [{ id: 'crm', monthlyPrice }] }) as object;
     expect(audit.logInfo).toHaveBeenLastCalledWith('workforce_prices_changed', {
       metadata: { before: price(1200), after: price(1500) },
     });
