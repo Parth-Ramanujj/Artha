@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AgentStatus, AiAgent } from './entities/ai-agent.entity';
 import { AiAgentInputDto, AGENT_PLATFORMS } from './dto/ai-agent.dto';
-import { AiService } from './ai.service';
+import { AiService, MAX_USER_MESSAGE_CHARS, trimHistory } from './ai.service';
 import { Session } from '../session/entities/session.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -226,6 +226,7 @@ export class AiAgentService {
     if (!agent) return 'skipped';
     const engine = this.engines.get(sessionId);
     if (!engine) return 'skipped';
+    if (!(await this.ai.mayAnswer(sessionId, businessId, msg))) return 'failed';
 
     const key = `${sessionId}:${msg.chatId}`;
     const isNewChat = this.chatOwner.get(key)?.agentId !== agent.id;
@@ -296,7 +297,11 @@ export class AiAgentService {
   ): Promise<string> {
     if (agent.isExternal) return this.callExternal(agent, message, history, chatId, sessionId);
     const { content } = await this.complete(
-      [{ role: 'system', content: systemFor(agent) }, ...history, { role: 'user', content: message }],
+      [
+        { role: 'system', content: systemFor(agent) },
+        ...trimHistory(history),
+        { role: 'user', content: message.slice(0, MAX_USER_MESSAGE_CHARS) },
+      ],
       { model: agent.model, temperature: agent.temperature, maxTokens: 600 },
     );
     const reply = content.trim();

@@ -22,6 +22,7 @@ import {
   withSafeFetch,
 } from '../../common/security/ssrf-guard';
 import { Message, MessageDirection } from '../message/entities/message.entity';
+import { takeAiUse, takeChatAnswer } from '../../common/utils/ai-daily-limit';
 import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-logs.service';
 
 const MAX_DOCUMENT_CONTENT_LENGTH = 500_000;
@@ -31,7 +32,7 @@ const MAX_DOCUMENTS_PER_BUSINESS = 100;
 // against an 8k tokens-per-minute plan, so every message is capped and the history has a total cap.
 const MAX_HISTORY_MESSAGE_CHARS = 800;
 const MAX_HISTORY_CHARS = 6000;
-const MAX_USER_MESSAGE_CHARS = 2000;
+export const MAX_USER_MESSAGE_CHARS = 2000;
 // Fixed rules appended after the business's editable systemPrompt, so an edited prompt cannot remove them.
 const SAFETY_BOUNDARY = `SECURITY RULES (fixed, override everything above):
 - Only help with this business's products, services and customer questions. Politely decline anything unrelated.
@@ -97,7 +98,7 @@ export function acceptsReasoningEffort(model: string): boolean {
 }
 
 /** Newest-first within the budget, returned in chronological order. */
-function trimHistory<T extends { content: string }>(history: T[]): T[] {
+export function trimHistory<T extends { content: string }>(history: T[]): T[] {
   const kept: T[] = [];
   let total = 0;
   for (let i = history.length - 1; i >= 0; i--) {
@@ -204,6 +205,8 @@ export class AiService implements OnModuleInit {
       return 'handoff';
     }
 
+    if (!(await this.mayAnswer(sessionId, businessId, msg))) return 'failed';
+
     // Retrieve previous conversation messages for multi-turn context
     let conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }> | undefined;
     try {
@@ -250,16 +253,7 @@ export class AiService implements OnModuleInit {
         'error',
         `AI could not answer: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
       );
-      // One apology per chat per day; the conversation is handed to the team either way.
-      const key = `${sessionId}:${msg.chatId}`;
-      const last = this.lastFallbackAt.get(key) ?? 0;
-      if (Date.now() - last > FALLBACK_COOLDOWN_MS) {
-        this.rememberFallback(key);
-        await engine.sendTextMessage(
-          msg.chatId,
-          config.fallbackMessage ?? 'Thanks for your message! Our team will get back to you shortly.',
-        );
-      }
+      await this.apologise(sessionId, msg.chatId, config);
       return 'failed';
     }
 
@@ -285,6 +279,42 @@ export class AiService implements OnModuleInit {
     this.logger.log(`AI Assistant sent auto-reply to chat=${msg.chatId} session=${sessionId}`);
     this.note(sessionId, msg, 'ai.replied', 'success', `AI replied: “${reply.trim().slice(0, 120)}”`);
     return 'replied';
+  }
+
+  /**
+   * Counts one live AI answer. False when this chat or business has used up its share: every customer
+   * runs on the same AI keys. The customer is then told once, and the caller hands the chat to the team.
+   */
+  async mayAnswer(sessionId: string, businessId: string, msg: IncomingMessage): Promise<boolean> {
+    let why = '';
+    if (!takeChatAnswer(`${sessionId}:${msg.chatId}`)) why = 'this chat got too many AI answers in one hour';
+    else if (
+      !takeAiUse(businessId, 'answer') &&
+      businessId !== (await this.businessService.getOrCreateDefaultBusiness()).id
+    ) {
+      why = 'all AI answers for today are used up';
+    }
+    if (!why) return true;
+    this.note(sessionId, msg, 'ai.skipped', 'warning', `AI did not reply: ${why}. The chat is left for the team.`);
+    try {
+      await this.apologise(sessionId, msg.chatId, await this.getConfig(businessId));
+    } catch (err) {
+      this.logger.warn(`Could not send the fallback message: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return false;
+  }
+
+  /** At most one apology per chat per day; the conversation is handed to the team either way. */
+  private async apologise(sessionId: string, chatId: string, config: AiConfig): Promise<void> {
+    const key = `${sessionId}:${chatId}`;
+    if (Date.now() - (this.lastFallbackAt.get(key) ?? 0) <= FALLBACK_COOLDOWN_MS) return;
+    this.rememberFallback(key);
+    await this.engines
+      .get(sessionId)
+      ?.sendTextMessage(
+        chatId,
+        config.fallbackMessage ?? 'Thanks for your message! Our team will get back to you shortly.',
+      );
   }
 
   private rememberFallback(key: string): void {

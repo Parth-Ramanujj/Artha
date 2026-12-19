@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
+import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
 import { AiAgentService } from './ai-agent.service';
 import { AiCopilotService } from './ai-copilot.service';
 import { AiAgentInputDto, BuildAgentDto, CopilotRequestDto, TestAgentDto, VoicePreviewDto } from './dto/ai-agent.dto';
@@ -36,6 +37,7 @@ export class AiAgentController {
   }
 
   @Post('agents/build')
+  @AiDailyLimit('test')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Draft an agent from a plain-language description (auto-reply starts off)' })
   build(@Body() dto: BuildAgentDto, @CurrentApiKey() apiKey: ApiKey) {
@@ -58,6 +60,7 @@ export class AiAgentController {
   }
 
   @Post('agents/:id/test')
+  @AiDailyLimit('test')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Chat with an agent without sending anything to customers' })
   test(@Param('id', ParseUUIDPipe) id: string, @Body() dto: TestAgentDto, @CurrentApiKey() apiKey: ApiKey) {
@@ -79,6 +82,7 @@ export class AiAgentController {
   }
 
   @Post('voice/preview')
+  @AiDailyLimit('voice')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Speak a sample text with a Sarvam voice (base64 WAV)' })
   voicePreview(@Body() dto: VoicePreviewDto) {
@@ -86,6 +90,7 @@ export class AiAgentController {
   }
 
   @Post('copilot')
+  @AiDailyLimit('text')
   @RequireRole(ApiKeyRole.VIEWER)
   @ApiOperation({ summary: 'Chat Copilot: summary, reply suggestions, tone rewrite or translation' })
   runCopilot(@Body() dto: CopilotRequestDto) {

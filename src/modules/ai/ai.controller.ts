@@ -12,6 +12,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
 import { AiService } from './ai.service';
 import {
   UpdateAiConfigDto,
@@ -41,6 +42,7 @@ export class AiController {
 
   @Post('chat')
   @RequireRole(ApiKeyRole.VIEWER)
+  @AiDailyLimit('test')
   @ApiOperation({ summary: 'Send a prompt or test query to the AI Assistant' })
   async chat(@Body() dto: AiChatRequestDto, @CurrentApiKey() apiKey: ApiKey) {
     return this.aiService.chat({
