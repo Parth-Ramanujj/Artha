@@ -26,7 +26,8 @@ interface HiredTabProps {
 
 const PAGE = 25;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const dateInput = (iso: string) => iso.slice(0, 10);
+/** The day for a date box, in the viewer's own time zone as saveEdit reads it back. */
+const dateInput = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
 const STATUS_LABEL = { active: 'Active', expired: 'Expired', stopped: 'Stopped' } as const;
 const SOURCE_LABEL = { purchase: 'Bought', growth_plan: 'Growth plan', admin: 'Assigned', direct: 'Direct' } as const;
 const LIMIT_LABEL: Record<string, string> = {
@@ -107,8 +108,8 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
 
   const saveEdit = async () => {
     if (!editing || !editEnd) return;
-    // End of the chosen day, local time, so the agent works through that whole day.
-    const endsAt = new Date(`${editEnd}T23:59:59`).toISOString();
+    // End of the chosen day, local time, so the agent works through that whole day. An unchanged day keeps its time.
+    const endsAt = editEnd === dateInput(editing.endsAt) ? undefined : new Date(`${editEnd}T23:59:59`).toISOString();
     const limits = Object.keys(editCaps).length ? editCaps : null;
     if (
       await run(
