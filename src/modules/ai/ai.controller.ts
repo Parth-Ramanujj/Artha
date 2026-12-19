@@ -84,12 +84,19 @@ export class AiController {
   @ApiOperation({ summary: 'List knowledge documents' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiQuery({ name: 'summary', required: false, type: Boolean, description: 'Leave out the full texts' })
+  @ApiQuery({ name: 'search', required: false, description: 'Only with summary: text in the title or content' })
   async findAllDocuments(
     @CurrentApiKey() apiKey: ApiKey,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
     @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
+    @Query('summary') summary?: string,
+    @Query('search') search?: string,
   ) {
     if ((limit ?? 1) < 1 || (offset ?? 0) < 0) throw new BadRequestException('limit starts at 1 and offset at 0');
+    if (summary === 'true') {
+      return this.aiService.listDocumentSummaries(this.getBusinessId(apiKey), { limit, offset, search });
+    }
     return this.aiService.findAllDocuments(this.getBusinessId(apiKey), { limit, offset });
   }
 

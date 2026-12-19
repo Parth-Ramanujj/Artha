@@ -7,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AiConfig, AiProvider } from './entities/ai-config.entity';
 import { KnowledgeDocument, DocumentStatus } from './entities/knowledge-document.entity';
 import { UpdateAiConfigDto, CreateKnowledgeDocumentDto, UpdateKnowledgeDocumentDto } from './dto/ai.dto';
@@ -93,6 +93,19 @@ export function acceptsReasoningEffort(model: string): boolean {
   return /gpt-oss/i.test(model);
 }
 
+const EXCERPT_CHARS = 300;
+/** A document in the list, without its full text. */
+export type KnowledgeDocumentSummary = Omit<KnowledgeDocument, 'content'> & { excerpt: string; contentLength: number };
+
+// shortcut: documents cut for the search stay in memory up to this many characters, about 20 to 40 MB; more
+// than that is read again for each message. Move the pieces to a search index when businesses reach it.
+const MAX_CUT_CHARS = 10_000_000;
+interface CutDocument {
+  version: number | undefined;
+  chars: number;
+  pieces: Array<{ text: string; lower: string }>;
+}
+
 const KNOWLEDGE_PIECE_CHARS = 1000;
 const MAX_KNOWLEDGE_PIECES = 6;
 const MAX_SEARCH_WORDS = 30;
@@ -164,6 +177,8 @@ export class AiService implements OnModuleInit {
   private readonly logger = createLogger('AiService');
   private readonly lastFallbackAt = new Map<string, number>();
   private groqKeyIndex = 0;
+  private readonly cut = new Map<string, CutDocument>();
+  private cutChars = 0;
 
   constructor(
     @InjectRepository(AiConfig, 'data')
@@ -434,6 +449,31 @@ export class AiService implements OnModuleInit {
     return qb.getMany();
   }
 
+  /** The list without the full texts; `search` looks in titles and full texts. */
+  async listDocumentSummaries(
+    businessId: string | null,
+    opts: { limit?: number; offset?: number; search?: string } = {},
+  ): Promise<KnowledgeDocumentSummary[]> {
+    const targetBusinessId = businessId || (await this.businessService.getOrCreateDefaultBusiness()).id;
+    const qb = this.docRepo
+      .createQueryBuilder('d')
+      .select(['d.id', 'd.businessId', 'd.title', 'd.fileType', 'd.status', 'd.createdAt', 'd.updatedAt'])
+      .addSelect(`SUBSTR(d.content, 1, ${EXCERPT_CHARS})`, 'excerpt')
+      .addSelect('LENGTH(d.content)', 'contentLength')
+      .where('d.businessId = :businessId', { businessId: targetBusinessId })
+      .orderBy('d.updatedAt', 'DESC')
+      .take(opts.limit ?? MAX_DOCUMENTS_PER_BUSINESS)
+      .skip(opts.offset ?? 0);
+    const search = opts.search?.trim().toLowerCase();
+    if (search) {
+      qb.andWhere("(LOWER(d.title) LIKE :like ESCAPE '!' OR LOWER(d.content) LIKE :like ESCAPE '!')", {
+        like: `%${search.replace(/[!%_]/g, '!$&')}%`,
+      });
+    }
+    const { entities, raw } = await qb.getRawAndEntities<{ excerpt: string; contentLength: number | string }>();
+    return entities.map((d, i) => ({ ...d, excerpt: raw[i].excerpt, contentLength: Number(raw[i].contentLength) }));
+  }
+
   async findOneDocument(id: string, businessId: string | null): Promise<KnowledgeDocument> {
     const doc = await this.docRepo.findOne({ where: { id } });
     if (!doc) throw new NotFoundException('Knowledge document not found');
@@ -496,12 +536,15 @@ export class AiService implements OnModuleInit {
     }
     doc.uploadedBy = apiKeyId ?? null;
 
-    return this.docRepo.save(doc);
+    const saved = await this.docRepo.save(doc);
+    this.forgetCut(id); // SQLite keeps the time of a change in whole seconds, too coarse to rely on here
+    return saved;
   }
 
   async deleteDocument(id: string, businessId: string | null): Promise<void> {
     const doc = await this.findOneDocument(id, businessId);
     await this.docRepo.remove(doc);
+    this.forgetCut(id);
   }
 
   // ── Chat (provider-agnostic interface) ──
@@ -580,29 +623,22 @@ export class AiService implements OnModuleInit {
   }
 
   async retrieveRelevantKnowledge(businessId: string, query: string): Promise<string> {
-    const docs = await this.docRepo.find({
-      where: { businessId, status: DocumentStatus.READY },
-      select: { id: true, title: true, content: true },
-    });
-
-    if (docs.length === 0) return '';
-
     const words = searchWords(query);
     if (words.length === 0) return '';
+    const docs = await this.cutDocuments(businessId);
+    if (docs.length === 0) return '';
+
     const pieces = docs.flatMap((doc, docIndex) => {
       const title = doc.title.toLowerCase();
-      const content = doc.content.toLowerCase();
-      if (!words.some(w => title.includes(w) || content.includes(w))) return [];
-      return splitText(doc.content).map((text, index) => {
-        const lower = text.toLowerCase();
-        return {
-          docIndex,
-          index,
-          text,
-          inTitle: words.map(w => title.includes(w)),
-          inText: words.map(w => lower.includes(w)),
-        };
-      });
+      if (!words.some(w => title.includes(w) || doc.pieces.some(p => p.lower.includes(w)))) return [];
+      const inTitle = words.map(w => title.includes(w));
+      return doc.pieces.map(({ text, lower }, index) => ({
+        docIndex,
+        index,
+        text,
+        inTitle,
+        inText: words.map(w => lower.includes(w)),
+      }));
     });
 
     // A word found in few pieces says more than one found everywhere ("what", "price").
@@ -632,6 +668,48 @@ export class AiService implements OnModuleInit {
         return `[${docs[docIndex].title}]\n${parts.map(p => p.text).join('\n')}`;
       })
       .join('\n\n---\n\n');
+  }
+
+  /** The ready documents cut into pieces; only texts that are new or changed are read from the database. */
+  private async cutDocuments(businessId: string): Promise<Array<{ title: string; pieces: CutDocument['pieces'] }>> {
+    const docs = await this.docRepo.find({
+      where: { businessId, status: DocumentStatus.READY },
+      select: { id: true, title: true, updatedAt: true },
+    });
+    const cut = new Map<string, CutDocument>();
+    for (const { id, updatedAt } of docs) {
+      const known = this.cut.get(id);
+      if (known && known.version === updatedAt?.getTime()) cut.set(id, known);
+    }
+    const missing = docs.filter(d => !cut.has(d.id)).map(d => d.id);
+    if (missing.length > 0) {
+      const texts = await this.docRepo.find({
+        where: { id: In(missing) },
+        select: { id: true, content: true, updatedAt: true },
+      });
+      for (const { id, content, updatedAt } of texts) {
+        cut.set(id, {
+          version: updatedAt?.getTime(),
+          chars: content.length,
+          pieces: splitText(content).map(text => ({ text, lower: text.toLowerCase() })),
+        });
+      }
+    }
+    for (const [id, doc] of cut) {
+      this.forgetCut(id);
+      this.cut.set(id, doc); // last in the map, so what was not used for longest leaves first
+      this.cutChars += doc.chars;
+    }
+    for (const id of this.cut.keys()) {
+      if (this.cutChars <= MAX_CUT_CHARS) break;
+      this.forgetCut(id);
+    }
+    return docs.flatMap(({ id, title }) => (cut.has(id) ? [{ title, pieces: cut.get(id)!.pieces }] : []));
+  }
+
+  private forgetCut(id: string): void {
+    this.cutChars -= this.cut.get(id)?.chars ?? 0;
+    this.cut.delete(id);
   }
 
   private getGroqApiKeys(): string[] {

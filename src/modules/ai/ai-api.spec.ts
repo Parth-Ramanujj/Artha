@@ -106,4 +106,66 @@ describe('AI routes', () => {
     const old = await ds.getRepository(KnowledgeDocument).save({ ...doc, businessId, fileType: 'pdf' });
     await call('put', `/knowledge/${old.id}`, { content: 'new text', type: 'pdf' }).expect(200);
   });
+
+  describe('a business with many documents', () => {
+    const long = 'General shop text. '.repeat(2000);
+    const save = (n: number) =>
+      ds.getRepository(KnowledgeDocument).save(
+        Array.from({ length: n }, (_, i) => ({
+          businessId,
+          title: `Doc ${i}`,
+          fileType: 'faq',
+          content: `${long}Item ${i} costs 100%_off`,
+        })),
+      );
+
+    it('gets all of them in the list, without the full text', async () => {
+      await save(60);
+      const res = await call('get', '/knowledge?summary=true&limit=100').expect(200);
+      const list = res.body as Array<Record<string, unknown>>;
+      expect(list).toHaveLength(60);
+      expect(list[0]).not.toHaveProperty('content');
+      expect(list[0]).toMatchObject({ fileType: 'faq', status: 'ready', contentLength: expect.any(Number) as number });
+      expect(list[0].contentLength).toBeGreaterThan(long.length);
+      expect(String(list[0].excerpt)).toHaveLength(300);
+      expect(res.text.length).toBeLessThan(60_000);
+      // Callers that do not ask for the short list still get the text.
+      expect((await call('get', '/knowledge?limit=1')).text).toContain('Item ');
+    });
+
+    it('can search the whole text, with % and _ as ordinary characters', async () => {
+      await save(12);
+      await ds.getRepository(KnowledgeDocument).save({ ...doc, title: 'Other shop', businessId: 'b', fileType: 'faq' });
+      const titles = async (search: string) =>
+        (
+          (await call('get', `/knowledge?summary=true&limit=100&search=${encodeURIComponent(search)}`).expect(200))
+            .body as Array<{ title: string }>
+        ).map(d => d.title);
+      expect(await titles('ITEM 7 costs')).toEqual(['Doc 7']);
+      expect(await titles('100%_off')).toHaveLength(12);
+      expect(await titles('100%off')).toEqual([]);
+      expect(await titles('shoes')).toEqual([]);
+    });
+
+    it('reads the text once for many messages, and again after a change', async () => {
+      const [first, second] = await save(2);
+      const find = jest.spyOn(ds.getRepository(KnowledgeDocument), 'find');
+      const textReads = () => find.mock.calls.filter(([o]) => o?.select?.content).length;
+      const ask = (q: string) => app.get(AiService).retrieveRelevantKnowledge('a', q);
+      expect(await ask('costs')).toContain('100%_off');
+      expect(await ask('costs')).toContain('100%_off');
+      expect(textReads()).toBe(1);
+      await call('put', `/knowledge/${first.id}`, { content: 'Zephyr has 7 years' }).expect(200);
+      expect(await ask('zephyr')).toContain('7 years');
+      expect(textReads()).toBe(2);
+      // Another server changed it: only the time of the change tells.
+      await ds.getRepository(KnowledgeDocument).update(second.id, {
+        content: 'Zephyr has 9 years',
+        updatedAt: new Date(Date.now() + 60_000),
+      });
+      expect(await ask('zephyr')).toContain('9 years');
+      await ds.getRepository(KnowledgeDocument).delete(second.id);
+      expect(await ask('zephyr')).not.toContain('9 years');
+    });
+  });
 });
