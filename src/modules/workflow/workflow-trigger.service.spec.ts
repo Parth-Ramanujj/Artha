@@ -103,6 +103,7 @@ describe('WorkflowTriggerService', () => {
 
     businessService = {
       getOrCreateDefaultBusiness: jest.fn().mockResolvedValue({ id: 'biz-1' } as any),
+      suspendedIds: jest.fn().mockResolvedValue([]),
     };
 
     conversationService = {
@@ -408,6 +409,14 @@ describe('WorkflowTriggerService', () => {
       });
       await new Promise(resolve => setImmediate(resolve));
     };
+
+    it('does nothing for a deactivated business: no workflow, no AI', async () => {
+      (businessService.suspendedIds as jest.Mock).mockResolvedValue(['biz-1']);
+      await deliver();
+      expect(executor.execute).not.toHaveBeenCalled();
+      expect(aiAgents.autoReply).not.toHaveBeenCalled();
+      expect(aiService.autoReply).not.toHaveBeenCalled();
+    });
 
     it('stays quiet when a workflow takes the message', async () => {
       await deliver();

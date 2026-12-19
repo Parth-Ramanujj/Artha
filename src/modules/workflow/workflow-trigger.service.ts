@@ -200,6 +200,11 @@ export class WorkflowTriggerService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if ((await this.businessService.suspendedIds()).includes(businessId)) {
+      this.note(sessionId, msg, 'ai.skipped', 'warning', 'No automatic answer: this business is deactivated.');
+      return;
+    }
+
     if (await this.limits?.planEnded(businessId, 'whatsapp')) {
       this.note(
         sessionId,
