@@ -41,9 +41,10 @@ import { assertNoDefaultSecretsInProduction } from '../../config/bootstrap-secur
 import { BLANK_SHADOWED_ENV_KEYS, isOsProvidedEnv } from '../../config/env-precedence';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
 import { type BackupRow, type BackupTables, exportTables, importTables } from './data-backup';
-import { generatedEnvPath, readGeneratedEnv } from './generated-env';
+import { formatEnvLine, generatedEnvPath, readGeneratedEnv } from './generated-env';
 
 interface InfraStatus {
   // `builtIn` reflects whether Artha's own bundled container is actually running and backing this
@@ -759,7 +760,19 @@ export class InfraController implements OnApplicationBootstrap {
       }
       const body = Object.keys(merged)
         .sort()
-        .map(key => `${key}=${merged[key]}`);
+        .map(key => {
+          const line = formatEnvLine(key, merged[key]);
+          if (line === null) {
+            throw new BadRequestException(`Invalid configuration value for ${key}: it cannot contain ' and \` and "`);
+          }
+          return line;
+        });
+      // Read the lines back with the boot's own parser: what the screen calls "saved" must be what boots.
+      const readBack = dotenv.parse(body.join('\n'));
+      const changed = Object.keys(merged).find(key => readBack[key] !== merged[key]);
+      if (changed) {
+        throw new BadRequestException(`Invalid configuration value for ${changed}: it would not read back unchanged`);
+      }
       const contents = [
         '# Artha Configuration',
         `# Generated at ${new Date().toISOString()}`,

@@ -27,3 +27,17 @@ export function readGeneratedEnv(): Record<string, string> {
   const envPath = generatedEnvPath();
   return fs.existsSync(envPath) ? dotenv.parse(fs.readFileSync(envPath, 'utf8')) : {};
 }
+
+/**
+ * One `KEY=value` line that dotenv reads back as exactly `value` (FUNC-03). Unquoted, `#` starts a
+ * comment and edge spaces are trimmed, so such values get the first quote dotenv takes literally:
+ * single quotes and backticks are never unescaped; double quotes would turn `\n` into a line break.
+ * Returns null when no quote fits; the caller refuses the save.
+ */
+export function formatEnvLine(key: string, value: string): string | null {
+  if (!/[#'"`]|^\s|\s$/.test(value)) return `${key}=${value}`;
+  if (!value.includes("'")) return `${key}='${value}'`;
+  if (!value.includes('`')) return `${key}=\`${value}\``;
+  if (!value.includes('"') && !/\\[nr]/.test(value)) return `${key}="${value}"`;
+  return null;
+}
