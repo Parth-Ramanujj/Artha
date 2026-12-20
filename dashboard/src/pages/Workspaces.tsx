@@ -178,7 +178,7 @@ export function Workspaces() {
       setAddingMember(true);
       await businessApi.addMembership(selectedBusiness.id, {
         apiKeyId: selectedApiKeyId,
-        role: selectedRole,
+        businessRole: selectedRole,
       });
       toast.success('Member added', 'API Key added to workspace.');
       const updated = await businessApi.getMemberships(selectedBusiness.id);

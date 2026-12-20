@@ -2688,7 +2688,7 @@ export const businessApi = {
     request<Business>(`/businesses/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: string) => request<void>(`/businesses/${id}`, { method: 'DELETE' }),
   getMemberships: (businessId: string) => request<BusinessMembership[]>(`/businesses/${businessId}/memberships`),
-  addMembership: (businessId: string, data: { apiKeyId: string; role?: string }) =>
+  addMembership: (businessId: string, data: { apiKeyId: string; businessRole?: BusinessMembership['businessRole'] }) =>
     request<BusinessMembership>(`/businesses/${businessId}/memberships`, {
       method: 'POST',
       body: JSON.stringify(data),
