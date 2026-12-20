@@ -13,6 +13,7 @@ import { BusinessService } from '../business/business.service';
 import { AdvisorAlertService } from './advisor-alert.service';
 import { FeedbackService } from './feedback.service';
 import { resolveSessionScope, sessionScopeVisible } from '../../common/security/session-scope';
+import { parseRating, RATING_REPLY_DAYS } from './rating';
 import { csvCell, parseCsv, readCsvCell } from '../../common/utils/csv';
 
 /** Conversations of one business, optionally only those on certain numbers (`numbers`: the key's limit). */
@@ -167,7 +168,11 @@ export class ConversationService {
     const conv = await this.findOneConversation(id, businessId, numbers);
     const previousAssignee = conv.assignedTo;
     const closing = dto.status === ConversationStatus.CLOSED && conv.status !== ConversationStatus.CLOSED;
-    const askRating = closing && dto.askRating !== false && daysSinceRatingAsked(conv) >= ASK_RATING_EVERY_DAYS;
+    const askRating =
+      closing &&
+      dto.askRating !== false &&
+      !conv.chatId.endsWith('@g.us') &&
+      daysSinceRatingAsked(conv) >= ASK_RATING_EVERY_DAYS;
     if (askRating) conv.metadata = { ...conv.metadata, ratingAskedAt: new Date().toISOString() };
 
     // Closed, or no longer assigned to anyone: the person is done, so the AI may answer again.
@@ -209,13 +214,28 @@ export class ConversationService {
     }
 
     if (askRating) {
+      const askedAt = conv.metadata?.ratingAskedAt;
       this.feedbackService
         .requestFeedbackViaWhatsApp(conv.businessId, {
           conversationId: conv.id,
           sessionId: conv.sessionId,
           chatId: conv.chatId,
         })
-        .catch(err => this.logger.warn(`Feedback request failed: ${err}`));
+        .then(
+          result => (result?.success === false ? (result.reason ?? 'unknown reason') : null),
+          err => String(err),
+        )
+        .then(async problem => {
+          if (!problem) return;
+          this.logger.warn(`Feedback request failed: ${problem}`);
+          // Not asked after all, so the next close may ask.
+          const now = await this.conversationRepo.findOne({ where: { id: conv.id } });
+          if (now?.metadata?.ratingAskedAt !== askedAt) return;
+          await this.conversationRepo.update(conv.id, {
+            metadata: { ...now?.metadata, ratingAskedAt: undefined },
+          });
+        })
+        .catch(err => this.logger.warn(`Could not undo the rating request: ${err}`));
     }
   }
 
@@ -229,7 +249,7 @@ export class ConversationService {
    */
   async reopenOnReply(conv: Conversation, body: string | undefined): Promise<void> {
     if (conv.status !== ConversationStatus.CLOSED) return;
-    if (/^[1-5]$/.test((body ?? '').trim()) && daysSinceRatingAsked(conv) < 7) return;
+    if (parseRating(body)?.comment === null && daysSinceRatingAsked(conv) < RATING_REPLY_DAYS) return;
     await this.conversationRepo.update(
       { id: conv.id, status: ConversationStatus.CLOSED },
       { status: ConversationStatus.OPEN },

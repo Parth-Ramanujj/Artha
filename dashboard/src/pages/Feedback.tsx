@@ -174,9 +174,9 @@ export function Feedback() {
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Overall CSAT Score</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
                 <span style={{ fontSize: 26, fontWeight: 700, color: '#f59e0b' }}>
-                  {stats.averageRating ? stats.averageRating.toFixed(1) : '5.0'}
+                  {stats.total ? stats.averageRating.toFixed(1) : '—'}
                 </span>
-                {renderStars(Math.round(stats.averageRating || 5))}
+                {renderStars(Math.round(stats.averageRating))}
               </div>
             </div>
           </div>
@@ -242,7 +242,7 @@ export function Feedback() {
             <div>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Rated Advisors</div>
               <div style={{ fontSize: 26, fontWeight: 700 }}>
-                {Object.keys(stats.agentStats || {}).length || 1}
+                {Object.keys(stats.agentStats || {}).length}
               </div>
             </div>
           </div>

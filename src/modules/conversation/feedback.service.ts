@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Feedback } from './entities/feedback.entity';
 import { CreateFeedbackDto, SubmitFeedbackViaWhatsAppDto } from './dto/feedback.dto';
+import { RATING_QUESTION } from './rating';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { sessionScopeVisible } from '../../common/security/session-scope';
 
@@ -17,13 +18,14 @@ export class FeedbackService {
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
+  /** `owners`: the business ids whose rows the caller may use (see ownersOf). */
   async findAll(
-    businessId: string,
+    owners: string[],
     opts?: { numbers?: string[] | null; agentName?: string; minRating?: number; limit?: number; offset?: number },
   ) {
     const qb = this.repo
       .createQueryBuilder('f')
-      .where('f.businessId = :businessId', { businessId })
+      .where('f.businessId IN (:...owners)', { owners })
       .orderBy('f.createdAt', 'DESC');
 
     if (opts?.numbers?.length) qb.andWhere('f.sessionId IN (:...numbers)', { numbers: opts.numbers });
@@ -35,8 +37,8 @@ export class FeedbackService {
     return qb.getMany();
   }
 
-  async findOne(id: string, businessId: string, numbers?: string[] | null) {
-    const fb = await this.repo.findOne({ where: { id, businessId } });
+  async findOne(id: string, owners: string[], numbers?: string[] | null) {
+    const fb = await this.repo.findOne({ where: { id, businessId: In(owners) } });
     if (!fb || !sessionScopeVisible(numbers, fb.sessionId)) throw new NotFoundException('Feedback not found');
     return fb;
   }
@@ -46,9 +48,9 @@ export class FeedbackService {
     return this.repo.save(feedback);
   }
 
-  async getStats(businessId: string, numbers?: string[] | null) {
+  async getStats(owners: string[], numbers?: string[] | null) {
     const all = await this.repo.find({
-      where: { businessId, ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
+      where: { businessId: In(owners), ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
     });
     const total = all.length;
     if (total === 0) return { total: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } };
@@ -97,27 +99,13 @@ export class FeedbackService {
     try {
       if (await this.isOptedOut(businessId, dto))
         return { success: false, reason: 'This contact opted out of messages' };
-      const feedbackMsg = [
-        '⭐ *How was your experience?*',
-        '',
-        'Please rate your consultation:',
-        '1️⃣ - Poor',
-        '2️⃣ - Below Average',
-        '3️⃣ - Average',
-        '4️⃣ - Good',
-        '5️⃣ - Excellent',
-        '',
-        'Reply with a number (1-5) and optionally add your feedback after it.',
-        'Example: "5 Great service!"',
-      ].join('\n');
-
       // The normal send path, so the request shows in the chat and in Message Logs.
       const { MessageService } =
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         require('../message/message.service') as typeof import('../message/message.service');
       await this.moduleRef!.get(MessageService, { strict: false }).sendText(dto.sessionId, {
         chatId: dto.chatId,
-        text: feedbackMsg,
+        text: RATING_QUESTION,
       });
       return { success: true };
     } catch (error) {
@@ -126,8 +114,8 @@ export class FeedbackService {
     }
   }
 
-  async remove(id: string, businessId: string, numbers?: string[] | null) {
-    const fb = await this.findOne(id, businessId, numbers);
+  async remove(id: string, owners: string[], numbers?: string[] | null) {
+    const fb = await this.findOne(id, owners, numbers);
     await this.repo.remove(fb);
   }
 }

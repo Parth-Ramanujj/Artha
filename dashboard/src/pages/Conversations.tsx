@@ -28,6 +28,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 
 const PAGE_SIZE = 100;
 
+/** A rating is asked of one customer, never of a group. */
+const isGroup = (c: Conversation) => c.chatId.endsWith('@g.us');
+
 export function Conversations() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -195,7 +198,7 @@ export function Conversations() {
 
   const confirmClose = () => {
     if (!closeTarget) return;
-    void handleStatusChange(closeTarget.id, 'closed', askRating);
+    void handleStatusChange(closeTarget.id, 'closed', askRating && !isGroup(closeTarget));
     setCloseTarget(null);
   };
 
@@ -673,16 +676,18 @@ export function Conversations() {
       {closeTarget && (
         <Modal title={`Close chat: ${closeTarget.chatName || closeTarget.chatId}`} onClose={() => setCloseTarget(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 14 }}>
-              <input type="checkbox" checked={askRating} onChange={e => setAskRating(e.target.checked)} />
-              <span>
-                Send the customer a message asking for a 1–5 rating
-                <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                  Sent at most once in 30 days per chat, and never to people who opted out. The chat opens again when the
-                  customer writes.
+            {!isGroup(closeTarget) && (
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 14 }}>
+                <input type="checkbox" checked={askRating} onChange={e => setAskRating(e.target.checked)} />
+                <span>
+                  Send the customer a message asking for a 1–5 rating
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                    Sent at most once in 30 days per chat, and never to people who opted out. The chat opens again when the
+                    customer writes.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button className="btn btn-secondary" onClick={() => setCloseTarget(null)}>
                 {t('common.cancel', 'Cancel')}

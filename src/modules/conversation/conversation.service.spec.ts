@@ -107,9 +107,29 @@ describe('ConversationService (real queries)', () => {
       expect(askRating).toHaveBeenCalledTimes(1);
     });
 
+    it('asks again at the next close when the question was not sent', async () => {
+      askRating.mockResolvedValueOnce({ success: false, reason: 'Session not connected' });
+      await service.updateConversation(a1.id, 'A', { status: CLOSED });
+      await new Promise(resolve => setTimeout(resolve, 20)); // the request runs after the answer
+      expect((await load()).metadata?.ratingAskedAt).toBeUndefined();
+      await service.updateConversation(a1.id, 'A', { status: OPEN });
+      await service.updateConversation(a1.id, 'A', { status: CLOSED });
+      expect(askRating).toHaveBeenCalledTimes(2);
+    });
+
+    it('never asks a group', async () => {
+      const group = await ds
+        .getRepository(Conversation)
+        .save({ businessId: 'A', sessionId: 'num-1', chatId: '120363@g.us' });
+      await service.updateConversation(group.id, 'A', { status: CLOSED, askRating: true });
+      expect(askRating).not.toHaveBeenCalled();
+      expect((await service.findOneConversation(group.id, 'A')).metadata?.ratingAskedAt).toBeUndefined();
+    });
+
     it('reopens when the customer writes, but not for a bare score after the rating question', async () => {
       await service.updateConversation(a1.id, 'A', { status: CLOSED });
       await service.reopenOnReply(await load(), ' 5 ');
+      await service.reopenOnReply(await load(), '5️⃣');
       expect((await load()).status).toBe(CLOSED);
       await service.reopenOnReply(await load(), '2, nobody called me');
       expect((await load()).status).toBe(OPEN);

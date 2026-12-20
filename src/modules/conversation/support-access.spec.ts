@@ -187,6 +187,20 @@ describe('Support & Quality access', () => {
       expect(await ds.getRepository(Feedback).count()).toBe(2);
     });
 
+    it('shows the platform admin the default business and older rows, not a customer', async () => {
+      const add = (businessId: string) =>
+        ds.getRepository(Feedback).save({ businessId, conversationId: 'c', rating: 3 });
+      const [own, old] = [await add('def'), await add('')];
+      const other = await add('A');
+      const admin = { businessId: null, allowedSessions: null };
+      const list = (await call(admin, 'get', 'feedback')).body as Feedback[];
+      expect(list.map(f => f.id).sort()).toEqual([own.id, old.id].sort());
+      expect((await call(admin, 'get', 'feedback/stats')).body).toMatchObject({ total: 2 });
+      expect((await call(admin, 'delete', `feedback/${other.id}`)).status).toBe(404);
+      const made = await call(admin, 'post', 'feedback', { conversationId: 'c', rating: 4 });
+      expect(made.body.businessId).toBe('def');
+    });
+
     it('keeps the feedback of a removed number visible to a key for all numbers', async () => {
       const removed = await save('a2', 4);
       await save('a1', 5);

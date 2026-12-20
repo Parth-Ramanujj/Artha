@@ -37,6 +37,11 @@ export class Feedback {
   @Column({ type: 'boolean', default: false })
   resolved: boolean;
 
+  /** The message that asked for this rating; one rating per question. */
+  @Index('UQ_feedback_ratingRequestId', { unique: true })
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  ratingRequestId: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }

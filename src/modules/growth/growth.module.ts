@@ -19,6 +19,7 @@ import { GrowthPublicController } from './growth-public.controller';
 import { GrowthSchedulerService } from './growth-scheduler.service';
 import { GrowthController } from './growth.controller';
 import { GrowthService } from './growth.service';
+import { RatingReplyService } from './rating-reply.service';
 
 /**
  * Growth: trackable click-to-chat links (QR + website widget), birthday/anniversary/win-back greetings,
@@ -49,6 +50,6 @@ import { GrowthService } from './growth.service';
     MessageModule,
   ],
   controllers: [GrowthController, GrowthPublicController],
-  providers: [GrowthService, GrowthSchedulerService, GrowthInboundService],
+  providers: [GrowthService, GrowthSchedulerService, GrowthInboundService, RatingReplyService],
 })
 export class GrowthModule {}
