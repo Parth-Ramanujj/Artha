@@ -47,7 +47,7 @@ describe('AI data of a business', () => {
     businesses = new BusinessService(
       ds.getRepository(Business),
       {} as never,
-      { update: updateKeys } as never,
+      { update: updateKeys, find: () => Promise.resolve([]) } as never,
       ds.getRepository(Session),
     );
   });

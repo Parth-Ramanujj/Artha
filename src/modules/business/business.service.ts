@@ -166,7 +166,9 @@ export class BusinessService implements OnModuleInit {
       await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });
       await manager.remove(business);
     });
+    const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
     await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
+    this.evictKeys(keys.map(k => k.id));
     this.logger.log('Business deleted', { businessId: id });
   }
 
@@ -279,9 +281,20 @@ export class BusinessService implements OnModuleInit {
     );
   }
 
-  /** Deactivated businesses; background jobs leave them out (see notSuspended). */
+  /**
+   * Deactivated businesses; background jobs leave them out (see notSuspended). A deleted business counts
+   * too while its WhatsApp numbers remain, so its campaigns and other jobs stop with it (FUNC-02).
+   */
   async suspendedIds(): Promise<string[]> {
-    return (await this.businessRepo.find({ where: { isActive: false }, select: { id: true } })).map(b => b.id);
+    const inactive = await this.businessRepo.find({ where: { isActive: false }, select: { id: true } });
+    const deleted = await this.sessionRepo
+      .createQueryBuilder('s')
+      .select('DISTINCT s.businessId', 'businessId')
+      .leftJoin(Business, 'b', 'b.id = s.businessId')
+      .where('s.businessId IS NOT NULL')
+      .andWhere('b.id IS NULL')
+      .getRawMany<{ businessId: string }>();
+    return [...inactive.map(b => b.id), ...deleted.map(r => r.businessId)];
   }
 
   private async ownsSession(businessId: string, sessionId: string): Promise<boolean> {
