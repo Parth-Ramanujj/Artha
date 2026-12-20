@@ -14,6 +14,7 @@ import { MessageCharge } from './entities/message-charge.entity';
 import { MessageCostSetting } from './entities/message-cost-setting.entity';
 import { buildCostSuggestions, estimateInr, type CostSuggestion } from './message-cost-rules';
 import { explainDeliveryError } from './delivery-errors';
+import { BusinessService } from '../business/business.service';
 import { WalletService } from '../wallet/wallet.service';
 
 /** What a Cloud API status webhook says about one message's price and delivery. */
@@ -57,6 +58,7 @@ export class MessageCostsService {
     @InjectRepository(Campaign, 'data') private readonly campaigns: Repository<Campaign>,
     @InjectRepository(CampaignRecipient, 'data') private readonly recipients: Repository<CampaignRecipient>,
     @InjectRepository(Notification, 'data') private readonly notifications: Repository<Notification>,
+    private readonly businesses: BusinessService,
     @Optional() private readonly engines?: EngineRegistry,
     @Optional() private readonly wallet?: WalletService,
   ) {}
@@ -118,8 +120,8 @@ export class MessageCostsService {
       // moment (failed messages cost nothing). The wallet ignores a repeat for the same message.
       const due = (row: MessageCharge) => isDelivered(row.status) && row.estimatedInr > 0;
       if (due(after) && !due(before)) {
-        await this.checkBudget(sessionId);
         if (after.billable) await this.wallet?.chargeMessage(sessionId, waMessageId, after.category);
+        await this.checkBudget(sessionId);
       }
     } catch (err) {
       this.logger.warn(`Could not record status for ${waMessageId}: ${String(err)}`);
@@ -443,12 +445,13 @@ export class MessageCostsService {
   /** Sends one in-app notification per month once spend passes 80% of the budget. */
   private async checkBudget(sessionId: string) {
     const session = await this.sessions.findOne({ where: { id: sessionId }, select: { id: true, businessId: true } });
-    if (!session?.businessId) return;
-    const setting = await this.settings.findOne({ where: { businessId: session.businessId } });
+    if (!session) return;
+    // A number without a business belongs to the default one, as on the Message Costs page.
+    const defaultBusinessId = (await this.businesses.getOrCreateDefaultBusiness()).id;
+    const businessId = session.businessId ?? defaultBusinessId;
+    const setting = await this.settings.findOne({ where: { businessId } });
     if (!setting?.monthlyBudgetInr || setting.alertedMonth === month()) return;
-    const spend = await this.monthSpend(
-      await this.sessionIdsFor({ businessId: session.businessId, defaultBusinessId: session.businessId }),
-    );
+    const spend = await this.monthSpend(await this.sessionIdsFor({ businessId, defaultBusinessId }));
     if (spend < setting.monthlyBudgetInr * 0.8) return;
     const claimed = await this.settings.update(
       { id: setting.id, alertedMonth: setting.alertedMonth ?? IsNull() },
@@ -456,7 +459,7 @@ export class MessageCostsService {
     );
     if (!claimed.affected) return; // another message just sent this alert
     await this.notifications.insert({
-      businessId: session.businessId,
+      businessId,
       recipientId: null,
       type: 'budget_alert',
       title: `WhatsApp spend reached ${Math.round((spend / setting.monthlyBudgetInr) * 100)}% of your budget`,

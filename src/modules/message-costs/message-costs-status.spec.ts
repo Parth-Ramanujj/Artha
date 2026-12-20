@@ -35,6 +35,7 @@ describe('WhatsApp status reports that arrive together', () => {
       ds.getRepository(Campaign),
       ds.getRepository(CampaignRecipient),
       ds.getRepository(Notification),
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) } as never,
       undefined,
       { chargeMessage } as never,
     );

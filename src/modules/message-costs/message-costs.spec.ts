@@ -114,6 +114,7 @@ describe('message costs storage', () => {
       campaigns as never,
       recipients as never,
       { insert: jest.fn() } as never,
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) } as never,
     );
 
     await service.recordSend({
