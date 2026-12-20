@@ -1,4 +1,6 @@
 import { DataSource } from 'typeorm';
+import { OWN_BUSINESS_KEY, UNSCOPED_KEY } from '../auth/decorators/auth.decorators';
+import { ApiKey } from '../auth/entities/api-key.entity';
 import { Campaign } from '../campaign/entities/campaign.entity';
 import { CampaignRecipient } from '../campaign/entities/campaign-recipient.entity';
 import { Notification } from '../conversation/entities/notification.entity';
@@ -6,6 +8,7 @@ import { Message } from '../message/entities/message.entity';
 import { Session } from '../session/entities/session.entity';
 import { MessageCharge } from './entities/message-charge.entity';
 import { MessageCostSetting } from './entities/message-cost-setting.entity';
+import { MessageCostsController } from './message-costs.controller';
 import { MessageCostsService } from './message-costs.service';
 
 const PRICE = { billable: true, category: 'marketing', type: 'regular' };
@@ -54,6 +57,21 @@ describe('the monthly budget alert', () => {
     expect(await alerts()).toHaveLength(0);
     await deliver(owner, 3);
     expect(await alerts()).toEqual([expect.objectContaining({ businessId: 'default' })]);
+  });
+
+  it('may be set by a customer, for its own business only', async () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const route = MessageCostsController.prototype.updateSettings;
+    expect(Reflect.getMetadata(OWN_BUSINESS_KEY, route)).toBe(true);
+    expect(Reflect.getMetadata(UNSCOPED_KEY, route)).toBe(true); // not by a key limited to some numbers
+    const businesses = { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) };
+    const controller = new MessageCostsController(service, businesses as never);
+    await service.updateSettings('default', 500);
+    await controller.updateSettings({ businessId: 'biz' } as ApiKey, { monthlyBudgetInr: 2 });
+    expect(await service.getSettings('biz')).toEqual({ monthlyBudgetInr: 2 });
+    expect(await service.getSettings('default')).toEqual({ monthlyBudgetInr: 500 });
+    await deliver(customer, 3);
+    expect(await alerts()).toEqual([expect.objectContaining({ businessId: 'biz' })]);
   });
 
   it("does not count the owner's spending towards a customer's budget", async () => {

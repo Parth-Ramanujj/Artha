@@ -2,7 +2,7 @@ import { Body, Controller, ForbiddenException, Get, Post, Put, Query } from '@ne
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
 import { sessionScopeVisible } from '../../common/security/session-scope';
@@ -109,6 +109,7 @@ export class MessageCostsController {
 
   @Put('settings')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   // The budget covers every number of the business, so a key limited to some numbers may not change it.
   @RequireUnscopedKey()
   @ApiOperation({ summary: 'Set the monthly WhatsApp budget (an alert fires at 80%)' })

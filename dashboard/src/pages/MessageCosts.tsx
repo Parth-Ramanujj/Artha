@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { useRole } from '../hooks/useRole';
 import { messageCostsApi, sessionApi, type CostSuggestion } from '../services/api';
+import { canManageOwnBusiness } from '../utils/features';
 import { copyToClipboard } from '../utils/clipboard';
 import './MessageCosts.css';
 
@@ -24,7 +25,8 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigi
 export function MessageCosts() {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { isAdmin } = useRole();
+  const { role, allowedFeatures } = useRole();
+  const canSetBudget = canManageOwnBusiness(role, allowedFeatures);
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
 
@@ -97,7 +99,7 @@ export function MessageCosts() {
                 <span className={usedPct >= 80 ? 'is-warn' : ''} style={{ width: `${usedPct}%` }} />
               </div>
             )}
-            {isAdmin && (
+            {canSetBudget && (
               <div className="mc-budget-edit">
                 <label htmlFor="mc-budget-input">Monthly budget (₹)</label>
                 <input
