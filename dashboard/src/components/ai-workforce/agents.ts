@@ -139,9 +139,12 @@ export interface WorkforcePlan {
 
 /**
  * Usage the server counts and stops at a cap the super admin sets (same list as the server's
- * workforce-catalog.ts). A lead is a new business the sales agent found; a cycle is 30 days from the hire.
+ * workforce-catalog.ts). A lead is a new business the sales agent found; an AI reply is one answer sent on
+ * a WhatsApp chat; a post is one that went live on Instagram, Facebook, YouTube, LinkedIn or X. A cycle is 30 days from the hire.
  */
 export const LIMIT_METRICS = {
+  aiReplies: { agentId: 'whatsapp', label: 'AI replies / 30 days', hint: '3000' },
+  posts: { agentId: 'social', label: 'Posts / 30 days', hint: '60' },
   dailyLeads: { agentId: 'sales', label: 'Leads / day', hint: '25' },
   cycleLeads: { agentId: 'sales', label: 'Leads / 30 days', hint: '1000' },
   callMinutes: { agentId: 'calling', label: 'Call min / 30 days', hint: '300' },

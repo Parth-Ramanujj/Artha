@@ -32,6 +32,8 @@ const dateInput = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
 const STATUS_LABEL = { active: 'Active', expired: 'Expired', stopped: 'Stopped' } as const;
 const SOURCE_LABEL = { purchase: 'Bought', growth_plan: 'Growth plan', admin: 'Assigned', direct: 'Direct' } as const;
 const LIMIT_LABEL: Record<string, string> = {
+  aiReplies: 'AI replies this cycle',
+  posts: 'Posts this cycle',
   dailyLeads: 'Leads today',
   cycleLeads: 'Leads this cycle',
   callMinutes: 'Call minutes this cycle',

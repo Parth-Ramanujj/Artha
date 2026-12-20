@@ -163,8 +163,11 @@ export class WorkforceInsightsService {
 
   /**
    * Usage next to the limits: `limits` are the partner's own limits for this hire, `caps` what is in force
-   * (the lower of those and the super admin's: lead searches and calls stop when one is used up). Leads = new businesses
-   * found (and lookups, see LIMIT_METRICS) today (IST day) and this 30-day cycle from the hire start; call minutes this cycle.
+   * (the lower of those and the super admin's). AI replies = answers sent on WhatsApp chats (when used up, the
+   * customer is told once that the team will answer and the chat goes to the team); posts = posts that went live
+   * on Instagram, Facebook, YouTube, LinkedIn or X (when used up, publish now answers 403 and scheduled posts wait);
+   * leads = new businesses found (and lookups, see LIMIT_METRICS) today (IST day) and this 30-day cycle from the
+   * hire start; call minutes this cycle.
    */
   async usage(hireId: string, partner: WorkforcePartner | null) {
     const hire = await this.hires.findOne({ where: partner ? { id: hireId, partnerId: partner.id } : { id: hireId } });

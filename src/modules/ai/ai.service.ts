@@ -25,6 +25,7 @@ import {
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { takeAiUse, takeChatAnswer } from '../../common/utils/ai-daily-limit';
 import { WhatsAppLogsService, type EventLevel } from '../whatsapp-logs/whatsapp-logs.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 
 const MAX_DOCUMENT_CONTENT_LENGTH = 500_000;
 const MAX_DOCUMENTS_PER_BUSINESS = 100;
@@ -191,6 +192,8 @@ export interface AiChatResponse {
   confidence: 'high' | 'medium' | 'low';
   sourceDocs?: string[];
   tokensUsed?: number;
+  /** The AI wrote this, so it counts as an answer; missing on a fallback or handoff text. */
+  answered?: boolean;
 }
 
 @Injectable()
@@ -211,6 +214,7 @@ export class AiService implements OnModuleInit {
     private readonly businessService: BusinessService,
     private readonly engines: EngineRegistry,
     @Optional() private readonly logs?: WhatsAppLogsService,
+    @Optional() private readonly limits?: WorkforceLimitsService,
   ) {}
 
   /** One line in Message Logs saying what the assistant did with a customer message, and why. */
@@ -324,6 +328,7 @@ export class AiService implements OnModuleInit {
       );
       return 'failed';
     }
+    await this.countReply(businessId, msg.chatId);
     this.logger.log(`AI Assistant sent auto-reply to chat=${msg.chatId} session=${sessionId}`);
     this.note(sessionId, msg, 'ai.replied', 'success', `AI replied: “${reply.trim().slice(0, 120)}”`);
     return 'replied';
@@ -348,14 +353,27 @@ export class AiService implements OnModuleInit {
     return true;
   }
 
+  /** Cap refusal message for a WhatsApp chat; social chats (ig/fb/tg) are not counted here. */
+  async replyCap(businessId: string, chatId: string): Promise<string | null> {
+    if (/^(ig|fb|tg):/.test(chatId)) return null;
+    return (await this.limits?.capUsed(businessId, 'aiReplies')) ?? null;
+  }
+
+  /** Counts one AI reply sent to a WhatsApp chat; social chats (ig/fb/tg) do not count. */
+  async countReply(businessId: string, chatId: string): Promise<void> {
+    if (/^(ig|fb|tg):/.test(chatId)) return;
+    await this.limits?.count(businessId, 'aiReplies');
+  }
+
   /**
    * Counts one live AI answer. False when this chat or business has used up its share: every customer
    * runs on the same AI keys. The customer is then told once, and the caller hands the chat to the team.
    */
   async mayAnswer(sessionId: string, businessId: string, msg: IncomingMessage): Promise<boolean> {
-    let why = '';
-    if (!takeChatAnswer(`${sessionId}:${msg.chatId}`)) why = 'this chat got too many AI answers in one hour';
-    else if (!(await this.takeDailyAnswer(businessId))) why = DAILY_ANSWERS_USED;
+    const cap = await this.replyCap(businessId, msg.chatId);
+    let why = cap ? cap.replace(/\.$/, '') : '';
+    if (!why && !takeChatAnswer(`${sessionId}:${msg.chatId}`)) why = 'this chat got too many AI answers in one hour';
+    else if (!why && !(await this.takeDailyAnswer(businessId))) why = DAILY_ANSWERS_USED;
     if (!why) return true;
     this.note(sessionId, msg, 'ai.skipped', 'warning', `AI did not reply: ${why}. The chat is left for the team.`);
     await this.apologise(sessionId, businessId, msg.chatId);
@@ -599,9 +617,12 @@ export class AiService implements OnModuleInit {
     }
 
     try {
-      if (request.countsAsAnswer && !(await this.takeDailyAnswer(targetBusinessId)))
-        throw new Error(DAILY_ANSWERS_USED);
-      return await this.generateReply(config, { ...request, businessId: targetBusinessId });
+      if (request.countsAsAnswer) {
+        const cap = await this.replyCap(targetBusinessId, request.chatId);
+        if (cap) throw new Error(cap);
+        if (!(await this.takeDailyAnswer(targetBusinessId))) throw new Error(DAILY_ANSWERS_USED);
+      }
+      return { ...(await this.generateReply(config, { ...request, businessId: targetBusinessId })), answered: true };
     } catch (err) {
       this.logger.error(
         `AI provider error for business=${request.businessId}: ${err instanceof Error ? err.message : String(err)}`,

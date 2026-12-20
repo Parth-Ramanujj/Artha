@@ -1734,8 +1734,12 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       const system = action.config['systemPrompt']
         ? this.interpolateVariables(str(action.config['systemPrompt']), ctx, run)
         : 'Summarize the data clearly and briefly for a busy business owner. Use short bullet points.';
-      if (ctx.businessId && !(await this.aiService.takeDailyAnswer(ctx.businessId))) {
-        throw new Error(`The AI step did not run: ${DAILY_ANSWERS_USED}`);
+      if (ctx.businessId) {
+        const cap = await this.aiService.replyCap(ctx.businessId, ctx.chatId);
+        if (cap) throw new Error(`The AI step did not run: ${cap}`);
+        if (!(await this.aiService.takeDailyAnswer(ctx.businessId))) {
+          throw new Error(`The AI step did not run: ${DAILY_ANSWERS_USED}`);
+        }
       }
       const { content } = await this.aiService.complete(
         [
@@ -1744,6 +1748,9 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         ],
         { maxTokens: 1500, temperature: 0.3 },
       );
+      if (ctx.businessId && !this.isDryRun(ctx, action)) {
+        await this.aiService.countReply(ctx.businessId, ctx.chatId);
+      }
       return { reply: content, text: content, replyLength: content.length };
     }
 
@@ -1758,6 +1765,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const dryRun = this.isDryRun(ctx, action);
     if (this.messageService && res.reply && !dryRun) {
       await this.sendTextTo(ctx.businessId, ctx.sessionId, ctx.chatId, res.reply);
+      if (res.answered) await this.aiService.countReply(ctx.businessId, ctx.chatId);
     }
 
     if (res.handoff && this.conversationService && ctx.conversationId && !dryRun) {

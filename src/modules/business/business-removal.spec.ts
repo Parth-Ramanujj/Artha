@@ -4,6 +4,7 @@ import { AiAgent } from '../ai/entities/ai-agent.entity';
 import { AiConfig } from '../ai/entities/ai-config.entity';
 import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
 import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
+import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { Session } from '../session/entities/session.entity';
 import { BusinessService } from './business.service';
@@ -22,7 +23,16 @@ describe('AI data of a business', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Business, AiConfig, AiAgent, KnowledgeDocument, Session, WorkforceCustomer, WorkforceHire],
+      entities: [
+        Business,
+        AiConfig,
+        AiAgent,
+        KnowledgeDocument,
+        Session,
+        WorkforceCustomer,
+        WorkforceHire,
+        WorkforceUsage,
+      ],
       synchronize: true,
     });
     await ds.initialize();
@@ -61,6 +71,7 @@ describe('AI data of a business', () => {
       const { id } = await businesses.create({ name });
       ids.push(id);
       await ds.getRepository(WorkforceCustomer).save({ businessId: id, partnerId: 'p', name, externalId: name });
+      await ds.getRepository(WorkforceUsage).save({ id: `use-${name}`, businessId: id, metric: 'posts' });
       await ds.getRepository(WorkforceHire).save({
         id: `hire-${name}`,
         partnerId: 'p',
@@ -75,6 +86,7 @@ describe('AI data of a business', () => {
     }
     await businesses.remove(ids[0]);
     expect((await ds.getRepository(WorkforceCustomer).find()).map(c => c.name)).toEqual(['Stays']);
+    expect((await ds.getRepository(WorkforceUsage).find()).map(u => u.id)).toEqual(['use-Stays']);
     const hires = await ds.getRepository(WorkforceHire).find({ order: { id: 'ASC' } });
     expect(hires.map(h => [h.id, !!h.stoppedAt])).toEqual([
       ['hire-Gone', true],

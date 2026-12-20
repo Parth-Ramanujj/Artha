@@ -11,6 +11,7 @@ import { AiConfig } from '../ai/entities/ai-config.entity';
 import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
 import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
+import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
@@ -112,7 +113,7 @@ export class BusinessService implements OnModuleInit {
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
     await this.businessRepo.manager.transaction(async manager => {
-      for (const entity of [AiConfig, AiAgent, KnowledgeDocument, WorkforceCustomer]) {
+      for (const entity of [AiConfig, AiAgent, KnowledgeDocument, WorkforceCustomer, WorkforceUsage]) {
         await manager.delete(entity, { businessId: id });
       }
       await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });

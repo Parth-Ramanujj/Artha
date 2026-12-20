@@ -276,6 +276,7 @@ export class AiAgentService {
       if (!reply) await this.ai.apologise(sessionId, businessId, msg.chatId);
       return 'failed';
     }
+    await this.ai.countReply(businessId, msg.chatId);
     await this.own(sessionId, msg.chatId, agent.id);
     if (ownerId !== agent.id) await this.repo.increment({ id: agent.id }, 'conversationsHandled', 1);
     return 'replied';

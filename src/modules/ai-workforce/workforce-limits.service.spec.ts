@@ -7,6 +7,7 @@ import { AiWorkforceSetting } from './ai-workforce-setting.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
+import { WorkforceUsage } from './entities/workforce-usage.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import { WorkforceLimitsService } from './workforce-limits.service';
 import { cleanCaps, DEFAULT_CATALOG } from './workforce-catalog';
@@ -16,8 +17,16 @@ const DAY = 86_400_000;
 describe('cleanCaps', () => {
   it("keeps only the agent's own metrics as whole numbers; blanks mean no cap", () => {
     expect(cleanCaps('sales', { dailyLeads: 25.4, cycleLeads: '' })).toEqual({ dailyLeads: 25 });
-    expect(cleanCaps('team', { dailyLeads: 1, callMinutes: 300 })).toEqual({ dailyLeads: 1, callMinutes: 300 });
+    expect(cleanCaps('whatsapp', { aiReplies: 5 })).toEqual({ aiReplies: 5 });
+    expect(cleanCaps('social', { posts: 60 })).toEqual({ posts: 60 });
+    expect(cleanCaps('team', { aiReplies: 100, posts: 10, dailyLeads: 1, callMinutes: 300 })).toEqual({
+      aiReplies: 100,
+      posts: 10,
+      dailyLeads: 1,
+      callMinutes: 300,
+    });
     expect(cleanCaps('sales', { dailyLeads: null })).toBeNull();
+    expect(() => cleanCaps('sales', { aiReplies: 5 })).toThrow('not a limit of the sales agent');
     expect(() => cleanCaps('sales', { callMinutes: 300 })).toThrow('not a limit of the sales agent');
     expect(() => cleanCaps('calling', { callMinutes: -1 })).toThrow('0 to 10,000,000');
     expect(() => cleanCaps('google', { dailyLeads: 5 })).toThrow('use none');
@@ -59,6 +68,7 @@ describe('WorkforceLimitsService', () => {
         WorkforcePartner,
         WorkforceCustomer,
         WorkforceHire,
+        WorkforceUsage,
         SalesCompany,
         SalesProspect,
         SalesActivity,
@@ -287,5 +297,72 @@ describe('WorkforceLimitsService', () => {
     await hire('team');
     await leads(1);
     expect(await limits.allowance(biz, 'sales')).toEqual({ blocked: null, remaining: {} });
+  });
+
+  describe('aiReplies and posts usage caps', () => {
+    it('counts only rows in the current cycle and shows them in usageOf', async () => {
+      const h = await hire('whatsapp');
+      const postsHire = await hire('social');
+      await ds.getRepository(WorkforceUsage).save([
+        { id: randomUUID(), businessId: biz, metric: 'aiReplies', createdAt: new Date(Date.now() - 40 * DAY) },
+        { id: randomUUID(), businessId: biz, metric: 'aiReplies', createdAt: new Date() },
+        { id: randomUUID(), businessId: biz, metric: 'posts', createdAt: new Date(Date.now() - 40 * DAY) },
+        { id: randomUUID(), businessId: biz, metric: 'posts', createdAt: new Date() },
+        { id: randomUUID(), businessId: biz, metric: 'posts', createdAt: new Date() },
+      ]);
+      expect((await limits.usageOf(h)).used).toEqual({ aiReplies: 1 });
+      expect((await limits.usageOf(postsHire)).used).toEqual({ posts: 2 });
+    });
+
+    it('capUsed is null under the cap, without a cap, or when the plan ended, and a message at the cap', async () => {
+      const h = await hire('whatsapp');
+      expect(await limits.capUsed(biz, 'aiReplies')).toBeNull();
+
+      await workforce.editHire(h.id, { limits: { aiReplies: 1 } });
+      expect(await limits.capUsed(biz, 'aiReplies')).toBeNull();
+
+      await limits.count(biz, 'aiReplies');
+      expect(await limits.capUsed(biz, 'aiReplies')).toMatch(/ai replies per 30 days is 1/i);
+
+      await ds.getRepository(WorkforceHire).update(h.id, { endsAt: new Date(Date.now() - 1000) });
+      expect(await limits.capUsed(biz, 'aiReplies')).toBeNull();
+    });
+
+    it('count writes nothing for a business never sold the agent, and the same id counts once', async () => {
+      const unsold = randomUUID();
+      await limits.count(unsold, 'aiReplies');
+      await limits.count(unsold, 'posts');
+      expect(await ds.getRepository(WorkforceUsage).count()).toBe(0);
+
+      await hire('social');
+      await limits.count(biz, 'posts', 'post-1');
+      await limits.count(biz, 'posts', 'post-1');
+      expect(await ds.getRepository(WorkforceUsage).count({ where: { businessId: biz, metric: 'posts' } })).toBe(1);
+    });
+
+    it('team hire counts both aiReplies and posts', async () => {
+      const h = await hire('team');
+      await limits.count(biz, 'aiReplies');
+      await limits.count(biz, 'posts');
+      expect((await limits.usageOf(h)).used).toEqual({
+        aiReplies: 1,
+        posts: 1,
+        dailyLeads: 0,
+        cycleLeads: 0,
+        callMinutes: 0,
+      });
+    });
+
+    it('count does not throw when the database fails', async () => {
+      await hire('whatsapp');
+      const spy = jest.spyOn(ds, 'getRepository').mockImplementation(() => {
+        throw new Error('db down');
+      });
+      try {
+        await expect(limits.count(biz, 'aiReplies')).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

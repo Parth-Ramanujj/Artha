@@ -98,7 +98,9 @@ export class PartnerController {
   }
 
   @Get('hires/:id/usage')
-  @ApiOperation({ summary: 'Usage next to the plan limits: leads today and this cycle, call minutes this cycle' })
+  @ApiOperation({
+    summary: 'Usage next to the plan limits: AI replies, posts and call minutes this cycle, leads today and this cycle',
+  })
   async usage(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() key?: ApiKey) {
     return this.insights.usage(id, await this.workforce.partnerForKey(key));
   }
@@ -303,7 +305,8 @@ export class PartnerController {
 
   @Put('hires/:id/limits')
   @ApiOperation({
-    summary: 'Set your own limits for a hire (leads a day, leads and call minutes a cycle); work stops at a limit',
+    summary:
+      'Set your own limits for a hire (AI replies, posts, leads a day, leads and call minutes a cycle); at a limit, AI replies go to the team, posts wait or answer 403, lead searches stop and calls wait',
   })
   async setHireLimits(
     @Param('id', ParseUUIDPipe) id: string,

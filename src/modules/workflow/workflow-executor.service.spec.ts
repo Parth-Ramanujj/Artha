@@ -1294,4 +1294,81 @@ describe('WorkflowExecutor', () => {
       expect(step?.output?.['stopped']).toBe(true);
     });
   });
+
+  describe('AI_ASSISTANT usage counting', () => {
+    const aiWf: WorkflowDefinition = {
+      id: 'wf-ai',
+      businessId: 'biz-1',
+      name: 'AI Test',
+      description: null,
+      slug: 'ai-test',
+      version: 1,
+      status: WorkflowStatus.PUBLISHED,
+      definition: {
+        trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
+        conditions: [],
+        actions: [{ id: 'step_ai', type: ActionType.AI_ASSISTANT, config: { prompt: '{{message}}' } }],
+      },
+      maxActionsPerRun: 5,
+      maxExecutionSeconds: 10,
+      maxRetries: 0,
+      maxConcurrentRuns: 5,
+      publishedBy: null,
+      publishedAt: null,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    it('counts a normal AI answer once after sending, and never counts a dry run', async () => {
+      const aiService = {
+        chat: jest.fn().mockResolvedValue({ reply: 'Hello!', handoff: false, confidence: 'high', answered: true }),
+        complete: jest.fn(),
+        replyCap: jest.fn().mockResolvedValue(null),
+        takeDailyAnswer: jest.fn().mockResolvedValue(true),
+        countReply: jest.fn().mockResolvedValue(undefined),
+      };
+      const aiExecutor = new WorkflowExecutor(
+        workflowService as never,
+        conversationService as never,
+        messageService as never,
+        aiService as never,
+      );
+
+      await aiExecutor.execute(
+        aiWf,
+        { ...mockRun, steps: [] },
+        { businessId: 'biz-1', sessionId: 'sess-1', chatId: '919876543210@c.us', messageBody: 'hi' },
+      );
+      expect(messageService.sendText).toHaveBeenCalledTimes(1);
+      expect(aiService.countReply).toHaveBeenCalledTimes(1);
+      expect(aiService.countReply).toHaveBeenCalledWith('biz-1', '919876543210@c.us');
+
+      aiService.countReply.mockClear();
+      (messageService.sendText as jest.Mock).mockClear();
+      await aiExecutor.execute(
+        aiWf,
+        { ...mockRun, steps: [] },
+        {
+          businessId: 'biz-1',
+          sessionId: 'sess-1',
+          chatId: '919876543210@c.us',
+          messageBody: 'hi',
+          metadata: { isTest: true },
+        },
+      );
+      expect(messageService.sendText).not.toHaveBeenCalled();
+      expect(aiService.countReply).not.toHaveBeenCalled();
+
+      aiService.chat.mockResolvedValueOnce({ reply: 'Fallback', handoff: true, confidence: 'low' });
+      await aiExecutor.execute(
+        aiWf,
+        { ...mockRun, steps: [] },
+        { businessId: 'biz-1', sessionId: 'sess-1', chatId: '919876543210@c.us', messageBody: 'hi' },
+      );
+      expect(messageService.sendText).toHaveBeenCalledTimes(1);
+      expect(aiService.countReply).not.toHaveBeenCalled();
+    });
+  });
 });

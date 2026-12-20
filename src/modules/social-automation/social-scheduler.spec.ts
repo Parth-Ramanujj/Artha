@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   SocialAccount,
@@ -106,7 +107,9 @@ describe('scheduled posts and approval', () => {
   it("once Mira's hire has ended, posts wait and comments are not answered", async () => {
     let ended = true;
     const planEnded = jest.fn(() => Promise.resolve(ended));
-    Object.assign(service, { limits: { planEnded } });
+    Object.assign(service, {
+      limits: { planEnded, capUsed: () => Promise.resolve(null), count: () => Promise.resolve() },
+    });
     const due = await post('approved');
     const comment = {
       platform: 'instagram' as const,
@@ -262,5 +265,46 @@ describe('scheduled posts and approval', () => {
     expect(await service.listPosts('theirs')).toEqual([]);
     expect(await stored(id)).toMatchObject({ caption: 'mine', status: 'draft' });
     expect(published).toEqual([]);
+  });
+
+  it('enforces the posts cap on scheduled posts and publishPostNow, and counts only published posts', async () => {
+    const reason = "Mira's limit is used up: posts per 30 days is 2.";
+    const limits = {
+      planEnded: jest.fn(() => Promise.resolve(false)),
+      capUsed: jest.fn((): Promise<string | null> => Promise.resolve(reason)),
+      count: jest.fn(() => Promise.resolve()),
+    };
+    Object.assign(service, { limits });
+
+    const due1 = await post('first due', { scheduledAt: minutes(-2) });
+    const due2 = await post('second due', { scheduledAt: minutes(-1) });
+    await service.tick(NOW);
+    expect(published).toEqual([]);
+    expect(limits.capUsed).toHaveBeenCalledTimes(1);
+    expect(await stored(due1.id)).toMatchObject({ status: 'scheduled', error: `Waiting: ${reason}` });
+    expect(await stored(due2.id)).toMatchObject({ status: 'scheduled', error: `Waiting: ${reason}` });
+
+    const draft = await post('manual', { status: 'draft', scheduledAt: null });
+    await expect(service.publishPostNow('biz', draft.id)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await stored(draft.id)).toMatchObject({ status: 'draft' });
+
+    const before = (await service.listPosts('biz')).length;
+    const now = { platform: 'linkedin', caption: 'new', publishNow: true };
+    await expect(service.createPost('biz', now as never)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await service.listPosts('biz')).toHaveLength(before);
+
+    limits.capUsed.mockResolvedValue(null);
+    await service.publishPostNow('biz', draft.id);
+    expect(limits.count).toHaveBeenCalledTimes(1);
+    expect(limits.count).toHaveBeenCalledWith('biz', 'posts', draft.id);
+
+    limits.count.mockClear();
+    const failDraft = await post('will fail', { status: 'draft', scheduledAt: null });
+    Object.assign(service, {
+      metaGraph: { publishToInstagram: () => Promise.resolve({ success: false, error: 'boom' }) },
+    });
+    await service.publishPostNow('biz', failDraft.id);
+    expect(await stored(failDraft.id)).toMatchObject({ status: 'failed' });
+    expect(limits.count).not.toHaveBeenCalled();
   });
 });

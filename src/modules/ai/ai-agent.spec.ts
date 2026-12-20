@@ -16,7 +16,10 @@ describe('AI chat agents', () => {
   const BIZ = 'biz-1';
   const msg = (body: string, chatId = '919876543210@c.us') => ({ id: 'm1', chatId, body }) as IncomingMessage;
 
+  const countReply = jest.fn(() => Promise.resolve());
+
   beforeEach(async () => {
+    countReply.mockClear();
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
@@ -34,6 +37,7 @@ describe('AI chat agents', () => {
         {
           complete,
           mayAnswer: () => Promise.resolve(true),
+          countReply,
           handOffIfAsked: () => Promise.resolve(false),
           getConfig: () => Promise.resolve({}),
           knowledgeFor: () => Promise.resolve(''),
@@ -86,6 +90,7 @@ describe('AI chat agents', () => {
     await agents.autoReply('s1', BIZ, msg('hello', '919000000000@c.us'));
     expect((complete.mock.calls[2] as [Array<{ content: string }>])[0][0].content).toContain('You are Support.');
     expect(sendTextMessage).toHaveBeenCalledTimes(3);
+    expect(countReply).toHaveBeenCalledTimes(3);
     const saved = await ds.getRepository(AiAgent).findOneByOrFail({ id: sales.id });
     expect(saved.conversationsHandled).toBe(1);
     const chats = ds.getRepository(Conversation);

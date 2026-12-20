@@ -1,6 +1,8 @@
+import { randomUUID } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, MoreThanOrEqual, Repository } from 'typeorm';
+import { createLogger } from '../../common/services/logger.service';
 import { SalesActivity, SalesCompany } from '../sales-agent/entities/sales-agent.entity';
 import {
   COUNTERS,
@@ -13,6 +15,7 @@ import {
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
+import { WorkforceUsage } from './entities/workforce-usage.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import {
   capsFor,
@@ -72,6 +75,8 @@ export interface Allowance {
  */
 @Injectable()
 export class WorkforceLimitsService {
+  private readonly logger = createLogger('WorkforceLimits');
+
   constructor(
     @InjectRepository(WorkforceHire, 'data') private readonly hires: Repository<WorkforceHire>,
     @InjectRepository(WorkforcePartner, 'data') private readonly partners: Repository<WorkforcePartner>,
@@ -80,7 +85,7 @@ export class WorkforceLimitsService {
   ) {}
 
   /** The caps in force for one hire and what its customer used: today (IST) and in this 30-day cycle. */
-  async usageOf(hire: WorkforceHire, now = new Date()): Promise<HireUsage> {
+  async usageOf(hire: WorkforceHire, now = new Date(), metrics = metricsOf(hire.agentId)): Promise<HireUsage> {
     const partner = hire.partnerId ? await this.partners.findOne({ where: { id: hire.partnerId } }) : null;
     const related = await this.relatedHires(hire);
     const cycleStart = new Date(cycleStartAt(firstCycleOf(hire, related), now.getTime()));
@@ -97,7 +102,6 @@ export class WorkforceLimitsService {
     const caps = capsFor(await this.workforce.catalog(), hire.agentId, partner, hire, share);
     const today = startOfIstDay(now);
     const businessId = hire.customerBusinessId;
-    const metrics = metricsOf(hire.agentId);
     const used: HireUsage['used'] = {};
 
     // A lead is a business the sales agent found: each one cost a paid map or search lookup.
@@ -121,6 +125,13 @@ export class WorkforceLimitsService {
         { businessId, answeredAt: IsNull(), createdAt: MoreThanOrEqual(cycleStart) },
       ]);
       used.callMinutes = Math.ceil(Number(seconds ?? 0) / 60);
+    }
+    for (const m of ['aiReplies', 'posts'] as const) {
+      if (metrics.includes(m)) {
+        used[m] = await this.data
+          .getRepository(WorkforceUsage)
+          .count({ where: { businessId, metric: m, createdAt: MoreThanOrEqual(cycleStart) } });
+      }
     }
     return {
       caps,
@@ -172,7 +183,7 @@ export class WorkforceLimitsService {
     let first: Allowance | null = null;
     // With both the agent and the full team running, whichever still has room counts.
     for (const hire of live) {
-      const { caps, used, period } = await this.usageOf(hire, now);
+      const { caps, used, period } = await this.usageOf(hire, now, metricsOf(agentId));
       const out: Allowance = { blocked: null, remaining: {} };
       for (const m of metricsOf(agentId)) {
         const cap = caps[m];
@@ -187,5 +198,31 @@ export class WorkforceLimitsService {
       first ??= out;
     }
     return first!;
+  }
+
+  /** Why AI replies or posts must wait; null when there is room, no cap, or the plan has ended (see planEnded). */
+  // shortcut: read before and counted after the work, so a few at the same moment can pass the cap; reserve a row first if that matters.
+  async capUsed(businessId: string, metric: 'aiReplies' | 'posts', now = new Date()): Promise<string | null> {
+    const { blocked, remaining } = await this.allowance(businessId, LIMIT_METRICS[metric].agentId, now);
+    return remaining[metric] === 0 ? blocked : null;
+  }
+
+  /** Records one counted use when the business has a live hire of that agent (or the team). Never throws. */
+  async count(businessId: string, metric: 'aiReplies' | 'posts', id: string = randomUUID()): Promise<void> {
+    try {
+      const live = await this.liveHires(businessId, [LIMIT_METRICS[metric].agentId], new Date());
+      if (!live?.length) return;
+      await this.data
+        .getRepository(WorkforceUsage)
+        .createQueryBuilder()
+        .insert()
+        .values({ id, businessId, metric })
+        .orIgnore()
+        .execute();
+    } catch (err) {
+      this.logger.warn(
+        `Could not count ${metric} for business ${businessId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 }

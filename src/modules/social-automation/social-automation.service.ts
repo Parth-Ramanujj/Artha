@@ -2,6 +2,7 @@ import { runInNewContext } from 'vm';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -839,6 +840,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
             : ['publishing', 'published', 'unknown'].includes(p.status)),
       );
       if (twice) throw new ConflictException(SAME_POST);
+      if (dto.publishNow) await this.assertPostCap(businessId); // before saving, so trying again leaves no drafts
       const saved = await save();
       return dto.publishNow ? await this.publishPostNow(businessId, saved.id) : saved;
     } finally {
@@ -952,12 +954,18 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         : { status: 'draft', error: null, attempts: 0 },
     );
     if (!done.affected) throw new NotFoundException('No post is waiting for that check');
+    if (live) await this.limits?.count(businessId, 'posts', id);
     return this.postRepo.findOneByOrFail({ id, businessId });
   }
 
   async deletePost(businessId: string, id: string): Promise<void> {
     const res = await this.postRepo.delete({ id, businessId });
     if (!res.affected) throw new NotFoundException('Post not found');
+  }
+
+  private async assertPostCap(businessId: string): Promise<void> {
+    const cap = await this.limits?.capUsed(businessId, 'posts');
+    if (cap) throw new ForbiddenException(cap);
   }
 
   async publishPostNow(businessId: string, id: string): Promise<SocialPost> {
@@ -971,6 +979,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
           ? 'Changes were asked for this post; edit it so it can be approved again'
           : 'This post is waiting for approval',
       );
+    await this.assertPostCap(businessId);
     // Atomic claim: the scheduler and a manual "publish now" can never both publish the same post.
     const claim = await this.postRepo.update(
       { id, businessId, status: In(['draft', 'scheduled', 'failed']), approval: In(PUBLISHABLE) },
@@ -989,6 +998,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
     const finish = async (patch: Partial<SocialPost>): Promise<SocialPost> => {
       if (patch.status === 'published') live = patch;
       await this.postRepo.update(post.id, patch);
+      if (patch.status === 'published') await this.limits?.count(post.businessId, 'posts', post.id);
       if (automated && used && (patch.status === 'failed' || patch.status === 'unknown')) {
         void this.alerts?.alert(
           used,
@@ -1230,7 +1240,8 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
           : state === 'waiting'
             ? { status: 'failed', error: 'Publishing was interrupted and it is not on Instagram. Publish it again.' }
             : { status: 'unknown', error: CHECK_FIRST };
-      await this.postRepo.update({ id: post.id, status: 'publishing' }, patch);
+      const res = await this.postRepo.update({ id: post.id, status: 'publishing' }, patch);
+      if (state === 'published' && res.affected) await this.limits?.count(post.businessId, 'posts', post.id);
       if (account && patch.error) {
         void this.alerts?.alert(account, 'Check a post: publishing was interrupted', post.caption.slice(0, 200));
       }
@@ -1250,6 +1261,7 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
       order: { scheduledAt: 'ASC' },
       take: 200,
     });
+    const capped = new Map<string, string>();
     let published = 0;
     for (const post of due) {
       if (published >= DUE_BATCH) return;
@@ -1276,8 +1288,17 @@ export class SocialAutomationService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       const ended = await this.limits?.planEnded(post.businessId, 'social');
-      if (ended || account?.paused) {
-        const error = ended ? 'Waiting: the plan of the agent has ended' : `Waiting: ${account!.accountName} is paused`;
+      let cap: string | null = null;
+      if (!ended && !account?.paused) {
+        cap = capped.get(post.businessId) ?? (await this.limits?.capUsed(post.businessId, 'posts')) ?? null;
+        if (cap) capped.set(post.businessId, cap);
+      }
+      if (ended || account?.paused || cap) {
+        const error = ended
+          ? 'Waiting: the plan of the agent has ended'
+          : account?.paused
+            ? `Waiting: ${account.accountName} is paused`
+            : `Waiting: ${cap}`;
         if (post.error !== error) await this.postRepo.update({ id: post.id, status: 'scheduled' }, { error });
         continue;
       }

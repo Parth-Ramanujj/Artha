@@ -66,9 +66,13 @@ export interface CatalogPlan {
 
 /**
  * Usage the server counts and can stop at a cap the super admin sets. Leads = new businesses the sales
- * agent found; a pincode lookup, or a paid search with nothing new, counts as one. A cycle is 30 days from the hire's start.
+ * agent found; a pincode lookup, or a paid search with nothing new, counts as one. AI replies = one AI answer
+ * sent on a WhatsApp chat (default assistant, custom agent or workflow AI step). Posts = one post that went
+ * live on Instagram, Facebook, YouTube, LinkedIn or X. A cycle is 30 days from the hire's start.
  */
 export const LIMIT_METRICS = {
+  aiReplies: { agentId: 'whatsapp', label: 'AI replies per 30 days' },
+  posts: { agentId: 'social', label: 'Posts per 30 days' },
   dailyLeads: { agentId: 'sales', label: 'New leads per day' },
   cycleLeads: { agentId: 'sales', label: 'New leads per 30 days' },
   callMinutes: { agentId: 'calling', label: 'Call minutes per 30 days' },

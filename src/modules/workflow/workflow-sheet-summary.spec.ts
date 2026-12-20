@@ -16,6 +16,8 @@ describe('sheet summary workflow', () => {
       .mockResolvedValue({ content: '• 2 orders, ₹8,000 total' }),
     chat: jest.fn(),
     takeDailyAnswer: jest.fn().mockResolvedValue(true),
+    replyCap: jest.fn().mockResolvedValue(null),
+    countReply: jest.fn().mockResolvedValue(undefined),
   };
   const scheduledMessageRepo = { create: jest.fn((x: unknown) => x), save: jest.fn().mockResolvedValue({ id: 's1' }) };
   const integrations: Record<string, { id: string; type: IntegrationType }> = {

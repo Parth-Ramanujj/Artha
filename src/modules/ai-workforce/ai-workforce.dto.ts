@@ -126,7 +126,7 @@ export class HireDto {
 
   @ApiPropertyOptional({
     description:
-      'Your own limits for this hire, e.g. {"dailyLeads":25,"cycleLeads":500,"callMinutes":300}: lead searches and calls stop when one is used up',
+      'Your own limits for this hire, e.g. {"aiReplies":3000,"posts":60,"dailyLeads":25,"cycleLeads":500,"callMinutes":300}: when one is used up, AI replies tell the customer once and go to the team, "publish now" answers 403 and scheduled posts wait, lead searches stop and calls wait',
   })
   @IsOptional()
   @IsObject()
