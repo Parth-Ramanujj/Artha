@@ -130,13 +130,6 @@ export function ApiKeys() {
     }
   };
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('export') === 'true') {
-      handleOpenExportModal();
-    }
-  }, []);
-
   const windowWidth = useWindowSize();
   const isMobile = windowWidth < 768;
   const isSmall = windowWidth < 640;
