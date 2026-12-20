@@ -124,9 +124,16 @@ export class BusinessService implements OnModuleInit {
       if (cleanSlug) business.slug = cleanSlug;
     }
     if (dto.plan !== undefined) business.plan = dto.plan;
+    const suspending = dto.isActive === false && business.isActive;
     if (dto.isActive !== undefined) business.isActive = dto.isActive;
     if (dto.settings !== undefined) business.settings = dto.settings;
-    return this.businessRepo.save(business);
+    const saved = await this.businessRepo.save(business);
+    if (suspending) {
+      // Close its live connections at suspension (SEC-04); they may reconnect to read.
+      const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
+      this.evictKeys(keys.map(k => k.id));
+    }
+    return saved;
   }
 
   /**
