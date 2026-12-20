@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { IndianRupee, Lightbulb, Copy, Wallet, Receipt } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { LoadError } from '../components/LoadError';
 import { useToast } from '../components/Toast';
 import { useRole } from '../hooks/useRole';
 import { messageCostsApi, sessionApi, type CostSuggestion } from '../services/api';
@@ -121,7 +122,14 @@ export function MessageCosts() {
             )}
           </section>
 
-          <Suggestions items={suggestions.data ?? []} loading={suggestions.isLoading} />
+          {suggestions.isError ? (
+            <LoadError
+              message={`Could not load the saving tips. ${suggestions.error.message}`}
+              onRetry={() => void suggestions.refetch()}
+            />
+          ) : (
+            <Suggestions items={suggestions.data ?? []} loading={suggestions.isLoading} />
+          )}
 
           <div className="mc-grid">
             <section className="mc-card" aria-labelledby="mc-cat">
@@ -217,7 +225,9 @@ export function MessageCosts() {
             ) : bill.isLoading ? (
               <p className="mc-muted">Asking Meta…</p>
             ) : !bill.data?.available ? (
-              <p className="mc-muted">{bill.data?.reason ?? 'Not available.'}</p>
+              <p className="mc-muted">
+                {bill.isError ? `Could not ask Meta: ${bill.error.message}` : (bill.data?.reason ?? 'Not available.')}
+              </p>
             ) : (
               <>
                 <p>
