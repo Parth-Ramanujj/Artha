@@ -59,6 +59,10 @@ describe('the monthly budget alert', () => {
     expect(await alerts()).toEqual([expect.objectContaining({ businessId: 'default' })]);
   });
 
+  it('is closed to a deactivated business, like the other analytics pages', () => {
+    expect(Reflect.getMetadata('requireActiveBusiness', MessageCostsController)).toBe(true);
+  });
+
   it('may be set by a customer, for its own business only', async () => {
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const route = MessageCostsController.prototype.updateSettings;
