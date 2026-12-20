@@ -34,7 +34,7 @@ import { RequireRole, CurrentApiKey, OwnBusinessAdmin, RequireUnscopedKey } from
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { INSURANCE_PRESET_NODES, INSURANCE_PRESET_EDGES } from './presets/insurance-workflow.preset';
-import { LIAFI_PRESET_NODES, LIAFI_PRESET_EDGES } from './presets/liafi-padosi-workflow.preset';
+import { LIAFI_PRESET_NODES, LIAFI_PRESET_EDGES, liafiPlaceholders } from './presets/liafi-padosi-workflow.preset';
 
 @ApiTags('workflows')
 @Controller('workflows')
@@ -212,6 +212,12 @@ export class WorkflowController {
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Create and publish the LIAFI × PadosiAgent agent-registration WhatsApp workflow' })
   async seedLiafiPreset(@CurrentApiKey() apiKey: ApiKey) {
+    const placeholders = liafiPlaceholders();
+    if (placeholders.length) {
+      throw new BadRequestException(
+        `The LIAFI preset still has placeholder ${placeholders.join(', ')}. Put the real links and numbers in liafi-padosi-workflow.preset.ts first.`,
+      );
+    }
     const businessId = this.getBusinessId(apiKey);
     const existing = await this.workflowService.findAll(businessId, { limit: 50 });
     const found = existing.find(w => w.name.includes('LIAFI'));

@@ -1,7 +1,8 @@
 import { VisualWorkflowNode, VisualWorkflowEdge } from '../entities/workflow-definition.entity';
 import { LIAFI_LANGS, LIAFI_TRANSLATIONS, LiafiCopy } from './liafi-translations';
 
-// TODO: replace with the real PadosiAgent links and numbers before the event.
+// The group link and both numbers are placeholders until the real ones are filled in; until then the preset is not
+// published, so nobody is sent a dead link or a fake number (CODE-01).
 export const LIAFI_LINKS = {
   profileBase: 'https://padosiagent.com/agent/',
   activate: 'https://padosiagent.com/activate',
@@ -12,6 +13,12 @@ export const LIAFI_LINKS = {
 };
 
 const L = LIAFI_LINKS;
+
+/** Placeholder links or numbers still in LIAFI_LINKS; publishing waits until this is empty. */
+export const liafiPlaceholders = (links: Record<string, string> = LIAFI_LINKS): string[] =>
+  Object.entries(links)
+    .filter(([, v]) => /^\+91000000000\d$/.test(v) || v.includes('LIAFI-CONTEST-GROUP'))
+    .map(([k]) => k);
 const name = '{{vars.name}}';
 
 export const LIAFI_PRESET_NODES: VisualWorkflowNode[] = [

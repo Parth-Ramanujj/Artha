@@ -1,4 +1,4 @@
-import { LIAFI_PRESET_NODES, LIAFI_PRESET_EDGES } from './presets/liafi-padosi-workflow.preset';
+import { LIAFI_PRESET_NODES, LIAFI_PRESET_EDGES, liafiPlaceholders } from './presets/liafi-padosi-workflow.preset';
 import { DataSource, Repository } from 'typeorm';
 import { LIAFI_LANGS } from './presets/liafi-translations';
 import { ActionType, TriggerType, WorkflowDefinition, WorkflowStatus } from './entities/workflow-definition.entity';
@@ -38,6 +38,18 @@ describe('LIAFI × PadosiAgent preset', () => {
         expect(pickNextEdge(LIAFI_PRESET_EDGES, n.id, b.id)).toBeDefined(),
       );
     });
+  });
+});
+
+describe('LIAFI placeholders', () => {
+  it('names the placeholder links and numbers, and none once they are real', () => {
+    expect(liafiPlaceholders()).toEqual(['group', 'salesNumber', 'supportNumber']);
+    const real = {
+      group: 'https://chat.whatsapp.com/AbC123',
+      salesNumber: '+919812345678',
+      supportNumber: '+919812345679',
+    };
+    expect(liafiPlaceholders(real)).toEqual([]);
   });
 });
 
