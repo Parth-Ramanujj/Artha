@@ -277,7 +277,7 @@ export function ChatbotTraining() {
         }))
       );
       if (c) {
-        const conf = c as AiConfig & { metadata?: { temperature?: number } | null };
+        const conf = c as unknown as AiConfig & { metadata?: { temperature?: number } | null };
         setConfig({
           ...conf,
           temperature: conf.metadata?.temperature ?? 0.7,
