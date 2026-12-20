@@ -455,16 +455,17 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
 
   // ── Analytics ──
 
+  /** Without a business (the owner's key) it counts every workflow, like the workflow list. */
   async getAnalyticsSummary(businessId: string) {
     // Count in SQL: loading every run (with its steps JSON) just to count could exhaust a small instance.
     const countBy = async <T extends ObjectLiteral>(repo: Repository<T>) => {
-      const rows = await repo
+      const qb = repo
         .createQueryBuilder('x')
         .select('x.status', 'status')
         .addSelect('COUNT(*)', 'c')
-        .where('x.businessId = :businessId', { businessId })
-        .groupBy('x.status')
-        .getRawMany<{ status: string; c: string | number }>();
+        .groupBy('x.status');
+      if (businessId) qb.where('x.businessId = :businessId', { businessId });
+      const rows = await qb.getRawMany<{ status: string; c: string | number }>();
       const by: Record<string, number> = {};
       for (const r of rows) by[r.status] = Number(r.c);
       return { by, total: Object.values(by).reduce((a, n) => a + n, 0) };
@@ -490,7 +491,9 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getPathStats(workflowId: string, businessId: string) {
-    const definition = await this.workflowRepo.findOne({ where: { id: workflowId, businessId } });
+    const definition = await this.workflowRepo.findOne({
+      where: { id: workflowId, ...(businessId ? { businessId } : {}) },
+    });
     if (!definition) throw new NotFoundException('Workflow not found');
 
     // shortcut: stats over the latest 1000 runs only, aggregate in SQL if exact all-time numbers are needed.
