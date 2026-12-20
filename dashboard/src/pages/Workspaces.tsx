@@ -47,6 +47,11 @@ export function Workspaces() {
   const [selectedRole, setSelectedRole] = useState<'owner' | 'admin' | 'agent' | 'viewer'>('agent');
   const [addingMember, setAddingMember] = useState(false);
 
+  // Delete: the exact name must be typed, because the workspace's data is erased (FUNC-02).
+  const [deleteTarget, setDeleteTarget] = useState<Business | null>(null);
+  const [deleteName, setDeleteName] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
   const fetchBusinesses = useCallback(async () => {
     try {
       setLoading(true);
@@ -135,17 +140,24 @@ export function Workspaces() {
     }
   };
 
-  const handleDelete = async (b: Business) => {
-    if (!window.confirm(`Are you sure you want to delete workspace "${b.name}"? This cannot be undone.`)) {
-      return;
-    }
+  const handleDelete = (b: Business) => {
+    setDeleteTarget(b);
+    setDeleteName('');
+  };
 
+  const handleConfirmDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget || deleteName.trim() !== deleteTarget.name) return;
     try {
-      await businessApi.delete(b.id);
-      toast.success('Workspace deleted', `Workspace "${b.name}" has been removed.`);
+      setDeleting(true);
+      await businessApi.delete(deleteTarget.id, deleteName.trim());
+      toast.success('Workspace deleted', `Workspace "${deleteTarget.name}" and its data have been erased.`);
+      setDeleteTarget(null);
       await fetchBusinesses();
     } catch (err) {
       toast.error('Failed to delete workspace', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -325,8 +337,10 @@ export function Workspaces() {
                 </button>
                 <button
                   className="btn-action btn-danger"
-                  onClick={() => void handleDelete(b)}
-                  title="Delete Workspace"
+                  onClick={() => handleDelete(b)}
+                  disabled={b.slug === 'default'}
+                  title={b.slug === 'default' ? 'The Default workspace holds your own data and cannot be deleted' : 'Delete Workspace'}
+                  aria-label={`Delete workspace ${b.name}`}
                 >
                   <Trash2 size={16} />
                 </button>
@@ -407,6 +421,50 @@ export function Workspaces() {
             >
               {submitting ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
               <span>Create Workspace</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={`Delete Workspace: ${deleteTarget?.name || ''}`}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      >
+        <form onSubmit={handleConfirmDelete} className="workspace-form">
+          <p>
+            <strong>Erased for good:</strong> its WhatsApp numbers and messages, contacts, deals, campaigns, workflows,
+            social accounts, AI agents and all its other data.
+          </p>
+          <p>
+            <strong>Kept:</strong> the wallet and its history, invoices, Meta charges, partner records, its API keys
+            (switched off) and the audit log.
+          </p>
+          <p>Take a backup first (Infrastructure). A workspace with money in its wallet cannot be deleted.</p>
+          <div className="form-group">
+            <label htmlFor="delete-workspace-name">
+              Type <strong>{deleteTarget?.name}</strong> to confirm
+            </label>
+            <input
+              id="delete-workspace-name"
+              type="text"
+              autoComplete="off"
+              value={deleteName}
+              onChange={e => setDeleteName(e.target.value)}
+            />
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="primary-button btn-danger"
+              disabled={deleting || deleteName.trim() !== deleteTarget?.name}
+            >
+              {deleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+              <span>Delete and erase data</span>
             </button>
           </div>
         </form>
