@@ -38,10 +38,12 @@ export function MessageCosts() {
   });
   const sessions = useQuery({ queryKey: ['sessions', 'list'], queryFn: () => sessionApi.list() });
   const cloud = (sessions.data ?? []).filter(s => s.engineType === 'cloud-api');
+  // Meta bills the whole account: ask through a number that is connected now, else the first one.
+  const billNumber = cloud.find(c => c.engineLoaded) ?? cloud[0];
   const bill = useQuery({
-    queryKey: ['message-costs', 'meta-bill', cloud[0]?.id, days],
-    queryFn: () => messageCostsApi.metaBill(cloud[0]!.id, days),
-    enabled: Boolean(cloud[0]),
+    queryKey: ['message-costs', 'meta-bill', billNumber?.id, days],
+    queryFn: () => messageCostsApi.metaBill(billNumber!.id, days),
+    enabled: Boolean(billNumber),
   });
   const saveBudget = useMutation({
     mutationFn: (value: number | null) => messageCostsApi.saveSettings(value),
@@ -232,7 +234,9 @@ export function MessageCosts() {
               <>
                 <p>
                   <strong>{(bill.data.totalCost ?? 0).toFixed(2)}</strong> for {bill.data.totalVolume} messages{' '}
-                  <span className="mc-muted">(in your Meta account&apos;s currency; Meta updates this a few hours late)</span>
+                  <span className="mc-muted">
+                    (for the whole Meta account of {billNumber?.name}, in its currency; Meta updates this a few hours late)
+                  </span>
                 </p>
                 <table className="mc-table">
                   <tbody>
