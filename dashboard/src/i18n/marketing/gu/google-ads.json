@@ -367,5 +367,6 @@
   "Maintain pacing to keep WhatsApp anti-spam filters satisfied.": "બધા મેસેજ એકસાથે ન મોકલો, થોડા થોડા સમયે મોકલો. નહીંતર વૉટ્સએપ તેને સ્પામ ગણી શકે છે.",
   "Manage Active Campaigns": "ચાલુ કેમ્પેઇન સંભાળો",
   "Launch scheduled campaigns, track live message queues, and inspect individual delivery logs.": "શેડ્યૂલ કરેલાં કેમ્પેઇન શરૂ કરો, હમણાં કેટલા મેસેજ જઈ રહ્યા છે તે જુઓ અને દરેક મેસેજ પહોંચ્યો કે નહીં તે તપાસો.",
-  "Open Campaign Manager": "કેમ્પેઇન મેનેજર ખોલો"
+  "Open Campaign Manager": "કેમ્પેઇન મેનેજર ખોલો",
+  "{{n}} messages went from normal WhatsApp numbers, which do not report delivery; the delivery rate leaves them out.": "{{n}} મેસેજ સામાન્ય વૉટ્સએપ નંબર પરથી ગયા, જે પહોંચ્યાની માહિતી આપતા નથી; ડિલિવરી રેટમાં તે ગણાતા નથી."
 }

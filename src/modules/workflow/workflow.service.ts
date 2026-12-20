@@ -480,6 +480,8 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     const totalRuns = runCounts.total;
     const completedRuns = runCounts.by[RunStatus.COMPLETED] ?? 0;
     const failedRuns = runCounts.by[RunStatus.FAILED] ?? 0;
+    // Of the runs that ended; waiting, paused, running and cancelled runs are neither success nor failure.
+    const ended = completedRuns + failedRuns + (runCounts.by[RunStatus.TIMED_OUT] ?? 0);
 
     return {
       totalWorkflows: total,
@@ -488,7 +490,8 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       totalRuns,
       completedRuns,
       failedRuns,
-      successRate: totalRuns > 0 ? Math.round((completedRuns / totalRuns) * 100) : 0,
+      successRate: ended > 0 ? Math.round((completedRuns / ended) * 100) : 0,
+      endedRuns: ended,
     };
   }
 
@@ -500,7 +503,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
 
     // shortcut: stats over the latest 1000 runs only, aggregate in SQL if exact all-time numbers are needed.
     const runs = await this.runRepo.find({
-      select: { id: true, steps: true, createdAt: true, updatedAt: true },
+      select: { id: true, steps: true, startedAt: true, completedAt: true },
       where: { workflowId, ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
       order: { createdAt: 'DESC' },
       take: 1000,
@@ -515,23 +518,15 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // Only runs that started and ended; a run touched days later (a reply, a retry) is not a long run.
+    const timed = runs.filter(r => r.startedAt && r.completedAt);
+    const totalMs = timed.reduce((sum, r) => sum + (r.completedAt!.getTime() - r.startedAt!.getTime()), 0);
     return {
       workflowId,
       workflowName: definition.name,
       totalRuns: runs.length,
       actionCounts,
-      averageDuration:
-        runs.length > 0
-          ? Math.round(
-              runs.reduce((sum, r) => {
-                const start = new Date(r.createdAt).getTime();
-                const end = r.updatedAt ? new Date(r.updatedAt).getTime() : start;
-                return sum + (end - start);
-              }, 0) /
-                runs.length /
-                1000,
-            )
-          : 0,
+      averageDuration: timed.length > 0 ? Math.round(totalMs / timed.length / 1000) : 0,
     };
   }
 }

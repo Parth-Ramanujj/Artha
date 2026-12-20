@@ -26,6 +26,7 @@ import {
 } from './dto/campaign.dto';
 import { createLogger } from '../../common/services/logger.service';
 import { sessionScopeVisible } from '../../common/security/session-scope';
+import { EngineType, Session } from '../session/entities/session.entity';
 import { notSuspended } from '../business/suspended';
 import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { BusinessService } from '../business/business.service';
@@ -874,9 +875,28 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
 
   /** Without a business (the owner's key) it counts every campaign, like the campaign list. */
   async getAnalyticsSummary(businessId: string, numbers: string[] | null = null) {
-    const campaigns = await this.campaignRepo.find({
-      where: { ...(businessId ? { businessId } : {}), ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
-    });
+    const qb = this.campaignRepo
+      .createQueryBuilder('c')
+      .leftJoin(Session, 's', 's.id = c.sessionId')
+      .select(['c.status AS status', 'c.sentCount AS sent', 'c.deliveredCount AS delivered', 'c.failedCount AS failed'])
+      .addSelect('s.engineType', 'engineType');
+    if (businessId) qb.andWhere('c.businessId = :businessId', { businessId });
+    if (numbers?.length) qb.andWhere('c.sessionId IN (:...numbers)', { numbers });
+    const campaigns = (
+      await qb.getRawMany<{
+        status: CampaignStatus;
+        sent: number;
+        delivered: number;
+        failed: number;
+        engineType: EngineType | null;
+      }>()
+    ).map(r => ({
+      status: r.status,
+      sentCount: Number(r.sent),
+      deliveredCount: Number(r.delivered),
+      failedCount: Number(r.failed),
+      official: r.engineType === EngineType.CLOUD_API,
+    }));
     const total = campaigns.length;
     const completed = campaigns.filter(c => c.status === CampaignStatus.COMPLETED).length;
     const active = campaigns.filter(
@@ -887,10 +907,13 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
     let totalSent = 0;
     let totalDelivered = 0;
     let totalFailed = 0;
+    // Only official (Cloud API) numbers report delivery; the rate leaves the other numbers' messages out.
+    let measuredSent = 0;
     for (const c of campaigns) {
-      totalSent += c.sentCount ?? 0;
-      totalDelivered += c.deliveredCount ?? 0;
-      totalFailed += c.failedCount ?? 0;
+      totalSent += c.sentCount;
+      totalDelivered += c.deliveredCount;
+      totalFailed += c.failedCount;
+      if (c.official) measuredSent += c.sentCount;
     }
 
     return {
@@ -901,7 +924,8 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
       totalSent,
       totalDelivered,
       totalFailed,
-      deliveryRate: totalSent > 0 ? Math.round((totalDelivered / totalSent) * 100) : 0,
+      deliveryRate: measuredSent > 0 ? Math.round((totalDelivered / measuredSent) * 100) : 0,
+      unmeasuredSent: totalSent - measuredSent,
     };
   }
 

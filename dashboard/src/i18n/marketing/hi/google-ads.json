@@ -367,5 +367,6 @@
   "Maintain pacing to keep WhatsApp anti-spam filters satisfied.": "सारे मैसेज एक साथ न भेजें, थोड़े-थोड़े समय पर भेजें। वरना व्हाट्सऐप उन्हें स्पैम मान सकता है।",
   "Manage Active Campaigns": "चालू कैंपेन संभालें",
   "Launch scheduled campaigns, track live message queues, and inspect individual delivery logs.": "शेड्यूल किए गए कैंपेन शुरू करें, अभी कितने मैसेज जा रहे हैं यह देखें और हर मैसेज पहुँचा या नहीं यह जांचें।",
-  "Open Campaign Manager": "कैंपेन मैनेजर खोलें"
+  "Open Campaign Manager": "कैंपेन मैनेजर खोलें",
+  "{{n}} messages went from normal WhatsApp numbers, which do not report delivery; the delivery rate leaves them out.": "{{n}} मैसेज सामान्य व्हाट्सऐप नंबर से गए, जो पहुँचने की जानकारी नहीं देते; डिलीवरी रेट में ये नहीं गिने जाते।"
 }
