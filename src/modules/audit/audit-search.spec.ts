@@ -44,6 +44,18 @@ describe('Audit log search and dates', () => {
     ]);
   });
 
+  it('finds a change by the values it recorded (a new business name)', async () => {
+    const repo = ds.getRepository(AuditLog);
+    await repo.save(
+      repo.create({
+        action: AuditAction.API_REQUEST,
+        severity: AuditSeverity.INFO,
+        metadata: { values: { name: 'Acme Renamed' } },
+      }),
+    );
+    expect((await service.findAll({ search: 'acme renamed' })).total).toBe(1);
+  });
+
   it('treats % and _ as plain text', async () => {
     expect((await service.findAll({ search: '%' })).total).toBe(0);
   });

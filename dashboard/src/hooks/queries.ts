@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   sessionApi,
   webhookApi,
@@ -250,6 +250,8 @@ export function useLogsQuery(params: { severity?: string; search?: string; from?
         limit: params.limit,
         offset: (params.page - 1) * params.limit,
       }),
+    // Keep the shown rows while a new search loads, so the page (and the search box) stays put.
+    placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
 }

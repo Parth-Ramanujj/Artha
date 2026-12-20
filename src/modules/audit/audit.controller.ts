@@ -19,7 +19,7 @@ export class AuditController {
   @ApiQuery({ name: 'apiKeyId', required: false })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
-  @ApiQuery({ name: 'search', required: false, description: 'Text in the action, method, path, error or IP' })
+  @ApiQuery({ name: 'search', required: false, description: 'Text in the action, method, path, error, IP or details' })
   @ApiQuery({ name: 'from', required: false, description: 'ISO date-time, inclusive' })
   @ApiQuery({ name: 'to', required: false, description: 'ISO date-time, inclusive' })
   @ApiResponse({

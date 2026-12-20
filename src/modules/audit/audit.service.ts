@@ -41,7 +41,7 @@ export interface AuditQueryOptions {
   endDate?: Date;
   /** Text the request path contains. */
   pathContains?: string;
-  /** Text in the action, method, path, error or IP, any case (FUNC-06). */
+  /** Text in the action, method, path, error, IP or details (e.g. a new name), any case (FUNC-06). */
   search?: string;
   limit?: number;
   offset?: number;
@@ -252,7 +252,9 @@ ${trace}`
     const like = (alias: string) => `LOWER(${alias}) LIKE :q ESCAPE '\\'`;
     const contains = (col: string) => ({ ...where, [col]: Raw(like, { q: `%${q}%` }) });
     // A column another filter already narrows (pathContains) is not searched, so that filter always holds.
-    const columns = ['action', 'method', 'path', 'errorMessage', 'ipAddress'].filter(col => !(col in where));
+    const columns = ['action', 'method', 'path', 'errorMessage', 'ipAddress', 'metadata'].filter(
+      col => !(col in where),
+    );
     const searchWhere = q ? columns.map(contains) : where;
 
     const [data, total] = await this.auditRepository.findAndCount({
