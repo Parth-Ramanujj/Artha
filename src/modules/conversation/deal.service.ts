@@ -229,7 +229,7 @@ export class DealService {
       .addSelect('COALESCE(SUM(d.amount), 0)', 'total')
       .where('d.businessId IN (:...owners)', { owners: await ownersOf(this.businessService, businessId) })
       .groupBy('d.stage')
-      .getRawMany<{ stage: string; count: string | number; total: string | number | null }>();
+      .getRawMany<{ stage: DealStage; count: string | number; total: string | number | null }>();
     let totalValue = 0;
     let wonCount = 0;
     let lostCount = 0;
