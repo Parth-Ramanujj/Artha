@@ -7,6 +7,10 @@ import { IntegrationController } from '../integrations/integration.controller';
 import { SyncController } from '../integrations/sync.controller';
 import { ShopifyController } from '../commerce/shopify.controller';
 import { WebhooksListController } from '../webhook/webhooks-list.controller';
+import { AssignmentRuleController } from '../conversation/assignment-rule.controller';
+import { FollowupController } from '../conversation/followup.controller';
+import { NotificationController } from '../conversation/notification.controller';
+import { MessageStudioController } from '../message-studio/message-studio.controller';
 
 // The dashboard's client-side role (seeded from localStorage) is cosmetic UX only — the ACTUAL
 // authorization boundary is the backend @RequireRole guard. These assertions lock that the sensitive
@@ -48,5 +52,19 @@ describe('admin controller role coverage (server-side authorization is the real 
     const proto = WebhooksListController.prototype as unknown as Record<string, object>;
     expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto['findAll'])).toBe(ApiKeyRole.OPERATOR);
     expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto['deliveryFailures'])).toBe(ApiKeyRole.OPERATOR);
+  });
+
+  // Meta Ads and A/B test delete stay super-admin only (marketing FUNC-10). A customer's own admin key manages these for its own business; each handler scopes by the key's business (FUNC-02).
+  it.each([
+    ['AssignmentRuleController', AssignmentRuleController, ['create', 'update', 'remove']],
+    ['FollowupController', FollowupController, ['removeRule']],
+    ['NotificationController', NotificationController, ['deleteAll']],
+    ['MessageStudioController', MessageStudioController, ['updateSettings']],
+  ] as const)('%s lets a customer admin key run its own-business admin routes', (_name, controller, methods) => {
+    const proto = controller.prototype as unknown as Record<string, object>;
+    for (const method of methods) {
+      expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto[method])).toBe(ApiKeyRole.ADMIN);
+      expect(Reflect.getMetadata(OWN_BUSINESS_KEY, proto[method])).toBe(true);
+    }
   });
 });

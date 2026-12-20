@@ -13,7 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
@@ -316,6 +316,7 @@ export class MessageStudioController {
 
   @Put('settings')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Save the Meta catalog id used for product messages' })
   async updateSettings(@CurrentApiKey() apiKey: ApiKey, @Body() dto: StudioSettingsDto) {
     return this.studio.updateSettings(await this.businessId(apiKey), dto);

@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
 import { FollowupService } from './followup.service';
@@ -68,6 +68,7 @@ export class FollowupController {
 
   @Delete('rules/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete follow-up rule' })
   async removeRule(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string) {
