@@ -873,8 +873,10 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   // ── Analytics ──
 
   /** Without a business (the owner's key) it counts every campaign, like the campaign list. */
-  async getAnalyticsSummary(businessId: string) {
-    const campaigns = await this.campaignRepo.find({ where: businessId ? { businessId } : {} });
+  async getAnalyticsSummary(businessId: string, numbers: string[] | null = null) {
+    const campaigns = await this.campaignRepo.find({
+      where: { ...(businessId ? { businessId } : {}), ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
+    });
     const total = campaigns.length;
     const completed = campaigns.filter(c => c.status === CampaignStatus.COMPLETED).length;
     const active = campaigns.filter(
@@ -904,11 +906,14 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Without a business (the owner's key) it finds every campaign, like the campaign list. */
-  async getCampaignStats(campaignId: string, businessId: string) {
+  async getCampaignStats(campaignId: string, businessId: string, numbers: string[] | null = null) {
     const campaign = await this.campaignRepo.findOne({
       where: { id: campaignId, ...(businessId ? { businessId } : {}) },
     });
     if (!campaign) throw new NotFoundException('Campaign not found');
+    if (!sessionScopeVisible(numbers, campaign.sessionId)) {
+      throw new ForbiddenException('That WhatsApp number is not available to you');
+    }
 
     // Count in SQL: large campaigns have thousands of recipients, no need to load them.
     const counts = await this.recipientRepo
