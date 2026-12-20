@@ -14,7 +14,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
-import { useToast } from '../components/Toast';
+import { LoadError } from '../components/LoadError';
 import { workflowAnalyticsApi } from '../services/api';
 
 interface WorkflowSummary {
@@ -29,16 +29,19 @@ interface WorkflowSummary {
 
 export function WorkflowAnalytics() {
   const navigate = useNavigate();
-  const toast = useToast();
   const [summary, setSummary] = useState<WorkflowSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadSummary = () => {
     setLoading(true);
     workflowAnalyticsApi
       .summary()
-      .then(res => setSummary(res))
-      .catch(() => toast.error('Failed to load workflow analytics'))
+      .then(res => {
+        setSummary(res);
+        setError(null);
+      })
+      .catch(err => setError(err instanceof Error ? err.message : ''))
       .finally(() => setLoading(false));
   };
 
@@ -54,15 +57,21 @@ export function WorkflowAnalytics() {
     );
   }
 
-  const s = summary || {
-    totalWorkflows: 0,
-    published: 0,
-    draft: 0,
-    totalRuns: 0,
-    completedRuns: 0,
-    failedRuns: 0,
-    successRate: 100,
-  };
+  // Never show made-up numbers: a failed load used to say "100% success" here.
+  const loadError = error !== null && (
+    <LoadError message={`Could not load the workflow numbers. ${error || 'Please try again.'}`} onRetry={loadSummary} />
+  );
+  if (!summary) {
+    return (
+      <div style={{ padding: '24px 32px', maxWidth: 1200, margin: '0 auto' }}>
+        <PageHeader title="Workflow Analytics" />
+        {loadError}
+      </div>
+    );
+  }
+
+  const s = summary;
+  const rate = s.totalRuns > 0 ? `${s.successRate}%` : 'No runs yet';
 
   const statCards = [
     { label: 'Total Automations', value: s.totalWorkflows, icon: <Workflow size={20} />, color: 'var(--color-text)', bg: 'rgba(59, 130, 246, 0.1)' },
@@ -73,7 +82,7 @@ export function WorkflowAnalytics() {
     { label: 'Failed Executions', value: s.failedRuns.toLocaleString(), icon: <AlertTriangle size={20} />, color: '#ef4444', bg: 'rgba(239, 68, 68, 0.1)' },
     {
       label: 'Success Rate',
-      value: `${s.successRate}%`,
+      value: rate,
       icon: <TrendingUp size={20} />,
       color: s.successRate >= 90 ? '#22c55e' : '#f59e0b',
       bg: s.successRate >= 90 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(245, 158, 11, 0.1)',
@@ -91,6 +100,7 @@ export function WorkflowAnalytics() {
           icon: <Plus size={16} />,
         }}
       />
+      {loadError}
 
       {/* Grid of Key Stats */}
       <div
@@ -162,7 +172,7 @@ export function WorkflowAnalytics() {
               color: s.successRate >= 90 ? '#22c55e' : '#f59e0b',
             }}
           >
-            {s.successRate}% Success Reliability
+            {s.totalRuns > 0 ? `${s.successRate}% Success Reliability` : 'No runs yet'}
           </span>
         </div>
 
