@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ModuleRef } from '@nestjs/core';
+import { EventsGateway } from '../events/events.gateway';
 import { In, IsNull, Repository } from 'typeorm';
 import { Business } from './entities/business.entity';
 import { BusinessMembership, BusinessRole } from './entities/business-membership.entity';
@@ -30,7 +32,18 @@ export class BusinessService implements OnModuleInit {
     private readonly apiKeyRepo: Repository<ApiKey>,
     @InjectRepository(Session, 'data')
     private readonly sessionRepo: Repository<Session>,
+    private readonly moduleRef?: ModuleRef,
   ) {}
+
+  /** Close the live connections of keys that just lost access. Best-effort, as in AuthService. */
+  private evictKeys(keyIds: string[]): void {
+    try {
+      const gateway = this.moduleRef?.get(EventsGateway, { strict: false });
+      for (const id of keyIds) gateway?.evictApiKey(id, 'revoked');
+    } catch (error) {
+      this.logger.warn('Could not close live connections', { error: String(error) });
+    }
+  }
 
   async onModuleInit(): Promise<void> {
     try {
@@ -178,10 +191,11 @@ export class BusinessService implements OnModuleInit {
     if (!membership) throw new NotFoundException('Membership not found');
     await this.membershipRepo.remove(membership);
 
+    // Switch the key off but keep its business: no business would mean the owner's level (SEC-02).
     const apiKey = await this.apiKeyRepo.findOne({ where: { id: membership.apiKeyId } });
     if (apiKey && apiKey.businessId === businessId) {
-      apiKey.businessId = null;
-      await this.apiKeyRepo.save(apiKey);
+      await this.apiKeyRepo.update({ id: apiKey.id }, { isActive: false });
+      this.evictKeys([apiKey.id]);
     }
 
     this.logger.log('Membership removed', { businessId, membershipId });
