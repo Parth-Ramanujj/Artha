@@ -12,6 +12,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
+import { SessionPicker } from '../components/growth/SessionPicker';
 import { advisorAlertApi } from '../services/api';
 
 interface Advisor {
@@ -27,7 +28,7 @@ export function AdvisorAlerts() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [form, setForm] = useState({ sessionId: 'padosi', advisorChatId: '', advisorName: '' });
+  const [form, setForm] = useState({ sessionId: '', advisorChatId: '', advisorName: '' });
 
   const load = async () => {
     try {
@@ -45,7 +46,7 @@ export function AdvisorAlerts() {
   }, []);
 
   const openCreate = () => {
-    setForm({ sessionId: 'padosi', advisorChatId: '', advisorName: '' });
+    setForm({ sessionId: '', advisorChatId: '', advisorName: '' });
     setShowModal(true);
   };
 
@@ -70,10 +71,10 @@ export function AdvisorAlerts() {
       });
       toast.success('Registered', 'Advisor registered for instant WhatsApp alerts');
       setShowModal(false);
-      setForm({ sessionId: 'padosi', advisorChatId: '', advisorName: '' });
+      setForm({ sessionId: '', advisorChatId: '', advisorName: '' });
       await load();
-    } catch {
-      toast.error('Error', 'Failed to register advisor');
+    } catch (err) {
+      toast.error('Error', (err instanceof Error && err.message) || 'Failed to register advisor');
     }
   };
 
@@ -93,8 +94,8 @@ export function AdvisorAlerts() {
     try {
       const result = await advisorAlertApi.test();
       toast.success('Alert Dispatched', `Test alert sent to ${result.advisorCount} registered advisor(s)`);
-    } catch {
-      toast.error('Error', 'Failed to send test alert');
+    } catch (err) {
+      toast.error('Error', (err instanceof Error && err.message) || 'Failed to send test alert');
     } finally {
       setTesting(false);
     }
@@ -308,6 +309,7 @@ export function AdvisorAlerts() {
       {showModal && (
         <Modal title="Register Advisor for WhatsApp Alerts" onClose={() => setShowModal(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <SessionPicker value={form.sessionId} onChange={sessionId => setForm(f => ({ ...f, sessionId }))} />
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
                 Advisor Name
@@ -315,7 +317,7 @@ export function AdvisorAlerts() {
               <input
                 className="input"
                 style={{ width: '100%' }}
-                placeholder="e.g. Parth Ramanuj (Senior Advisor)"
+                placeholder="e.g. Asha Patel"
                 value={form.advisorName}
                 onChange={e => setForm(f => ({ ...f, advisorName: e.target.value }))}
               />
@@ -328,7 +330,7 @@ export function AdvisorAlerts() {
               <input
                 className="input"
                 style={{ width: '100%' }}
-                placeholder="e.g. 919227102108"
+                placeholder="e.g. 919876543210"
                 value={form.advisorChatId}
                 onChange={e => setForm(f => ({ ...f, advisorChatId: e.target.value }))}
               />
@@ -344,7 +346,7 @@ export function AdvisorAlerts() {
               <button
                 className="btn btn-primary"
                 onClick={handleSubmit}
-                disabled={!form.advisorChatId.trim()}
+                disabled={!form.sessionId || !form.advisorChatId.trim()}
               >
                 Register for Alerts
               </button>
