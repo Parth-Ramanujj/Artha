@@ -78,6 +78,7 @@ const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const USERINFO_ENDPOINT = 'https://openidconnect.googleapis.com/v1/userinfo';
 const STATE_TTL_MS = 10 * 60 * 1000;
+const GBP_LIST_TTL_MS = 5 * 60 * 1000;
 
 interface PendingAuth {
   businessId: string;
@@ -119,6 +120,8 @@ export class GoogleWorkspaceService {
   private readonly pending = new Map<string, PendingAuth>();
   /** Access tokens are good for about an hour; reuse them instead of refreshing on every call. */
   private readonly accessTokens = new Map<string, { token: string; expiresAt: number }>();
+  /** Business Profile account/location lists. Google allows very few of these calls a minute. */
+  private readonly gbpLists = new Map<string, { at: number; data: unknown }>();
 
   constructor(@InjectRepository(Integration, 'data') private readonly repo: Repository<Integration>) {}
 
@@ -519,14 +522,27 @@ export class GoogleWorkspaceService {
   /** Business Profile accounts this Google login manages (personal and location groups). */
   async gbpAccounts(integration: Integration): Promise<Array<{ name: string; accountName: string; type: string }>> {
     this.requireService(integration, 'business');
-    const token = await this.accessToken(integration);
-    const res = await this.api(token, 'GET', 'https://mybusinessaccountmanagement.googleapis.com/v1/accounts');
-    const accounts = Array.isArray(res.accounts) ? (res.accounts as Array<Record<string, unknown>>) : [];
-    return accounts.map(a => ({
-      name: scalarToString(a.name),
-      accountName: scalarToString(a.accountName ?? a.name),
-      type: scalarToString(a.type),
-    }));
+    return this.cachedGbp(integration, 'accounts', async () => {
+      const token = await this.accessToken(integration);
+      const res = await this.api(token, 'GET', 'https://mybusinessaccountmanagement.googleapis.com/v1/accounts');
+      const accounts = Array.isArray(res.accounts) ? (res.accounts as Array<Record<string, unknown>>) : [];
+      return accounts.map(a => ({
+        name: scalarToString(a.name),
+        accountName: scalarToString(a.accountName ?? a.name),
+        type: scalarToString(a.type),
+      }));
+    });
+  }
+
+  /** shortcut: in-memory per process, so each Render instance keeps its own copy; fine for one instance. */
+  private async cachedGbp<T>(integration: Integration, list: string, load: () => Promise<T>): Promise<T> {
+    // The login is part of the key: an integration can be connected again with another Google account.
+    const key = `${integration.id}:${scalarToString(integration.config?.accountEmail)}:${list}`;
+    const hit = this.gbpLists.get(key);
+    if (hit && Date.now() - hit.at < GBP_LIST_TTL_MS) return hit.data as T;
+    const data = await load();
+    this.gbpLists.set(key, { at: Date.now(), data });
+    return data;
   }
 
   /** Locations of one account, with the write-a-review link Google gives each one. */
@@ -536,6 +552,10 @@ export class GoogleWorkspaceService {
   ): Promise<Array<{ name: string; title: string; address: string; reviewUrl: string; mapsUrl: string }>> {
     this.requireService(integration, 'business');
     if (!/^accounts\/[\w-]+$/.test(account)) throw new BadRequestException('Pick a valid Business Profile account');
+    return this.cachedGbp(integration, account, () => this.loadGbpLocations(integration, account));
+  }
+
+  private async loadGbpLocations(integration: Integration, account: string) {
     const token = await this.accessToken(integration);
     const out: Array<{ name: string; title: string; address: string; reviewUrl: string; mapsUrl: string }> = [];
     let pageToken = '';
@@ -815,6 +835,13 @@ export class GoogleWorkspaceService {
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
       const message = (data.error as { message?: string } | undefined)?.message ?? `Google returned ${res.status}`;
+      if (res.status === 429) {
+        throw new BadRequestException(
+          `Google's request limit for this API was reached. Wait a minute and try again. If it happens every time, ` +
+            `your Google Cloud project's quota for this API is too low (Business Profile APIs start at 0 until Google ` +
+            `approves access): request more quota in Google Cloud Console. (${message})`,
+        );
+      }
       throw new BadRequestException(message);
     }
     return data;

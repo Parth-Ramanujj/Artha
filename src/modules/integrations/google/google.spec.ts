@@ -85,6 +85,32 @@ describe('Google Workspace sign-in', () => {
     }
   });
 
+  // Google gives new projects a tiny Business Profile quota, so a page reload must not call it again.
+  it('reuses Business Profile accounts for a few minutes and explains a 429', async () => {
+    const svc = service();
+    jest.spyOn(svc, 'accessToken').mockResolvedValue('tok');
+    const integration = {
+      id: 'int-gbp',
+      config: { services: ['business'], refreshToken: 'x' },
+    } as unknown as Integration;
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ accounts: [{ name: 'accounts/1', accountName: 'Shop' }] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 }));
+    try {
+      expect(await svc.gbpAccounts(integration)).toHaveLength(1);
+      expect(await svc.gbpAccounts(integration)).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await expect(svc.gbpLocations(integration, 'accounts/1')).rejects.toThrow('request more quota');
+      // Connected again with another Google login: the list of the first one must not show.
+      integration.config = { ...integration.config, accountEmail: 'other@example.com' };
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ accounts: [] })));
+      expect(await svc.gbpAccounts(integration)).toEqual([]);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('checks the stored connection before any Google call', () => {
     const notConnected = { id: 'i1', type: IntegrationType.GOOGLE_GMAIL, config: {} } as unknown as Integration;
     expect(() => service().readConfig(notConnected)).toThrow('not connected yet');

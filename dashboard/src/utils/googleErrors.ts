@@ -17,6 +17,13 @@ export function friendlyGoogleError(raw: string): FriendlyError {
         'Enable the Google Sheets API and Google Drive API in Google Cloud Console, wait a few minutes, then try again.',
     };
   }
+  if ((m.includes('quota') && !m.includes('storage')) || m.includes('request limit')) {
+    return {
+      title: 'Google request limit reached',
+      action:
+        'Wait a minute and try again. If it happens every time, request more quota for this API in Google Cloud Console.',
+    };
+  }
   if (m.includes('reconnect with google')) {
     return {
       title: 'This connection needs one more permission',
