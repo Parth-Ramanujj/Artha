@@ -174,4 +174,27 @@ describe(`MergeDuplicatePeople (${connection.type})`, () => {
     expect(chatLeft.thread.map(t => t.text)).toEqual(['one', 'two', 'three']);
     expect(await Promise.all([own, doubled].map(statusOf))).toEqual(['approved', 'cancelled']);
   });
+
+  it('merges chats whose stored thread is empty text instead of stopping the migration', async () => {
+    const a = await prospect({ phone: '93', createdAt: at(1) });
+    const b = await prospect({ phone: '93', createdAt: at(2) });
+    const chats = ds.getRepository(SalesConversation);
+    const say = { from: 'agent' as const, text: 'kept', at: at(1).toISOString() };
+    await chats.save(
+      chats.create({ businessId: 'b', prospectId: a.id, channel: 'whatsapp', status: 'open', thread: [say] }),
+    );
+    const empty = await chats.save(
+      chats.create({ businessId: 'b', prospectId: b.id, channel: 'whatsapp', status: 'open', thread: [] }),
+    );
+    await ds.query(
+      `UPDATE "sales_agent_conversations" SET "thread" = '' WHERE "id" = $1`.replace('$1', postgres ? '$1' : '?'),
+      [empty.id],
+    );
+
+    await migrate('up');
+
+    const [left, ...more] = await chats.find();
+    expect(more).toEqual([]);
+    expect(left.thread.map(t => t.text)).toEqual(['kept']);
+  });
 });

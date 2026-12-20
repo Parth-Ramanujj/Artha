@@ -13,8 +13,15 @@ const RANK = ['opted_out', 'lost', 'replied', 'contacted', 'queued', 'write_fail
 const ENDED = ['opted_out', 'lost'];
 const REACHED = [...ENDED, 'replied', 'contacted'];
 
-/** JSON columns come back as text from SQLite and as a value from Postgres. */
-const parsed = <T>(json: unknown): T => (typeof json === 'string' ? JSON.parse(json) : json) as T;
+/** JSON columns come back as text from SQLite and as a value from Postgres. Empty or broken text reads as null. */
+const parsed = <T>(json: unknown): T | null => {
+  if (typeof json !== 'string') return (json ?? null) as T | null;
+  try {
+    return json ? (JSON.parse(json) as T) : null;
+  } catch {
+    return null;
+  }
+};
 const time = (value: string) => new Date(value).getTime() || 0;
 const oldestFirst = (a: Row, b: Row) => time(a.createdAt) - time(b.createdAt) || (a.id < b.id ? -1 : 1);
 const groupsBy = (rows: Row[], key: (r: Row) => string): Row[][] => {
@@ -163,7 +170,7 @@ export class MergeDuplicatePeople1793100000000 implements MigrationInterface {
     const chats = await this.run(q, `SELECT * FROM "sales_agent_conversations" WHERE "prospectId" IN (${marks})`, ids);
     if (!chats.length) return;
     const main = chats.find(c => c.prospectId === keep.id) ?? chats.sort(oldestFirst)[0];
-    const thread = chats.flatMap(c => parsed<Row[]>(c.thread)).sort((a, b) => time(a.at) - time(b.at));
+    const thread = chats.flatMap(c => parsed<Row[]>(c.thread) ?? []).sort((a, b) => time(a.at) - time(b.at));
     for (const c of chats.filter(x => x !== main)) {
       await this.run(q, `DELETE FROM "sales_agent_conversations" WHERE "id" = ?`, [c.id]);
     }
@@ -180,7 +187,7 @@ export class MergeDuplicatePeople1793100000000 implements MigrationInterface {
       [keep.businessId],
     );
     for (const n of notes) {
-      const details = parsed<Details>(n.details);
+      const details = parsed<Details>(n.details) ?? {};
       if (!old.has(details.prospectId as string)) continue;
       const moved = JSON.stringify({ ...details, prospectId: keep.id });
       await this.set(q, 'sales_agent_activity', n.id, { details: moved });
