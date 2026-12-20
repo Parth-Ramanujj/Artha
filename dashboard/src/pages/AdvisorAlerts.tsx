@@ -13,7 +13,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { SessionPicker } from '../components/growth/SessionPicker';
-import { advisorAlertApi } from '../services/api';
+import { advisorAlertApi, type AdvisorAlertResult } from '../services/api';
 
 interface Advisor {
   sessionId: string;
@@ -28,6 +28,7 @@ export function AdvisorAlerts() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [results, setResults] = useState<AdvisorAlertResult[]>([]);
   const [form, setForm] = useState({ sessionId: '', advisorChatId: '', advisorName: '' });
 
   const load = async () => {
@@ -93,7 +94,10 @@ export function AdvisorAlerts() {
     setTesting(true);
     try {
       const result = await advisorAlertApi.test();
-      toast.success('Alert Dispatched', `Test alert sent to ${result.advisorCount} registered advisor(s)`);
+      setResults(result.results);
+      const sent = result.results.filter(r => r.sent).length;
+      if (result.success) toast.success('Test alert sent', `Sent to ${sent} advisor(s). Check that it arrived on their phone.`);
+      else toast.error('Test alert not sent to everyone', `Sent to ${sent} of ${result.advisorCount}. The reason is shown next to each advisor.`);
     } catch (err) {
       toast.error('Error', (err instanceof Error && err.message) || 'Failed to send test alert');
     } finally {
@@ -253,7 +257,9 @@ export function AdvisorAlerts() {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
-          {advisors.map((a, i) => (
+          {advisors.map((a, i) => {
+            const last = results.find(r => r.advisorChatId === a.advisorChatId && r.sessionId === a.sessionId);
+            return (
             <div
               key={i}
               style={{
@@ -289,6 +295,11 @@ export function AdvisorAlerts() {
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'monospace', marginTop: 2 }}>
                     {a.advisorChatId}
                   </div>
+                  {last && (
+                    <div role="status" style={{ fontSize: 12, marginTop: 4, color: last.sent ? '#22c55e' : '#ef4444' }}>
+                      {last.sent ? 'Test alert sent' : `Test alert not sent: ${last.reason}`}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -301,7 +312,8 @@ export function AdvisorAlerts() {
                 <Trash2 size={13} />
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

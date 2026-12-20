@@ -3250,13 +3250,25 @@ export const workflowAnalyticsApi = {
 // Chatbot Training (knowledge docs via AI endpoints)
 // =============================================================================
 
+/** `sent`: WhatsApp took the message; it may still not reach the phone. */
+export interface AdvisorAlertResult {
+  sessionId: string;
+  advisorChatId: string;
+  advisorName?: string;
+  sent: boolean;
+  reason?: string;
+}
+
 export const advisorAlertApi = {
   list: () => request<Array<{ sessionId: string; advisorChatId: string; advisorName?: string }>>('/advisor-alerts'),
   register: (data: { sessionId: string; advisorChatId: string; advisorName?: string }) =>
     request<{ success: boolean }>('/advisor-alerts', { method: 'POST', body: JSON.stringify(data) }),
   unregister: (advisorChatId: string) =>
     request<void>(`/advisor-alerts?advisorChatId=${advisorChatId}`, { method: 'DELETE' }),
-  test: () => request<{ success: boolean; advisorCount: number }>('/advisor-alerts/test', { method: 'POST' }),
+  test: () =>
+    request<{ success: boolean; advisorCount: number; results: AdvisorAlertResult[] }>('/advisor-alerts/test', {
+      method: 'POST',
+    }),
 };
 
 // =============================================================================

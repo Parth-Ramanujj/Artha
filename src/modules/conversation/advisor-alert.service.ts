@@ -13,6 +13,12 @@ export interface AlertConfig {
   advisorName?: string;
 }
 
+/** `sent`: WhatsApp took the message. It may still not reach the phone. */
+export interface AlertResult extends AlertConfig {
+  sent: boolean;
+  reason?: string;
+}
+
 @Injectable()
 export class AdvisorAlertService {
   private readonly logger = new Logger(AdvisorAlertService.name);
@@ -59,27 +65,28 @@ export class AdvisorAlertService {
     title: string,
     message: string,
     data?: Record<string, unknown>,
-  ) {
+  ): Promise<AlertResult[]> {
     await this.notificationService.notify(businessId, type, title, message, data);
 
-    const advisors = await this.getAdvisors(businessId);
-    for (const advisor of advisors) {
+    const results: AlertResult[] = [];
+    for (const advisor of await this.getAdvisors(businessId)) {
+      let reason: string | undefined;
       try {
         // '' is the platform admin, who may use any number.
         if (businessId && !(await this.businessService.mayUseSession(businessId, advisor.sessionId))) {
-          this.logger.warn(`Advisor alert skipped: business ${businessId} may not use session ${advisor.sessionId}`);
-          continue;
-        }
-        const engine = this.engineRegistry?.get(advisor.sessionId);
-        if (engine) {
-          const alertText = `🚨 *${title}*\n\n${message}`;
-          await engine.sendTextMessage(advisor.advisorChatId, alertText);
-          this.logger.log(`Alert sent to advisor ${advisor.advisorName || advisor.advisorChatId}`);
+          reason = 'This business may not use the WhatsApp number of this advisor. Register the advisor again.';
+        } else {
+          const engine = this.engineRegistry?.get(advisor.sessionId);
+          if (engine) await engine.sendTextMessage(advisor.advisorChatId, `🚨 *${title}*\n\n${message}`);
+          else reason = 'The WhatsApp number that sends to this advisor is not connected.';
         }
       } catch (error) {
-        this.logger.error(`Failed to send alert to ${advisor.advisorChatId}: ${error}`);
+        reason = (error instanceof Error ? error.message : String(error)).slice(0, 300) || 'Unknown error';
       }
+      if (reason) this.logger.warn(`Advisor alert not sent from session ${advisor.sessionId}: ${reason}`);
+      results.push({ ...advisor, sent: !reason, ...(reason ? { reason } : {}) });
     }
+    return results;
   }
 
   async alertConversationAssigned(

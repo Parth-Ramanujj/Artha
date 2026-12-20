@@ -65,14 +65,12 @@ export class AdvisorAlertController {
   @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Send a test alert to all registered advisors' })
   async testAlert(@CurrentApiKey() apiKey: { businessId?: string }) {
-    const businessId = this.getBusinessId(apiKey);
-    await this.alertService.sendAlert(
-      businessId,
+    const results = await this.alertService.sendAlert(
+      this.getBusinessId(apiKey),
       NotificationType.SYSTEM,
       'Test Alert',
       'This is a test alert from the Artha system.',
     );
-    const advisors = await this.alertService.getAdvisors(businessId);
-    return { success: true, advisorCount: advisors.length };
+    return { success: results.length > 0 && results.every(r => r.sent), advisorCount: results.length, results };
   }
 }

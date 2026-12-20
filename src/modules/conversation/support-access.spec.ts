@@ -123,8 +123,39 @@ describe('Support & Quality access', () => {
         { businessId, sessionId: 'b1', advisorChatId: '1@c.us' },
         { businessId, sessionId: 'a1', advisorChatId: '2@c.us' },
       ]);
-      await app.get(AdvisorAlertService).sendAlert(businessId, NotificationType.SYSTEM, 'Hi', 'There');
+      const results = await app.get(AdvisorAlertService).sendAlert(businessId, NotificationType.SYSTEM, 'Hi', 'There');
       expect(used.sort()).toEqual([...expected].sort());
+      const reported = results.filter(r => r.sent).map(r => r.sessionId);
+      expect(reported.sort()).toEqual([...expected].sort());
+    });
+
+    it('the test alert says who was not reached and why, and still reaches the others', async () => {
+      const test = async () => (await call(keyA, 'post', 'advisor-alerts/test')).body;
+      expect(await test()).toEqual({ success: false, advisorCount: 0, results: [] });
+
+      const advisors = ds.getRepository(AdvisorAlertConfig);
+      await advisors.insert([
+        { businessId: 'A', sessionId: 'a1', advisorChatId: '1@c.us', advisorName: 'Asha' },
+        { businessId: 'A', sessionId: 'a2', advisorChatId: '2@c.us' },
+        { businessId: 'A', sessionId: 'a1', advisorChatId: '3@c.us' },
+      ]);
+      const sendTextMessage = jest.fn((to: string) =>
+        to === '1@c.us' ? Promise.reject(new Error('Not on WhatsApp')) : Promise.resolve({}),
+      );
+      engines.get.mockImplementation((id: string) => (id === 'a1' ? { sendTextMessage } : undefined));
+      const mixed = await test();
+      expect(mixed).toMatchObject({ success: false, advisorCount: 3 });
+      const byChat = Object.fromEntries((mixed.results as { advisorChatId: string }[]).map(r => [r.advisorChatId, r]));
+      expect(byChat['1@c.us']).toMatchObject({ advisorName: 'Asha', sent: false, reason: 'Not on WhatsApp' });
+      expect(byChat['2@c.us']).toMatchObject({
+        sent: false,
+        reason: expect.stringContaining('not connected') as unknown,
+      });
+      expect(byChat['3@c.us']).toEqual({ sessionId: 'a1', advisorChatId: '3@c.us', sent: true });
+
+      await advisors.delete({ advisorChatId: '1@c.us' });
+      await advisors.delete({ advisorChatId: '2@c.us' });
+      expect(await test()).toMatchObject({ success: true, advisorCount: 1 });
     });
   });
 
