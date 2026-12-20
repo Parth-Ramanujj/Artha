@@ -27,7 +27,7 @@ export const queryKeys = {
   webhooks: ['webhooks'] as const,
   templates: (sessionId: string) => ['sessions', sessionId, 'templates'] as const,
   apiKeys: ['apiKeys'] as const,
-  logs: (params: { severity?: string; page: number; limit: number }) =>
+  logs: (params: { severity?: string; search?: string; from?: string; to?: string; page: number; limit: number }) =>
     ['logs', params] as const,
   infraStatus: ['infra', 'status'] as const,
   plugins: ['plugins'] as const,
@@ -238,12 +238,15 @@ export function useRevokeApiKeyMutation() {
 
 // ── Logs Queries ──────────────────────────────────────────────────────
 
-export function useLogsQuery(params: { severity?: string; page: number; limit: number }) {
+export function useLogsQuery(params: { severity?: string; search?: string; from?: string; to?: string; page: number; limit: number }) {
   return useQuery({
     queryKey: queryKeys.logs(params),
     queryFn: () =>
       auditApi.list({
         severity: params.severity,
+        search: params.search,
+        from: params.from,
+        to: params.to,
         limit: params.limit,
         offset: (params.page - 1) * params.limit,
       }),

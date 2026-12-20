@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { inList } from '../../common/utils/in-list';
-import { Repository, Between, LessThan, LessThanOrEqual, In, Like, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, LessThan, LessThanOrEqual, In, Like, MoreThanOrEqual, Raw } from 'typeorm';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { createLogger, LoggerService, LogLevel } from '../../common/services/logger.service';
@@ -41,6 +41,8 @@ export interface AuditQueryOptions {
   endDate?: Date;
   /** Text the request path contains. */
   pathContains?: string;
+  /** Text in the action, method, path, error or IP, any case (FUNC-06). */
+  search?: string;
   limit?: number;
   offset?: number;
 }
@@ -241,8 +243,20 @@ ${trace}`
     const requested = options.limit && options.limit > 0 ? options.limit : 50;
     const take = Math.min(requested, MAX_AUDIT_PAGE_SIZE);
 
+    // Search runs in the database, over every row, not just the page on screen (FUNC-06).
+    // % and _ are searched as plain text: escaped for LIKE.
+    const q = options.search
+      ?.trim()
+      .toLowerCase()
+      .replace(/[\\%_]/g, c => `\\${c}`);
+    const like = (alias: string) => `LOWER(${alias}) LIKE :q ESCAPE '\\'`;
+    const contains = (col: string) => ({ ...where, [col]: Raw(like, { q: `%${q}%` }) });
+    // A column another filter already narrows (pathContains) is not searched, so that filter always holds.
+    const columns = ['action', 'method', 'path', 'errorMessage', 'ipAddress'].filter(col => !(col in where));
+    const searchWhere = q ? columns.map(contains) : where;
+
     const [data, total] = await this.auditRepository.findAndCount({
-      where,
+      where: searchWhere,
       order: { createdAt: 'DESC' },
       take,
       // Clamp to a non-negative skip: a negative offset (e.g. from an unvalidated `?offset=-5`) would
