@@ -108,6 +108,33 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Text in the action, method, path, error or IP",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "ISO date-time, inclusive",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "ISO date-time, inclusive",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -774,6 +801,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshAccessTokenDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Token updated successfully"
@@ -3969,6 +4006,7 @@
         ]
       },
       "delete": {
+        "description": "Erases its data and WhatsApp numbers; keeps wallet, invoices, charges, keys (switched off) and audit logs. The body must carry the exact business name.",
         "operationId": "BusinessController_remove",
         "parameters": [
           {
@@ -3980,6 +4018,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteBusinessDto"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": ""
@@ -10406,6 +10454,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTestRunDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -10430,6 +10488,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTestRunDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -10454,6 +10522,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateReplyDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -12522,6 +12600,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestEmailDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -12838,6 +12926,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SheetLookupDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -12916,6 +13014,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleTestDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -13076,6 +13184,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProviderSecretDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -21326,6 +21444,18 @@
           "status"
         ]
       },
+      "RefreshAccessTokenDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "New Cloud API access token"
+          }
+        },
+        "required": [
+          "accessToken"
+        ]
+      },
       "ChatSummaryDto": {
         "type": "object",
         "properties": {
@@ -21939,6 +22069,19 @@
             "description": "Workspace settings"
           }
         }
+      },
+      "DeleteBusinessDto": {
+        "type": "object",
+        "properties": {
+          "confirmName": {
+            "type": "string",
+            "description": "The business's exact name, typed by the person deleting it",
+            "example": "Acme Store"
+          }
+        },
+        "required": [
+          "confirmName"
+        ]
       },
       "AddMembershipDto": {
         "type": "object",
@@ -23589,6 +23732,14 @@
         "type": "object",
         "properties": {}
       },
+      "WorkflowTestRunDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SimulateReplyDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateAbTestDto": {
         "type": "object",
         "properties": {}
@@ -24228,11 +24379,23 @@
         "type": "object",
         "properties": {}
       },
+      "TestEmailDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateSyncConfigDto": {
         "type": "object",
         "properties": {}
       },
       "UpdateSyncConfigDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SheetLookupDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "GoogleTestDto": {
         "type": "object",
         "properties": {}
       },
@@ -24247,6 +24410,10 @@
         "required": [
           "url"
         ]
+      },
+      "SaveProviderSecretDto": {
+        "type": "object",
+        "properties": {}
       },
       "VoiceAgentDto": {
         "type": "object",
