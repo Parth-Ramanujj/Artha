@@ -19483,7 +19483,7 @@
             "description": ""
           }
         },
-        "summary": "Usage next to the plan limits: leads today and this cycle, call minutes this cycle",
+        "summary": "Usage next to the plan limits: AI replies, posts and call minutes this cycle, leads today and this cycle",
         "tags": [
           "ai-workforce-partner"
         ]
@@ -20148,7 +20148,7 @@
             "description": ""
           }
         },
-        "summary": "Set your own limits for a hire (leads a day, leads and call minutes a cycle); work stops at a limit",
+        "summary": "Set your own limits for a hire (AI replies, posts, leads a day, leads and call minutes a cycle); at a limit, AI replies go to the team, posts wait or answer 403, lead searches stop and calls wait",
         "tags": [
           "ai-workforce-partner"
         ]
@@ -26759,7 +26759,7 @@
           },
           "limits": {
             "type": "object",
-            "description": "Your own limits for this hire, e.g. {\"dailyLeads\":25,\"cycleLeads\":500,\"callMinutes\":300}: lead searches and calls stop when one is used up"
+            "description": "Your own limits for this hire, e.g. {\"aiReplies\":3000,\"posts\":60,\"dailyLeads\":25,\"cycleLeads\":500,\"callMinutes\":300}: when one is used up, AI replies tell the customer once and go to the team, \"publish now\" answers 403 and scheduled posts wait, lead searches stop and calls wait"
           }
         },
         "required": [
@@ -27104,7 +27104,7 @@
           },
           "limits": {
             "type": "object",
-            "description": "Your own limits for this hire, e.g. {\"dailyLeads\":25,\"cycleLeads\":500,\"callMinutes\":300}: lead searches and calls stop when one is used up"
+            "description": "Your own limits for this hire, e.g. {\"aiReplies\":3000,\"posts\":60,\"dailyLeads\":25,\"cycleLeads\":500,\"callMinutes\":300}: when one is used up, AI replies tell the customer once and go to the team, \"publish now\" answers 403 and scheduled posts wait, lead searches stop and calls wait"
           }
         },
         "required": [
