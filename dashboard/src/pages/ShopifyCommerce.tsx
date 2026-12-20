@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Percent, ShoppingBag, ShoppingCart } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
@@ -12,6 +13,7 @@ import './ShopifyCommerce.css';
 type Tab = 'store' | 'recovery' | 'discounts';
 
 export function ShopifyCommerce() {
+  const { t } = useTranslation();
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('store');
   const [overview, setOverview] = useState<ShopifyOverview | null>(null);
@@ -59,8 +61,11 @@ export function ShopifyCommerce() {
   return (
     <div className="commerce-page" data-testid="shopify-commerce-page">
       <PageHeader
-        title="Shopify Commerce & Volume Discounts"
-        subtitle="Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing"
+        title={t('commercePage.title', 'Shopify Commerce & Volume Discounts')}
+        subtitle={t(
+          'commercePage.subtitle',
+          'Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing',
+        )}
       />
 
       <div className="commerce-tabs" role="tablist">
@@ -70,7 +75,7 @@ export function ShopifyCommerce() {
           className={`commerce-tab-btn ${tab === 'store' ? 'active' : ''}`}
           onClick={() => setTab('store')}
         >
-          <ShoppingBag size={16} /> Shopify Store
+          <ShoppingBag size={16} /> {t('commercePage.tabs.store', 'Shopify Store')}
         </button>
         <button
           role="tab"
@@ -78,7 +83,7 @@ export function ShopifyCommerce() {
           className={`commerce-tab-btn ${tab === 'recovery' ? 'active' : ''}`}
           onClick={() => setTab('recovery')}
         >
-          <ShoppingCart size={16} /> Abandoned Cart Recovery
+          <ShoppingCart size={16} /> {t('commercePage.tabs.recovery', 'Abandoned Cart Recovery')}
         </button>
         <button
           role="tab"
@@ -86,7 +91,7 @@ export function ShopifyCommerce() {
           className={`commerce-tab-btn ${tab === 'discounts' ? 'active' : ''}`}
           onClick={() => setTab('discounts')}
         >
-          <Percent size={16} /> Volume Discounts & Billing
+          <Percent size={16} /> {t('commercePage.tabs.discounts', 'Volume Discounts & Billing')}
         </button>
       </div>
 

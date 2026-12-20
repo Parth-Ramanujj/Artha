@@ -152,11 +152,25 @@ export class IntegrationService {
 
   async testConnection(id: string, businessId: string) {
     const integration = await this.findOne(id, businessId);
+    const saveCheck = async (res: { success: boolean; message: string }) => {
+      integration.status = res.success ? IntegrationStatus.CONNECTED : IntegrationStatus.ERROR;
+      integration.lastError = res.success ? null : res.message;
+      await this.repo.save(integration);
+      return res;
+    };
     if (integration.type === (IntegrationType.EMAIL_SMTP as string)) {
-      return this.verifySmtp(integration.config);
+      try {
+        return await saveCheck(await this.verifySmtp(integration.config));
+      } catch (err) {
+        return saveCheck({ success: false, message: err instanceof Error ? err.message : String(err) });
+      }
     }
     if (integration.type === (IntegrationType.EMAIL_BREVO as string)) {
-      return this.verifyBrevo(integration.config);
+      try {
+        return await saveCheck(await this.verifyBrevo(integration.config));
+      } catch (err) {
+        return saveCheck({ success: false, message: err instanceof Error ? err.message : String(err) });
+      }
     }
     if (isGoogleType(integration.type)) {
       if (!this.google) return { success: false, message: 'Google sign-in is not available' };
@@ -200,7 +214,7 @@ export class IntegrationService {
             signal: AbortSignal.timeout(6000),
           },
           response => ({ ok: response.ok, status: response.status, statusText: response.statusText }),
-          { guard: isSsrfProtectionEnabled() },
+          { guard: isSsrfProtectionEnabled(), followRedirects: true },
         );
         const latencyMs = Date.now() - startTime;
 
@@ -251,17 +265,21 @@ export class IntegrationService {
 
   async connect(id: string, businessId: string) {
     const res = await this.testConnection(id, businessId);
-    if (!res.success && res.message.includes('HTTP')) {
+    if (!res.success) {
       throw new BadRequestException(res.message);
     }
-    return this.findOne(id, businessId);
+    const integration = await this.findOne(id, businessId);
+    if (!integration.enabled) {
+      integration.enabled = true;
+      await this.repo.save(integration);
+    }
+    return integration;
   }
 
+  /** Pause without revoking external OAuth tokens so re-enabling does not require re-auth. */
   async disconnect(id: string, businessId: string) {
     const integration = await this.findOne(id, businessId);
-    if (isGoogleType(integration.type) && this.google) {
-      await this.google.revoke(integration);
-    }
+    integration.enabled = false;
     integration.status = IntegrationStatus.DISCONNECTED;
     return this.repo.save(integration);
   }
@@ -317,6 +335,9 @@ export class IntegrationService {
   /** Sends one email through the integration's SMTP account or Brevo key. */
   async sendEmail(id: string, businessId: string, msg: EmailMessage) {
     const integration = await this.findOne(id, businessId);
+    if (integration.enabled === false) {
+      throw new BadRequestException('This email integration is paused');
+    }
     if (integration.type === (IntegrationType.EMAIL_BREVO as string)) {
       return this.sendBrevo(readBrevoConfig(integration.config), msg);
     }

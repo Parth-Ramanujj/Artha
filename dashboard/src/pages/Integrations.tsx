@@ -94,7 +94,6 @@ export function Integrations() {
   // Webhook Simulator Modal State
   const [simulatorItem, setSimulatorItem] = useState<Integration | null>(null);
   const [simulating, setSimulating] = useState(false);
-  const [simEvent, setSimEvent] = useState('contact.created');
 
   const [form, setForm] = useState({
     type: 'crm_zoho',
@@ -169,6 +168,8 @@ export function Integrations() {
       smtpPassword: String(cfg.password ?? ''),
       fromAddress: String(cfg.fromAddress ?? ''),
       fromName: String(cfg.fromName ?? ''),
+      brevoApiKey: String(cfg.apiKey ?? ''),
+      replyTo: String(cfg.replyTo ?? ''),
       connectedAs: String(cfg.accountEmail ?? ''),
     });
     setShowModal(true);
@@ -189,18 +190,27 @@ export function Integrations() {
             fromAddress: form.fromAddress.trim(),
             fromName: form.fromName.trim() || undefined,
           }
-        : {};
+        : form.type === 'email_brevo'
+          ? {
+              apiKey: form.brevoApiKey.trim(),
+              fromAddress: form.fromAddress.trim(),
+              fromName: form.fromName.trim() || undefined,
+              replyTo: form.replyTo.trim() || undefined,
+            }
+          : {};
 
     const payload = {
       type: form.type,
       name: finalName,
-      config: {
-        webhookUrl: form.webhookUrl.trim() || undefined,
-        url: form.webhookUrl.trim() || undefined,
-        apiKey: form.apiKey.trim() || undefined,
-        environment: form.environment,
-        ...emailConfig,
-      },
+      config:
+        form.type === 'email_smtp' || form.type === 'email_brevo'
+          ? emailConfig
+          : {
+              webhookUrl: form.webhookUrl.trim() || undefined,
+              url: form.webhookUrl.trim() || undefined,
+              apiKey: form.apiKey.trim() || undefined,
+              environment: form.environment,
+            },
     };
 
     try {
@@ -232,10 +242,7 @@ export function Integrations() {
       setTestResults(prev => ({ ...prev, [id]: result }));
 
       if (res.success) {
-        toast.success(
-          'Connection Verified',
-          `Target endpoint reachable in ${res.latencyMs || 0}ms (HTTP ${res.statusCode || 200})`,
-        );
+        toast.success('Connection Verified', res.message || 'Connected successfully');
       } else {
         toast.error('Connection Check Failed', res.message || 'Could not verify target endpoint');
       }
@@ -347,17 +354,14 @@ export function Integrations() {
     if (!simulatorItem) return;
     setSimulating(true);
     try {
-      // Direct probe with simulation event
       const res = await integrationApi.test(simulatorItem.id);
       if (res.success) {
-        toast.success(
-          'Payload Dispatched',
-          `Event "${simEvent}" successfully processed by target (${res.latencyMs || 0}ms)`,
-        );
+        toast.success('Payload Dispatched', res.message || 'Target accepted integration.verify probe');
         setSimulatorItem(null);
       } else {
         toast.error('Webhook Error', res.message || 'Target endpoint rejected test payload');
       }
+      await load();
     } catch (err: unknown) {
       toast.error('Simulation Failed', err instanceof Error ? err.message : 'Failed to send payload');
     } finally {
@@ -459,10 +463,13 @@ export function Integrations() {
   return (
     <div className="int-container">
       <PageHeader
-        title="CRM & Platform Integrations"
-        subtitle="Connect WhatsApp conversations, contacts, and leads with external CRMs, e-commerce stores, and calendars"
+        title={t('integrationsPage.title', 'CRM & Platform Integrations')}
+        subtitle={t(
+          'integrationsPage.subtitle',
+          'Connect WhatsApp conversations, contacts, and leads with email and Google Workspace',
+        )}
         action={{
-          label: 'Add Integration',
+          label: t('integrationsPage.add', 'Add Integration'),
           onClick: () => openCreate(),
           icon: <Plus size={16} />,
         }}
@@ -528,7 +535,8 @@ export function Integrations() {
           <Search size={15} className="int-search-icon" />
           <input
             className="int-search-input"
-            placeholder="Search integrations..."
+            aria-label={t('integrationsPage.searchPlaceholder', 'Search integrations')}
+            placeholder={t('integrationsPage.searchPlaceholder', 'Search integrations...')}
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
@@ -632,8 +640,10 @@ export function Integrations() {
                         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                           <Activity size={13} />
                           {test.success
-                            ? `⚡ ${test.latencyMs}ms (HTTP ${test.statusCode || 200})`
-                            : 'Connection Failed'}
+                            ? test.latencyMs !== undefined
+                              ? `⚡ ${test.latencyMs}ms (HTTP ${test.statusCode || 200})`
+                              : test.message
+                            : test.message || 'Connection Failed'}
                         </span>
                         <span style={{ fontSize: 11, opacity: 0.85 }}>Tested at {test.testedAt}</span>
                       </div>
@@ -831,8 +841,9 @@ export function Integrations() {
                 onRunTest={handleGoogleTest}
                 configStatus={googleStatus}
               />
-            ) : form.type === 'email_smtp' ? (
+            ) : form.type === 'email_smtp' || form.type === 'email_brevo' ? (
               <EmailIntegrationFields
+                mode={form.type === 'email_brevo' ? 'brevo' : 'smtp'}
                 values={form as EmailFormValues}
                 onChange={patch => setForm(f => ({ ...f, ...patch }))}
                 integrationId={editingId}
@@ -924,47 +935,22 @@ export function Integrations() {
         </Modal>
       )}
 
-      {/* Modal: Webhook Payload Simulator */}
+      {/* Modal: Webhook Payload Probe */}
       {simulatorItem && (
         <Modal title={`Test Webhook Event: ${simulatorItem.name}`} onClose={() => setSimulatorItem(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <label
-              style={{
-                fontSize: 13,
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              Select Event Type
-              <select
-                className="input"
-                style={{ width: '100%' }}
-                value={simEvent}
-                onChange={e => setSimEvent(e.target.value)}
-              >
-                <option value="contact.created">contact.created (New WhatsApp Lead)</option>
-                <option value="message.received">message.received (Customer Inbound Message)</option>
-                <option value="lead.qualified">lead.qualified (Insurance/MF Policy Interested)</option>
-              </select>
-            </label>
-
             <div>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>Payload Preview:</span>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Payload Sent by Verification Probe:
+              </span>
               <pre className="int-json-preview">
                 {JSON.stringify(
                   {
-                    event: simEvent,
+                    event: 'integration.verify',
+                    integrationId: simulatorItem.id,
+                    type: simulatorItem.type,
+                    name: simulatorItem.name,
                     timestamp: new Date().toISOString(),
-                    businessId: 'default',
-                    lead: {
-                      name: 'Sadhu Parth',
-                      phone: '+919227102108',
-                      source: 'whatsapp_inbound',
-                      inquiry: 'Term Insurance & Mediclaim',
-                    },
                   },
                   null,
                   2,

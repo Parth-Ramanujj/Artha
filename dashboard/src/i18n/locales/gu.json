@@ -537,7 +537,16 @@
       "session.disconnected": "When a session disconnects",
       "session.qr": "When QR code is generated",
       "all": "All events"
-    }
+    },
+    "signingSecret": "Signing secret (optional, write-only)",
+    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
+    "signingSecretKeep": "Leave empty to keep existing secret",
+    "clearSigningSecret": "Remove existing signing secret",
+    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
+    "retryCount": "Max delivery attempts (0–5)",
+    "retries": "Retries",
+    "failedDeliveries": "Recent failed deliveries",
+    "noFailures": "No failed webhook deliveries recorded."
   },
   "templates": {
     "title": "ટેમ્પ્લેટ્સ",
@@ -1508,6 +1517,26 @@
       "called": "AI કૉલ લાઇનમાં છે",
       "skipped": "છોડી દીધો",
       "failed": "નિષ્ફળ"
+    }
+  },
+  "integrationsPage": {
+    "title": "CRM & Platform Integrations",
+    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "add": "Add Integration",
+    "searchPlaceholder": "Search integrations..."
+  },
+  "sync": {
+    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "newJob": "New Sync Job",
+    "searchPlaceholder": "Search sync jobs..."
+  },
+  "commercePage": {
+    "title": "Shopify Commerce & Volume Discounts",
+    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "tabs": {
+      "store": "Shopify Store",
+      "recovery": "Abandoned Cart Recovery",
+      "discounts": "Volume Discounts & Billing"
     }
   }
 }

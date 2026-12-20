@@ -1282,7 +1282,7 @@ function NodeInspectorBody({
             {
               id: 'ag_3',
               name: 'Artha Advisory Desk (Pan-India)',
-              phone: '919227102108',
+              phone: '919876501003',
               rating: 5.0,
               serviceArea: 'Pan-India Priority',
             },

@@ -1,11 +1,11 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, In, Repository } from 'typeorm';
+import { FindOptionsWhere, In, MoreThan, Repository } from 'typeorm';
 import { SyncConfig, SyncProvider, SyncStatus } from './entities/sync-config.entity';
 import { CreateSyncConfigDto, UpdateSyncConfigDto } from './dto/sync-config.dto';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
-import { csvCell } from '../../common/utils/csv';
+import { csvCell, plainCell } from '../../common/utils/csv';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { phoneOfChat } from '../workflow/inbound-message-filter';
 import { readableBusinessIds } from './owner-scope';
@@ -95,7 +95,78 @@ export class SyncService {
     }
     Object.assign(config, dto);
     if (dto.config) config.config = restoreSecrets(dto.config, saved);
-    return this.repo.save(config);
+    await this.repo.save(config);
+    return this.findOne(id, businessId);
+  }
+
+  private sanitizeRecord(provider: string, record: Record<string, unknown>): Record<string, unknown> {
+    if (provider !== (SyncProvider.GOOGLE_SHEETS as string)) return record;
+    return Object.fromEntries(Object.entries(record).map(([k, v]) => [k, typeof v === 'string' ? plainCell(v) : v]));
+  }
+
+  private mapConversationRecord(c: Conversation, provider: string, syncedAt?: string): Record<string, unknown> {
+    const row: Record<string, unknown> = {
+      chatId: c.chatId,
+      customerName: c.chatName || c.chatId.replace(/@.*$/, ''),
+      status: c.status,
+      assignedAgent: c.assignedName || c.assignedTo || 'Unassigned',
+      lastMessage: c.lastMessagePreview || '',
+      unreadCount: c.unreadCount,
+      lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : '',
+      ...(syncedAt ? { syncedAt } : {}),
+    };
+    return this.sanitizeRecord(provider, row);
+  }
+
+  private mapContactRecord(c: Contact, provider: string, syncedAt?: string): Record<string, unknown> {
+    const row: Record<string, unknown> = {
+      name: c.name || 'Customer',
+      phone: c.phone || phoneOfChat(c.waContactId),
+      email: c.email || '',
+      notes: c.notes || '',
+      tags: c.tags ? c.tags.join(', ') : '',
+      city: c.metadata?.city || c.metadata?.location || '',
+      ...(syncedAt ? { syncedAt } : { createdAt: c.createdAt ? c.createdAt.toISOString() : '' }),
+    };
+    return this.sanitizeRecord(provider, row);
+  }
+
+  private async ensureContactsFromConversations(readable: string[], effectiveBusinessId: string): Promise<void> {
+    const totalConvs = await this.convRepo.count({ where: { businessId: In(readable) } });
+    if (totalConvs === 0) return;
+    const seen = new Set<string>();
+    for (let skip = 0; skip < totalConvs; skip += SYNC_BATCH_SIZE) {
+      const convs = await this.convRepo.find({
+        where: { businessId: In(readable) },
+        order: { updatedAt: 'DESC', id: 'ASC' },
+        take: SYNC_BATCH_SIZE,
+        skip,
+      });
+      if (convs.length === 0) break;
+      for (const c of convs) {
+        if (!c.chatId || seen.has(c.chatId)) continue;
+        seen.add(c.chatId);
+        const rawPhone = phoneOfChat(c.chatId);
+        const item = this.contactRepo.create({
+          businessId: effectiveBusinessId,
+          waContactId: c.chatId,
+          phone: rawPhone || null,
+          name: c.chatName || (rawPhone ? `WhatsApp (+${rawPhone})` : 'Customer'),
+          notes: 'WhatsApp Conversation Lead',
+          tags: ['whatsapp', 'inbound'],
+          metadata: {
+            source: 'whatsapp_sync',
+            sessionId: c.sessionId,
+            lastMessagePreview: c.lastMessagePreview,
+          },
+        });
+        try {
+          await this.contactRepo.save(item);
+        } catch {
+          // ignore unique constraint
+        }
+      }
+    }
   }
 
   async triggerSync(id: string, businessId: string) {
@@ -104,85 +175,9 @@ export class SyncService {
     this.assertSupported(config);
     const effectiveBusinessId = businessId || 'default';
     const readable = await readableBusinessIds(this.repo.manager, businessId);
+    const syncStartedAt = new Date();
+    const syncedAtIso = syncStartedAt.toISOString();
 
-    // Fetch real records based on configured dataType
-    let records: Array<Record<string, unknown>>;
-
-    if (config.dataType === 'conversations') {
-      const convs = await this.convRepo.find({
-        where: { businessId: In(readable) },
-        order: { updatedAt: 'DESC' },
-      });
-      records = convs.map(c => ({
-        chatId: c.chatId,
-        customerName: c.chatName || c.chatId.replace(/@.*$/, ''),
-        status: c.status,
-        assignedAgent: c.assignedName || c.assignedTo || 'Unassigned',
-        lastMessage: c.lastMessagePreview || '',
-        unreadCount: c.unreadCount,
-        lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : '',
-        syncedAt: new Date().toISOString(),
-      }));
-    } else {
-      // Default: contacts
-      let contacts = await this.contactRepo.find({
-        where: { businessId: In(readable) },
-        order: { createdAt: 'DESC' },
-      });
-
-      // If contacts table has 0 rows, extract contacts from actual conversations!
-      if (contacts.length === 0) {
-        const convs = await this.convRepo.find({
-          where: { businessId: In(readable) },
-          order: { updatedAt: 'DESC' },
-        });
-
-        const contactsToInsert = convs.map(c => {
-          const rawPhone = phoneOfChat(c.chatId);
-          return this.contactRepo.create({
-            businessId: effectiveBusinessId,
-            waContactId: c.chatId,
-            phone: rawPhone || null,
-            name: c.chatName || (rawPhone ? `WhatsApp (+${rawPhone})` : 'Customer'),
-            notes: 'WhatsApp Conversation Lead',
-            tags: ['whatsapp', 'inbound'],
-            metadata: {
-              source: 'whatsapp_sync',
-              sessionId: c.sessionId,
-              lastMessagePreview: c.lastMessagePreview,
-            },
-          });
-        });
-
-        const seen = new Set<string>();
-        const uniqueContactsToInsert = contactsToInsert.filter(c => {
-          if (!c.waContactId || seen.has(c.waContactId)) return false;
-          seen.add(c.waContactId);
-          return true;
-        });
-
-        contacts = uniqueContactsToInsert;
-        for (const item of uniqueContactsToInsert) {
-          try {
-            await this.contactRepo.save(item);
-          } catch {
-            // ignore unique constraint
-          }
-        }
-      }
-
-      records = contacts.map(c => ({
-        name: c.name || 'Customer',
-        phone: c.phone || phoneOfChat(c.waContactId),
-        email: c.email || '',
-        notes: c.notes || '',
-        tags: c.tags ? c.tags.join(', ') : '',
-        city: c.metadata?.city || c.metadata?.location || '',
-        syncedAt: new Date().toISOString(),
-      }));
-    }
-
-    // Check if target webhook or Google Sheet script URL is configured
     const targetUrl =
       config.config?.webhookUrl || config.config?.url || config.config?.sheetUrl || config.config?.endpoint;
 
@@ -197,20 +192,62 @@ export class SyncService {
         lastSyncAt: config.lastSyncAt,
         status: config.status,
         destination: 'No destination address is set, so nothing was sent',
-        sampleRecords: records.slice(0, 3),
+        sampleRecords: [],
       };
     }
 
+    await this.validateTargetUrl(config.config);
+
+    if (config.dataType !== 'conversations' && !config.lastSyncAt) {
+      const totalContacts = await this.contactRepo.count({ where: { businessId: In(readable) } });
+      if (totalContacts === 0) {
+        await this.ensureContactsFromConversations(readable, effectiveBusinessId);
+      }
+    }
+
+    const since = config.lastSyncAt ?? null;
+    const whereBase = {
+      businessId: In(readable),
+      ...(since ? { updatedAt: MoreThan(since) } : {}),
+    };
+    const totalToSync =
+      config.dataType === 'conversations'
+        ? await this.convRepo.count({ where: whereBase })
+        : await this.contactRepo.count({ where: whereBase });
+
     let sent = 0;
+    const sampleRecords: Array<Record<string, unknown>> = [];
     try {
-      do {
-        const batch = records.slice(sent, sent + SYNC_BATCH_SIZE);
+      for (let skip = 0; ; skip += SYNC_BATCH_SIZE) {
+        let batch: Array<Record<string, unknown>>;
+        if (config.dataType === 'conversations') {
+          const convs = await this.convRepo.find({
+            where: whereBase,
+            order: { updatedAt: 'ASC', id: 'ASC' },
+            take: SYNC_BATCH_SIZE,
+            skip,
+          });
+          batch = convs.map(c => this.mapConversationRecord(c, config.provider, syncedAtIso));
+        } else {
+          const contacts = await this.contactRepo.find({
+            where: whereBase,
+            order: { createdAt: 'ASC', id: 'ASC' },
+            take: SYNC_BATCH_SIZE,
+            skip,
+          });
+          batch = contacts.map(c => this.mapContactRecord(c, config.provider, syncedAtIso));
+        }
+        if (batch.length === 0) break;
+        if (sampleRecords.length < 3) {
+          sampleRecords.push(...batch.slice(0, 3 - sampleRecords.length));
+        }
         await this.sendBatch(scalarToString(targetUrl), config, batch);
         sent += batch.length;
-      } while (sent < records.length);
+        if (batch.length < SYNC_BATCH_SIZE) break;
+      }
     } catch (err) {
       config.lastError = `Dispatch failed: ${err instanceof Error ? err.message : String(err)}`;
-      if (sent > 0) config.lastError += ` (${sent} of ${records.length} records were sent)`;
+      if (sent > 0) config.lastError += ` (${sent} of ${totalToSync} records were sent)`;
       config.errorCount = (config.errorCount || 0) + 1;
       config.syncedCount = (config.syncedCount || 0) + sent;
       config.status = SyncStatus.ERROR;
@@ -220,12 +257,12 @@ export class SyncService {
 
     config.lastError = null;
     config.status = SyncStatus.ACTIVE;
-    config.lastSyncAt = new Date();
-    config.syncedCount = (config.syncedCount || 0) + records.length;
+    config.lastSyncAt = syncStartedAt;
+    config.syncedCount = (config.syncedCount || 0) + sent;
     await this.repo.save(config);
 
     this.logger.log(
-      `Sync executed for ${config.provider} - ${config.name} (${records.length} ${config.dataType} records synced)`,
+      `Sync executed for ${config.provider} - ${config.name} (${sent} ${config.dataType} records synced)`,
     );
 
     return {
@@ -234,15 +271,16 @@ export class SyncService {
       provider: config.provider,
       name: config.name,
       dataType: config.dataType,
-      recordsSynced: records.length,
+      recordsSynced: sent,
       lastSyncAt: config.lastSyncAt,
       status: config.status,
       destination: scalarToString(targetUrl),
-      sampleRecords: records.slice(0, 3),
+      sampleRecords,
     };
   }
 
   private async sendBatch(targetUrl: string, config: SyncConfig, records: Array<Record<string, unknown>>) {
+    const apiKey = config.config?.apiKey ? scalarToString(config.config.apiKey).trim() : '';
     try {
       const response = await withSafeFetch(
         targetUrl,
@@ -251,6 +289,7 @@ export class SyncService {
           headers: {
             'Content-Type': 'application/json',
             'User-Agent': 'Artha-SyncEngine/1.0',
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           },
           body: JSON.stringify({
             event: 'sync.batch',
@@ -265,11 +304,31 @@ export class SyncService {
           }),
           signal: AbortSignal.timeout(10000),
         },
-        res => ({ ok: res.ok, status: res.status, statusText: res.statusText }),
-        { guard: isSsrfProtectionEnabled() },
+        async res => ({
+          ok: res.ok,
+          status: res.status,
+          statusText: res.statusText,
+          body: typeof res.text === 'function' ? await res.text().catch(() => '') : '',
+        }),
+        { guard: isSsrfProtectionEnabled(), followRedirects: true },
       );
       if (!response.ok) {
         throw new Error(`Target endpoint returned HTTP ${response.status}: ${response.statusText}`);
+      }
+      if (response.body) {
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          const json = JSON.parse(response.body) as unknown;
+          if (json && typeof json === 'object' && !Array.isArray(json)) parsed = json as Record<string, unknown>;
+        } catch {
+          // Plain-text "OK" responses (e.g. simple Apps Script) are valid.
+        }
+        if (
+          parsed &&
+          (scalarToString(parsed.status).toLowerCase() === 'error' || parsed.ok === false || parsed.success === false)
+        ) {
+          throw new Error(scalarToString(parsed.message ?? parsed.error, 'Target script reported an error'));
+        }
       }
     } catch (err) {
       if (err instanceof SsrfBlockedError) {
@@ -279,90 +338,89 @@ export class SyncService {
     }
   }
 
-  async exportData(id: string, businessId: string, format: 'json' | 'csv' = 'json') {
+  async exportData(id: string, businessId: string, format: 'json' | 'csv' = 'json', opts: { limit?: number } = {}) {
     const config = await this.findOne(id, businessId);
     this.assertSupported(config);
     const effectiveBusinessId = businessId || 'default';
     const readable = await readableBusinessIds(this.repo.manager, businessId);
+    const isConvs = config.dataType === 'conversations';
 
-    if (config.dataType === 'conversations') {
-      const convs = await this.convRepo.find({
-        where: { businessId: In(readable) },
-        order: { updatedAt: 'DESC' },
-      });
-      const records = convs.map(c => ({
-        chatId: c.chatId,
-        customerName: c.chatName || c.chatId.replace(/@.*$/, ''),
-        status: c.status,
-        assignedAgent: c.assignedName || c.assignedTo || 'Unassigned',
-        lastMessage: c.lastMessagePreview || '',
-        unreadCount: c.unreadCount,
-        lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : '',
-      }));
-
-      if (format === 'csv') {
-        const headers = [
-          'chatId',
-          'customerName',
-          'status',
-          'assignedAgent',
-          'lastMessage',
-          'unreadCount',
-          'lastMessageAt',
-        ];
-        const csvRows = [headers.join(',')];
-        for (const r of records) {
-          csvRows.push(headers.map(h => csvCell(scalarToString((r as Record<string, unknown>)[h] || ''))).join(','));
-        }
-        return { data: csvRows.join('\n'), mimeType: 'text/csv', filename: `conversations-sync-${config.name}.csv` };
+    if (!isConvs) {
+      const totalContacts = await this.contactRepo.count({ where: { businessId: In(readable) } });
+      if (totalContacts === 0) {
+        await this.ensureContactsFromConversations(readable, effectiveBusinessId);
       }
-      return { data: records, mimeType: 'application/json', filename: `conversations-sync-${config.name}.json` };
     }
 
-    // Default: contacts
-    let contacts = await this.contactRepo.find({
-      where: { businessId: In(readable) },
-      order: { createdAt: 'DESC' },
-    });
+    const total = isConvs
+      ? await this.convRepo.count({ where: { businessId: In(readable) } })
+      : await this.contactRepo.count({ where: { businessId: In(readable) } });
 
-    if (contacts.length === 0) {
-      const convs = await this.convRepo.find({
-        where: { businessId: In(readable) },
-        order: { updatedAt: 'DESC' },
-      });
-      contacts = convs.map(c => {
-        const rawPhone = phoneOfChat(c.chatId);
-        return this.contactRepo.create({
-          businessId: effectiveBusinessId,
-          waContactId: c.chatId,
-          phone: rawPhone || null,
-          name: c.chatName || (rawPhone ? `WhatsApp (+${rawPhone})` : 'Customer'),
-          notes: 'WhatsApp Conversation Lead',
-          tags: ['whatsapp', 'inbound'],
-        });
-      });
+    if (format === 'json') {
+      const take = opts.limit && opts.limit > 0 ? Math.min(opts.limit, SYNC_BATCH_SIZE) : 50;
+      const records = isConvs
+        ? (
+            await this.convRepo.find({
+              where: { businessId: In(readable) },
+              order: { updatedAt: 'DESC', id: 'ASC' },
+              take,
+            })
+          ).map(c => this.mapConversationRecord(c, config.provider))
+        : (
+            await this.contactRepo.find({
+              where: { businessId: In(readable) },
+              order: { createdAt: 'DESC', id: 'ASC' },
+              take,
+            })
+          ).map(c => this.mapContactRecord(c, config.provider));
+      return {
+        data: records,
+        total,
+        mimeType: 'application/json',
+        filename: `${isConvs ? 'conversations' : 'contacts'}-sync-${config.name}.json`,
+      };
     }
 
-    const records = contacts.map(c => ({
-      name: c.name || 'Customer',
-      phone: c.phone || phoneOfChat(c.waContactId),
-      email: c.email || '',
-      notes: c.notes || '',
-      tags: c.tags ? c.tags.join('; ') : '',
-      city: c.metadata?.city || c.metadata?.location || '',
-      createdAt: c.createdAt ? c.createdAt.toISOString() : '',
-    }));
-
-    if (format === 'csv') {
-      const headers = ['name', 'phone', 'email', 'notes', 'tags', 'city', 'createdAt'];
-      const csvRows = [headers.join(',')];
-      for (const r of records) {
-        csvRows.push(headers.map(h => csvCell(scalarToString((r as Record<string, unknown>)[h] || ''))).join(','));
+    const headers = isConvs
+      ? ['chatId', 'customerName', 'status', 'assignedAgent', 'lastMessage', 'unreadCount', 'lastMessageAt']
+      : ['name', 'phone', 'email', 'notes', 'tags', 'city', 'createdAt'];
+    const csvRows = [headers.join(',')];
+    for (let skip = 0; ; skip += SYNC_BATCH_SIZE) {
+      const batch = isConvs
+        ? (
+            await this.convRepo.find({
+              where: { businessId: In(readable) },
+              order: { updatedAt: 'DESC', id: 'ASC' },
+              take: SYNC_BATCH_SIZE,
+              skip,
+            })
+          ).map(c => this.mapConversationRecord(c, config.provider))
+        : (
+            await this.contactRepo.find({
+              where: { businessId: In(readable) },
+              order: { createdAt: 'DESC', id: 'ASC' },
+              take: SYNC_BATCH_SIZE,
+              skip,
+            })
+          ).map(c => this.mapContactRecord(c, config.provider));
+      for (const r of batch) {
+        const recordForCsv = {
+          ...r,
+          ...(typeof r.tags === 'string' && !isConvs ? { tags: r.tags.replace(/, /g, '; ') } : {}),
+        };
+        csvRows.push(
+          headers.map(h => csvCell(scalarToString((recordForCsv as Record<string, unknown>)[h] || ''))).join(','),
+        );
       }
-      return { data: csvRows.join('\n'), mimeType: 'text/csv', filename: `contacts-sync-${config.name}.csv` };
+      if (batch.length < SYNC_BATCH_SIZE) break;
     }
 
-    return { data: records, mimeType: 'application/json', filename: `contacts-sync-${config.name}.json` };
+    return {
+      data: csvRows.join('\n'),
+      total,
+      mimeType: 'text/csv',
+      filename: `${isConvs ? 'conversations' : 'contacts'}-sync-${config.name}.csv`,
+    };
   }
 
   async remove(id: string, businessId: string) {
@@ -376,31 +434,31 @@ export class SyncService {
         provider: SyncProvider.GOOGLE_SHEETS,
         label: 'Google Sheets',
         dataTypes: ['contacts', 'conversations'],
-        description: 'Real-time two-way synchronization with Google Sheets',
+        description: 'Send contacts or conversations to Google Sheets via Apps Script',
       },
       {
         provider: SyncProvider.ZOHO_CRM,
         label: 'Zoho CRM',
         dataTypes: ['contacts'],
-        description: 'Automated contact sync with Zoho CRM',
+        description: 'Send contacts to a Zoho CRM webhook URL',
       },
       {
         provider: SyncProvider.HUBSPOT,
         label: 'HubSpot',
         dataTypes: ['contacts'],
-        description: 'Contact synchronization with HubSpot',
+        description: 'Send contacts to a HubSpot webhook URL',
       },
       {
         provider: SyncProvider.SALESFORCE,
         label: 'Salesforce',
         dataTypes: ['contacts'],
-        description: 'WhatsApp contact sync with Salesforce',
+        description: 'Send contacts to a Salesforce webhook URL',
       },
       {
         provider: SyncProvider.WEBHOOK,
         label: 'Webhook / Zapier / Make',
         dataTypes: ['contacts', 'conversations'],
-        description: 'Send live batches of contacts or chats to custom HTTP webhooks or Zapier/Make automation',
+        description: 'Send batches of contacts or chats to custom HTTP webhooks or Zapier/Make',
       },
     ];
   }

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomBytes } from 'node:crypto';
+import { constantTimeEqual } from '../../../common/security/constantTimeEqual';
 import { Integration, IntegrationStatus, IntegrationType } from '../entities/integration.entity';
 import { decryptSecret, encryptSecret } from './google-token-crypto';
 import { cellMatches, fieldKey, suggestKeyColumn } from './sheet-lookup';
@@ -88,6 +89,10 @@ interface PendingAuth {
   services: GoogleServiceId[];
   /** The callback URL sent to Google; the token exchange must repeat it exactly. */
   redirectUri: string;
+  /** Binds the OAuth callback to the browser that started or confirmed the sign-in. */
+  browserToken: string;
+  /** Full Google consent URL, cached so the partner confirmation step can redirect to it. */
+  authUrl: string;
   expiresAt: number;
 }
 
@@ -143,7 +148,7 @@ export class GoogleWorkspaceService {
     input: { services?: unknown; integrationId?: string | null },
     returnTo = '',
     serverOrigin = '',
-  ): { url: string } {
+  ): { url: string; state: string; browserToken: string } {
     const { clientId, redirectUri: configured } = this.oauthConfig();
     // A localhost callback copied into a production env would send Google's reply to the user's own PC
     const redirectUri =
@@ -153,14 +158,7 @@ export class GoogleWorkspaceService {
     const services = parseServices(input.services);
     this.prune();
     const state = randomBytes(24).toString('base64url');
-    this.pending.set(state, {
-      businessId,
-      integrationId: input.integrationId ?? null,
-      returnTo,
-      services,
-      redirectUri,
-      expiresAt: Date.now() + STATE_TTL_MS,
-    });
+    const browserToken = randomBytes(24).toString('base64url');
     const scopes = [
       ...IDENTITY_SCOPES,
       ...services.flatMap(s => [GOOGLE_SERVICES[s].scope, ...(EXTRA_SCOPES[s] ?? [])]),
@@ -173,10 +171,44 @@ export class GoogleWorkspaceService {
       access_type: 'offline',
       // Always ask, so Google returns a refresh token even when the account already approved the app.
       prompt: 'consent',
-      include_granted_scopes: 'true',
       state,
     });
-    return { url: `${AUTH_ENDPOINT}?${params.toString()}` };
+    const url = `${AUTH_ENDPOINT}?${params.toString()}`;
+    this.pending.set(state, {
+      businessId,
+      integrationId: input.integrationId ?? null,
+      returnTo,
+      services,
+      redirectUri,
+      browserToken,
+      authUrl: url,
+      expiresAt: Date.now() + STATE_TTL_MS,
+    });
+    return { url, state, browserToken };
+  }
+
+  /** Info needed to show the cross-device partner confirmation page before redirecting to Google. */
+  pendingConfirmInfo(state: string): {
+    businessId: string;
+    service: GoogleServiceId;
+    authUrl: string;
+    browserToken: string;
+  } | null {
+    this.prune();
+    const p = this.pending.get(state);
+    if (!p) return null;
+    return { businessId: p.businessId, service: p.services[0], authUrl: p.authUrl, browserToken: p.browserToken };
+  }
+
+  /** Requires the callback browser to carry the token set when sign-in started (or confirmed). */
+  verifyCallbackBrowser(state: string, cookieToken: string | undefined): void {
+    this.prune();
+    const pending = this.pending.get(state);
+    if (!pending) return; // let completeAuth report the expired/unknown state
+    if (!cookieToken || !constantTimeEqual(cookieToken, pending.browserToken)) {
+      this.pending.delete(state);
+      throw new BadRequestException('Sign-in must be finished in the same browser that started it.');
+    }
   }
 
   /** Google sent the user back with a code: trade it for tokens and save the connection. */
@@ -200,6 +232,12 @@ export class GoogleWorkspaceService {
       );
     }
     const grantedScopes = scalarToString(tokens.scope).split(' ').filter(Boolean);
+    const service = pending.services[0];
+    if (!grantedScopes.includes(GOOGLE_SERVICES[service].scope)) {
+      throw new BadRequestException(
+        `Google sign-in did not grant permission for ${GOOGLE_SERVICES[service].name}. Tick that permission and try again.`,
+      );
+    }
     const accountEmail = await this.accountEmail(String(tokens.access_token));
 
     const config: GoogleConfig = {
@@ -208,7 +246,6 @@ export class GoogleWorkspaceService {
       grantedScopes,
       refreshToken: encryptSecret(scalarToString(tokens.refresh_token)),
     };
-    const service = pending.services[0];
     const type = GOOGLE_TYPE_BY_SERVICE[service];
     const name = `${GOOGLE_SERVICES[service].name} (${accountEmail})`;
 
@@ -219,6 +256,8 @@ export class GoogleWorkspaceService {
       if (!existing) throw new NotFoundException('Google integration not found');
       existing.config = { ...(existing.config ?? {}), ...config };
       existing.status = IntegrationStatus.CONNECTED;
+      existing.lastError = null;
+      existing.enabled = true;
       existing.name = name;
       this.accessTokens.delete(existing.id);
       const integration = await this.repo.save(existing);
@@ -230,6 +269,8 @@ export class GoogleWorkspaceService {
         type,
         name,
         status: IntegrationStatus.CONNECTED,
+        lastError: null,
+        enabled: true,
         config: config as unknown as Record<string, unknown>,
       }),
     );
@@ -242,12 +283,22 @@ export class GoogleWorkspaceService {
     if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
     const config = this.readConfig(integration);
     const { clientId, clientSecret } = this.oauthConfig();
-    const tokens = await this.post(TOKEN_ENDPOINT, {
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: decryptSecret(config.refreshToken),
-      grant_type: 'refresh_token',
-    });
+    let tokens: Record<string, unknown>;
+    try {
+      tokens = await this.post(TOKEN_ENDPOINT, {
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: decryptSecret(config.refreshToken),
+        grant_type: 'refresh_token',
+      });
+    } catch (err) {
+      if (typeof this.repo?.save === 'function') {
+        integration.status = IntegrationStatus.ERROR;
+        integration.lastError = err instanceof Error ? err.message : String(err);
+        await this.repo.save(integration).catch(() => undefined);
+      }
+      throw err;
+    }
     const token = scalarToString(tokens.access_token);
     if (!token) throw new BadRequestException('Google did not give an access token. Connect the account again.');
     const ttlMs = (Number(tokens.expires_in) || 3600) * 1000;
@@ -298,18 +349,40 @@ export class GoogleWorkspaceService {
     integration.config = rest;
   }
 
-  /** Checks the account still works and reports which services it is connected for. */
+  /** Checks the account still works, has the needed scopes, and updates stored status. */
   async verify(integration: Integration): Promise<{ success: boolean; message: string }> {
     try {
       const config = this.readConfig(integration);
+      const missing = config.services.filter(
+        s =>
+          Array.isArray(config.grantedScopes) &&
+          config.grantedScopes.length > 0 &&
+          !config.grantedScopes.includes(GOOGLE_SERVICES[s].scope),
+      );
+      if (missing.length > 0) {
+        throw new BadRequestException(
+          `Missing Google permission for ${missing.map(s => GOOGLE_SERVICES[s].name).join(', ')}. Reconnect and tick the permission.`,
+        );
+      }
       const token = await this.accessToken(integration);
       const email = await this.accountEmail(token);
+      if (typeof this.repo?.save === 'function') {
+        integration.status = IntegrationStatus.CONNECTED;
+        integration.lastError = null;
+        await this.repo.save(integration);
+      }
       return {
         success: true,
         message: `Connected as ${email} for ${config.services.map(s => GOOGLE_SERVICES[s].label).join(', ')}`,
       };
     } catch (err) {
-      return { success: false, message: `Google connection failed: ${(err as Error).message}` };
+      const reason = (err as Error).message;
+      if (typeof this.repo?.save === 'function') {
+        integration.status = IntegrationStatus.ERROR;
+        integration.lastError = reason;
+        await this.repo.save(integration).catch(() => undefined);
+      }
+      return { success: false, message: `Google connection failed: ${reason}` };
     }
   }
 
@@ -784,6 +857,9 @@ export class GoogleWorkspaceService {
   }
 
   private requireService(integration: Integration, service: GoogleServiceId) {
+    if (integration.enabled === false) {
+      throw new BadRequestException('This Google integration is paused');
+    }
     if (!this.readConfig(integration).services.includes(service)) {
       throw new BadRequestException(`This Google connection was not set up for ${GOOGLE_SERVICES[service].label}`);
     }

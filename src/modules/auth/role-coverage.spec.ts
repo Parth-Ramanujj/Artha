@@ -6,6 +6,7 @@ import { RedriveController } from '../integration/redrive.controller';
 import { IntegrationController } from '../integrations/integration.controller';
 import { SyncController } from '../integrations/sync.controller';
 import { ShopifyController } from '../commerce/shopify.controller';
+import { WebhooksListController } from '../webhook/webhooks-list.controller';
 
 // The dashboard's client-side role (seeded from localStorage) is cosmetic UX only — the ACTUAL
 // authorization boundary is the backend @RequireRole guard. These assertions lock that the sensitive
@@ -41,5 +42,11 @@ describe('admin controller role coverage (server-side authorization is the real 
       expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, shopProto[method])).toBe(ApiKeyRole.ADMIN);
       expect(Reflect.getMetadata(OWN_BUSINESS_KEY, shopProto[method])).toBe(true);
     }
+  });
+
+  it('WebhooksListController exposes list and deliveryFailures to OPERATOR keys (FUNC-10)', () => {
+    const proto = WebhooksListController.prototype as unknown as Record<string, object>;
+    expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto['findAll'])).toBe(ApiKeyRole.OPERATOR);
+    expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto['deliveryFailures'])).toBe(ApiKeyRole.OPERATOR);
   });
 });

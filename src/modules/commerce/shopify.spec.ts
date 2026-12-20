@@ -1,5 +1,8 @@
 import { createHmac } from 'node:crypto';
+import { UnauthorizedException } from '@nestjs/common';
+import * as shopifyApi from './shopify.api';
 import { normalizeShopDomain, parseCheckout, renderRecovery, shopifyHmacValid } from './shopify.api';
+import { ShopifyWebhookController } from './shopify.controller';
 import { ShopifyService } from './shopify.service';
 import type { ShopifyCheckout, ShopifyStore } from './entities/shopify.entity';
 import { EngineType } from '../session/entities/session.entity';
@@ -145,7 +148,8 @@ describe('Cart recovery', () => {
         createHmac('sha256', secret).update(raw).digest('base64'),
       );
     };
-    return { service, rows, messages, campaigns, activeStore, deliver };
+    const send = (topic: string, payload: unknown) => deliver(topic, payload);
+    return { service, rows, messages, campaigns, activeStore, stores, deliver: send };
   }
 
   const checkout = (over: Record<string, unknown> = {}) => ({
@@ -299,5 +303,121 @@ describe('Cart recovery', () => {
       }),
     );
     expect(rows[0].status).toBe('sent');
+  });
+
+  it('sends plain text from a non-official number even when a Meta template is saved', async () => {
+    const { service, messages, deliver } = setup({
+      metaTemplate: { name: 'cart_reminder', language: 'en_US', bodyParams: ['{{first_name}}'] },
+    });
+    await deliver('checkouts/create', checkout({ token: 'web1' }));
+    await service.tick();
+    expect(messages.sendTemplate).not.toHaveBeenCalled();
+    expect(messages.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('records out-of-order orders/create as purchased so a late checkouts/create never sends a reminder (REL-03)', async () => {
+    const { service, rows, messages, deliver } = setup();
+    await deliver('orders/create', {
+      checkout_token: 'early-ord',
+      total_price: '799.00',
+      currency: 'INR',
+      phone: '+919876543210',
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe('purchased');
+
+    await deliver('checkouts/create', checkout({ token: 'early-ord' }));
+    await service.tick();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe('purchased');
+    expect(messages.sendText).not.toHaveBeenCalled();
+  });
+
+  it('keeps recoveredRevenue in the store currency and breaks out totals in recoveredByCurrency (FUNC-11)', async () => {
+    const { service, rows } = setup();
+    rows.push(
+      {
+        id: 'c1',
+        businessId: 'b1',
+        status: 'recovered',
+        orderTotal: 1499,
+        currency: 'INR',
+        updatedAt: new Date(),
+      } as ShopifyCheckout,
+      {
+        id: 'c2',
+        businessId: 'b1',
+        status: 'recovered',
+        orderTotal: 20,
+        currency: 'USD',
+        updatedAt: new Date(),
+      } as ShopifyCheckout,
+    );
+    const overview = await service.overview('b1');
+    expect(overview.connected).toBe(true);
+    if (overview.connected) {
+      expect(overview.stats.recovered).toBe(2);
+      expect(overview.stats.recoveredRevenue).toBe(1499);
+      expect(overview.stats.recoveredByCurrency).toEqual({ INR: 1499, USD: 20 });
+    }
+  });
+
+  it('preserves existing legacyToken unless clearAccessToken is true (FUNC-12)', async () => {
+    const { service, activeStore, stores } = setup({
+      clientId: 'cid',
+      legacyToken: 'shpat_old',
+    });
+    const save = jest.fn((v: ShopifyStore) => {
+      Object.assign(activeStore, v);
+      return Promise.resolve(v);
+    });
+    const tokSpy = jest
+      .spyOn(shopifyApi, 'shopifyClientToken')
+      .mockResolvedValue({ token: 'shpat_new', expiresAt: Date.now() + 3600_000 });
+    const gqlSpy = jest
+      .spyOn(shopifyApi, 'shopifyGraphql')
+      .mockResolvedValue({ shop: { name: 'My Shop', currencyCode: 'INR' } });
+    (stores as Record<string, unknown>).create = jest.fn((v: unknown) => v);
+    (stores as Record<string, unknown>).save = save;
+
+    try {
+      await service.connect('b1', { shopDomain: 'my-shop.myshopify.com', clientId: 'cid' }, '');
+      expect(activeStore.legacyToken).toBe('shpat_old');
+
+      await service.connect('b1', { shopDomain: 'my-shop.myshopify.com', clientId: 'cid', clearAccessToken: true }, '');
+      expect(activeStore.legacyToken).toBeNull();
+    } finally {
+      tokSpy.mockRestore();
+      gqlSpy.mockRestore();
+    }
+  });
+
+  it('truncates oversized customer firstName from Shopify checkouts to 100 chars (API-01)', async () => {
+    const { rows, deliver } = setup();
+    await deliver('checkouts/create', {
+      ...checkout({ token: 'long1' }),
+      customer: { first_name: 'A'.repeat(150) },
+    });
+    expect(rows[0].firstName).toHaveLength(100);
+  });
+});
+
+describe('ShopifyWebhookController', () => {
+  it('rejects bad signatures with 401 and deduplicates repeated webhook delivery ids', async () => {
+    const handleWebhook = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const ctrl = new ShopifyWebhookController({ handleWebhook } as never);
+    const req = { rawBody: Buffer.from('{}') } as never;
+
+    await expect(ctrl.receive(req, 'my-shop.myshopify.com', 'checkouts/create', 'bad', 'w-1')).rejects.toThrow(
+      UnauthorizedException,
+    );
+
+    await expect(ctrl.receive(req, 'my-shop.myshopify.com', 'checkouts/create', 'good', 'w-2')).resolves.toEqual({
+      ok: true,
+    });
+    await expect(ctrl.receive(req, 'my-shop.myshopify.com', 'checkouts/create', 'good', 'w-2')).resolves.toEqual({
+      ok: true,
+    });
+    expect(handleWebhook).toHaveBeenCalledTimes(2);
   });
 });

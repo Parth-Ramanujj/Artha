@@ -6,7 +6,6 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
-  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Like, MoreThan, Not, Repository } from 'typeorm';
@@ -17,6 +16,7 @@ import { CampaignService } from '../campaign/campaign.service';
 import { CampaignMetaTemplate, metaTemplateComponents, readMetaTemplate } from '../campaign/campaign-meta-template';
 import type { SalesSchedule } from '../sales-agent/entities/sales-agent.entity';
 import { inQuietHours, isTimezone, phoneToChatId } from '../sales-agent/sales-rules';
+import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { ShopifyCheckout, ShopifyStore } from './entities/shopify.entity';
 import { ConnectShopifyDto, ShopifyRecoveryDto } from './dto/shopify.dto';
 import {
@@ -110,7 +110,8 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(StudioProduct, 'data') private readonly products: Repository<StudioProduct>,
     @InjectRepository(Session, 'data') private readonly sessions: Repository<Session>,
     private readonly messages: MessageService,
-    @Optional() private readonly campaigns?: CampaignService,
+    // Required, not @Optional: without it the STOP check would be skipped silently.
+    private readonly campaigns: CampaignService,
   ) {}
 
   onModuleInit() {
@@ -163,9 +164,9 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       businessId,
       shopDomain,
       clientId: dto.clientId.trim(),
-      // Editing the connection without retyping the secret keeps the saved one.
+      // Editing the connection without retyping the secret or legacy token keeps the saved ones.
       clientSecret: dto.clientSecret?.trim() || existing?.clientSecret || '',
-      legacyToken: dto.accessToken?.trim() || null,
+      legacyToken: dto.clearAccessToken ? null : dto.accessToken?.trim() || existing?.legacyToken || null,
       messageTemplate: existing?.messageTemplate || DEFAULT_TEMPLATE,
       recoveryCooldownHours: existing?.recoveryCooldownHours ?? 24,
       quietHoursEnabled: existing?.quietHoursEnabled ?? true,
@@ -242,8 +243,17 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       this.checkouts.count({ where: { businessId, status: In(status) } });
     const recovered = await this.checkouts.find({
       where: { businessId, status: 'recovered' },
-      select: { id: true, orderTotal: true },
+      select: { id: true, orderTotal: true, currency: true },
     });
+    const storeCurrency = (store.currency || 'INR').toUpperCase();
+    const minorByCurrency = new Map<string, number>();
+    for (const c of recovered) {
+      const cur = (c.currency || storeCurrency).toUpperCase();
+      minorByCurrency.set(cur, (minorByCurrency.get(cur) ?? 0) + Math.round((c.orderTotal || 0) * 100));
+    }
+    const recoveredByCurrency = Object.fromEntries(
+      [...minorByCurrency.entries()].map(([cur, minor]) => [cur, minor / 100]),
+    );
     return {
       connected: true as const,
       webhookUrl,
@@ -254,7 +264,8 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
         waiting: await count(['waiting']),
         sent: await count(['sent', 'recovered']),
         recovered: recovered.length,
-        recoveredRevenue: recovered.reduce((sum, c) => sum + (c.orderTotal || 0), 0),
+        recoveredRevenue: (minorByCurrency.get(storeCurrency) ?? 0) / 100,
+        recoveredByCurrency,
         failed: await count(['failed']),
       },
       recent: await this.checkouts.find({ where: { businessId }, order: { updatedAt: 'DESC' }, take: 25 }),
@@ -406,7 +417,8 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       total: money(999, store.currency),
       discountCode: store.discountCode,
     };
-    if (store.metaTemplate?.name) {
+    // A Meta template only exists on an official number; other engines would look for a saved message instead.
+    if (store.metaTemplate?.name && (await this.isCloudApi(store.sessionId))) {
       await this.messages.sendTemplate(store.sessionId, {
         chatId,
         ...buildCartTemplatePayload(store.metaTemplate, sample),
@@ -434,46 +446,104 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
   private async onCheckout(store: ShopifyStore, payload: Record<string, unknown>) {
     const c = parseCheckout(payload, store.defaultCountryCode);
     if (!c) return;
-    const existing = await this.checkouts.findOne({ where: { businessId: store.businessId, token: c.token } });
+    const token = c.token.slice(0, 100);
+    const phone = c.phone ? c.phone.slice(0, 20) : null;
+    const firstName = c.firstName ? c.firstName.slice(0, 100) : null;
+    const currency = (c.currency || store.currency).slice(0, 3).toUpperCase();
+    const existing = await this.checkouts.findOne({ where: { businessId: store.businessId, token } });
     // A message already went out (or the order came in): later updates change nothing.
     if (existing && existing.status !== 'waiting' && existing.status !== 'skipped') return;
-    const row = this.checkouts.create({
-      ...(existing ?? {}),
-      businessId: store.businessId,
-      token: c.token,
-      phone: c.phone,
-      firstName: c.firstName,
-      checkoutUrl: c.checkoutUrl,
-      totalPrice: c.totalPrice,
-      currency: c.currency,
-    });
+
+    let status: ShopifyCheckout['status'];
+    let error: string | null = null;
+    let sendAt: Date | null = null;
     if (c.completed) {
-      row.status = 'purchased';
-      row.sendAt = null;
-    } else if (!c.phone) {
-      row.status = 'skipped';
-      row.error = 'No phone number on the checkout';
+      status = 'purchased';
+    } else if (!phone) {
+      status = 'skipped';
+      error = 'No phone number on the checkout';
     } else if (!c.checkoutUrl) {
-      row.status = 'skipped';
-      row.error = 'Shopify sent no checkout link (the app needs access to customer name, email, phone and address)';
+      status = 'skipped';
+      error = 'Shopify sent no checkout link (the app needs access to customer name, email, phone and address)';
     } else {
       // Counted from the customer's last activity, so someone still typing their address isn't nudged.
-      row.status = 'waiting';
-      row.error = null;
-      row.sendAt = new Date(c.updatedAt.getTime() + store.recoveryDelayMinutes * 60_000);
+      status = 'waiting';
+      sendAt = new Date(c.updatedAt.getTime() + store.recoveryDelayMinutes * 60_000);
     }
-    await this.checkouts.save(row);
+
+    if (existing) {
+      await this.checkouts.update(
+        { id: existing.id, status: In(['waiting', 'skipped']) },
+        { phone, firstName, checkoutUrl: c.checkoutUrl, totalPrice: c.totalPrice, currency, status, error, sendAt },
+      );
+      return;
+    }
+
+    const row = this.checkouts.create({
+      businessId: store.businessId,
+      token,
+      phone,
+      firstName,
+      checkoutUrl: c.checkoutUrl,
+      totalPrice: c.totalPrice,
+      currency,
+      status,
+      error,
+      sendAt,
+    });
+    try {
+      await this.checkouts.save(row);
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+    }
   }
 
   private async onOrder(store: ShopifyStore, payload: Record<string, unknown>) {
-    const token = typeof payload.checkout_token === 'string' ? payload.checkout_token : '';
+    const token = typeof payload.checkout_token === 'string' ? payload.checkout_token.slice(0, 100) : '';
     const total = Number(payload.total_price) || 0;
+    const rawCur =
+      typeof payload.currency === 'string'
+        ? payload.currency
+        : typeof payload.presentment_currency === 'string'
+          ? payload.presentment_currency
+          : store.currency;
+    const orderCurrency = (rawCur || store.currency || 'INR').slice(0, 3).toUpperCase();
     const row = token
       ? await this.checkouts.findOne({ where: { businessId: store.businessId, token } })
       : await this.recentSentByPhone(store, payload);
-    if (!row) return;
+    if (!row) {
+      if (!token) return;
+      const parsed = parseCheckout({ ...payload, token }, store.defaultCountryCode);
+      try {
+        await this.checkouts.save(
+          this.checkouts.create({
+            businessId: store.businessId,
+            token,
+            phone: parsed?.phone ? parsed.phone.slice(0, 20) : null,
+            firstName: parsed?.firstName ? parsed.firstName.slice(0, 100) : null,
+            totalPrice: total,
+            orderTotal: total,
+            currency: orderCurrency,
+            status: 'purchased',
+            sendAt: null,
+          }),
+        );
+      } catch (err) {
+        if (!isUniqueConstraintError(err)) throw err;
+        await this.checkouts.update(
+          { businessId: store.businessId, token, status: In(['waiting', 'skipped', 'failed']) },
+          { status: 'purchased', sendAt: null },
+        );
+      }
+      return;
+    }
     if (row.status === 'sent') {
-      await this.checkouts.update(row.id, { status: 'recovered', recoveredAt: new Date(), orderTotal: total });
+      await this.checkouts.update(row.id, {
+        status: 'recovered',
+        recoveredAt: new Date(),
+        orderTotal: total,
+        currency: orderCurrency,
+      });
     } else if (row.status === 'waiting' || row.status === 'skipped' || row.status === 'failed') {
       await this.checkouts.update(row.id, { status: 'purchased', sendAt: null });
     }
@@ -507,6 +577,11 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.ticking = false;
     }
+  }
+
+  private async isCloudApi(sessionId: string): Promise<boolean> {
+    const session = await this.sessions.findOne({ where: { id: sessionId }, select: { id: true, engineType: true } });
+    return !!session && (session.engineType ?? process.env.ENGINE_TYPE) === EngineType.CLOUD_API;
   }
 
   private nextAllowedTime(store: ShopifyStore, now: Date): Date | null {
@@ -556,7 +631,7 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     const chatId = row.phone ? phoneToChatId(row.phone) : null;
     if (!chatId) return skip('No valid phone number');
 
-    if (await this.campaigns?.isOptedOut(row.businessId, store.sessionId, chatId)) {
+    if (await this.campaigns.isOptedOut(row.businessId, store.sessionId, chatId)) {
       return skip('Customer opted out');
     }
 
@@ -581,10 +656,7 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const session = this.sessions?.findOne
-      ? await this.sessions.findOne({ where: { id: store.sessionId }, select: { id: true, engineType: true } })
-      : null;
-    const isCloudApi = session ? (session.engineType ?? process.env.ENGINE_TYPE) === EngineType.CLOUD_API : false;
+    const isCloudApi = await this.isCloudApi(store.sessionId);
     if (isCloudApi && !store.metaTemplate?.name) {
       await this.checkouts.update(row.id, {
         status: 'failed',
@@ -606,7 +678,7 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       discountCode: store.discountCode,
     };
     try {
-      if (store.metaTemplate?.name) {
+      if (isCloudApi && store.metaTemplate?.name) {
         await this.messages.sendTemplate(store.sessionId, {
           chatId,
           ...buildCartTemplatePayload(store.metaTemplate, vars),

@@ -23,6 +23,7 @@ export function StoreTab({
     clientId: string;
     clientSecret?: string;
     accessToken?: string;
+    clearAccessToken?: boolean;
   }) => Promise<void>;
   onSync: () => Promise<void>;
   onDisconnect: () => Promise<void>;
@@ -33,6 +34,7 @@ export function StoreTab({
   const [clientId, setClientId] = useState(store?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
   const [accessToken, setAccessToken] = useState('');
+  const [clearAccessToken, setClearAccessToken] = useState(false);
 
   useEffect(() => setEditing(!store), [store]);
 
@@ -126,9 +128,11 @@ export function StoreTab({
                   clientId,
                   clientSecret: clientSecret || undefined,
                   accessToken: accessToken || undefined,
+                  ...(clearAccessToken ? { clearAccessToken: true } : {}),
                 }).then(() => {
                   setClientSecret('');
                   setAccessToken('');
+                  setClearAccessToken(false);
                 });
               }}
             >
@@ -189,9 +193,32 @@ export function StoreTab({
                     style={field}
                     type="password"
                     autoComplete="off"
+                    disabled={clearAccessToken}
+                    placeholder={store ? 'Leave empty to keep any saved token' : ''}
                     value={accessToken}
                     onChange={e => setAccessToken(e.target.value)}
                   />
+                  {store && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        marginTop: 6,
+                        fontSize: '0.8125rem',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={clearAccessToken}
+                        onChange={e => {
+                          setClearAccessToken(e.target.checked);
+                          if (e.target.checked) setAccessToken('');
+                        }}
+                      />
+                      Remove saved Admin API token (switch to Client ID &amp; secret)
+                    </label>
+                  )}
                   <p className="sa-help">
                     Put that app&apos;s API key in Client ID and its API secret key in Client secret (it signs
                     webhooks).

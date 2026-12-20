@@ -48,7 +48,7 @@ export class SocialAlertService {
       const emails = (settings.emails ?? []).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
       if (!sent.length && emails.length && this.integrations) {
         const mail = (await this.integrations.findAll(account.businessId)).find(
-          i => i.type === 'email_smtp' || i.type === 'email_brevo',
+          i => (i.type === 'email_smtp' || i.type === 'email_brevo') && i.enabled !== false,
         );
         for (const to of mail ? emails : []) {
           await this.integrations.sendEmail(mail!.id, account.businessId, {

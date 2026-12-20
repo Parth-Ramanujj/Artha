@@ -104,6 +104,7 @@ export function SyncManager() {
   const [previewConfig, setPreviewConfig] = useState<SyncConfig | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewRecords, setPreviewRecords] = useState<PreviewRecord[]>([]);
+  const [previewTotal, setPreviewTotal] = useState<number>(0);
   const [previewMode, setPreviewMode] = useState<'table' | 'json'>('table');
 
   const load = async () => {
@@ -142,7 +143,7 @@ export function SyncManager() {
     setForm({
       provider: config.provider,
       name: config.name,
-      direction: config.direction,
+      direction: 'push',
       // Older syncs can hold a type that cannot be sent (leads, deals); saving the form repairs them.
       dataType: config.dataType === 'conversations' ? 'conversations' : 'contacts',
       webhookUrl: config.config?.webhookUrl || config.config?.sheetUrl || config.config?.url || '',
@@ -232,15 +233,18 @@ export function SyncManager() {
     setPreviewConfig(c);
     setPreviewLoading(true);
     try {
-      const res = await syncApi.exportData(c.id, 'json');
+      const res = (await syncApi.exportData(c.id, 'json')) as { data: unknown; total?: number };
       if (Array.isArray(res.data)) {
         setPreviewRecords(res.data as PreviewRecord[]);
+        setPreviewTotal(typeof res.total === 'number' ? res.total : res.data.length);
       } else {
         setPreviewRecords([]);
+        setPreviewTotal(0);
       }
     } catch {
       toast.error('Preview Failed', 'Could not load records preview');
       setPreviewRecords([]);
+      setPreviewTotal(0);
     } finally {
       setPreviewLoading(false);
     }
@@ -265,34 +269,46 @@ export function SyncManager() {
   };
 
   const copyAppsScript = () => {
-    const code = `// Google Apps Script for Artha WhatsApp Webhook Sync
+    const code = `// Google Apps Script for Artha WhatsApp Sync (updates existing rows by phone/chatId)
 function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    
-    // Auto-create header row on empty sheet
+    var isConv = payload.dataType === "conversations";
+    var keyCol = isConv ? 1 : 1; // index 1 = Chat ID (conversations) or Phone Number (contacts)
+
     if (sheet.getLastRow() === 0) {
-      if (payload.dataType === "conversations") {
+      if (isConv) {
         sheet.appendRow(["Customer Name", "Chat ID", "Status", "Assigned Agent", "Last Message", "Unread Count", "Last Message At", "Synced At"]);
       } else {
         sheet.appendRow(["Customer Name", "Phone Number", "Email", "Notes", "Tags", "City", "Synced At"]);
       }
-      sheet.getRange(1, 1, 1, 8).setFontWeight("bold").setBackground("#e2e8f0");
+      sheet.getRange(1, 1, 1, isConv ? 8 : 7).setFontWeight("bold").setBackground("#e2e8f0");
     }
-    
-    // Append rows
+
+    var values = sheet.getDataRange().getValues();
+    var rowByKey = {};
+    for (var i = 1; i < values.length; i++) {
+      var k = String(values[i][keyCol] || "").trim();
+      if (k) rowByKey[k] = i + 1;
+    }
+
     if (payload.records && payload.records.length > 0) {
       payload.records.forEach(function(r) {
-        if (payload.dataType === "conversations") {
-          sheet.appendRow([r.customerName, r.chatId, r.status, r.assignedAgent, r.lastMessage, r.unreadCount, r.lastMessageAt, r.syncedAt]);
+        var row = isConv
+          ? [r.customerName, r.chatId, r.status, r.assignedAgent, r.lastMessage, r.unreadCount, r.lastMessageAt, r.syncedAt]
+          : [r.name, r.phone, r.email, r.notes, r.tags, r.city, r.syncedAt];
+        var key = String(isConv ? (r.chatId || "") : (r.phone || "")).trim();
+        if (key && rowByKey[key]) {
+          sheet.getRange(rowByKey[key], 1, 1, row.length).setValues([row]);
         } else {
-          sheet.appendRow([r.name, r.phone, r.email, r.notes, r.tags, r.city, r.syncedAt]);
+          sheet.appendRow(row);
+          if (key) rowByKey[key] = sheet.getLastRow();
         }
       });
     }
-    
-    return ContentService.createTextOutput(JSON.stringify({ status: "success", count: payload.records.length }))
+
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", count: (payload.records || []).length }))
       .setMimeType(ContentService.MimeType.JSON);
   } catch(err) {
     return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
@@ -420,8 +436,8 @@ function doPost(e) {
     <div style={{ padding: '24px 32px', maxWidth: 1140, margin: '0 auto' }}>
       <PageHeader
         title={t('nav.sync', 'Data Sync & Webhooks')}
-        subtitle="Live two-way synchronization with Google Sheets, CRMs & external Webhooks"
-        action={{ label: 'New Sync Job', onClick: () => openCreateModal() }}
+        subtitle={t('sync.subtitle', 'Send contacts and conversations to a URL or Google Sheet')}
+        action={{ label: t('sync.newJob', 'New Sync Job'), onClick: () => openCreateModal() }}
       />
 
       {/* Top Metric Cards */}
@@ -714,7 +730,8 @@ function doPost(e) {
           <input
             className="input"
             style={{ width: '100%', paddingLeft: 32, fontSize: 13, height: 36 }}
-            placeholder="Search sync jobs..."
+            aria-label={t('sync.searchPlaceholder', 'Search sync jobs')}
+            placeholder={t('sync.searchPlaceholder', 'Search sync jobs...')}
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
@@ -937,7 +954,7 @@ function doPost(e) {
       {/* Modal: Data Inspector Preview */}
       {previewConfig && (
         <Modal
-          title={`Data Preview: ${previewConfig.name} (${previewRecords.length} records)`}
+          title={`Data Preview: ${previewConfig.name} (${previewRecords.length}${previewTotal > previewRecords.length ? ` of ${previewTotal}` : ''} records)`}
           onClose={() => setPreviewConfig(null)}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1122,9 +1139,7 @@ function doPost(e) {
                   value={form.direction}
                   onChange={e => setForm(f => ({ ...f, direction: e.target.value }))}
                 >
-                  <option value="push">Push (WhatsApp &rarr; External)</option>
-                  <option value="pull">Pull (External &rarr; WhatsApp)</option>
-                  <option value="bidirectional">Bidirectional (&harr;)</option>
+                  <option value="push">Send contacts to a URL (Push)</option>
                 </select>
               </label>
             </div>

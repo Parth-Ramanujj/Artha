@@ -12,7 +12,7 @@ export class WebhooksListController {
   constructor(private readonly webhookService: WebhookService) {}
 
   @Get('delivery-failures')
-  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'List recently-failed webhook deliveries (all retries exhausted)' })
   @ApiResponse({ status: 200, description: 'Permanently-failed webhook deliveries, most recent first' })
   @ApiQuery({ name: 'sessionId', required: false, description: 'Filter to a single session' })

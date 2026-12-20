@@ -18,6 +18,11 @@ import { createLogger } from '../../common/services/logger.service';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
 import { sessionScopeVisible } from '../../common/security/session-scope';
+import { Integration } from '../integrations/entities/integration.entity';
+import { SyncConfig } from '../integrations/entities/sync-config.entity';
+import { ShopifyCheckout, ShopifyStore } from '../commerce/entities/shopify.entity';
+import { isGoogleType } from '../integrations/google/google-workspace.service';
+import { decryptSecret } from '../integrations/google/google-token-crypto';
 
 @Injectable()
 export class BusinessService implements OnModuleInit {
@@ -122,11 +127,40 @@ export class BusinessService implements OnModuleInit {
     return this.businessRepo.save(business);
   }
 
-  /** Its AI data and its place with a partner go too. Its hires stay, stopped, for the accounts. */
+  /** Its AI data, integrations, syncs, Shopify store/checkouts, and partner link go too. Hires stay stopped. */
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
+    // Revoke Google tokens best-effort before deleting integration rows.
+    const integrations = await this.businessRepo.manager
+      .find(Integration, { where: { businessId: id }, select: { id: true, type: true, config: true } })
+      .catch(() => [] as Integration[]);
+    for (const intg of integrations) {
+      const refreshToken = intg.config?.refreshToken;
+      if (isGoogleType(intg.type) && typeof refreshToken === 'string' && refreshToken) {
+        try {
+          const token = decryptSecret(refreshToken);
+          await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: AbortSignal.timeout(5000),
+          });
+        } catch {
+          // Best-effort revocation; local deletion still proceeds.
+        }
+      }
+    }
     await this.businessRepo.manager.transaction(async manager => {
-      for (const entity of [AiConfig, AiAgent, KnowledgeDocument, WorkforceCustomer, WorkforceUsage]) {
+      for (const entity of [
+        AiConfig,
+        AiAgent,
+        KnowledgeDocument,
+        WorkforceCustomer,
+        WorkforceUsage,
+        Integration,
+        SyncConfig,
+        ShopifyStore,
+        ShopifyCheckout,
+      ]) {
         await manager.delete(entity, { businessId: id });
       }
       await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });

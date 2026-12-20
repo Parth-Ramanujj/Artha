@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
@@ -72,9 +72,16 @@ export class SyncController {
   async export(
     @CurrentApiKey() apiKey: { businessId?: string },
     @Param('id') id: string,
-    @Query('format') format?: 'json' | 'csv',
+    @Query('format') format?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.syncService.exportData(id, this.getBusinessId(apiKey), format || 'json');
+    if (format !== undefined && format !== 'json' && format !== 'csv') {
+      throw new BadRequestException('Invalid export format. Valid: json, csv');
+    }
+    const parsedLimit = limit !== undefined ? Number.parseInt(limit, 10) : undefined;
+    return this.syncService.exportData(id, this.getBusinessId(apiKey), format || 'json', {
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+    });
   }
 
   @Delete(':id')

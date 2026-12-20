@@ -12764,6 +12764,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12914,6 +12922,34 @@
           }
         },
         "summary": "Check the Google connection, or run one read or test call for a service",
+        "tags": [
+          "google"
+        ]
+      }
+    },
+    "/api/google/oauth/confirm": {
+      "get": {
+        "operationId": "GoogleOAuthCallbackController_confirmPage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Confirm connecting Google for a business (cross-device partner flow)",
+        "tags": [
+          "google"
+        ]
+      },
+      "post": {
+        "operationId": "GoogleOAuthCallbackController_confirmSubmit",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Confirm and forward to Google consent (sets browser binding cookie)",
         "tags": [
           "google"
         ]
@@ -26653,6 +26689,10 @@
           "accessToken": {
             "type": "string",
             "description": "Only for older admin-created custom apps: their Admin API access token"
+          },
+          "clearAccessToken": {
+            "type": "boolean",
+            "description": "When true, removes any previously saved legacy Admin API access token"
           }
         },
         "required": [

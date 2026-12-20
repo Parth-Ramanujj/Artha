@@ -101,8 +101,26 @@ export function useWebhooksQuery() {
 export function useCreateWebhookMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (params: { sessionId: string; url: string; events: string[]; filters?: WebhookFilters | null }) =>
-      webhookApi.create(params.sessionId, { url: params.url, events: params.events, filters: params.filters }),
+    mutationFn: (params: {
+      sessionId: string;
+      url: string;
+      events: string[];
+      filters?: WebhookFilters | null;
+      secret?: string;
+      headers?: Record<string, string>;
+      retryCount?: number;
+    }) =>
+      webhookApi.create(
+        params.sessionId,
+        {
+          url: params.url,
+          events: params.events,
+          filters: params.filters,
+          ...(params.secret ? { secret: params.secret } : {}),
+          ...(params.headers && Object.keys(params.headers).length ? { headers: params.headers } : {}),
+          ...(params.retryCount !== undefined ? { retryCount: params.retryCount } : {}),
+        } as Parameters<typeof webhookApi.create>[1],
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.webhooks });
     },
@@ -112,8 +130,11 @@ export function useCreateWebhookMutation() {
 export function useUpdateWebhookMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (params: { sessionId: string; id: string; data: Partial<Webhook> }) =>
-      webhookApi.update(params.sessionId, params.id, params.data),
+    mutationFn: (params: {
+      sessionId: string;
+      id: string;
+      data: Partial<Webhook> & { headers?: Record<string, string>; retryCount?: number };
+    }) => webhookApi.update(params.sessionId, params.id, params.data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.webhooks });
     },

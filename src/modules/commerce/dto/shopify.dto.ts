@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
+import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 import {
   IsBoolean,
   IsIn,
@@ -39,6 +39,12 @@ export class ConnectShopifyDto {
   @IsOptional()
   @MaxLength(255)
   accessToken?: string;
+
+  @ApiPropertyOptional({ description: 'When true, removes any previously saved legacy Admin API access token' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  clearAccessToken?: boolean;
 }
 
 export class ShopifyRecoveryDto {
@@ -81,6 +87,7 @@ export class ShopifyRecoveryDto {
     example: 24,
     description: 'Minimum hours between cart reminders to the same phone (0 = unlimited)',
   })
+  @ToStrictNumber()
   @IsInt()
   @Min(0)
   @Max(168)
