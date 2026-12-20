@@ -11,6 +11,8 @@ import { Wallet, WalletRates } from './entities/wallet.entity';
 import { WalletTransaction, WalletTxType } from './entities/wallet-transaction.entity';
 import { VolumeTier, WalletSettings } from './entities/wallet-settings.entity';
 import { createRazorpayOrder, razorpayConfig, verifyPaymentSignature, verifyWebhookSignature } from './razorpay';
+// The volume discount counts the India-time month, like Message Costs (owner decision 2026-12-21).
+import { monthStartIst } from '../wa-business/usage-limits';
 
 /** Default price per message the platform charges customers, in paise (super admin can change it). */
 export const DEFAULT_RATES_PAISE: WalletRates = { marketing: 80, utility: 15, authentication: 15, service: 0 };
@@ -35,9 +37,6 @@ export function volumeDiscountPercent(tiers: VolumeTier[] | null | undefined, nt
 
 /** Price after the volume discount, in whole paise (rounded down in the customer's favour). */
 export const discounted = (pricePaise: number, pct: number): number => Math.floor((pricePaise * (100 - pct)) / 100);
-
-/** Start of the current calendar month in UTC: volume counts restart then. */
-export const monthStartUtc = (now = new Date()): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
 const SETTINGS_ID = 'global';
 const inr = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
@@ -86,7 +85,7 @@ export class WalletService {
 
   /** Paid WhatsApp messages charged to the business this month (UTC). */
   async monthPaidMessages(businessId: string, now = new Date()): Promise<number> {
-    return this.txs.count({ where: { businessId, type: 'charge', createdAt: MoreThanOrEqual(monthStartUtc(now)) } });
+    return this.txs.count({ where: { businessId, type: 'charge', createdAt: MoreThanOrEqual(monthStartIst(now)) } });
   }
 
   /** Super admin: platform-wide tiers. Kept sorted; one tier per starting volume. */

@@ -17,8 +17,8 @@ describe('the Message Costs summary', () => {
   let number: string;
   let campaignId: string;
   const scope = { businessId: 'biz', defaultBusinessId: 'default' };
-  // Noon UTC, so the day of each message is the same in every time zone the tests run in.
-  const today = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z');
+  // Noon UTC of today's India date: 17:30 in India, so each message falls on that India day.
+  const today = new Date(new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) + 'T12:00:00Z');
   const daysAgo = (d: number) => new Date(today.getTime() - d * DAY);
   const day = (d: number) => daysAgo(d).toISOString().slice(0, 10);
 
@@ -123,6 +123,17 @@ describe('the Message Costs summary', () => {
       { date: day(1), messages: 3, inr: 0.98 },
       { date: day(0), messages: 1, inr: 0.86 },
     ]);
+  });
+
+  it('puts a message on its India-time day', async () => {
+    // 20:00 UTC yesterday is 01:30 today in India.
+    const late = new Date(`${day(1)}T20:00:00Z`);
+    await ds
+      .getRepository(MessageCharge)
+      .save({ sessionId: number, waMessageId: 'late', status: 'sent', estimatedInr: 0, createdAt: late });
+    const byDay = (await service().summary(scope, 30)).byDay;
+    expect(byDay.find(d => d.date === day(0))).toMatchObject({ messages: 2 });
+    expect(byDay.find(d => d.date === day(1))).toMatchObject({ messages: 3 });
   });
 
   it('uses what the wallet charged when the business pays through the wallet', async () => {

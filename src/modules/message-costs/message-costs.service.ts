@@ -17,6 +17,7 @@ import { explainDeliveryError } from './delivery-errors';
 import { BusinessService } from '../business/business.service';
 import { WalletService } from '../wallet/wallet.service';
 import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
+import { monthStartIst } from '../wa-business/usage-limits';
 
 /** What a Cloud API status webhook says about one message's price and delivery. */
 export interface AckPricing {
@@ -39,7 +40,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const REPLY_WINDOW = 3 * DAY;
 const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
 const isDelivered = (status: string) => status === 'delivered' || status === 'read';
-const month = (d = new Date()) => d.toISOString().slice(0, 7);
+// Days and months follow India time (owner decision 2026-12-21); IST has no daylight saving.
+const IST = 330 * 60_000;
+const month = (d = new Date()) => new Date(d.getTime() + IST).toISOString().slice(0, 7);
 
 type MetaBillEngine = {
   getPricingAnalytics?: (
@@ -376,7 +379,7 @@ export class MessageCostsService {
 
   private async monthSpend(businessId: string, sessionIds: string[]): Promise<number> {
     if (!sessionIds.length) return 0;
-    const start = new Date(`${month()}-01T00:00:00Z`);
+    const start = monthStartIst();
     const price = await this.priceSql(businessId);
     const row = await this.charged(price, sessionIds, start)
       .select(`SUM(${price.sql})`, 'inr')
@@ -413,11 +416,11 @@ export class MessageCostsService {
     return qb;
   }
 
-  /** The UTC day of a timestamp as YYYY-MM-DD, in the running database's dialect. */
+  /** The India-time day of a stored UTC timestamp as YYYY-MM-DD, in the running database's dialect. */
   private daySql(column: string): string {
     return this.charges.manager.connection.options.type === 'postgres'
-      ? `to_char(${column}, 'YYYY-MM-DD')`
-      : `strftime('%Y-%m-%d', ${column})`;
+      ? `to_char(${column} + interval '330 minutes', 'YYYY-MM-DD')`
+      : `strftime('%Y-%m-%d', ${column}, '+330 minutes')`;
   }
 
   async suggestions(scope: CostScope, days: number): Promise<CostSuggestion[]> {
@@ -575,7 +578,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 /** Adds the days without messages, so the chart does not put 30 November next to 16 December. */
 const withEveryDay = (byDay: Record<string, { messages: number; inr: number }>, since: Date) => {
   for (let t = since.getTime(); t <= Date.now(); t += DAY)
-    byDay[new Date(t).toISOString().slice(0, 10)] ??= { messages: 0, inr: 0 };
+    byDay[new Date(t + IST).toISOString().slice(0, 10)] ??= { messages: 0, inr: 0 };
   return byDay;
 };
 /** Groups of 500 ids, so an IN list stays far below the database's limit on query values. */

@@ -173,6 +173,22 @@ describe('wallet ledger', () => {
     expect((await service.overview('b1', false)).volumeTiers).toHaveLength(2);
   });
 
+  it('counts the volume discount by the India-time month', async () => {
+    const txs = ds.getRepository(WalletTransaction);
+    const charge = (reference: string, createdAt: string) =>
+      txs.insert({
+        businessId: 'b1',
+        type: 'charge',
+        amountPaise: -50,
+        description: 'm',
+        reference,
+        createdAt: new Date(createdAt),
+      });
+    await charge('msg:s1:nov', '2026-11-30T18:00:00Z'); // 23:30 on 30 November in India
+    await charge('msg:s1:dec', '2026-11-30T19:00:00Z'); // 00:30 on 1 December in India
+    expect(await service.monthPaidMessages('b1', new Date('2026-12-05T10:00:00Z'))).toBe(1);
+  });
+
   it('uses customer rates over platform defaults', async () => {
     await service.setDefaultRates({ marketing: 100, utility: 20, authentication: 20, service: 0 });
     const wallet = await service.updateWallet('b1', {
