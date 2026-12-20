@@ -37,7 +37,7 @@ export class Webhook {
   @Column({ type: jsonColumnType(), default: '["message.received"]' })
   events: string[];
 
-  @Column({ type: 'varchar', length: 255, nullable: true, transformer: secretTransformer })
+  @Column({ type: 'text', nullable: true, transformer: secretTransformer })
   secret: string | null;
 
   @Column({ type: jsonColumnType(), default: '{}' })
