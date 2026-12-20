@@ -5,7 +5,7 @@ jest.mock('fs', () => ({ __esModule: true, ...jest.requireActual<typeof import('
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { FindOperator, Repository } from 'typeorm';
-import { UnauthorizedException, NotFoundException, ConflictException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException, NotFoundException, ConflictException } from '@nestjs/common';
 import { createHash, createHmac } from 'crypto';
 import * as fs from 'fs';
 import { AuthService, NO_SESSION_SCOPE, resolveSeedApiKey, bannerKeyLine } from './auth.service';
@@ -273,6 +273,15 @@ describe('AuthService', () => {
   // ── update ────────────────────────────────────────────────────────
 
   describe('update', () => {
+    // API-02: create refused a past end date, update saved it.
+    it('refuses an end date in the past', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue(createMockApiKey());
+      await expect(service.update('uuid-1', { expiresAt: '2020-01-01T00:00:00.000Z' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
     it('should update only the provided fields', async () => {
       const key = createMockApiKey();
       (repository.findOne as jest.Mock).mockResolvedValue(key);

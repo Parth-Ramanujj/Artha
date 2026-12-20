@@ -110,7 +110,12 @@ export class BusinessService implements OnModuleInit {
 
   async update(id: string, dto: UpdateBusinessDto): Promise<Business> {
     const business = await this.findOne(id);
-    if (dto.name !== undefined) business.name = dto.name.trim();
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      const clash = await this.businessRepo.findOne({ where: { name }, select: { id: true } });
+      if (clash && clash.id !== id) throw new ConflictException('Business name already exists');
+      business.name = name;
+    }
     if (dto.slug !== undefined) {
       const cleanSlug = this.generateSlug(dto.slug);
       if (business.slug === 'default' && cleanSlug && cleanSlug !== 'default') {

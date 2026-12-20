@@ -29,6 +29,17 @@ export class CredentialsImportService {
     if (!file || typeof file !== 'object' || !file.exportedAt || !file.summary) {
       throw new BadRequestException('This is not an "Extract all API keys" export file');
     }
+    // A damaged or hand-edited file is a 400, not a crash halfway through (API-02).
+    for (const list of ['socialAccounts', 'integrations'] as const) {
+      const rows = file[list] as unknown;
+      if (rows != null && (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object'))) {
+        throw new BadRequestException(`"${list}" in the file must be a list of entries`);
+      }
+    }
+    const aiPart = file.aiAndCalling as unknown;
+    if (aiPart != null && (typeof aiPart !== 'object' || Array.isArray(aiPart))) {
+      throw new BadRequestException('"aiAndCalling" in the file must be an object');
+    }
     const out: CredentialsImportResult = {
       socialAccounts: 0,
       integrations: 0,

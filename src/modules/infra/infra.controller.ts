@@ -43,7 +43,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
-import { type BackupRow, type BackupTables, exportTables, importTables } from './data-backup';
+import { type BackupRow, type BackupTables, assertBackupShape, exportTables, importTables } from './data-backup';
 import { formatEnvLine, generatedEnvPath, readGeneratedEnv } from './generated-env';
 
 interface InfraStatus {
@@ -1078,6 +1078,7 @@ export class InfraController implements OnApplicationBootstrap {
     // engines writing into the freshly replaced tables for an unbounded time is the corruption this
     // gate exists to prevent, so the explicit-stop path closes that window instead of relying on the
     // operator to restart promptly.
+    assertBackupShape(data);
     const importedSessionIds = new Set((data.tables.sessions ?? []).map(s => s.id as string));
     const orphanedEngines = (this.sessionService?.getActiveSessionIds() ?? []).filter(
       id => !importedSessionIds.has(id),
