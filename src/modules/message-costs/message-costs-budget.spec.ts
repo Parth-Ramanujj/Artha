@@ -6,6 +6,7 @@ import { CampaignRecipient } from '../campaign/entities/campaign-recipient.entit
 import { Notification } from '../conversation/entities/notification.entity';
 import { Message } from '../message/entities/message.entity';
 import { Session } from '../session/entities/session.entity';
+import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 import { MessageCharge } from './entities/message-charge.entity';
 import { MessageCostSetting } from './entities/message-cost-setting.entity';
 import { MessageCostsController } from './message-costs.controller';
@@ -24,7 +25,16 @@ describe('the monthly budget alert', () => {
       type: 'better-sqlite3',
       database: ':memory:',
       synchronize: true,
-      entities: [MessageCharge, MessageCostSetting, Session, Message, Campaign, CampaignRecipient, Notification],
+      entities: [
+        MessageCharge,
+        MessageCostSetting,
+        Session,
+        Message,
+        Campaign,
+        CampaignRecipient,
+        Notification,
+        WalletTransaction,
+      ],
     });
     await ds.initialize();
     service = new MessageCostsService(
@@ -61,11 +71,16 @@ describe('the monthly budget alert', () => {
 
   it('shows a business that pays through the wallet what the wallet charged, and alerts on that', async () => {
     // The customer's wallet charges ₹1.50 a message instead of Meta's ₹0.86.
-    const charged = new Map<string, number>();
     const wallet = {
       chargeMessage: (sessionId: string, wamid: string) =>
-        Promise.resolve(void charged.set(`msg:${sessionId}:${wamid}`, 1.5)),
-      messagePrices: (businessId: string) => Promise.resolve(businessId === 'biz' ? charged : null),
+        ds.getRepository(WalletTransaction).insert({
+          businessId: 'biz',
+          type: 'charge',
+          amountPaise: -150,
+          description: 'm',
+          reference: `msg:${sessionId}:${wamid}`,
+        }),
+      paysByWallet: (businessId: string) => Promise.resolve(businessId === 'biz'),
     };
     service = new MessageCostsService(
       ds.getRepository(MessageCharge),

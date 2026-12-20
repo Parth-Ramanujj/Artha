@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, IsNull, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { In, IsNull, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { Session } from '../session/entities/session.entity';
@@ -16,6 +16,7 @@ import { buildCostSuggestions, estimateInr, type CostSuggestion } from './messag
 import { explainDeliveryError } from './delivery-errors';
 import { BusinessService } from '../business/business.service';
 import { WalletService } from '../wallet/wallet.service';
+import { WalletTransaction } from '../wallet/entities/wallet-transaction.entity';
 
 /** What a Cloud API status webhook says about one message's price and delivery. */
 export interface AckPricing {
@@ -213,26 +214,34 @@ export class MessageCostsService {
     const businessId = scope.businessId;
     const sessionIds = await this.sessionIdsFor(scope);
     const since = new Date(Date.now() - days * DAY);
-    const price = await this.pricer(businessId, since);
-    const raw = sessionIds.length
-      ? await this.charges.find({
-          where: { sessionId: In(sessionIds), createdAt: MoreThanOrEqual(since) },
-          // Only the columns totalled below: one row per message, so full entities cost real RAM.
-          select: {
-            id: true,
-            category: true,
-            estimatedInr: true,
-            billable: true,
-            createdAt: true,
-            campaignId: true,
-            chatId: true,
-            status: true,
-            sessionId: true,
-            waMessageId: true,
-          },
-        })
+    const price = await this.priceSql(businessId);
+    // Totals are counted in the database: one row per message would block the server on a busy business.
+    const groups = sessionIds.length
+      ? await this.charged(price, sessionIds, since)
+          .select('c."category"', 'category')
+          .addSelect('c."billable"', 'billable')
+          .addSelect('c."campaignId"', 'campaignId')
+          .addSelect('c."status"', 'status')
+          .addSelect(this.daySql('c."createdAt"'), 'day')
+          .addSelect('COUNT(*)', 'messages')
+          .addSelect(`SUM(${price.sql})`, 'inr')
+          .addSelect(`SUM(CASE WHEN ${price.sql} > 0 THEN 1 ELSE 0 END)`, 'paid')
+          .groupBy('c."category"')
+          .addGroupBy('c."billable"')
+          .addGroupBy('c."campaignId"')
+          .addGroupBy('c."status"')
+          .addGroupBy('day')
+          .getRawMany<{
+            category: string | null;
+            billable: boolean | number | null;
+            campaignId: string | null;
+            status: string;
+            day: string;
+            messages: number | string;
+            inr: number | string | null;
+            paid: number | string;
+          }>()
       : [];
-    const rows = raw.map(r => ({ ...r, estimatedInr: price.of(r) }));
 
     const byCategory: Record<string, { messages: number; paid: number; free: number; inr: number }> = {};
     const byDay: Record<string, { messages: number; inr: number }> = {};
@@ -240,36 +249,50 @@ export class MessageCostsService {
       string,
       { messages: number; delivered: number; failed: number; inr: number; chats: Set<string> }
     >();
+    let messages = 0;
     let inr = 0;
     let free = 0;
-    for (const r of rows) {
-      const cat = r.category ?? 'unknown';
-      const c = (byCategory[cat] ??= { messages: 0, paid: 0, free: 0, inr: 0 });
-      c.messages++;
-      c.inr += r.estimatedInr;
-      if (r.estimatedInr > 0) c.paid++;
-      else if (r.billable === false) c.free++;
-      if (r.billable === false) free++;
-      inr += r.estimatedInr;
-      const day = r.createdAt.toISOString().slice(0, 10);
-      const d = (byDay[day] ??= { messages: 0, inr: 0 });
-      d.messages++;
-      d.inr += r.estimatedInr;
-      if (r.campaignId) {
-        const k = byCampaign.get(r.campaignId) ?? {
-          messages: 0,
-          delivered: 0,
-          failed: 0,
-          inr: 0,
-          chats: new Set<string>(),
-        };
-        k.messages++;
-        k.inr += r.estimatedInr;
-        if (r.status === 'delivered' || r.status === 'read') k.delivered++;
-        if (r.status === 'failed') k.failed++;
-        if (r.chatId) k.chats.add(r.chatId);
-        byCampaign.set(r.campaignId, k);
+    let paid = 0;
+    for (const g of groups) {
+      const n = Number(g.messages);
+      const cost = Number(g.inr ?? 0);
+      const paidN = Number(g.paid);
+      const notBillable = g.billable !== null && !Number(g.billable); // SQLite gives 0/1, PostgreSQL false/true
+      const c = (byCategory[g.category ?? 'unknown'] ??= { messages: 0, paid: 0, free: 0, inr: 0 });
+      c.messages += n;
+      c.inr += cost;
+      c.paid += paidN;
+      if (notBillable) {
+        c.free += n - paidN;
+        free += n;
       }
+      messages += n;
+      inr += cost;
+      paid += paidN;
+      const d = (byDay[g.day] ??= { messages: 0, inr: 0 });
+      d.messages += n;
+      d.inr += cost;
+      if (g.campaignId) {
+        const k = byCampaign.get(g.campaignId) ?? { messages: 0, delivered: 0, failed: 0, inr: 0, chats: new Set() };
+        k.messages += n;
+        k.inr += cost;
+        if (g.status === 'delivered' || g.status === 'read') k.delivered += n;
+        if (g.status === 'failed') k.failed += n;
+        byCampaign.set(g.campaignId, k);
+      }
+    }
+    if (byCampaign.size) {
+      // The people each campaign reached, for its replies: far fewer rows than messages.
+      const reached = await this.charges
+        .createQueryBuilder('c')
+        .select('DISTINCT c."campaignId"', 'campaignId')
+        .addSelect('c."chatId"', 'chatId')
+        .where('c."sessionId" IN (:...sessionIds)', { sessionIds })
+        .andWhere('c."createdAt" >= :since', { since })
+        .andWhere('c."campaignId" IS NOT NULL')
+        .andWhere('c."chatId" IS NOT NULL')
+        .getRawMany<{ campaignId: string; chatId: string }>();
+      for (const r of reached) byCampaign.get(r.campaignId)?.chats.add(r.chatId);
     }
 
     const campaignIds = [...byCampaign.keys()];
@@ -309,7 +332,7 @@ export class MessageCostsService {
       days,
       // 'wallet': what the business's wallet was charged; 'estimate': Meta's price per message.
       pricing: price.source,
-      totals: { messages: rows.length, inr: round(inr), free, paid: rows.filter(r => r.estimatedInr > 0).length },
+      totals: { messages, inr: round(inr), free, paid },
       byCategory: Object.entries(byCategory).map(([category, v]) => ({ category, ...v, inr: round(v.inr) })),
       byDay: Object.entries(byDay)
         .sort(([a], [b]) => a.localeCompare(b))
@@ -356,26 +379,47 @@ export class MessageCostsService {
   private async monthSpend(businessId: string, sessionIds: string[]): Promise<number> {
     if (!sessionIds.length) return 0;
     const start = new Date(`${month()}-01T00:00:00Z`);
-    const price = await this.pricer(businessId, start);
-    const rows = await this.charges.find({
-      where: { sessionId: In(sessionIds), createdAt: Between(start, new Date()) },
-      select: { estimatedInr: true, sessionId: true, waMessageId: true },
-    });
-    return rows.reduce((s, r) => s + price.of(r), 0);
+    const price = await this.priceSql(businessId);
+    const row = await this.charged(price, sessionIds, start)
+      .select(`SUM(${price.sql})`, 'inr')
+      .getRawOne<{ inr: number | string | null }>();
+    return Number(row?.inr ?? 0);
   }
 
   /**
-   * The price of each message as this business sees it: what its wallet was charged when it pays through the
-   * wallet (owner decision 2026-12-21), else Meta's estimate. The wallet charge is made at the same moment
-   * as the delivery (recordStatus), so `since` with a minute of slack covers it.
+   * The price of each message as this business sees it, as SQL over `c` (message_charges): what its wallet was
+   * charged when it pays through the wallet (owner decision 2026-12-21), else Meta's estimate. A message the
+   * wallet did not charge costs nothing.
    */
-  private async pricer(businessId: string, since: Date) {
-    const paid = await this.wallet?.messagePrices(businessId, new Date(since.getTime() - 60_000));
-    return {
-      source: paid ? ('wallet' as const) : ('estimate' as const),
-      of: (r: Pick<MessageCharge, 'estimatedInr' | 'sessionId' | 'waMessageId'>) =>
-        paid ? (paid.get(`msg:${r.sessionId}:${r.waMessageId}`) ?? 0) : r.estimatedInr,
-    };
+  private async priceSql(businessId: string) {
+    const wallet = Boolean(await this.wallet?.paysByWallet(businessId));
+    return wallet
+      ? { source: 'wallet' as const, businessId, sql: 'COALESCE(-w."amountPaise", 0) / 100.0' }
+      : { source: 'estimate' as const, businessId, sql: 'c."estimatedInr"' };
+  }
+
+  /** The business's messages since `since`, joined to their wallet charge when the price comes from the wallet. */
+  private charged(price: { source: 'wallet' | 'estimate'; businessId: string }, sessionIds: string[], since: Date) {
+    const qb = this.charges
+      .createQueryBuilder('c')
+      .where('c."sessionId" IN (:...sessionIds)', { sessionIds })
+      .andWhere('c."createdAt" >= :since', { since });
+    // The wallet's reference is "msg:<session>:<wamid>" (WalletService.chargeMessage), unique per charge.
+    if (price.source === 'wallet')
+      qb.leftJoin(
+        WalletTransaction,
+        'w',
+        `w."type" = 'charge' AND w."businessId" = :walletBusiness AND w."reference" = 'msg:' || c."sessionId" || ':' || c."waMessageId"`,
+        { walletBusiness: price.businessId },
+      );
+    return qb;
+  }
+
+  /** The UTC day of a timestamp as YYYY-MM-DD, in the running database's dialect. */
+  private daySql(column: string): string {
+    return this.charges.manager.connection.options.type === 'postgres'
+      ? `to_char(${column}, 'YYYY-MM-DD')`
+      : `strftime('%Y-%m-%d', ${column})`;
   }
 
   async suggestions(scope: CostScope, days: number): Promise<CostSuggestion[]> {

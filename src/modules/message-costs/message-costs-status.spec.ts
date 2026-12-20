@@ -37,7 +37,7 @@ describe('WhatsApp status reports that arrive together', () => {
       ds.getRepository(Notification),
       { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) } as never,
       undefined,
-      { chargeMessage, messagePrices: () => Promise.resolve(null) } as never, // no wallet billing
+      { chargeMessage, paysByWallet: () => Promise.resolve(false) } as never, // no wallet billing
     );
     sessionId = (await ds.getRepository(Session).save({ name: 's', businessId: 'biz', config: {} })).id;
     campaignId = (await ds.getRepository(Campaign).save({ businessId: 'biz', name: 'c', sessionId })).id;
