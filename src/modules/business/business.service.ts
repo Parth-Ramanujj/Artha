@@ -119,6 +119,9 @@ export class BusinessService implements OnModuleInit {
     if (dto.name !== undefined) business.name = dto.name.trim();
     if (dto.slug !== undefined) {
       const cleanSlug = this.generateSlug(dto.slug);
+      if (business.slug === 'default' && cleanSlug && cleanSlug !== 'default') {
+        throw new ConflictException('The Default business keeps its slug');
+      }
       if (cleanSlug) business.slug = cleanSlug;
     }
     if (dto.plan !== undefined) business.plan = dto.plan;
@@ -130,6 +133,8 @@ export class BusinessService implements OnModuleInit {
   /** Its AI data, integrations, syncs, Shopify store/checkouts, and partner link go too. Hires stay stopped. */
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
+    // The owner's own data lives here (FUNC-08).
+    if (business.slug === 'default') throw new ConflictException('The Default business cannot be deleted');
     // Revoke Google tokens best-effort before deleting integration rows.
     const integrations = await this.businessRepo.manager
       .find(Integration, { where: { businessId: id }, select: { id: true, type: true, config: true } })

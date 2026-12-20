@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AiAgent } from '../ai/entities/ai-agent.entity';
 import { AiConfig } from '../ai/entities/ai-config.entity';
@@ -98,5 +99,13 @@ describe('A deleted business', () => {
 
     expect(evicted).toEqual([key.id]);
     expect((await ds.getRepository(ApiKey).findOneByOrFail({ id: key.id })).isActive).toBe(false);
+  });
+
+  // FUNC-08: the Default business holds the owner's own data; deleting it would erase that data.
+  it('refuses to delete the Default business, or to move it off its slug first', async () => {
+    const def = await businesses.getOrCreateDefaultBusiness();
+    await expect(businesses.remove(def.id)).rejects.toThrow(ConflictException);
+    await expect(businesses.update(def.id, { slug: 'other' })).rejects.toThrow(ConflictException);
+    expect((await businesses.getOrCreateDefaultBusiness()).id).toBe(def.id);
   });
 });
