@@ -59,6 +59,38 @@ describe('the monthly budget alert', () => {
     expect(await alerts()).toEqual([expect.objectContaining({ businessId: 'default' })]);
   });
 
+  it('shows a business that pays through the wallet what the wallet charged, and alerts on that', async () => {
+    // The customer's wallet charges ₹1.50 a message instead of Meta's ₹0.86.
+    const charged = new Map<string, number>();
+    const wallet = {
+      chargeMessage: (sessionId: string, wamid: string) =>
+        Promise.resolve(void charged.set(`msg:${sessionId}:${wamid}`, 1.5)),
+      messagePrices: (businessId: string) => Promise.resolve(businessId === 'biz' ? charged : null),
+    };
+    service = new MessageCostsService(
+      ds.getRepository(MessageCharge),
+      ds.getRepository(MessageCostSetting),
+      ds.getRepository(Session),
+      ds.getRepository(Message),
+      ds.getRepository(Campaign),
+      ds.getRepository(CampaignRecipient),
+      ds.getRepository(Notification),
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) } as never,
+      undefined,
+      wallet as never,
+    );
+    await service.updateSettings('biz', 3); // 80% is 2.40: two wallet charges, but four Meta prices
+    await deliver(customer, 1);
+    expect(await alerts()).toHaveLength(0);
+    await deliver(customer, 1);
+    expect(await alerts()).toEqual([expect.objectContaining({ businessId: 'biz' })]);
+    const mine = await service.summary({ businessId: 'biz', defaultBusinessId: 'default' }, 30);
+    expect(mine).toMatchObject({ pricing: 'wallet', totals: { inr: 3 }, budget: { monthSpendInr: 3 } });
+    await deliver(owner, 1);
+    const owners = await service.summary({ businessId: 'default', defaultBusinessId: 'default' }, 30);
+    expect(owners).toMatchObject({ pricing: 'estimate', totals: { inr: 0.86 } });
+  });
+
   it('is closed to a deactivated business, like the other analytics pages', () => {
     expect(Reflect.getMetadata('requireActiveBusiness', MessageCostsController)).toBe(true);
   });

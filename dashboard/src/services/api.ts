@@ -2935,6 +2935,8 @@ export interface MessageCostSummary {
     costPerReply: number | null;
   }>;
   budget: { monthlyBudgetInr: number | null; monthSpendInr: number };
+  /** 'wallet': what the business's wallet was charged; 'estimate': Meta's price per message. */
+  pricing?: 'wallet' | 'estimate';
 }
 
 export interface CostSuggestion {
