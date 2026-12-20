@@ -356,14 +356,14 @@ export class SyncService {
       ? await this.convRepo.count({ where: { businessId: In(readable) } })
       : await this.contactRepo.count({ where: { businessId: In(readable) } });
 
-    if (format === 'json') {
-      const take = opts.limit && opts.limit > 0 ? Math.min(opts.limit, SYNC_BATCH_SIZE) : 50;
-      const records = isConvs
+    const page = async (skip: number, take: number) =>
+      isConvs
         ? (
             await this.convRepo.find({
               where: { businessId: In(readable) },
               order: { updatedAt: 'DESC', id: 'ASC' },
               take,
+              skip,
             })
           ).map(c => this.mapConversationRecord(c, config.provider))
         : (
@@ -371,8 +371,23 @@ export class SyncService {
               where: { businessId: In(readable) },
               order: { createdAt: 'DESC', id: 'ASC' },
               take,
+              skip,
             })
           ).map(c => this.mapContactRecord(c, config.provider));
+
+    if (format === 'json') {
+      // The preview asks for a few rows; a plain JSON export still returns every row, as it always did.
+      let records: Array<Record<string, unknown>>;
+      if (opts.limit && opts.limit > 0) {
+        records = await page(0, Math.min(opts.limit, SYNC_BATCH_SIZE));
+      } else {
+        records = [];
+        for (let skip = 0; ; skip += SYNC_BATCH_SIZE) {
+          const batch = await page(skip, SYNC_BATCH_SIZE);
+          records.push(...batch);
+          if (batch.length < SYNC_BATCH_SIZE) break;
+        }
+      }
       return {
         data: records,
         total,
@@ -386,23 +401,7 @@ export class SyncService {
       : ['name', 'phone', 'email', 'notes', 'tags', 'city', 'createdAt'];
     const csvRows = [headers.join(',')];
     for (let skip = 0; ; skip += SYNC_BATCH_SIZE) {
-      const batch = isConvs
-        ? (
-            await this.convRepo.find({
-              where: { businessId: In(readable) },
-              order: { updatedAt: 'DESC', id: 'ASC' },
-              take: SYNC_BATCH_SIZE,
-              skip,
-            })
-          ).map(c => this.mapConversationRecord(c, config.provider))
-        : (
-            await this.contactRepo.find({
-              where: { businessId: In(readable) },
-              order: { createdAt: 'DESC', id: 'ASC' },
-              take: SYNC_BATCH_SIZE,
-              skip,
-            })
-          ).map(c => this.mapContactRecord(c, config.provider));
+      const batch = await page(skip, SYNC_BATCH_SIZE);
       for (const r of batch) {
         const recordForCsv = {
           ...r,

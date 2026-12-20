@@ -3319,8 +3319,10 @@ export const syncApi = {
     request<{ success: boolean; recordsSynced: number; destination: string }>(`/sync/${id}/trigger`, {
       method: 'POST',
     }),
-  exportData: (id: string, format: 'json' | 'csv' = 'json') =>
-    request<{ data: unknown; mimeType: string; filename: string }>(`/sync/${id}/export?format=${format}`),
+  exportData: (id: string, format: 'json' | 'csv' = 'json', limit?: number) =>
+    request<{ data: unknown; total?: number; mimeType: string; filename: string }>(
+      `/sync/${id}/export?format=${format}${limit ? `&limit=${limit}` : ''}`,
+    ),
   delete: (id: string) => request<void>(`/sync/${id}`, { method: 'DELETE' }),
 };
 

