@@ -6,7 +6,7 @@ import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { sessionScopeVisible } from '../../common/security/session-scope';
+import { numberLimit, sessionScopeVisible } from '../../common/security/session-scope';
 import { MessageCostsService, type CostScope } from './message-costs.service';
 
 class PeriodQueryDto {
@@ -64,7 +64,8 @@ export class MessageCostsController {
     return {
       businessId: apiKey?.businessId ?? defaultBusinessId,
       defaultBusinessId,
-      allowedSessions: apiKey?.allowedSessions ?? null,
+      // The numbers the key was limited to when made: also covers spending of a number deleted since.
+      allowedSessions: numberLimit(apiKey),
     };
   }
 

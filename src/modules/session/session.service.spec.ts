@@ -1,4 +1,5 @@
 import { SessionErrorStore } from './session-error-store.service';
+import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken, getDataSourceToken } from '@nestjs/typeorm';
 import { Repository, DataSource, In } from 'typeorm';
@@ -119,6 +120,7 @@ describe('SessionService', () => {
           save: jest.fn().mockImplementation((entity: unknown) => Promise.resolve(entity)),
           remove: jest.fn().mockResolvedValue(undefined),
           delete: jest.fn().mockResolvedValue({ affected: 0 }),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
         };
         return cb(manager);
       }),
@@ -920,8 +922,9 @@ describe('SessionService', () => {
 
       const managerDelete = jest.fn().mockResolvedValue({ affected: 0 });
       const managerRemove = jest.fn().mockResolvedValue(undefined);
+      const managerUpdate = jest.fn().mockResolvedValue({ affected: 0 });
       (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb: (m: unknown) => Promise<unknown>) =>
-        cb({ save: jest.fn(), remove: managerRemove, delete: managerDelete }),
+        cb({ save: jest.fn(), remove: managerRemove, delete: managerDelete, update: managerUpdate }),
       );
 
       await service.delete('sess-uuid-1');
@@ -933,6 +936,8 @@ describe('SessionService', () => {
       expect(managerDelete).toHaveBeenCalledWith(MessageBatch, { sessionId: 'sess-uuid-1' });
       expect(managerDelete).toHaveBeenCalledWith(Webhook, { sessionId: 'sess-uuid-1' });
       expect(managerDelete).toHaveBeenCalledWith(Template, { sessionId: 'sess-uuid-1' });
+      // Message Costs keeps the amounts of a deleted number, but not who its messages went to.
+      expect(managerUpdate).toHaveBeenCalledWith(MessageCharge, { sessionId: 'sess-uuid-1' }, { chatId: null });
       expect(managerDelete).toHaveBeenCalledWith(BaileysStoredMessage, { sessionId: 'sess-uuid-1' });
       expect(managerRemove).toHaveBeenCalledWith(session);
     });
@@ -2358,6 +2363,7 @@ describe('SessionService', () => {
           save: jest.fn(),
           remove: jest.fn().mockRejectedValue(new Error('db write failed')),
           delete: jest.fn().mockResolvedValue({ affected: 0 }),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
         });
       });
       (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
@@ -2376,6 +2382,7 @@ describe('SessionService', () => {
           save: jest.fn(),
           remove: jest.fn().mockResolvedValue(undefined),
           delete: jest.fn().mockResolvedValue({ affected: 0 }),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
         });
       });
       (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
@@ -5168,6 +5175,7 @@ describe('SessionService', () => {
             save: jest.fn().mockImplementation((entity: unknown) => Promise.resolve(entity)),
             remove: jest.fn().mockResolvedValue(undefined),
             delete: jest.fn().mockResolvedValue({ affected: 0 }),
+            update: jest.fn().mockResolvedValue({ affected: 0 }),
           };
           const res = await cb(manager);
           settleOrder.push(mark);

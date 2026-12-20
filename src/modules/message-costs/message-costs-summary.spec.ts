@@ -59,7 +59,7 @@ describe('the Message Costs summary', () => {
     const charges = ds.getRepository(MessageCharge);
     let n = 0;
     const add = (row: Partial<MessageCharge>) =>
-      charges.save({ sessionId: number, waMessageId: `w${n++}`, chatId: `91${n}@c.us`, ...row });
+      charges.save({ businessId: 'biz', sessionId: number, waMessageId: `w${n++}`, chatId: `91${n}@c.us`, ...row });
     await add({
       category: 'marketing',
       billable: true,
@@ -89,6 +89,7 @@ describe('the Message Costs summary', () => {
     await add({ category: null, billable: null, status: 'sent', estimatedInr: 0, createdAt: daysAgo(2) });
     await add({ category: 'marketing', billable: true, status: 'read', estimatedInr: 0.86, createdAt: daysAgo(40) }); // outside 30 days
     await charges.save({
+      businessId: 'other',
       sessionId: other,
       waMessageId: 'x',
       category: 'marketing',
@@ -125,12 +126,29 @@ describe('the Message Costs summary', () => {
     ]);
   });
 
+  it('keeps the spending of a deleted number, but not who its messages went to', async () => {
+    const before = await service().summary(scope, 30);
+    await ds.getRepository(Session).delete(number);
+    await ds.getRepository(MessageCharge).update({ sessionId: number }, { chatId: null }); // as SessionService.delete
+    const after = await service().summary(scope, 30);
+    expect(after.totals).toEqual(before.totals);
+    expect(after.budget.monthSpendInr).toBe(before.budget.monthSpendInr);
+    // A key limited to that number when it was made still sees its history.
+    expect((await service().summary({ ...scope, allowedSessions: [number] }, 30)).totals).toEqual(before.totals);
+    expect((await service().summary({ ...scope, allowedSessions: ['another'] }, 30)).totals.messages).toBe(0);
+  });
+
   it('puts a message on its India-time day', async () => {
     // 20:00 UTC yesterday is 01:30 today in India.
     const late = new Date(`${day(1)}T20:00:00Z`);
-    await ds
-      .getRepository(MessageCharge)
-      .save({ sessionId: number, waMessageId: 'late', status: 'sent', estimatedInr: 0, createdAt: late });
+    await ds.getRepository(MessageCharge).save({
+      businessId: 'biz',
+      sessionId: number,
+      waMessageId: 'late',
+      status: 'sent',
+      estimatedInr: 0,
+      createdAt: late,
+    });
     const byDay = (await service().summary(scope, 30)).byDay;
     expect(byDay.find(d => d.date === day(0))).toMatchObject({ messages: 2 });
     expect(byDay.find(d => d.date === day(1))).toMatchObject({ messages: 3 });
