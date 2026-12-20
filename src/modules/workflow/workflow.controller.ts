@@ -25,7 +25,13 @@ import { WorkflowService } from './workflow.service';
 import { WorkflowExecutor, TriggerContext } from './workflow-executor.service';
 import { AgentService } from './agent.service';
 import { LeadService } from './lead.service';
-import { CreateWorkflowDto, UpdateWorkflowDto, TestWebhookDto } from './dto/workflow.dto';
+import {
+  CreateWorkflowDto,
+  UpdateWorkflowDto,
+  TestWebhookDto,
+  WorkflowTestRunDto,
+  SimulateReplyDto,
+} from './dto/workflow.dto';
 import { UpdateLeadClassificationDto, UpdateLeadStatusDto } from './dto/lead.dto';
 import { LeadStatus, LeadTemperature } from './entities/lead.entity';
 import { WorkflowStatus, TriggerType } from './entities/workflow-definition.entity';
@@ -322,11 +328,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Trigger a test execution of a workflow' })
   @ApiParam({ name: 'id' })
-  async testRun(
-    @Param('id') id: string,
-    @Body() dto: { sessionId?: string; chatId?: string; messageBody?: string },
-    @CurrentApiKey() apiKey: ApiKey,
-  ) {
+  async testRun(@Param('id') id: string, @Body() dto: WorkflowTestRunDto, @CurrentApiKey() apiKey: ApiKey) {
     const wf = await this.workflowService.findOne(id, this.getBusinessId(apiKey));
     const sessionId = dto.sessionId;
     if (sessionId) await this.assertSessionUsable(sessionId, wf.businessId, apiKey);
@@ -349,11 +351,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Start a conversational simulation: runs until the first menu/question and pauses' })
   @ApiParam({ name: 'id' })
-  async simulateStart(
-    @Param('id') id: string,
-    @Body() dto: { sessionId?: string; chatId?: string; messageBody?: string },
-    @CurrentApiKey() apiKey: ApiKey,
-  ) {
+  async simulateStart(@Param('id') id: string, @Body() dto: WorkflowTestRunDto, @CurrentApiKey() apiKey: ApiKey) {
     const wf = await this.workflowService.findOne(id, this.getBusinessId(apiKey));
     if (dto.sessionId) await this.assertSessionUsable(dto.sessionId, wf.businessId, apiKey);
     // A real session is optional: in simulate mode nothing is sent, but actions want a session in context.
@@ -385,7 +383,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Continue a paused simulation with the customer reply' })
   @ApiParam({ name: 'runId' })
-  async simulateReply(@Param('runId') runId: string, @Body() dto: { reply?: string }, @CurrentApiKey() apiKey: ApiKey) {
+  async simulateReply(@Param('runId') runId: string, @Body() dto: SimulateReplyDto, @CurrentApiKey() apiKey: ApiKey) {
     const businessId = this.getBusinessId(apiKey);
     const run = await this.workflowService.findRun(runId, businessId);
     const wf = await this.workflowService.findOne(run.workflowId, businessId);

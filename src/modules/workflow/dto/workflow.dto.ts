@@ -285,3 +285,29 @@ export class TestWebhookDto {
   @IsInt()
   timeoutMs?: number;
 }
+
+/** Body of POST /workflows/:id/test and /workflows/:id/simulate. */
+export class WorkflowTestRunDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  sessionId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  chatId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  messageBody?: string;
+}
+
+/** Body of POST /workflows/runs/:runId/simulate-reply. */
+export class SimulateReplyDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  reply?: string;
+}

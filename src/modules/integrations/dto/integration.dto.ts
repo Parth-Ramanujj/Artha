@@ -40,3 +40,64 @@ export class UpdateIntegrationDto {
   @IsBoolean()
   enabled?: boolean;
 }
+
+/** Body of POST /integrations/:id/test-email. */
+export class TestEmailDto {
+  @IsString()
+  @MaxLength(320)
+  to: string;
+}
+
+/** Body of POST /google/:id/lookup. */
+export class SheetLookupDto {
+  @IsString()
+  @MaxLength(200)
+  spreadsheetId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  sheetName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  keyColumn?: string;
+
+  @IsString()
+  @MaxLength(500)
+  value: string;
+}
+
+/** Body of POST /google/:id/test. */
+export class GoogleTestDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  service?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(320)
+  to?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  spreadsheetId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  range?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  subject?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20000)
+  text?: string;
+}

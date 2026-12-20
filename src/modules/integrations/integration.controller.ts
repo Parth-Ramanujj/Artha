@@ -5,7 +5,7 @@ import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { withoutSecrets } from './config-secrets';
 import { IntegrationService } from './integration.service';
-import { CreateIntegrationDto, UpdateIntegrationDto } from './dto/integration.dto';
+import { CreateIntegrationDto, UpdateIntegrationDto, TestEmailDto } from './dto/integration.dto';
 
 @ApiTags('integrations')
 @Controller('integrations')
@@ -69,7 +69,7 @@ export class IntegrationController {
   @OwnBusinessAdmin()
   @RequireUnscopedKey()
   @ApiOperation({ summary: 'Send a test email through an email integration' })
-  testEmail(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string, @Body() body: { to?: string }) {
+  testEmail(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string, @Body() body: TestEmailDto) {
     const to = (body?.to ?? '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new BadRequestException('Enter a valid email address');
     return this.service.sendEmail(id, this.getBusinessId(apiKey), {

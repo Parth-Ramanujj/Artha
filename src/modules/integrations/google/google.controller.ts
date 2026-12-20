@@ -34,6 +34,7 @@ import {
   isLoopback,
 } from './google-workspace.service';
 import { IntegrationService } from '../integration.service';
+import { GoogleTestDto, SheetLookupDto } from '../dto/integration.dto';
 
 export const GOOGLE_OAUTH_COOKIE = 'artha_google_oauth';
 
@@ -131,7 +132,7 @@ export class GoogleController {
   async lookup(
     @CurrentApiKey() apiKey: { businessId?: string },
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { spreadsheetId?: string; sheetName?: string; keyColumn?: string; value?: string },
+    @Body() body: SheetLookupDto,
   ) {
     const integration: Integration = await this.integrations.findOne(id, apiKey.businessId ?? '');
     return this.google.lookupRow(integration, {
@@ -194,19 +195,12 @@ export class GoogleController {
   async test(
     @CurrentApiKey() apiKey: { businessId?: string },
     @Param('id', ParseUUIDPipe) id: string,
-    @Body()
-    body: {
-      service?: GoogleServiceId;
-      to?: string;
-      spreadsheetId?: string;
-      range?: string;
-      subject?: string;
-      text?: string;
-    },
+    @Body() body: GoogleTestDto,
   ) {
     const businessId = apiKey.businessId ?? '';
     const integration: Integration = await this.integrations.findOne(id, businessId);
-    const service = body?.service ?? googleServiceForType(integration.type) ?? undefined;
+    const service =
+      (body?.service as GoogleServiceId | undefined) ?? googleServiceForType(integration.type) ?? undefined;
     if (!service) return this.google.verify(integration);
 
     switch (service) {
