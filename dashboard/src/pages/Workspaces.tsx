@@ -46,7 +46,6 @@ export function Workspaces() {
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [selectedApiKeyId, setSelectedApiKeyId] = useState('');
-  const [selectedRole, setSelectedRole] = useState<'owner' | 'admin' | 'agent' | 'viewer'>('agent');
   const [addingMember, setAddingMember] = useState(false);
 
   // Delete: the exact name must be typed, because the workspace's data is erased (FUNC-02).
@@ -192,9 +191,11 @@ export function Workspaces() {
         apiKeyApi.list().catch(() => []),
       ]);
       setMembers(membersData);
-      setApiKeys(keysData);
-      if (keysData.length > 0) {
-        setSelectedApiKeyId(keysData[0].id);
+      // A platform admin key reaches every business already and cannot be a member (SEC-06).
+      const memberable = keysData.filter(k => k.role !== 'admin');
+      setApiKeys(memberable);
+      if (memberable.length > 0) {
+        setSelectedApiKeyId(memberable[0].id);
       }
     } catch (err) {
       toast.error('Failed to load memberships', err instanceof Error ? err.message : undefined);
@@ -211,7 +212,6 @@ export function Workspaces() {
       setAddingMember(true);
       await businessApi.addMembership(selectedBusiness.id, {
         apiKeyId: selectedApiKeyId,
-        businessRole: selectedRole,
       });
       toast.success('Member added', 'API Key added to workspace.');
       const updated = await businessApi.getMemberships(selectedBusiness.id);
@@ -584,24 +584,12 @@ export function Workspaces() {
                 onChange={e => setSelectedApiKeyId(e.target.value)}
                 required
               >
-                {apiKeys.length === 0 && <option value="">No API keys available</option>}
+                {apiKeys.length === 0 && <option value="">No API keys available (admin keys cannot be members)</option>}
                 {apiKeys.map(k => (
                   <option key={k.id} value={k.id}>
                     {k.name} ({k.role}) - {k.id.substring(0, 8)}...
                   </option>
                 ))}
-              </select>
-            </div>
-            <div className="form-group member-role-group">
-              <label>Workspace Role</label>
-              <select
-                value={selectedRole}
-                onChange={e => setSelectedRole(e.target.value as 'owner' | 'admin' | 'agent' | 'viewer')}
-              >
-                <option value="owner">Owner</option>
-                <option value="admin">Admin</option>
-                <option value="agent">Agent</option>
-                <option value="viewer">Viewer</option>
               </select>
             </div>
             <button
@@ -632,7 +620,7 @@ export function Workspaces() {
                   <thead>
                     <tr>
                       <th>Identity ID</th>
-                      <th>Role</th>
+                      <th>Key role</th>
                       <th>Assigned</th>
                       <th>Actions</th>
                     </tr>
@@ -649,9 +637,10 @@ export function Workspaces() {
                             </div>
                           </td>
                           <td>
-                            <span className={`role-badge role-${m.businessRole}`}>
+                            {/* What the key may do comes from its own role; the stored member role is not used (SEC-06). */}
+                            <span className={`role-badge role-${matchedKey?.role ?? 'unknown'}`}>
                               <Shield size={12} />
-                              {m.businessRole}
+                              {matchedKey?.role ?? '—'}
                             </span>
                           </td>
                           <td>{new Date(m.createdAt).toLocaleDateString()}</td>

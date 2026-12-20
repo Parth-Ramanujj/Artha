@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ModuleRef } from '@nestjs/core';
 import { EventsGateway } from '../events/events.gateway';
@@ -10,7 +17,7 @@ import { UpdateBusinessDto } from './dto/update-business.dto';
 import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { createLogger } from '../../common/services/logger.service';
-import { ApiKey } from '../auth/entities/api-key.entity';
+import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
 import { sessionScopeVisible } from '../../common/security/session-scope';
 import { Integration } from '../integrations/entities/integration.entity';
@@ -243,6 +250,12 @@ export class BusinessService implements OnModuleInit {
 
     const apiKey = await this.apiKeyRepo.findOne({ where: { id: dto.apiKeyId } });
     if (!apiKey) throw new NotFoundException('API key not found');
+    // No check reads the member role, so an admin key would keep platform-wide rights as a "viewer" (SEC-06).
+    if (apiKey.role === ApiKeyRole.ADMIN) {
+      throw new BadRequestException(
+        'A platform admin key cannot be a business member: it already reaches every business. Use an operator or viewer key.',
+      );
+    }
 
     const existingMembership = await this.membershipRepo.findOne({ where: { apiKeyId: dto.apiKeyId } });
     if (existingMembership) {
