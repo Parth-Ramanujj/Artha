@@ -45,6 +45,7 @@ import * as dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
 import { type BackupRow, type BackupTables, assertBackupShape, exportTables, importTables } from './data-backup';
 import { formatEnvLine, generatedEnvPath, readGeneratedEnv } from './generated-env';
+import { isMainPostgres } from '../../common/utils/column-types';
 
 interface InfraStatus {
   // `builtIn` reflects whether Artha's own bundled container is actually running and backing this
@@ -127,6 +128,18 @@ interface SavedConfigResponse {
     cloudApiVerifyToken: string;
     cloudApiGraphVersion: string;
   };
+  /** Shown above the form: things that will not work as the operator expects here. */
+  warnings: string[];
+}
+
+/** REL-02: Render wipes ./data at restart unless a Render Disk is mounted there; it cannot be detected. */
+function persistenceWarnings(): string[] {
+  if (process.env.RENDER !== 'true') return [];
+  const lost = ['settings saved here (data/.env.generated)'];
+  if (!isMainPostgres()) lost.push('API keys and the audit log (data/main.sqlite)');
+  return [
+    `This server runs on Render. Unless a Render Disk is mounted on the data folder, a restart deletes ${lost.join(' and ')}. Put lasting settings in Render's Environment page, or attach a disk.`,
+  ];
 }
 
 @ApiTags('infrastructure')
@@ -450,6 +463,7 @@ export class InfraController implements OnApplicationBootstrap {
         cloudApiVerifyToken: saved.CLOUD_API_VERIFY_TOKEN || '',
         cloudApiGraphVersion: saved.CLOUD_API_GRAPH_VERSION || 'v21.0',
       },
+      warnings: persistenceWarnings(),
     };
   }
 

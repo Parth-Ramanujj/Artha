@@ -553,6 +553,22 @@ export function Infrastructure() {
     <div className="infrastructure-page">
       <PageHeader title={t('infrastructure.title')} subtitle={t('infrastructure.subtitle')} />
 
+      {savedConfig?.warnings?.map(w => (
+        <div
+          key={w}
+          role="alert"
+          style={{
+            margin: '0 0 16px',
+            padding: '12px 16px',
+            borderRadius: 10,
+            border: '1px solid #f59e0b',
+            background: 'rgba(245, 158, 11, 0.12)',
+          }}
+        >
+          {w}
+        </div>
+      ))}
+
       <div className="infra-sections">
         {/* Database */}
         <section className="infra-card">

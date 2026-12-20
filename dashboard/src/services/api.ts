@@ -729,6 +729,8 @@ export interface SavedConfig {
     cloudApiVerifyToken: string;
     cloudApiGraphVersion: string;
   };
+  /** Server-side warnings to show above the form (REL-02). */
+  warnings?: string[];
 }
 
 export interface SaveConfigPayload {

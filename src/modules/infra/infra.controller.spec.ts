@@ -300,6 +300,26 @@ describe('InfraController PostgreSQL schema (POSTGRES_SCHEMA)', () => {
     expect(env).not.toContain('POSTGRES_SCHEMA=');
   });
 
+  // REL-02: on Render without a disk, ./data is wiped at restart, taking saved settings (and keys and
+  // audit logs while the main database is SQLite) with it. The screen gave no hint.
+  it('getConfig warns on Render that saved settings do not survive a restart', () => {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    const before = { RENDER: process.env.RENDER, MAIN_DATABASE_TYPE: process.env.MAIN_DATABASE_TYPE };
+    try {
+      process.env.RENDER = 'true';
+      delete process.env.MAIN_DATABASE_TYPE;
+      const onRender = newController().getConfig().warnings.join(' ');
+      expect(onRender).toMatch(/Render/);
+      expect(onRender).toMatch(/API keys/);
+      delete process.env.RENDER;
+      expect(newController().getConfig().warnings).toEqual([]);
+    } finally {
+      Object.assign(process.env, before);
+      if (before.RENDER === undefined) delete process.env.RENDER;
+      if (before.MAIN_DATABASE_TYPE === undefined) delete process.env.MAIN_DATABASE_TYPE;
+    }
+  });
+
   it('getConfig surfaces the saved POSTGRES_SCHEMA, defaulting to public', () => {
     (fs.existsSync as jest.Mock).mockReturnValue(true);
     (fs.readFileSync as jest.Mock).mockReturnValue('DATABASE_TYPE=postgres\nPOSTGRES_SCHEMA=openwa\n');
