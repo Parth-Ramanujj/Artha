@@ -1,6 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class ConnectShopifyDto {
   @ApiProperty({ example: 'my-shop.myshopify.com' })
@@ -63,6 +76,46 @@ export class ShopifyRecoveryDto {
   @Matches(/^\d{1,4}$/)
   @IsOptional()
   defaultCountryCode?: string;
+
+  @ApiPropertyOptional({
+    example: 24,
+    description: 'Minimum hours between cart reminders to the same phone (0 = unlimited)',
+  })
+  @IsInt()
+  @Min(0)
+  @Max(168)
+  @IsOptional()
+  recoveryCooldownHours?: number;
+
+  @ApiPropertyOptional({ default: true, description: 'Hold reminders during quiet hours until they end' })
+  @ToStrictBoolean()
+  @IsBoolean()
+  @IsOptional()
+  quietHoursEnabled?: boolean;
+
+  @ApiPropertyOptional({ example: '21:00', description: 'Quiet hours start (HH:mm, 24h)' })
+  @IsString()
+  @Matches(/^([01]?\d|2[0-3]):[0-5]\d$/)
+  @IsOptional()
+  quietStart?: string;
+
+  @ApiPropertyOptional({ example: '09:00', description: 'Quiet hours end (HH:mm, 24h)' })
+  @IsString()
+  @Matches(/^([01]?\d|2[0-3]):[0-5]\d$/)
+  @IsOptional()
+  quietEnd?: string;
+
+  @ApiPropertyOptional({ example: 'Asia/Kolkata', description: 'IANA timezone for quiet hours' })
+  @IsString()
+  @MaxLength(64)
+  @IsOptional()
+  timezone?: string;
+
+  @ApiPropertyOptional({ description: 'Approved Meta template used when sending via an official Cloud API number' })
+  @ValidateIf((_o: ShopifyRecoveryDto, v: unknown) => v !== null && v !== undefined)
+  @IsObject()
+  @IsOptional()
+  metaTemplate?: Record<string, unknown> | null;
 }
 
 export class ShopifyTestDto {

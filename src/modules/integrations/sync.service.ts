@@ -9,6 +9,15 @@ import { csvCell } from '../../common/utils/csv';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { phoneOfChat } from '../workflow/inbound-message-filter';
 import { readableBusinessIds } from './owner-scope';
+import { restoreSecrets } from './config-secrets';
+import {
+  assertSafeFetchUrl,
+  isSsrfProtectionEnabled,
+  redactSsrfError,
+  SsrfBlockedError,
+  SSRF_BLOCKED_CLIENT_MESSAGE,
+  withSafeFetch,
+} from '../../common/security/ssrf-guard';
 
 /** What a sync can send today; leads, deals and tickets are not built yet. */
 const SYNC_DATA_TYPES = ['contacts', 'conversations'];
@@ -49,8 +58,23 @@ export class SyncService {
     }
   }
 
+  private async validateTargetUrl(config?: Record<string, unknown> | null): Promise<void> {
+    const raw = config?.webhookUrl || config?.url || config?.sheetUrl || config?.endpoint;
+    if (!raw || !isSsrfProtectionEnabled()) return;
+    try {
+      await assertSafeFetchUrl(scalarToString(raw));
+    } catch (error) {
+      if (error instanceof SsrfBlockedError) {
+        this.logger.warn(`Sync URL rejected by SSRF guard: ${error.message}`);
+        throw new BadRequestException(SSRF_BLOCKED_CLIENT_MESSAGE);
+      }
+      throw error;
+    }
+  }
+
   async create(businessId: string, dto: CreateSyncConfigDto) {
     this.assertSupported(dto);
+    await this.validateTargetUrl(dto.config);
     const effectiveBusinessId = businessId || 'default';
     const config = this.repo.create({
       ...dto,
@@ -65,7 +89,12 @@ export class SyncService {
   async update(id: string, businessId: string, dto: UpdateSyncConfigDto) {
     const config = await this.findOne(id, businessId);
     this.assertSupported(dto);
+    const saved = config.config;
+    if (dto.config) {
+      await this.validateTargetUrl(dto.config);
+    }
     Object.assign(config, dto);
+    if (dto.config) config.config = restoreSecrets(dto.config, saved);
     return this.repo.save(config);
   }
 
@@ -214,33 +243,39 @@ export class SyncService {
   }
 
   private async sendBatch(targetUrl: string, config: SyncConfig, records: Array<Record<string, unknown>>) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch(targetUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'Artha-SyncEngine/1.0',
+      const response = await withSafeFetch(
+        targetUrl,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Artha-SyncEngine/1.0',
+          },
+          body: JSON.stringify({
+            event: 'sync.batch',
+            provider: config.provider,
+            syncConfigId: config.id,
+            name: config.name,
+            dataType: config.dataType,
+            direction: config.direction,
+            count: records.length,
+            records,
+            timestamp: new Date().toISOString(),
+          }),
+          signal: AbortSignal.timeout(10000),
         },
-        body: JSON.stringify({
-          event: 'sync.batch',
-          provider: config.provider,
-          syncConfigId: config.id,
-          name: config.name,
-          dataType: config.dataType,
-          direction: config.direction,
-          count: records.length,
-          records,
-          timestamp: new Date().toISOString(),
-        }),
-        signal: controller.signal,
-      });
+        res => ({ ok: res.ok, status: res.status, statusText: res.statusText }),
+        { guard: isSsrfProtectionEnabled() },
+      );
       if (!response.ok) {
         throw new Error(`Target endpoint returned HTTP ${response.status}: ${response.statusText}`);
       }
-    } finally {
-      clearTimeout(timeoutId);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new Error(redactSsrfError(err, this.logger, 'sync batch'), { cause: err });
+      }
+      throw err;
     }
   }
 

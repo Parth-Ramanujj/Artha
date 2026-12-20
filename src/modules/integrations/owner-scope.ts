@@ -9,7 +9,9 @@ import { Business } from '../business/entities/business.entity';
  */
 export async function readableBusinessIds(manager: EntityManager, businessId: string | null | undefined) {
   const own = businessId || 'default';
-  if (own === 'default') return ['default', ''];
   const owner = await manager.findOne(Business, { where: { slug: 'default' }, select: { id: true } });
+  if (own === 'default') {
+    return owner?.id ? [owner.id, 'default', ''] : ['default', ''];
+  }
   return owner?.id === own ? [own, 'default', ''] : [own];
 }

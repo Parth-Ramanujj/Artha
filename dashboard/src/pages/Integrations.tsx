@@ -142,7 +142,7 @@ export function Integrations() {
   const openCreate = (initialType?: string, initialName?: string) => {
     setEditingId(null);
     setForm({
-      type: initialType || types[0]?.type || 'crm_zoho',
+      type: initialType || types[0]?.type || 'email_smtp',
       name: initialName || '',
       webhookUrl: '',
       apiKey: '',
@@ -205,7 +205,7 @@ export function Integrations() {
 
     try {
       if (editingId) {
-        await integrationApi.update(editingId, payload);
+        await integrationApi.update(editingId, { name: payload.name, config: payload.config });
         toast.success(t('common.success'), 'Integration updated successfully');
       } else {
         await integrationApi.create(payload);
@@ -566,7 +566,7 @@ export function Integrations() {
                 lineHeight: 1.5,
               }}
             >
-              Connect Zoho CRM, HubSpot, Google Calendar, or Webhook to automatically sync WhatsApp leads.
+              Connect Gmail, Google Calendar, Google Sheets, SMTP, or Brevo to integrate with your WhatsApp business.
             </p>
             <button className="btn btn-primary" onClick={() => openCreate()}>
               <Plus size={15} /> Set Up Your First Integration
@@ -816,7 +816,7 @@ export function Integrations() {
               <input
                 className="input"
                 style={{ width: '100%' }}
-                placeholder="e.g. Production Zoho CRM"
+                placeholder="e.g. Support Mailbox"
                 value={form.name}
                 onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
               />

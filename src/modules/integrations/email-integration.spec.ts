@@ -15,9 +15,42 @@ describe('email (SMTP) integration', () => {
     fromName: 'Sales',
   };
 
-  it('is offered as an integration type', () => {
+  it('is offered as an integration type and excludes unfinished placeholder types', () => {
     const types = service.getAvailableTypes();
     expect(types).toContainEqual(expect.objectContaining({ type: IntegrationType.EMAIL_SMTP, category: 'email' }));
+    const typeNames = types.map(t => t.type);
+    for (const stub of [
+      IntegrationType.CRM_ZOHO,
+      IntegrationType.CRM_HUBSPOT,
+      IntegrationType.CRM_SALESFORCE,
+      IntegrationType.ECOM_SHOPIFY,
+      IntegrationType.ECOM_WOOCOMMERCE,
+      IntegrationType.CALENDAR_GOOGLE,
+    ]) {
+      expect(typeNames).not.toContain(stub);
+    }
+  });
+
+  it('rejects internal/private URLs on create and testConnection (SSRF guard)', async () => {
+    const repo = {
+      create: jest.fn((v: unknown) => v),
+      save: jest.fn((v: unknown) => Promise.resolve(v)),
+      findOne: jest.fn(),
+      manager: { findOne: jest.fn().mockResolvedValue(null) },
+    };
+    const s = new IntegrationService(repo as never);
+    await expect(
+      s.create('biz', { type: 'email_smtp', name: 'Bad', config: { webhookUrl: 'http://127.0.0.1:2799/internal' } }),
+    ).rejects.toThrow('Destination address is not allowed');
+    repo.findOne.mockResolvedValue({
+      id: 'i1',
+      businessId: 'biz',
+      type: 'crm_hubspot',
+      name: 'Legacy',
+      config: { webhookUrl: 'http://169.254.169.254/latest' },
+    });
+    const res = await s.testConnection('i1', 'biz');
+    expect(res).toMatchObject({ success: false, message: 'Destination address is not allowed' });
   });
 
   it('reads the SMTP settings and turns port 465 into an implicit-TLS connection', () => {

@@ -12,6 +12,7 @@ import { Session } from '../../session/entities/session.entity';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
 import { jsonColumnType, dateColumnType } from '../../../common/utils/column-types';
 import { WebhookFilters } from '../filters/filter-types';
+import { secretTransformer } from '../../social-automation/entities/secret.transformer';
 
 @Entity('webhooks')
 export class Webhook {
@@ -36,7 +37,7 @@ export class Webhook {
   @Column({ type: jsonColumnType(), default: '["message.received"]' })
   events: string[];
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true, transformer: secretTransformer })
   secret: string | null;
 
   @Column({ type: jsonColumnType(), default: '{}' })

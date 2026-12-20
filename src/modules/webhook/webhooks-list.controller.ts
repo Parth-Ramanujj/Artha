@@ -33,6 +33,7 @@ export class WebhooksListController {
         offset: offset ? parseInt(offset, 10) : undefined,
       },
       apiKey?.allowedSessions,
+      apiKey?.businessId,
     );
   }
 
@@ -51,13 +52,17 @@ export class WebhooksListController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ): Promise<WebhookResponseDto[]> {
-    // Scope to the key's allowedSessions so a session-restricted key cannot enumerate every
-    // session's webhook URLs. A null/empty allowlist (e.g. ADMIN) still sees all.
+    // Scope to the key's allowedSessions and businessId so a business key without allowedFeatures
+    // cannot enumerate another business's webhook URLs.
     return WebhookResponseDto.fromEntities(
-      await this.webhookService.findAll(apiKey?.allowedSessions, {
-        limit: limit ? parseInt(limit, 10) : undefined,
-        offset: offset ? parseInt(offset, 10) : undefined,
-      }),
+      await this.webhookService.findAll(
+        apiKey?.allowedSessions,
+        {
+          limit: limit ? parseInt(limit, 10) : undefined,
+          offset: offset ? parseInt(offset, 10) : undefined,
+        },
+        apiKey?.businessId,
+      ),
     );
   }
 }

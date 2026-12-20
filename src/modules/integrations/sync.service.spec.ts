@@ -1,4 +1,14 @@
+jest.mock('dns/promises', () => ({
+  lookup: jest.fn().mockResolvedValue([{ address: '93.184.216.34', family: 4 }]),
+}));
+
+jest.mock('undici', () => {
+  const actual = jest.requireActual<typeof import('undici')>('undici');
+  return { __esModule: true, ...actual, fetch: jest.fn() };
+});
+
 import { DataSource } from 'typeorm';
+import { fetch as undiciFetch } from 'undici';
 import { Business } from '../business/entities/business.entity';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
@@ -8,7 +18,7 @@ import { SyncService } from './sync.service';
 describe('CRM sync', () => {
   let ds: DataSource;
   let sync: SyncService;
-  let fetchMock: jest.SpyInstance;
+  const mockFetch = undiciFetch as jest.Mock;
 
   beforeEach(async () => {
     ds = await new DataSource({
@@ -18,12 +28,10 @@ describe('CRM sync', () => {
       synchronize: true,
     }).initialize();
     sync = new SyncService(ds.getRepository(SyncConfig), ds.getRepository(Contact), ds.getRepository(Conversation));
-    fetchMock = jest
-      .spyOn(global, 'fetch')
-      .mockImplementation(() => Promise.resolve({ ok: true, status: 200, statusText: 'OK' } as Response));
+    mockFetch.mockReset().mockResolvedValue({ ok: true, status: 200, statusText: 'OK' });
   });
   afterEach(async () => {
-    fetchMock.mockRestore();
+    mockFetch.mockReset();
     await ds.destroy();
   });
 
@@ -33,7 +41,7 @@ describe('CRM sync', () => {
       { chunk: 100 },
     );
   const sentBatches = () =>
-    (fetchMock.mock.calls as Array<[string, { body: string }]>).map(
+    (mockFetch.mock.calls as Array<[string, { body: string }]>).map(
       ([, init]) => (JSON.parse(init.body) as { records: Array<{ name: string }> }).records,
     );
   const base = { provider: 'zoho_crm', name: 'CRM' };
@@ -56,7 +64,7 @@ describe('CRM sync', () => {
     const old = await ds.getRepository(SyncConfig).save({ ...base, businessId: 'biz', dataType: 'deals', config });
     await expect(sync.triggerSync(old.id, 'biz')).rejects.toThrow('dataType');
     await expect(sync.exportData(old.id, 'biz')).rejects.toThrow('dataType');
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
 
     await sync.update(old.id, 'biz', { dataType: 'contacts' });
     expect(await sync.triggerSync(old.id, 'biz')).toMatchObject({ success: true, recordsSynced: 1 });
@@ -74,7 +82,7 @@ describe('CRM sync', () => {
   it('counts only what was delivered when a later batch fails', async () => {
     await addContacts(600);
     const { id } = await sync.create('biz', { ...base, config });
-    fetchMock.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Oops' });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Oops' });
     await expect(sync.triggerSync(id, 'biz')).rejects.toThrow('500 of 600 records were sent');
     expect(await sync.findOne(id, 'biz')).toMatchObject({ syncedCount: 500, errorCount: 1, status: 'error' });
   });
@@ -97,5 +105,18 @@ describe('CRM sync', () => {
     const { id } = await sync.create('biz', base);
     expect(await sync.triggerSync(id, 'biz')).toMatchObject({ success: false, recordsSynced: 0 });
     expect(await sync.findOne(id, 'biz')).toMatchObject({ syncedCount: 0, lastSyncAt: null });
+  });
+
+  it('rejects internal/metadata URLs on create, update, and triggerSync (SSRF guard)', async () => {
+    await expect(
+      sync.create('biz', { ...base, config: { webhookUrl: 'http://169.254.169.254/latest' } }),
+    ).rejects.toThrow('Destination address is not allowed');
+    const saved = await sync.create('biz', { ...base, config });
+    await expect(sync.update(saved.id, 'biz', { config: { webhookUrl: 'http://127.0.0.1:2799/x' } })).rejects.toThrow(
+      'Destination address is not allowed',
+    );
+    await ds.getRepository(SyncConfig).update(saved.id, { config: { webhookUrl: 'http://127.0.0.1:2799/x' } });
+    await expect(sync.triggerSync(saved.id, 'biz')).rejects.toThrow('Destination address is not allowed');
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

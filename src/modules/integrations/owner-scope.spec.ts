@@ -40,6 +40,12 @@ describe('platform-owner rows stay with the platform owner', () => {
     } as Partial<SyncConfig>);
     await ds.getRepository(Contact).save([
       { businessId: 'default', waContactId: 'owner@c.us', phone: '911111111111', name: 'Owner contact' },
+      {
+        businessId: ownerWorkspace,
+        waContactId: 'owner-ws@c.us',
+        phone: '913333333333',
+        name: 'Owner workspace contact',
+      },
       { businessId: 'cust-1', waContactId: 'cust@c.us', phone: '912222222222', name: 'Customer contact' },
     ] as Partial<Contact>[]);
     integrations = new IntegrationService(repo);
@@ -48,8 +54,8 @@ describe('platform-owner rows stay with the platform owner', () => {
   afterEach(() => ds.destroy());
 
   it('only the owner (no business, "default" or the Default workspace) may read unowned rows', async () => {
-    expect(await readableBusinessIds(ds.manager, '')).toEqual(['default', '']);
-    expect(await readableBusinessIds(ds.manager, 'default')).toEqual(['default', '']);
+    expect(await readableBusinessIds(ds.manager, '')).toEqual([ownerWorkspace, 'default', '']);
+    expect(await readableBusinessIds(ds.manager, 'default')).toEqual([ownerWorkspace, 'default', '']);
     expect(await readableBusinessIds(ds.manager, ownerWorkspace)).toEqual([ownerWorkspace, 'default', '']);
     expect(await readableBusinessIds(ds.manager, 'cust-1')).toEqual(['cust-1']);
   });
@@ -77,5 +83,11 @@ describe('platform-owner rows stay with the platform owner', () => {
     const exported = (await sync.exportData(own.id, 'cust-1')) as { data: Array<{ name?: string }> };
     expect(JSON.stringify(exported.data)).toContain('Customer contact');
     expect(JSON.stringify(exported.data)).not.toContain('Owner contact');
+    expect(JSON.stringify(exported.data)).not.toContain('Owner workspace contact');
+
+    const ownerExport = (await sync.exportData(adminSync.id, '')) as { data: Array<{ name?: string }> };
+    expect(JSON.stringify(ownerExport.data)).toContain('Owner contact');
+    expect(JSON.stringify(ownerExport.data)).toContain('Owner workspace contact');
+    expect(JSON.stringify(ownerExport.data)).not.toContain('Customer contact');
   });
 });

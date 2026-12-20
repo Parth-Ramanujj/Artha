@@ -89,6 +89,8 @@ const OPERATOR_ROUTES = new Set([
   '/library',
   '/social-automation',
   '/google-business',
+  '/sync',
+  '/commerce',
 ]);
 
 /** Whether this key may open a page. The menu and the routes both use it, so they cannot disagree. */

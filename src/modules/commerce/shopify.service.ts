@@ -6,13 +6,17 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThanOrEqual, Like, Not, Repository } from 'typeorm';
+import { In, LessThanOrEqual, Like, MoreThan, Not, Repository } from 'typeorm';
 import { MessageService } from '../message/message.service';
 import { StudioProduct } from '../message-studio/entities/studio-product.entity';
-import { Session } from '../session/entities/session.entity';
-import { phoneToChatId } from '../sales-agent/sales-rules';
+import { EngineType, Session } from '../session/entities/session.entity';
+import { CampaignService } from '../campaign/campaign.service';
+import { CampaignMetaTemplate, metaTemplateComponents, readMetaTemplate } from '../campaign/campaign-meta-template';
+import type { SalesSchedule } from '../sales-agent/entities/sales-agent.entity';
+import { inQuietHours, isTimezone, phoneToChatId } from '../sales-agent/sales-rules';
 import { ShopifyCheckout, ShopifyStore } from './entities/shopify.entity';
 import { ConnectShopifyDto, ShopifyRecoveryDto } from './dto/shopify.dto';
 import {
@@ -30,12 +34,58 @@ const TICK_MS = 60_000;
 const DUE_BATCH = 50;
 /** A reminder that could not go out within a day (recovery off, number disconnected) is dropped, not sent late. */
 const MAX_LATE_MS = 24 * 60 * 60_000;
+const MAX_RETRY_ATTEMPTS = 12;
 // shortcut: catalog sync reads at most 40 pages of 50 (2,000 products); page further if stores get bigger.
 const MAX_PRODUCT_PAGES = 40;
 const SKU_PREFIX = 'shopify-';
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const money = (amount: number, currency: string) => `${currency} ${amount.toFixed(2)}`;
+
+const TRANSIENT_SEND_ERROR_RE =
+  /not connected|not active|start the session first|disconnected|offline|econnrefused|econnreset|etimedout|enotfound|eai_again|fetch failed|network|socket|timeout|aborted|service unavailable|http 5\d\d|130429|rate limit|temporarily/i;
+
+function isTransientSendError(err: unknown): boolean {
+  const msg = errMsg(err);
+  if (/graph api error/i.test(msg) && !/130429|rate limit|temporarily/i.test(msg)) return false;
+  return TRANSIENT_SEND_ERROR_RE.test(msg);
+}
+
+function fillCartPlaceholders(
+  raw: string,
+  v: { firstName: string | null; checkoutUrl: string | null; total: string; discountCode: string },
+): string {
+  return raw
+    .replace(/\{\{\s*first_name\s*\}\}/gi, () => v.firstName || 'there')
+    .replace(/\{\{\s*name\s*\}\}/gi, () => v.firstName || 'there')
+    .replace(/\{\{\s*checkout_url\s*\}\}/gi, () => v.checkoutUrl || '')
+    .replace(/\{\{\s*total\s*\}\}/gi, () => v.total)
+    .replace(/\{\{\s*discount_code\s*\}\}/gi, () => v.discountCode || '');
+}
+
+function buildCartTemplatePayload(
+  tpl: CampaignMetaTemplate,
+  v: { firstName: string | null; checkoutUrl: string | null; total: string; discountCode: string },
+) {
+  const filled: CampaignMetaTemplate = {
+    ...tpl,
+    bodyParams: tpl.bodyParams.map(p => fillCartPlaceholders(p, v)),
+    ...(tpl.headerParam ? { headerParam: fillCartPlaceholders(tpl.headerParam, v) } : {}),
+    ...(tpl.couponCode ? { couponCode: fillCartPlaceholders(tpl.couponCode, v) } : {}),
+  };
+  const components = metaTemplateComponents(filled, v.firstName);
+  const vars = {
+    first_name: v.firstName || 'there',
+    checkout_url: v.checkoutUrl || '',
+    total: v.total,
+    discount_code: v.discountCode || '',
+  };
+  return {
+    templateName: tpl.name,
+    language: tpl.language,
+    ...(components ? { components } : { vars }),
+  };
+}
 
 interface ProductNode {
   id: string;
@@ -60,6 +110,7 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(StudioProduct, 'data') private readonly products: Repository<StudioProduct>,
     @InjectRepository(Session, 'data') private readonly sessions: Repository<Session>,
     private readonly messages: MessageService,
+    @Optional() private readonly campaigns?: CampaignService,
   ) {}
 
   onModuleInit() {
@@ -116,6 +167,11 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       clientSecret: dto.clientSecret?.trim() || existing?.clientSecret || '',
       legacyToken: dto.accessToken?.trim() || null,
       messageTemplate: existing?.messageTemplate || DEFAULT_TEMPLATE,
+      recoveryCooldownHours: existing?.recoveryCooldownHours ?? 24,
+      quietHoursEnabled: existing?.quietHoursEnabled ?? true,
+      quietStart: existing?.quietStart ?? '21:00',
+      quietEnd: existing?.quietEnd ?? '09:00',
+      timezone: existing?.timezone ?? 'Asia/Kolkata',
     });
     if (!store.clientSecret) throw new BadRequestException('Enter the app’s client secret');
     this.tokens.delete(shopDomain);
@@ -287,17 +343,39 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
 
   async saveRecovery(businessId: string, dto: ShopifyRecoveryDto, publicOrigin = '') {
     const store = await this.storeFor(businessId);
-    if (dto.sessionId !== undefined && dto.sessionId) {
-      const session = await this.sessions.findOne({
-        where: { id: dto.sessionId },
-        select: { id: true, businessId: true },
+    const nextSessionId = dto.sessionId !== undefined ? dto.sessionId || null : store.sessionId;
+    let session: Pick<Session, 'id' | 'businessId' | 'engineType'> | null = null;
+    if (nextSessionId) {
+      session = await this.sessions.findOne({
+        where: { id: nextSessionId },
+        select: { id: true, businessId: true, engineType: true },
       });
-      if (!session || (session.businessId && session.businessId !== businessId)) {
+      if (dto.sessionId !== undefined && (!session || (session.businessId && session.businessId !== businessId))) {
         throw new BadRequestException('Pick one of your WhatsApp numbers');
       }
     }
-    if (dto.enabled && !(dto.sessionId ?? store.sessionId)) {
+    const effectiveEnabled = dto.enabled !== undefined ? dto.enabled : store.recoveryEnabled;
+    if (effectiveEnabled && !nextSessionId) {
       throw new BadRequestException('Pick the WhatsApp number that sends the reminders');
+    }
+    if (dto.timezone !== undefined && !isTimezone(dto.timezone.trim())) {
+      throw new BadRequestException('Enter a valid IANA timezone, e.g. Asia/Kolkata');
+    }
+    let nextTemplate = store.metaTemplate ?? null;
+    if (dto.metaTemplate === null) {
+      nextTemplate = null;
+    } else if (dto.metaTemplate !== undefined) {
+      const parsed = readMetaTemplate({ metaTemplate: dto.metaTemplate });
+      if (!parsed) {
+        throw new BadRequestException('Pick an approved Meta template with a name and language');
+      }
+      nextTemplate = parsed;
+    }
+    const isCloudApi = session ? (session.engineType ?? process.env.ENGINE_TYPE) === EngineType.CLOUD_API : false;
+    if (effectiveEnabled && isCloudApi && !nextTemplate) {
+      throw new BadRequestException(
+        'Pick an approved Meta template for this official WhatsApp number before turning cart recovery on',
+      );
     }
     await this.stores.update(store.id, {
       ...(dto.enabled !== undefined ? { recoveryEnabled: dto.enabled } : {}),
@@ -306,6 +384,12 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
       ...(dto.messageTemplate !== undefined ? { messageTemplate: dto.messageTemplate.trim() || DEFAULT_TEMPLATE } : {}),
       ...(dto.sessionId !== undefined ? { sessionId: dto.sessionId || null } : {}),
       ...(dto.defaultCountryCode !== undefined ? { defaultCountryCode: dto.defaultCountryCode } : {}),
+      ...(dto.recoveryCooldownHours !== undefined ? { recoveryCooldownHours: dto.recoveryCooldownHours } : {}),
+      ...(dto.quietHoursEnabled !== undefined ? { quietHoursEnabled: dto.quietHoursEnabled } : {}),
+      ...(dto.quietStart !== undefined ? { quietStart: dto.quietStart.trim() } : {}),
+      ...(dto.quietEnd !== undefined ? { quietEnd: dto.quietEnd.trim() } : {}),
+      ...(dto.timezone !== undefined ? { timezone: dto.timezone.trim() } : {}),
+      ...(dto.metaTemplate !== undefined ? { metaTemplate: nextTemplate } : {}),
     });
     return this.overview(businessId, publicOrigin);
   }
@@ -316,12 +400,20 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     if (!store.sessionId) throw new BadRequestException('Pick the WhatsApp number that sends the reminders');
     const chatId = phoneToChatId(phone);
     if (!chatId) throw new BadRequestException('Enter the phone number with country code');
-    const text = renderRecovery(store.messageTemplate, {
+    const sample = {
       firstName: 'Test',
       checkoutUrl: `https://${store.shopDomain}/cart`,
       total: money(999, store.currency),
       discountCode: store.discountCode,
-    });
+    };
+    if (store.metaTemplate?.name) {
+      await this.messages.sendTemplate(store.sessionId, {
+        chatId,
+        ...buildCartTemplatePayload(store.metaTemplate, sample),
+      });
+      return { sent: true, text: `[template: ${store.metaTemplate.name}]` };
+    }
+    const text = renderRecovery(store.messageTemplate, sample);
     await this.messages.sendText(store.sessionId, { chatId, text });
     return { sent: true, text };
   }
@@ -417,27 +509,129 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private nextAllowedTime(store: ShopifyStore, now: Date): Date | null {
+    if (!store.quietHoursEnabled) return null;
+    const schedule = {
+      quietStart: store.quietStart || '21:00',
+      quietEnd: store.quietEnd || '09:00',
+      timezone: store.timezone || 'Asia/Kolkata',
+    } as SalesSchedule;
+    if (!inQuietHours(schedule, now)) return null;
+    const maxMin = 24 * 60;
+    let lo = 1;
+    let hit = -1;
+    for (let m = 15; m <= maxMin; m += 15) {
+      if (!inQuietHours(schedule, new Date(now.getTime() + m * 60_000))) {
+        hit = m;
+        break;
+      }
+      lo = m + 1;
+    }
+    if (hit < 0) {
+      for (let m = lo; m <= maxMin; m++) {
+        const candidate = new Date(now.getTime() + m * 60_000);
+        if (!inQuietHours(schedule, candidate)) return candidate;
+      }
+      return null;
+    }
+    for (let m = Math.max(1, hit - 14); m <= hit; m++) {
+      const candidate = new Date(now.getTime() + m * 60_000);
+      if (!inQuietHours(schedule, candidate)) return candidate;
+    }
+    return new Date(now.getTime() + hit * 60_000);
+  }
+
   private async sendReminder(row: ShopifyCheckout, now: Date) {
     const store = await this.stores.findOne({ where: { businessId: row.businessId } });
     const skip = (error: string) => this.checkouts.update(row.id, { status: 'skipped', error });
     if (!store) return skip('Store disconnected');
     if (!store.recoveryEnabled || !store.sessionId) return skip('Cart recovery was off');
-    if (row.sendAt && now.getTime() - row.sendAt.getTime() > MAX_LATE_MS) return skip('Too late to send');
+    const attempts = row.attempts ?? 0;
+    if (attempts === 0 && row.sendAt && now.getTime() - row.sendAt.getTime() > MAX_LATE_MS) {
+      return skip('Too late to send');
+    }
+    if (attempts > 0 && row.createdAt && now.getTime() - row.createdAt.getTime() > MAX_LATE_MS) {
+      return this.checkouts.update(row.id, { status: 'failed', error: row.error || 'Retry window expired' });
+    }
     const chatId = row.phone ? phoneToChatId(row.phone) : null;
     if (!chatId) return skip('No valid phone number');
+
+    if (await this.campaigns?.isOptedOut(row.businessId, store.sessionId, chatId)) {
+      return skip('Customer opted out');
+    }
+
+    const cooldownHours = store.recoveryCooldownHours ?? 24;
+    if (cooldownHours > 0 && row.phone) {
+      const cutoff = new Date(now.getTime() - cooldownHours * 3_600_000);
+      const recent = await this.checkouts.findOne({
+        where: {
+          businessId: row.businessId,
+          phone: row.phone,
+          status: In(['sent', 'recovered']),
+          sentAt: MoreThan(cutoff),
+        },
+        select: { id: true },
+      });
+      if (recent) return skip(`Already reminded within ${cooldownHours}h`);
+    }
+
+    const resumeAt = this.nextAllowedTime(store, now);
+    if (resumeAt) {
+      await this.checkouts.update(row.id, { sendAt: resumeAt, error: 'Deferred to end of quiet hours' });
+      return;
+    }
+
+    const session = this.sessions?.findOne
+      ? await this.sessions.findOne({ where: { id: store.sessionId }, select: { id: true, engineType: true } })
+      : null;
+    const isCloudApi = session ? (session.engineType ?? process.env.ENGINE_TYPE) === EngineType.CLOUD_API : false;
+    if (isCloudApi && !store.metaTemplate?.name) {
+      await this.checkouts.update(row.id, {
+        status: 'failed',
+        error: 'Official WhatsApp numbers require an approved Meta template',
+      });
+      return;
+    }
+
     // Claim first so a slow send and the next tick never message the same customer twice.
-    const claim = await this.checkouts.update({ id: row.id, status: 'waiting' }, { status: 'sent', sentAt: now });
+    const claim = await this.checkouts.update(
+      { id: row.id, status: 'waiting' },
+      { status: 'sent', sentAt: now, error: null },
+    );
     if (!claim.affected) return;
-    const text = renderRecovery(store.messageTemplate, {
+    const vars = {
       firstName: row.firstName,
       checkoutUrl: row.checkoutUrl,
       total: money(row.totalPrice, row.currency),
       discountCode: store.discountCode,
-    });
+    };
     try {
-      await this.messages.sendText(store.sessionId, { chatId, text });
+      if (store.metaTemplate?.name) {
+        await this.messages.sendTemplate(store.sessionId, {
+          chatId,
+          ...buildCartTemplatePayload(store.metaTemplate, vars),
+        });
+      } else {
+        const text = renderRecovery(store.messageTemplate, vars);
+        await this.messages.sendText(store.sessionId, { chatId, text });
+      }
     } catch (err) {
-      await this.checkouts.update(row.id, { status: 'failed', error: errMsg(err).slice(0, 1000) });
+      const msg = errMsg(err).slice(0, 1000);
+      const nextAttempts = attempts + 1;
+      const createdMs = row.createdAt ? row.createdAt.getTime() : now.getTime();
+      const withinWindow = now.getTime() - createdMs < MAX_LATE_MS;
+      if (isTransientSendError(err) && withinWindow && nextAttempts < MAX_RETRY_ATTEMPTS) {
+        const backoffMs = Math.min(60, 5 * 2 ** Math.min(4, attempts)) * 60_000;
+        await this.checkouts.update(row.id, {
+          status: 'waiting',
+          sentAt: null,
+          attempts: nextAttempts,
+          sendAt: new Date(now.getTime() + backoffMs),
+          error: msg,
+        });
+        return;
+      }
+      await this.checkouts.update(row.id, { status: 'failed', attempts: nextAttempts, error: msg });
     }
   }
 }

@@ -199,13 +199,13 @@ function AppContent() {
               {canOpen('/assignment-rules') && <Route path="assignment-rules" element={<AssignmentRules />} />}
               <Route path="sla" element={<SlaTracking />} />
               <Route path="ab-testing" element={<AbTesting />} />
-              {role === 'admin' && <Route path="integrations" element={<IntegrationsPage />} />}
+              {canOpen('/integrations') && <Route path="integrations" element={<IntegrationsPage />} />}
               <Route path="chatbot-training" element={<ChatbotTraining />} />
               <Route path="campaign-analytics" element={<CampaignAnalytics />} />
               <Route path="workflow-analytics" element={<WorkflowAnalytics />} />
               <Route path="advisor-alerts" element={<AdvisorAlerts />} />
               <Route path="feedback" element={<FeedbackPage />} />
-              {role === 'admin' && <Route path="sync" element={<SyncManager />} />}
+              {canOpen('/sync') && <Route path="sync" element={<SyncManager />} />}
               <Route path="followup" element={<FollowupRecovery />} />
               <Route path="leads" element={<Leads />} />
               <Route path="ai-calling" element={<AiCalling />} />
@@ -230,7 +230,7 @@ function AppContent() {
               {canOpen('/meta-ads') && <Route path="meta-ads" element={<MetaAds />} />}
               <Route path="ai-agents" element={<AiAgents />} />
               {role === 'admin' && <Route path="ai-workforce" element={<AiWorkforce />} />}
-              <Route path="commerce" element={<ShopifyCommerce />} />
+              {canOpen('/commerce') && <Route path="commerce" element={<ShopifyCommerce />} />}
               {role === 'admin' && <Route path="roles" element={<RolesManagement />} />}
               {/* A page may only look closed until the role is known, so wait before sending anyone away. */}
               <Route path="*" element={checkedKey === savedKey ? <Navigate to="/" replace /> : loadingFallback} />

@@ -26695,6 +26695,35 @@
             "type": "string",
             "example": "91",
             "description": "Added to phone numbers saved without a country code"
+          },
+          "recoveryCooldownHours": {
+            "type": "number",
+            "example": 24,
+            "description": "Minimum hours between cart reminders to the same phone (0 = unlimited)"
+          },
+          "quietHoursEnabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Hold reminders during quiet hours until they end"
+          },
+          "quietStart": {
+            "type": "string",
+            "example": "21:00",
+            "description": "Quiet hours start (HH:mm, 24h)"
+          },
+          "quietEnd": {
+            "type": "string",
+            "example": "09:00",
+            "description": "Quiet hours end (HH:mm, 24h)"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Kolkata",
+            "description": "IANA timezone for quiet hours"
+          },
+          "metaTemplate": {
+            "type": "object",
+            "description": "Approved Meta template used when sending via an official Cloud API number"
           }
         }
       },

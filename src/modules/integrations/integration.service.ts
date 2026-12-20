@@ -9,7 +9,15 @@ import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { isIP } from 'net';
 import { createLogger } from '../../common/services/logger.service';
-import { isSsrfProtectionEnabled, redactSsrfError, resolveSafeHost } from '../../common/security/ssrf-guard';
+import {
+  assertSafeFetchUrl,
+  isSsrfProtectionEnabled,
+  redactSsrfError,
+  resolveSafeHost,
+  SsrfBlockedError,
+  SSRF_BLOCKED_CLIENT_MESSAGE,
+  withSafeFetch,
+} from '../../common/security/ssrf-guard';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { GoogleWorkspaceService, isGoogleType } from './google/google-workspace.service';
 
@@ -103,11 +111,26 @@ export class IntegrationService {
     return integration;
   }
 
+  private async validateTargetUrl(config?: Record<string, unknown> | null): Promise<void> {
+    const raw = config?.webhookUrl || config?.url || config?.apiUrl || config?.endpoint;
+    if (!raw || !isSsrfProtectionEnabled()) return;
+    try {
+      await assertSafeFetchUrl(scalarToString(raw));
+    } catch (error) {
+      if (error instanceof SsrfBlockedError) {
+        this.logger.warn(`Integration URL rejected by SSRF guard: ${error.message}`);
+        throw new BadRequestException(SSRF_BLOCKED_CLIENT_MESSAGE);
+      }
+      throw error;
+    }
+  }
+
   async create(businessId: string, dto: CreateIntegrationDto) {
     const validTypes = Object.values(IntegrationType);
     if (!validTypes.includes(dto.type as IntegrationType)) {
       throw new BadRequestException(`Invalid integration type. Valid types: ${validTypes.join(', ')}`);
     }
+    await this.validateTargetUrl(dto.config);
     const integration = this.repo.create({
       ...dto,
       businessId,
@@ -119,6 +142,9 @@ export class IntegrationService {
   async update(id: string, businessId: string, dto: UpdateIntegrationDto) {
     const integration = await this.findOne(id, businessId);
     const saved = integration.config;
+    if (dto.config) {
+      await this.validateTargetUrl(dto.config);
+    }
     Object.assign(integration, dto);
     if (dto.config) integration.config = restoreSecrets(dto.config, saved);
     return this.repo.save(integration);
@@ -151,29 +177,31 @@ export class IntegrationService {
 
     if (targetUrl) {
       const startTime = Date.now();
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
 
       try {
-        const res = await fetch(scalarToString(targetUrl), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'User-Agent': 'Artha-Integration-Probe/1.0',
-            ...(integration.config?.apiKey
-              ? { Authorization: `Bearer ${scalarToString(integration.config.apiKey)}` }
-              : {}),
+        const res = await withSafeFetch(
+          scalarToString(targetUrl),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': 'Artha-Integration-Probe/1.0',
+              ...(integration.config?.apiKey
+                ? { Authorization: `Bearer ${scalarToString(integration.config.apiKey)}` }
+                : {}),
+            },
+            body: JSON.stringify({
+              event: 'integration.verify',
+              integrationId: integration.id,
+              type: integration.type,
+              name: integration.name,
+              timestamp: new Date().toISOString(),
+            }),
+            signal: AbortSignal.timeout(6000),
           },
-          body: JSON.stringify({
-            event: 'integration.verify',
-            integrationId: integration.id,
-            type: integration.type,
-            name: integration.name,
-            timestamp: new Date().toISOString(),
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
+          response => ({ ok: response.ok, status: response.status, statusText: response.statusText }),
+          { guard: isSsrfProtectionEnabled() },
+        );
         const latencyMs = Date.now() - startTime;
 
         if (res.ok || res.status === 200 || res.status === 201 || res.status === 204) {
@@ -198,9 +226,11 @@ export class IntegrationService {
           };
         }
       } catch (err) {
-        clearTimeout(timeout);
         integration.status = IntegrationStatus.ERROR;
-        integration.lastError = `Connection failed: ${err instanceof Error ? err.message : String(err)}`;
+        integration.lastError =
+          err instanceof SsrfBlockedError
+            ? redactSsrfError(err, this.logger, 'integration test')
+            : `Connection failed: ${err instanceof Error ? err.message : String(err)}`;
         await this.repo.save(integration);
         return {
           success: false,
@@ -355,42 +385,6 @@ export class IntegrationService {
 
   getAvailableTypes() {
     return [
-      {
-        type: IntegrationType.CRM_ZOHO,
-        label: 'Zoho CRM',
-        category: 'crm',
-        description: 'Sync contacts and deals with Zoho CRM',
-      },
-      {
-        type: IntegrationType.CRM_HUBSPOT,
-        label: 'HubSpot',
-        category: 'crm',
-        description: 'Sync contacts and deals with HubSpot',
-      },
-      {
-        type: IntegrationType.CRM_SALESFORCE,
-        label: 'Salesforce',
-        category: 'crm',
-        description: 'Sync contacts and leads with Salesforce',
-      },
-      {
-        type: IntegrationType.ECOM_SHOPIFY,
-        label: 'Shopify',
-        category: 'ecommerce',
-        description: 'Sync orders and customers with Shopify',
-      },
-      {
-        type: IntegrationType.ECOM_WOOCOMMERCE,
-        label: 'WooCommerce',
-        category: 'ecommerce',
-        description: 'Sync orders and customers with WooCommerce',
-      },
-      {
-        type: IntegrationType.CALENDAR_GOOGLE,
-        label: 'Google Calendar',
-        category: 'calendar',
-        description: 'Book appointments via Google Calendar',
-      },
       {
         type: IntegrationType.EMAIL_SMTP,
         label: 'Email (SMTP)',
