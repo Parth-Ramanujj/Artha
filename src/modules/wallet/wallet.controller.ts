@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { ToStrictBoolean, ToStrictNumber } from '../../common/utils/strict-boolean';
 import {
   ArrayMaxSize,
   IsArray,
@@ -54,34 +55,34 @@ class VerifyDto {
 }
 
 class AlertDto {
-  @IsNumber() @Min(0) @Max(10_000_000) lowBalanceAlertInr: number;
+  @ToStrictNumber() @IsNumber() @Min(0) @Max(10_000_000) lowBalanceAlertInr: number;
 }
 
 class RatesDto {
-  @IsInt() @Min(0) @Max(100_000) marketing: number;
-  @IsInt() @Min(0) @Max(100_000) utility: number;
-  @IsInt() @Min(0) @Max(100_000) authentication: number;
-  @IsInt() @Min(0) @Max(100_000) service: number;
+  @ToStrictNumber() @IsInt() @Min(0) @Max(100_000) marketing: number;
+  @ToStrictNumber() @IsInt() @Min(0) @Max(100_000) utility: number;
+  @ToStrictNumber() @IsInt() @Min(0) @Max(100_000) authentication: number;
+  @ToStrictNumber() @IsInt() @Min(0) @Max(100_000) service: number;
 }
 
 class VolumeTierDto {
-  @IsInt() @Min(1) @Max(100_000_000) fromMessages: number;
-  @IsInt() @Min(1) @Max(90) discountPercent: number;
+  @ToStrictNumber() @IsInt() @Min(1) @Max(100_000_000) fromMessages: number;
+  @ToStrictNumber() @IsInt() @Min(1) @Max(90) discountPercent: number;
 }
 
 class VolumeTiersDto {
   @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => VolumeTierDto) tiers: VolumeTierDto[];
 }
 
-class AdminWalletDto {
-  @IsOptional() @IsBoolean() enabled?: boolean;
-  @IsOptional() @IsBoolean() blockWhenEmpty?: boolean;
+export class AdminWalletDto {
+  @IsOptional() @ToStrictBoolean() @IsBoolean() enabled?: boolean;
+  @IsOptional() @ToStrictBoolean() @IsBoolean() blockWhenEmpty?: boolean;
   /** null = use the platform default rates. */
   @IsOptional() @ValidateNested() @Type(() => RatesDto) ratesPaise?: RatesDto | null;
 }
 
-class AdjustDto {
-  @IsNumber() @Min(-10_000_000) @Max(10_000_000) amountInr: number;
+export class AdjustDto {
+  @ToStrictNumber() @IsNumber() @Min(-10_000_000) @Max(10_000_000) amountInr: number;
   @IsString() @MaxLength(200) note: string;
 }
 

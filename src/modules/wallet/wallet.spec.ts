@@ -1,4 +1,7 @@
 import { createHmac } from 'crypto';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { AdminWalletDto, AdjustDto } from './wallet.controller';
 import { DataSource, EntityManager } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
@@ -241,5 +244,17 @@ describe('wallet ledger', () => {
     expect(await balance()).toBe(40_000);
     expect(await service.hasEntry('hire:3')).toBe(false);
     expect(await service.hasEntry('hire:1')).toBe(true);
+  });
+});
+
+describe('wallet admin request bodies', () => {
+  const check = (dto: new () => object, body: object) =>
+    validate(plainToInstance(dto, body, { enableImplicitConversion: true }), { whitelist: true });
+
+  it('does not read "yes" as switching billing on, or a blank amount as zero', async () => {
+    expect(await check(AdminWalletDto, { enabled: 'yes' })).not.toHaveLength(0);
+    expect(await check(AdjustDto, { amountInr: '', note: 'x' })).not.toHaveLength(0);
+    expect(await check(AdminWalletDto, { enabled: true, blockWhenEmpty: false })).toHaveLength(0);
+    expect(await check(AdjustDto, { amountInr: 250, note: 'refund' })).toHaveLength(0);
   });
 });
