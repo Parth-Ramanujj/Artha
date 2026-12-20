@@ -24,9 +24,9 @@ describe('Session.config Cloud API credentials at rest (SEC-06)', () => {
     };
     const saved = await repo.save(repo.create({ name: 'cloud-1', config }));
 
-    const [raw] = (await ds.query(`SELECT "config" FROM "sessions" WHERE "id" = ?`, [saved.id])) as Array<{
-      config: string;
-    }>;
+    const [raw] = await ds.query<Array<{ config: string }>>(`SELECT "config" FROM "sessions" WHERE "id" = ?`, [
+      saved.id,
+    ]);
     const stored = JSON.parse(raw.config) as { cloudApi: Record<string, string>; autoRejectCalls: boolean };
     expect(stored.cloudApi.accessToken).toMatch(/^v1\./);
     expect(stored.cloudApi.appSecret).toMatch(/^v1\./);
