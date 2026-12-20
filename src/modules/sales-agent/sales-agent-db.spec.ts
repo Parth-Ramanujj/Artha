@@ -281,7 +281,8 @@ describe('SalesAgentService on SQLite', () => {
     const p = await prospect({ status: 'queued' });
     const step1 = await message(p, { step: 1, status: 'approved', approvedBy: 'you' });
     const step2 = await message(p, { step: 2, status: 'approved', approvedBy: 'you' }); // written before this fix
-    const list = (await service.listOutbox('biz', 'approved')) as SalesOutboxItem[];
+    // Both have the same send time, so the list order between them is not fixed: compare by step.
+    const list = ((await service.listOutbox('biz', 'approved')) as SalesOutboxItem[]).sort((a, b) => a.step - b.step);
     expect(list.map(r => ('template' in r ? r.template : null))).toEqual(['intro', null]);
     const now = new Date(Date.now() + 1000);
     await sender.drain(config, [channel], now);
