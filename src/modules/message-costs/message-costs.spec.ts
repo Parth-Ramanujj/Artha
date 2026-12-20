@@ -2,6 +2,8 @@ import { DataSource } from 'typeorm';
 import { buildCostSuggestions, estimateInr, type ChargeRow } from './message-cost-rules';
 import { cloudAckDetails } from '../../engine/adapters/cloud-api.adapter';
 import { AddMessageCharges1788800000000 } from '../../database/migrations/1788800000000-AddMessageCharges';
+import { AddMessageChargesCostIndex1793710000000 } from '../../database/migrations/1793710000000-AddMessageChargesCostIndex';
+import { AddMessageChargesBusiness1793720000000 } from '../../database/migrations/1793720000000-AddMessageChargesBusiness';
 import { AddMessageChargeErrorTitle1788900000000 } from '../../database/migrations/1788900000000-AddMessageChargeErrorTitle';
 import { MessageCharge } from './entities/message-charge.entity';
 import { MessageCostSetting } from './entities/message-cost-setting.entity';
@@ -105,6 +107,10 @@ describe('message costs storage', () => {
     await new AddMessageCharges1788800000000().up(qr); // idempotent
     await new AddMessageChargeErrorTitle1788900000000().up(qr);
     await new AddMessageChargeErrorTitle1788900000000().up(qr); // idempotent
+    await qr.query(`CREATE TABLE "sessions" ("id" varchar PRIMARY KEY, "businessId" varchar NULL)`);
+    await qr.query(`CREATE TABLE "businesses" ("id" varchar PRIMARY KEY, "slug" varchar)`);
+    await new AddMessageChargesCostIndex1793710000000().up(qr);
+    await new AddMessageChargesBusiness1793720000000().up(qr);
   });
   afterEach(() => ds.destroy());
 

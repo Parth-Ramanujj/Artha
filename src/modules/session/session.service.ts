@@ -20,6 +20,7 @@ import { MessageBatch } from '../message/entities/message-batch.entity';
 import { Webhook } from '../webhook/entities/webhook.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
+import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { CreateSessionDto } from './dto';
 import { EngineFactory } from '../../engine/engine.factory';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -727,6 +728,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
         await manager.delete(Webhook, { sessionId: id });
         await manager.delete(Template, { sessionId: id });
         await manager.delete(BaileysStoredMessage, { sessionId: id });
+        // Keep what the number's messages cost (Message Costs, budget), but not who they went to.
+        await manager.update(MessageCharge, { sessionId: id }, { chatId: null });
         await manager.remove(session);
       });
       parentDeleted = true;

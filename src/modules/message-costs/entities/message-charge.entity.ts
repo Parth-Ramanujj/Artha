@@ -8,10 +8,11 @@ import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateCol
 @Entity('message_charges')
 @Index('UQ_message_charges_session_wamid', ['sessionId', 'waMessageId'], { unique: true })
 @Index('IDX_message_charges_session_created', ['sessionId', 'createdAt'])
-// Covers the Message Costs totals, so they never read the table (migration 1793710000000).
-@Index('IDX_message_charges_cost', [
-  'sessionId',
+// Covers the Message Costs totals, so they never read the table (migrations 1793710000000, 1793720000000).
+@Index('IDX_message_charges_business_cost', [
+  'businessId',
   'createdAt',
+  'sessionId',
   'category',
   'billable',
   'campaignId',
@@ -28,6 +29,10 @@ export class MessageCharge {
 
   @Column({ type: 'varchar', length: 128 })
   waMessageId: string;
+
+  /** The business of the number when the message was sent: the spending stays when the number is deleted. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  businessId: string | null;
 
   @Column({ type: 'varchar', length: 200, nullable: true })
   chatId: string | null;

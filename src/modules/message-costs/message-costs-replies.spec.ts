@@ -49,6 +49,7 @@ describe('campaign replies and the pre-check', () => {
       .getRepository(Campaign)
       .save({ businessId: 'biz', name, sessionId: own, startedAt, completedAt });
     await ds.getRepository(MessageCharge).save({
+      businessId: 'biz',
       sessionId: own,
       waMessageId: `w${n++}`,
       chatId: PERSON,

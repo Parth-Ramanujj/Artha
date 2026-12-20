@@ -1,4 +1,5 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, OnApplicationBootstrap, Optional } from '@nestjs/common';
+import { FILL_CHARGE_BUSINESS_SQL } from '../../database/migrations/1793720000000-AddMessageChargesBusiness';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
@@ -53,8 +54,19 @@ type MetaBillEngine = {
 
 /** Records what each outgoing message costs and turns it into totals, a budget and saving advice. */
 @Injectable()
-export class MessageCostsService {
+export class MessageCostsService implements OnApplicationBootstrap {
   private readonly logger = createLogger('MessageCostsService');
+
+  /**
+   * Charges saved before they carried a business get one, also where `synchronize` keeps the schema and the
+   * migration never runs; otherwise their spending would vanish from the page. Only rows still without one are
+   * touched: after the first start, those of numbers deleted earlier. Not awaited, so start-up does not wait.
+   */
+  onApplicationBootstrap(): void {
+    this.charges.query(FILL_CHARGE_BUSINESS_SQL).catch((err: unknown) => {
+      this.logger.warn(`Could not give old charges their business: ${String(err)}`);
+    });
+  }
 
   constructor(
     @InjectRepository(MessageCharge, 'data') private readonly charges: Repository<MessageCharge>,
@@ -151,7 +163,8 @@ export class MessageCostsService {
         where: { sessionId: seed.sessionId, waMessageId: seed.waMessageId },
       });
       if (!row) {
-        await this.charges.insert({ ...seed, status: 'sent' }).catch((err: unknown) => {
+        const businessId = await this.businessOf(seed.sessionId);
+        await this.charges.insert({ ...seed, businessId, status: 'sent' }).catch((err: unknown) => {
           if (!isUniqueConstraintError(err)) throw err; // someone else just wrote it
         });
         continue;
@@ -205,6 +218,13 @@ export class MessageCostsService {
   }
 
   /** The business's numbers, narrowed to the ones a session-restricted API key may see. */
+  /** The business a number belongs to; a number without one belongs to the default business. */
+  private async businessOf(sessionId: string): Promise<string | null> {
+    const session = await this.sessions.findOne({ where: { id: sessionId }, select: { id: true, businessId: true } });
+    if (!session) return null;
+    return session.businessId ?? (await this.businesses.getOrCreateDefaultBusiness()).id;
+  }
+
   private async sessionIdsFor(scope: CostScope): Promise<string[]> {
     const rows = await this.sessions.find({ select: { id: true, businessId: true } });
     return rows
@@ -215,14 +235,13 @@ export class MessageCostsService {
 
   async summary(scope: CostScope, days: number) {
     const businessId = scope.businessId;
-    const sessionIds = await this.sessionIdsFor(scope);
     const since = new Date(Date.now() - days * DAY);
     const price = await this.priceSql(businessId);
     // Totals are counted in the database: one row per message would block the server on a busy business.
     // Three small groupings: one grouping by all five columns costs SQLite more than these together.
     type Group = { messages: number | string; inr: number | string | null; paid: number | string };
     const grouped = (...cols: Array<[string, string]>) => {
-      const qb = this.charged(price, sessionIds, since)
+      const qb = this.charged(price, scope, since)
         .select('COUNT(*)', 'messages')
         .addSelect(`SUM(${price.sql})`, 'inr')
         .addSelect(`SUM(CASE WHEN ${price.sql} > 0 THEN 1 ELSE 0 END)`, 'paid');
@@ -230,17 +249,15 @@ export class MessageCostsService {
       return qb;
     };
     const num = (g: Group) => ({ n: Number(g.messages), cost: Number(g.inr ?? 0), paidN: Number(g.paid) });
-    const [types, daily, sends] = sessionIds.length
-      ? await Promise.all([
-          grouped(['c."category"', 'category'], ['c."billable"', 'billable']).getRawMany<
-            Group & { category: string | null; billable: boolean | number | null }
-          >(),
-          grouped([this.daySql('c."createdAt"'), 'day']).getRawMany<Group & { day: string }>(),
-          grouped(['c."campaignId"', 'campaignId'], ['c."status"', 'status'])
-            .andWhere('c."campaignId" IS NOT NULL')
-            .getRawMany<Group & { campaignId: string; status: string }>(),
-        ])
-      : [[], [], []];
+    const [types, daily, sends] = await Promise.all([
+      grouped(['c."category"', 'category'], ['c."billable"', 'billable']).getRawMany<
+        Group & { category: string | null; billable: boolean | number | null }
+      >(),
+      grouped([this.daySql('c."createdAt"'), 'day']).getRawMany<Group & { day: string }>(),
+      grouped(['c."campaignId"', 'campaignId'], ['c."status"', 'status'])
+        .andWhere('c."campaignId" IS NOT NULL')
+        .getRawMany<Group & { campaignId: string; status: string }>(),
+    ]);
 
     const byCategory: Record<string, { messages: number; paid: number; free: number; inr: number }> = {};
     const byDay: Record<string, { messages: number; inr: number }> = {};
@@ -288,7 +305,7 @@ export class MessageCostsService {
         .createQueryBuilder('c')
         .select('DISTINCT c."campaignId"', 'campaignId')
         .addSelect('c."chatId"', 'chatId')
-        .where('c."sessionId" IN (:...sessionIds)', { sessionIds })
+        .where('c."businessId" = :businessId', { businessId })
         .andWhere('c."createdAt" >= :since', { since })
         .andWhere('c."campaignId" IS NOT NULL')
         .andWhere('c."chatId" IS NOT NULL')
@@ -328,7 +345,7 @@ export class MessageCostsService {
     });
 
     const settings = await this.getSettings(businessId);
-    const monthSpend = await this.monthSpend(businessId, sessionIds);
+    const monthSpend = await this.monthSpend(scope);
     return {
       days,
       // 'wallet': what the business's wallet was charged; 'estimate': Meta's price per message.
@@ -377,11 +394,10 @@ export class MessageCostsService {
     return new Map([...repliers].map(([id, set]) => [id, set.size]));
   }
 
-  private async monthSpend(businessId: string, sessionIds: string[]): Promise<number> {
-    if (!sessionIds.length) return 0;
+  private async monthSpend(scope: CostScope): Promise<number> {
     const start = monthStartIst();
-    const price = await this.priceSql(businessId);
-    const row = await this.charged(price, sessionIds, start)
+    const price = await this.priceSql(scope.businessId);
+    const row = await this.charged(price, scope, start)
       .select(`SUM(${price.sql})`, 'inr')
       .getRawOne<{ inr: number | string | null }>();
     return Number(row?.inr ?? 0);
@@ -400,11 +416,13 @@ export class MessageCostsService {
   }
 
   /** The business's messages since `since`, joined to their wallet charge when the price comes from the wallet. */
-  private charged(price: { source: 'wallet' | 'estimate'; businessId: string }, sessionIds: string[], since: Date) {
+  private charged(price: { source: 'wallet' | 'estimate'; businessId: string }, scope: CostScope, since: Date) {
     const qb = this.charges
       .createQueryBuilder('c')
-      .where('c."sessionId" IN (:...sessionIds)', { sessionIds })
+      .where('c."businessId" = :businessId', { businessId: scope.businessId })
       .andWhere('c."createdAt" >= :since', { since });
+    const limit = scope.allowedSessions;
+    if (limit?.length) qb.andWhere('c."sessionId" IN (:...limit)', { limit });
     // The wallet's reference is "msg:<session>:<wamid>" (WalletService.chargeMessage), unique per charge.
     if (price.source === 'wallet')
       qb.leftJoin(
@@ -554,7 +572,7 @@ export class MessageCostsService {
     const businessId = session.businessId ?? defaultBusinessId;
     const setting = await this.settings.findOne({ where: { businessId } });
     if (!setting?.monthlyBudgetInr || setting.alertedMonth === month()) return;
-    const spend = await this.monthSpend(businessId, await this.sessionIdsFor({ businessId, defaultBusinessId }));
+    const spend = await this.monthSpend({ businessId, defaultBusinessId });
     if (spend < setting.monthlyBudgetInr * 0.8) return;
     const claimed = await this.settings.update(
       { id: setting.id, alertedMonth: setting.alertedMonth ?? IsNull() },
