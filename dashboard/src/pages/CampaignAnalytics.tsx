@@ -217,7 +217,7 @@ export function CampaignAnalytics() {
             </p>
             {hasDelivery && (s.unmeasuredSent ?? 0) > 0 && (
               <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: '4px 0 0' }}>
-                {mt('{{n}} messages went from normal WhatsApp numbers, which do not report delivery; the delivery rate leaves them out.', { n: s.unmeasuredSent })}
+                {mt('{{n}} messages went from normal WhatsApp numbers, which do not report delivery; the delivery rate leaves them out.', { n: s.unmeasuredSent ?? 0 })}
               </p>
             )}
           </div>
