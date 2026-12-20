@@ -24,17 +24,20 @@ const charge = (patch: Partial<ChargeRow>): ChargeRow => ({
 
 describe('message cost rules', () => {
   it('prices a message from what Meta reports', () => {
-    expect(estimateInr('marketing', true)).toBe(0.78);
-    expect(estimateInr('UTILITY', true)).toBe(0.12);
+    expect(estimateInr('marketing', true)).toBe(0.8631);
+    expect(estimateInr('UTILITY', true)).toBe(0.115);
     expect(estimateInr('utility', false)).toBe(0);
-    expect(estimateInr('service', true)).toBe(0);
+    // Replies cost money since 1 October 2026, except the free ones Meta marks.
+    expect(estimateInr('service', true, 'regular')).toBe(0.115);
+    expect(estimateInr('service', true, 'FREE_CUSTOMER_SERVICE')).toBe(0);
+    expect(estimateInr('marketing', true, 'free_entry_point')).toBe(0);
     expect(estimateInr(null, true)).toBe(0);
   });
 
   it('spots a paid template sent while the free window was open', () => {
     const incoming = new Map([['91999@c.us', [now - 3 * HOUR]]]);
     const s = buildCostSuggestions([charge({})], incoming, now);
-    expect(s.find(x => x.id === 'paid_in_window')).toMatchObject({ savingInr: 0.78 });
+    expect(s.find(x => x.id === 'paid_in_window')).toMatchObject({ savingInr: 0.78 }); // the price saved on the row
   });
 
   it('lists numbers that keep failing and people messaged too often or never replying', () => {
@@ -42,7 +45,7 @@ describe('message cost rules', () => {
     const spam = [1, 2, 3, 4, 5].map(i => charge({ chatId: '91222@c.us', createdAt: new Date(now - i * HOUR) }));
     const s = buildCostSuggestions([...failed, ...spam], new Map(), now);
     expect(s.find(x => x.id === 'failed_numbers')?.numbers).toEqual(['91111']);
-    expect(s.find(x => x.id === 'too_frequent')).toMatchObject({ numbers: ['91222'], savingInr: 1.56 });
+    expect(s.find(x => x.id === 'too_frequent')).toMatchObject({ numbers: ['91222'], savingInr: 1.73 }); // 2 extra at today's marketing rate
     expect(s.find(x => x.id === 'no_replies')?.numbers).toEqual(['91222']);
     expect(s.find(x => x.id === 'marketing_share')).toBeDefined();
   });
@@ -137,7 +140,7 @@ describe('message costs storage', () => {
       status: 'delivered',
       category: 'marketing',
       billable: true,
-      estimatedInr: 0.78,
+      estimatedInr: 0.8631,
       campaignId: 'c1',
     });
     expect(campaigns.increment).toHaveBeenCalledTimes(1);

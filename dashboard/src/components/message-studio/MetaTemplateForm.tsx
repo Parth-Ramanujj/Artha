@@ -264,7 +264,7 @@ export function MetaTemplateForm({
               <summary>Marketing or Utility? How Meta decides</summary>
               <div className="mt-guide-grid">
                 <div>
-                  <strong>Utility ≈ ₹0.12</strong>
+                  <strong>Utility ≈ ₹0.115</strong>
                   <p className="mt-help">
                     About something the customer already did or asked for: an order, booking, payment, registration,
                     appointment or request. No offers, no “join us”, no selling.
@@ -274,7 +274,7 @@ export function MetaTemplateForm({
                   </p>
                 </div>
                 <div>
-                  <strong>Marketing ≈ ₹0.78</strong>
+                  <strong>Marketing ≈ ₹0.86</strong>
                   <p className="mt-help">
                     Anything that promotes, invites, offers a discount, announces something new or asks people to join
                     or buy — even to existing customers.

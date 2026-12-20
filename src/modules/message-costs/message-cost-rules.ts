@@ -1,20 +1,27 @@
 /**
- * Approximate price Meta charges per delivered message to an Indian (+91) number, in INR.
- * shortcut: hard-coded from Meta's India rate card (per-message pricing, mid-2025), matching the
- * dashboard's templatePricing.ts; Meta's real bill (pricing_analytics) is shown next to it.
+ * Approximate price Meta charges per delivered message to an Indian (+91) number, in INR, before GST.
+ * shortcut: Meta's India rates from 1 October 2026 as reported in the press, not yet checked on Meta's rate card;
+ * the same numbers are in the dashboard's templatePricing.ts. Meta's real bill (pricing_analytics) is shown next
+ * to it. Rows keep the price they were saved with, so older months stay as they were.
  */
 export const INDIA_RATES_INR: Record<string, number> = {
-  marketing: 0.78,
-  marketing_lite: 0.78,
-  utility: 0.12,
-  authentication: 0.12,
-  authentication_international: 0.12,
-  service: 0,
+  marketing: 0.8631,
+  marketing_lite: 0.8631,
+  utility: 0.115,
+  authentication: 0.115,
+  authentication_international: 0.115,
+  // Since 1 October 2026 replies are charged after the first 1,000 a month per number; Meta marks the free
+  // ones as not billable or with a free_* pricing type.
+  service: 0.115,
 };
 
-/** Cost of one message as Meta reported it (0 when not billable or the category is free). */
-export function estimateInr(category: string | null | undefined, billable: boolean | null | undefined): number {
-  if (billable === false || !category) return 0;
+/** Cost of one message as Meta reported it (0 when Meta says it is free). */
+export function estimateInr(
+  category: string | null | undefined,
+  billable: boolean | null | undefined,
+  pricingType?: string | null,
+): number {
+  if (billable === false || !category || pricingType?.toLowerCase().startsWith('free')) return 0;
   return INDIA_RATES_INR[category.toLowerCase()] ?? INDIA_RATES_INR.marketing;
 }
 
@@ -73,14 +80,14 @@ export function buildCostSuggestions(
     });
   }
 
-  // 2. Marketing is ~6x Utility: worth checking which are really updates.
+  // 2. Marketing is ~7x Utility: worth checking which are really updates.
   if (marketing.length) {
     const extra = marketing.length * ((INDIA_RATES_INR.marketing ?? 0) - (INDIA_RATES_INR.utility ?? 0));
     out.push({
       id: 'marketing_share',
       title: `${Math.round((marketing.length / billable.length) * 100)}% of paid messages are Marketing`,
       detail:
-        'If any of these are updates about something the person already did (registration, order, appointment), write them as Utility templates — about 6× cheaper. Use “Check with AI” in the template builder.',
+        'If any of these are updates about something the person already did (registration, order, appointment), write them as Utility templates — about 7× cheaper. Use “Check with AI” in the template builder.',
       savingInr: round(extra),
     });
   }

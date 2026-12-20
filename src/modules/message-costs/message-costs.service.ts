@@ -112,7 +112,10 @@ export class MessageCostsService {
             errorTitle: info.errorTitle || row.errorTitle,
             chatId: row.chatId || (chatId ?? null),
           };
-          return { ...next, estimatedInr: next.status === 'failed' ? 0 : estimateInr(next.category, next.billable) };
+          return {
+            ...next,
+            estimatedInr: next.status === 'failed' ? 0 : estimateInr(next.category, next.billable, next.pricingType),
+          };
         },
       );
 
