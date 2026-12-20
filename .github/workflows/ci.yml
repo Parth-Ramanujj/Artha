@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Every pushed branch, so the branch Render deploys from is checked too (OPS-01).
   push:
-    branches: [main, develop]
+    branches: ['**']
   pull_request:
     branches: [main, develop]
 
