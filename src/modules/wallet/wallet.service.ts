@@ -439,6 +439,20 @@ export class WalletService {
   }
 
   /** Whether the ledger has an entry with this reference. */
+  /**
+   * What the business's wallet was charged per message since `since`, in INR, keyed `msg:<session>:<wamid>`;
+   * null when the business does not pay through the wallet. A message missing from the map was not charged.
+   */
+  async messagePrices(businessId: string, since: Date): Promise<Map<string, number> | null> {
+    const wallet = await this.wallets.findOne({ where: { businessId }, select: { id: true, enabled: true } });
+    if (!wallet?.enabled) return null;
+    const rows = await this.txs.find({
+      where: { businessId, type: 'charge', createdAt: MoreThanOrEqual(since) },
+      select: { reference: true, amountPaise: true },
+    });
+    return new Map(rows.map(r => [r.reference, -r.amountPaise / 100]));
+  }
+
   hasEntry(reference: string): Promise<boolean> {
     return this.txs.exists({ where: { reference } });
   }

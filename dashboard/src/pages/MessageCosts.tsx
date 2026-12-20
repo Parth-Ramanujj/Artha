@@ -81,7 +81,7 @@ export function MessageCosts() {
       ) : (
         <>
           <section className="mc-kpis" aria-label="Totals">
-            <Kpi label={`Spent in ${days} days`} value={inr(s.totals.inr)} hint="Estimated from Meta's price per message" />
+            <Kpi label={`Spent in ${days} days`} value={inr(s.totals.inr)} hint={s.pricing === 'wallet' ? 'What your wallet was charged' : "Estimated from Meta's price per message"} />
             <Kpi label="Messages" value={s.totals.messages.toLocaleString('en-IN')} hint="Sent from official (Cloud API) numbers" />
             <Kpi label="Paid" value={s.totals.paid.toLocaleString('en-IN')} />
             <Kpi label="Free" value={s.totals.free.toLocaleString('en-IN')} hint="Replies inside 24h and other free messages" />
@@ -251,7 +251,10 @@ export function MessageCosts() {
           </section>
 
           <p className="mc-muted mc-note">
-            Costs above are estimates from Meta&apos;s India rates (Marketing ≈ ₹0.86, Utility ≈ ₹0.115 per message, replies ≈ ₹0.115 after the first 1,000 a month) and the
+            {s.pricing === 'wallet'
+              ? 'Costs above are what your wallet was charged for each delivered message. Saving tips use'
+              : 'Costs above are estimates from'}{' '}
+            Meta&apos;s India rates (Marketing ≈ ₹0.86, Utility ≈ ₹0.115 per message, replies ≈ ₹0.115 after the first 1,000 a month) and the
             category Meta reports for each message. Only messages sent after this page was set up are counted. Meta&apos;s
             own bill is the final word.
           </p>

@@ -213,7 +213,8 @@ export class MessageCostsService {
     const businessId = scope.businessId;
     const sessionIds = await this.sessionIdsFor(scope);
     const since = new Date(Date.now() - days * DAY);
-    const rows = sessionIds.length
+    const price = await this.pricer(businessId, since);
+    const raw = sessionIds.length
       ? await this.charges.find({
           where: { sessionId: In(sessionIds), createdAt: MoreThanOrEqual(since) },
           // Only the columns totalled below: one row per message, so full entities cost real RAM.
@@ -226,9 +227,12 @@ export class MessageCostsService {
             campaignId: true,
             chatId: true,
             status: true,
+            sessionId: true,
+            waMessageId: true,
           },
         })
       : [];
+    const rows = raw.map(r => ({ ...r, estimatedInr: price.of(r) }));
 
     const byCategory: Record<string, { messages: number; paid: number; free: number; inr: number }> = {};
     const byDay: Record<string, { messages: number; inr: number }> = {};
@@ -300,9 +304,11 @@ export class MessageCostsService {
     });
 
     const settings = await this.getSettings(businessId);
-    const monthSpend = await this.monthSpend(sessionIds);
+    const monthSpend = await this.monthSpend(businessId, sessionIds);
     return {
       days,
+      // 'wallet': what the business's wallet was charged; 'estimate': Meta's price per message.
+      pricing: price.source,
       totals: { messages: rows.length, inr: round(inr), free, paid: rows.filter(r => r.estimatedInr > 0).length },
       byCategory: Object.entries(byCategory).map(([category, v]) => ({ category, ...v, inr: round(v.inr) })),
       byDay: Object.entries(byDay)
@@ -347,14 +353,29 @@ export class MessageCostsService {
     return new Map([...repliers].map(([id, set]) => [id, set.size]));
   }
 
-  private async monthSpend(sessionIds: string[]): Promise<number> {
+  private async monthSpend(businessId: string, sessionIds: string[]): Promise<number> {
     if (!sessionIds.length) return 0;
     const start = new Date(`${month()}-01T00:00:00Z`);
+    const price = await this.pricer(businessId, start);
     const rows = await this.charges.find({
       where: { sessionId: In(sessionIds), createdAt: Between(start, new Date()) },
-      select: { estimatedInr: true },
+      select: { estimatedInr: true, sessionId: true, waMessageId: true },
     });
-    return rows.reduce((s, r) => s + r.estimatedInr, 0);
+    return rows.reduce((s, r) => s + price.of(r), 0);
+  }
+
+  /**
+   * The price of each message as this business sees it: what its wallet was charged when it pays through the
+   * wallet (owner decision 2026-12-21), else Meta's estimate. The wallet charge is made at the same moment
+   * as the delivery (recordStatus), so `since` with a minute of slack covers it.
+   */
+  private async pricer(businessId: string, since: Date) {
+    const paid = await this.wallet?.messagePrices(businessId, new Date(since.getTime() - 60_000));
+    return {
+      source: paid ? ('wallet' as const) : ('estimate' as const),
+      of: (r: Pick<MessageCharge, 'estimatedInr' | 'sessionId' | 'waMessageId'>) =>
+        paid ? (paid.get(`msg:${r.sessionId}:${r.waMessageId}`) ?? 0) : r.estimatedInr,
+    };
   }
 
   async suggestions(scope: CostScope, days: number): Promise<CostSuggestion[]> {
@@ -488,7 +509,7 @@ export class MessageCostsService {
     const businessId = session.businessId ?? defaultBusinessId;
     const setting = await this.settings.findOne({ where: { businessId } });
     if (!setting?.monthlyBudgetInr || setting.alertedMonth === month()) return;
-    const spend = await this.monthSpend(await this.sessionIdsFor({ businessId, defaultBusinessId }));
+    const spend = await this.monthSpend(businessId, await this.sessionIdsFor({ businessId, defaultBusinessId }));
     if (spend < setting.monthlyBudgetInr * 0.8) return;
     const claimed = await this.settings.update(
       { id: setting.id, alertedMonth: setting.alertedMonth ?? IsNull() },
