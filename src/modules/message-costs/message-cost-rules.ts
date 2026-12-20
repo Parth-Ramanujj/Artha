@@ -40,6 +40,8 @@ export interface CostSuggestion {
   id: 'marketing_share' | 'paid_in_window' | 'failed_numbers' | 'too_frequent' | 'no_replies';
   title: string;
   detail: string;
+  /** The number in the title (messages, people, numbers, or a percentage), so the dashboard can translate it. */
+  count: number;
   /** Rough INR that could be saved over the same period (0 when it is about quality, not money). */
   savingInr: number;
   /** Phone numbers to act on (cleaned / excluded), at most 50. */
@@ -73,6 +75,7 @@ export function buildCostSuggestions(
     const saving = paidInWindow.reduce((s, c) => s + c.estimatedInr, 0);
     out.push({
       id: 'paid_in_window',
+      count: paidInWindow.length,
       title: `${paidInWindow.length} paid messages went to people who had just messaged you`,
       detail:
         'Inside the 24-hour window a normal reply costs nothing for the first 1,000 a month per number, while every template is charged. Reply from Chats or skip these people in campaigns instead of sending a paid template.',
@@ -83,9 +86,11 @@ export function buildCostSuggestions(
   // 2. Marketing is ~7x Utility: worth checking which are really updates.
   if (marketing.length) {
     const extra = marketing.length * ((INDIA_RATES_INR.marketing ?? 0) - (INDIA_RATES_INR.utility ?? 0));
+    const pct = Math.round((marketing.length / billable.length) * 100);
     out.push({
       id: 'marketing_share',
-      title: `${Math.round((marketing.length / billable.length) * 100)}% of paid messages are Marketing`,
+      count: pct,
+      title: `${pct}% of paid messages are Marketing`,
       detail:
         'If any of these are updates about something the person already did (registration, order, appointment), write them as Utility templates — about 7× cheaper. Use “Check with AI” in the template builder.',
       savingInr: round(extra),
@@ -100,6 +105,7 @@ export function buildCostSuggestions(
   if (deadNumbers.length) {
     out.push({
       id: 'failed_numbers',
+      count: deadNumbers.length,
       title: `${deadNumbers.length} ${deadNumbers.length === 1 ? 'number' : 'numbers'} failed more than once`,
       detail:
         'They are probably not on WhatsApp or have blocked you. Remove them from your lists so campaigns finish faster and your number keeps a good quality rating.',
@@ -119,6 +125,7 @@ export function buildCostSuggestions(
     const extraMsgs = tooOften.reduce((s, [, n]) => s + (n - 3), 0);
     out.push({
       id: 'too_frequent',
+      count: tooOften.length,
       title: `${tooOften.length} people got more than 3 marketing messages this week`,
       detail: 'Meta limits marketing messages per person and people who get too many block you. Keep it to 2–3 a week.',
       savingInr: round(extraMsgs * (INDIA_RATES_INR.marketing ?? 0)),
@@ -137,6 +144,7 @@ export function buildCostSuggestions(
   if (silent.length) {
     out.push({
       id: 'no_replies',
+      count: silent.length,
       title: `${silent.length} people got 3+ paid messages and never replied`,
       detail: 'Pause them for a while or try a different message. Each further message to them is likely wasted money.',
       savingInr: round(silent.reduce((s, [, p]) => s + p.inr / p.n, 0)),

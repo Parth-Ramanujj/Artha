@@ -2945,6 +2945,8 @@ export interface CostSuggestion {
   detail: string;
   savingInr: number;
   numbers?: string[];
+  /** The number in the title, so the dashboard can write the title in the chosen language. */
+  count?: number;
 }
 
 export interface MetaBill {
