@@ -17,7 +17,8 @@ import {
   WebhookLog,
 } from '../types';
 
-export const DEFAULT_SERVER_URL = 'http://10.180.235.44:2785';
+// No built-in server: the user enters their own address (FE-02).
+export const DEFAULT_SERVER_URL = '';
 
 export interface ApiResponse<T = any> {
   success: boolean;
@@ -109,6 +110,10 @@ class ApiService {
     }
     if (!targetKey) {
       return { valid: false, error: 'API Key cannot be empty.' };
+    }
+    // The key travels in a header, so a release build only talks https (development may use a LAN http server).
+    if (!__DEV__ && !/^https:\/\//i.test(targetUrl)) {
+      return { valid: false, error: 'Use an https:// server address. Your API key is not sent over plain http.' };
     }
 
     // Try standard endpoint: ${targetUrl}/api/auth/validate
@@ -333,7 +338,8 @@ class ApiService {
       const res = await fetch(`${this.serverUrl}/api/provisioning/tenants`, {
         method: 'POST',
         headers: this.getHeaders(),
-        body: JSON.stringify(payload),
+        // The server names the field businessName; slug and plan are optional.
+        body: JSON.stringify({ businessName: payload.name, slug: payload.slug, plan: payload.plan }),
       });
       const data = await res.json();
       return { success: res.ok, data, error: !res.ok ? data?.message || 'Failed' : undefined };

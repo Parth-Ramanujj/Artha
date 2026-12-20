@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Modal,
+  Alert,
 } from 'react-native';
 import {
   Settings2,
@@ -85,19 +86,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     if (!newTenantName.trim() || !newTenantSlug.trim()) return;
 
     setProvisioning(true);
-    await api.provisionTenant({
+    const result = await api.provisionTenant({
       name: newTenantName.trim(),
       slug: newTenantSlug.trim(),
       plan: newTenantPlan,
     });
     setProvisioning(false);
+    // Add the workspace only when the server made it, with the id the server gave it (FE-02).
+    const business = result.data?.business;
+    if (!result.success || !business?.id) {
+      const message = Array.isArray(result.error) ? result.error.join(', ') : result.error;
+      Alert.alert('Workspace not created', message || 'The server did not create the workspace. Try again.');
+      return;
+    }
 
     const newWs: Workspace = {
       id: `ws-${Date.now()}`,
-      name: newTenantName.trim(),
-      slug: newTenantSlug.trim(),
-      plan: newTenantPlan,
-      businessUuid: `biz-${Math.random().toString(36).substring(2, 7)}`,
+      name: business.name ?? newTenantName.trim(),
+      slug: business.slug ?? newTenantSlug.trim(),
+      plan: business.plan ?? newTenantPlan,
+      businessUuid: business.id,
       activeChannels: 0,
       createdAt: 'Just now',
     };
@@ -185,7 +193,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <Text style={styles.fieldLabel}>OpenWA Server URL</Text>
               <TextInput
                 style={styles.input}
-                placeholder="http://192.168.1.100:2785"
+                placeholder="https://your-domain.com"
                 placeholderTextColor={Colors.outline}
                 value={serverUrl}
                 onChangeText={setServerUrl}

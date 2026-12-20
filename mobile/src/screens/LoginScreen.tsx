@@ -34,7 +34,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLoginSuccess,
   onExploreDemo,
 }) => {
-  const [serverUrl, setServerUrl] = useState(api.getServerUrl() || 'http://10.180.235.44:2785');
+  const [serverUrl, setServerUrl] = useState(api.getServerUrl());
   const [apiKey, setApiKey] = useState(api.getApiKey() || '');
   const [showKey, setShowKey] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -131,7 +131,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </View>
             <TextInput
               style={styles.input}
-              placeholder="https://your-domain.com or http://10.180.235.44:2785"
+              placeholder="https://your-domain.com"
               placeholderTextColor={Colors.outline}
               value={serverUrl}
               onChangeText={setServerUrl}
