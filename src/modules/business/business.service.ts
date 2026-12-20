@@ -2,27 +2,21 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException, O
 import { InjectRepository } from '@nestjs/typeorm';
 import { ModuleRef } from '@nestjs/core';
 import { EventsGateway } from '../events/events.gateway';
-import { In, IsNull, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, MoreThan, ObjectLiteral, Repository } from 'typeorm';
 import { Business } from './entities/business.entity';
 import { BusinessMembership, BusinessRole } from './entities/business-membership.entity';
 import { CreateBusinessDto } from './dto/create-business.dto';
 import { UpdateBusinessDto } from './dto/update-business.dto';
 import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto';
-import { AiAgent } from '../ai/entities/ai-agent.entity';
-import { AiConfig } from '../ai/entities/ai-config.entity';
-import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
-import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
-import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
 import { sessionScopeVisible } from '../../common/security/session-scope';
 import { Integration } from '../integrations/entities/integration.entity';
-import { SyncConfig } from '../integrations/entities/sync-config.entity';
-import { ShopifyCheckout, ShopifyStore } from '../commerce/entities/shopify.entity';
 import { isGoogleType } from '../integrations/google/google-workspace.service';
 import { decryptSecret } from '../integrations/google/google-token-crypto';
+import { ERASED_TABLES } from './business-erasure';
 
 @Injectable()
 export class BusinessService implements OnModuleInit {
@@ -130,11 +124,22 @@ export class BusinessService implements OnModuleInit {
     return this.businessRepo.save(business);
   }
 
-  /** Its AI data, integrations, syncs, Shopify store/checkouts, and partner link go too. Hires stay stopped. */
+  /**
+   * Erases the business's own data and its WhatsApp numbers, keeps money, legal and security records
+   * (lists in business-erasure.ts, FUNC-02). Access is closed first and the business switched off, so if a
+   * step fails the business stays deactivated, background jobs leave it out, and deleting again resumes.
+   */
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
     // The owner's own data lives here (FUNC-08).
     if (business.slug === 'default') throw new ConflictException('The Default business cannot be deleted');
+    await this.assertNothingOpen(id);
+
+    const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
+    await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
+    this.evictKeys(keys.map(k => k.id));
+    if (business.isActive) await this.businessRepo.update({ id }, { isActive: false });
+
     // Revoke Google tokens best-effort before deleting integration rows.
     const integrations = await this.businessRepo.manager
       .find(Integration, { where: { businessId: id }, select: { id: true, type: true, config: true } })
@@ -154,27 +159,71 @@ export class BusinessService implements OnModuleInit {
         }
       }
     }
+
+    // Each number goes the way "Delete number" goes: engine stopped, its rows and login files erased.
+    const numbers = await this.sessionRepo.find({ where: { businessId: id }, select: { id: true } });
+    if (numbers.length) {
+      // Required at call time: the session module imports half the app, so a top-level import risks a cycle.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { SessionService } = require('../session/session.service') as typeof import('../session/session.service');
+      const sessions = this.moduleRef?.get(SessionService, { strict: false });
+      if (!sessions) throw new Error('Session service unavailable; the business was switched off, not deleted');
+      for (const n of numbers) await sessions.delete(n.id);
+    }
+
+    const erased: Record<string, number> = {};
     await this.businessRepo.manager.transaction(async manager => {
-      for (const entity of [
-        AiConfig,
-        AiAgent,
-        KnowledgeDocument,
-        WorkforceCustomer,
-        WorkforceUsage,
-        Integration,
-        SyncConfig,
-        ShopifyStore,
-        ShopifyCheckout,
-      ]) {
-        await manager.delete(entity, { businessId: id });
+      const campaigns = this.tableRepo(manager, 'campaigns');
+      const recipients = this.tableRepo(manager, 'campaign_recipients');
+      if (campaigns && recipients) {
+        const ids = (await campaigns.find({ where: { businessId: id }, select: { id: true } })).map(
+          c => (c as { id: string }).id,
+        );
+        for (let i = 0; i < ids.length; i += 500) {
+          await recipients.delete({ campaignId: In(ids.slice(i, i + 500)) });
+        }
+      }
+      for (const table of ERASED_TABLES) {
+        const repo = this.tableRepo(manager, table);
+        if (repo) erased[table] = (await repo.delete({ businessId: id })).affected ?? 0;
       }
       await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });
-      await manager.remove(business);
+      await manager.delete(Business, { id });
     });
-    const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
-    await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
-    this.evictKeys(keys.map(k => k.id));
-    this.logger.log('Business deleted', { businessId: id });
+    // Counts only: no names or phone numbers in the log.
+    const counts = Object.fromEntries(Object.entries(erased).filter(([, n]) => n > 0));
+    this.logger.log('Business deleted', { businessId: id, numbers: numbers.length, erased: counts });
+  }
+
+  /** Money still in the wallet, or a partner whose customers still run its AI agents: settle first. */
+  private async assertNothingOpen(id: string): Promise<void> {
+    const manager = this.businessRepo.manager;
+    const wallets = this.tableRepo(manager, 'wallets');
+    const wallet = (await wallets?.findOne({ where: { businessId: id } })) as { balancePaise?: number } | null;
+    if (wallet && Number(wallet.balancePaise) > 0) {
+      const rupees = (Number(wallet.balancePaise) / 100).toFixed(2);
+      throw new ConflictException(`The wallet still holds ₹${rupees}. Refund it or write it off first.`);
+    }
+    const partners = this.tableRepo(manager, 'workforce_partners');
+    const partnerIds = ((await partners?.find({ where: { businessId: id }, select: { id: true } })) ?? []).map(
+      p => (p as { id: string }).id,
+    );
+    if (partnerIds.length) {
+      const running = await manager.count(WorkforceHire, {
+        where: { partnerId: In(partnerIds), stoppedAt: IsNull(), endsAt: MoreThan(new Date()) },
+      });
+      if (running) {
+        throw new ConflictException(
+          `This partner still has ${running} running AI hire(s) for its customers. Stop them first.`,
+        );
+      }
+    }
+  }
+
+  /** A table's repository by name, or undefined where the entity is not registered (narrow test databases). */
+  private tableRepo(manager: EntityManager, table: string): Repository<ObjectLiteral> | undefined {
+    const meta = manager.connection.entityMetadatas.find(m => m.tableName === table);
+    return meta ? manager.getRepository(meta.target) : undefined;
   }
 
   async addMembership(businessId: string, dto: AddMembershipDto): Promise<BusinessMembership> {

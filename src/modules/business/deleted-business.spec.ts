@@ -11,6 +11,7 @@ import { Integration } from '../integrations/entities/integration.entity';
 import { SyncConfig } from '../integrations/entities/sync-config.entity';
 import { ShopifyCheckout, ShopifyStore } from '../commerce/entities/shopify.entity';
 import { Session } from '../session/entities/session.entity';
+import { SessionService } from '../session/session.service';
 import { BusinessService } from './business.service';
 import { Business } from './entities/business.entity';
 import { BusinessMembership } from './entities/business-membership.entity';
@@ -68,17 +69,35 @@ describe('A deleted business', () => {
       isActive: true,
     } as Partial<ApiKey>);
 
-  it('is left out by background jobs while its numbers remain', async () => {
+  it('is left out by background jobs while numbers of an earlier deletion remain', async () => {
     const gone = await businesses.create({ name: 'Gone' });
     const stays = await businesses.create({ name: 'Stays' });
     const sessions = ds.getRepository(Session);
     await sessions.save({ name: 'gone-1', businessId: gone.id });
     await sessions.save({ name: 'stays-1', businessId: stays.id });
     await sessions.save({ name: 'owner-1', businessId: null });
-
-    await businesses.remove(gone.id);
+    // Deleted before numbers were deleted with the business: only its row went.
+    await ds.getRepository(Business).delete({ id: gone.id });
 
     expect(await businesses.suspendedIds()).toEqual([gone.id]);
+  });
+
+  it('stays switched off, and left out, when deleting its numbers fails', async () => {
+    const gone = await businesses.create({ name: 'Gone' });
+    await ds.getRepository(Session).save({ name: 'stuck-1', businessId: gone.id });
+    const stuck = { delete: () => Promise.reject(new Error('engine stuck')) };
+    const svc = new BusinessService(
+      ds.getRepository(Business),
+      ds.getRepository(BusinessMembership),
+      ds.getRepository(ApiKey),
+      ds.getRepository(Session),
+      { get: (token: unknown) => (token === SessionService ? stuck : { evictApiKey: () => undefined }) } as never,
+    );
+
+    await expect(svc.remove(gone.id)).rejects.toThrow('engine stuck');
+
+    expect((await ds.getRepository(Business).findOneByOrFail({ id: gone.id })).isActive).toBe(false);
+    expect(await svc.suspendedIds()).toEqual([gone.id]);
   });
 
   it('still lists a suspended business once', async () => {
