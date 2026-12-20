@@ -487,18 +487,6 @@ export function CredentialsExportModal({ open, onClose, data }: CredentialsExpor
             <div className="export-card">
               <div className="export-card-header">
                 <span className="export-card-title">
-                  <Key size={16} /> System Master & Bootstrap Keys
-                </span>
-              </div>
-              <div className="export-fields-grid">
-                {renderField('Active Bootstrap Admin Key (from data/.api-key)', data.systemApiKeys.bootstrapAdminKey, 'boot_key')}
-                {renderField('API Master Key (from API_MASTER_KEY)', data.systemApiKeys.masterKeyFromEnv, 'master_env')}
-              </div>
-            </div>
-
-            <div className="export-card">
-              <div className="export-card-header">
-                <span className="export-card-title">
                   <Key size={16} /> Generated API Keys ({data.systemApiKeys.keys.length})
                 </span>
               </div>

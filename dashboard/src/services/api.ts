@@ -348,8 +348,6 @@ export interface AllCredentialsExport {
     createdAt: string;
   }>;
   systemApiKeys: {
-    bootstrapAdminKey: string | null;
-    masterKeyFromEnv: string | null;
     keys: Array<{
       id: string;
       name: string;

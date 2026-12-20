@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { CredentialsExportService } from './credentials-export.service';
 import { encryptSecret } from '../integrations/google/google-token-crypto';
 import type { Repository, DataSource } from 'typeorm';
@@ -193,6 +196,21 @@ describe('CredentialsExportService', () => {
     // Platform Secrets
     expect(result.platformSecrets.razorpay.isConfigured).toBe(true);
     expect(result.platformSecrets.razorpay.keyId).toBe('test_rzp_key');
+  });
+
+  // SEC-03: the file is downloaded as plain JSON, so it must not carry keys that open the whole server.
+  it('leaves out the master key and the first admin key', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'export-'));
+    process.env.BOOTSTRAP_KEY_FILE = path.join(dir, '.api-key');
+    fs.writeFileSync(process.env.BOOTSTRAP_KEY_FILE, 'owa_k1_bootstrapsecret0000');
+    process.env.API_MASTER_KEY = 'master-secret-0000';
+    try {
+      const json = JSON.stringify(await service.exportAll());
+      expect(json).not.toContain('owa_k1_bootstrapsecret0000');
+      expect(json).not.toContain('master-secret-0000');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('tolerates missing tables without throwing', async () => {

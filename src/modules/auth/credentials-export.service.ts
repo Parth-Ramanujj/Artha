@@ -6,7 +6,6 @@ import { createLogger } from '../../common/services/logger.service';
 import { isMissingTableError } from '../../common/utils/db-errors';
 import { STORED_ENCRYPTED } from '../integrations/config-secrets';
 import { decryptSecret } from '../integrations/google/google-token-crypto';
-import { readBootstrapKey } from './bootstrap-key-file';
 import { PUBLIC_URL_SETTING, SECRET_ENV, SECRET_NAMES, SecretName } from '../ai-calling/provider-settings';
 
 export interface CredentialsExportResult {
@@ -137,8 +136,6 @@ export interface CredentialsExportResult {
     createdAt: string;
   }>;
   systemApiKeys: {
-    bootstrapAdminKey: string | null;
-    masterKeyFromEnv: string | null;
     keys: Array<{
       id: string;
       name: string;
@@ -379,8 +376,7 @@ export class CredentialsExportService {
 
     // 6. Process System API Keys from 'main' DB
     const apiKeys = await this.apiKeyRepo.find({ order: { createdAt: 'DESC' } });
-    const bootstrapAdminKey = readBootstrapKey(this.logger);
-    const masterKeyFromEnv = process.env.API_MASTER_KEY?.trim() || null;
+    // The master key and the first admin key stay out: this file is downloaded as plain JSON (SEC-03).
 
     const systemKeys = apiKeys.map(k => ({
       id: k.id,
@@ -504,8 +500,6 @@ export class CredentialsExportService {
       integrations,
       socialAccounts,
       systemApiKeys: {
-        bootstrapAdminKey,
-        masterKeyFromEnv,
         keys: systemKeys,
       },
       platformSecrets: {
