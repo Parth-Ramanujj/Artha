@@ -8,6 +8,7 @@ import { Notification } from './entities/notification.entity';
 import { ContactSegment } from './entities/contact-segment.entity';
 import { SlaPolicy } from './entities/sla-policy.entity';
 import { SlaEvent } from './entities/sla-event.entity';
+import { SlaTicket } from './entities/sla-ticket.entity';
 import { ConversationService } from './conversation.service';
 import { CannedResponseService } from './canned-response.service';
 import { AssignmentRuleService } from './assignment-rule.service';
@@ -50,6 +51,7 @@ import { ReminderController } from './reminder.controller';
         ContactSegment,
         SlaPolicy,
         SlaEvent,
+        SlaTicket,
         Feedback,
         FollowupRule,
         FollowupAttempt,

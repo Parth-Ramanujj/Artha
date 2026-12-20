@@ -105,13 +105,19 @@ export class AdvisorAlertService {
     );
   }
 
-  async alertSlaBreach(businessId: string, conversationId: string, policyName: string, minutesOverdue: number) {
+  async alertSlaBreach(
+    businessId: string,
+    chat: { conversationId: string; sessionId: string; name: string },
+    policyName: string,
+    target: 'first response' | 'resolution',
+    minutesOverdue: number,
+  ) {
     await this.sendAlert(
       businessId,
       NotificationType.SLA_BREACH,
-      'SLA Breach Alert',
-      `⚠️ SLA policy *${policyName}* breached!\nConversation: ${conversationId}\nOverdue by: ${minutesOverdue} minutes`,
-      { conversationId, policyName, minutesOverdue },
+      `SLA breached: ${chat.name}`,
+      `⚠️ *${chat.name}* is past the ${target} time of SLA policy *${policyName}*, by ${minutesOverdue} minute(s).`,
+      { conversationId: chat.conversationId, sessionId: chat.sessionId, policyName, target, minutesOverdue },
     );
   }
 

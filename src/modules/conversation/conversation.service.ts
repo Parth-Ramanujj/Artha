@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ForbiddenException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
@@ -14,6 +21,7 @@ import { AdvisorAlertService } from './advisor-alert.service';
 import { FeedbackService } from './feedback.service';
 import { resolveSessionScope, sessionScopeVisible } from '../../common/security/session-scope';
 import { parseRating, RATING_REPLY_DAYS } from './rating';
+import { SlaService } from './sla.service';
 import { csvCell, parseCsv, readCsvCell } from '../../common/utils/csv';
 
 /** Conversations of one business, optionally only those on certain numbers (`numbers`: the key's limit). */
@@ -54,6 +62,7 @@ export class ConversationService {
     private readonly businessService: BusinessService,
     private readonly advisorAlerts: AdvisorAlertService,
     private readonly feedbackService: FeedbackService,
+    @Optional() private readonly sla?: SlaService,
   ) {}
 
   private scopedConversations(businessId: string | null, scope: ConversationScope) {
@@ -187,6 +196,8 @@ export class ConversationService {
 
     const saved = await this.conversationRepo.save(conv);
     this.runPostUpdateHooks(saved, previousAssignee, askRating);
+    if (closing)
+      this.sla?.onClosed(saved).catch(err => this.logger.warn(`SLA close of chat ${saved.id} failed: ${err}`));
     return saved;
   }
 

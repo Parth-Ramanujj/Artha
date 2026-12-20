@@ -4,6 +4,7 @@ import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { SlaService } from './sla.service';
+import { numberLimit } from '../../common/security/session-scope';
 import { CreateSlaPolicyDto, UpdateSlaPolicyDto } from './dto/sla-policy.dto';
 
 @ApiTags('sla')
@@ -64,23 +65,27 @@ export class SlaController {
   @Get('events')
   @ApiOperation({ summary: 'List SLA events' })
   getEvents(
-    @CurrentApiKey() apiKey: { businessId?: string },
+    @CurrentApiKey() apiKey: { businessId?: string; allowedSessions?: string[] | null },
     @Query('conversationId') conversationId?: string,
     @Query('type') type?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    return this.slaService.getEvents(this.getBusinessId(apiKey), {
-      conversationId,
-      type,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
+    return this.slaService.getEvents(
+      this.getBusinessId(apiKey),
+      {
+        conversationId,
+        type,
+        limit: limit ? parseInt(limit, 10) : undefined,
+        offset: offset ? parseInt(offset, 10) : undefined,
+      },
+      numberLimit(apiKey),
+    );
   }
 
   @Get('stats')
   @ApiOperation({ summary: 'Get SLA breach statistics' })
-  getStats(@CurrentApiKey() apiKey: { businessId?: string }) {
-    return this.slaService.getBreachStats(this.getBusinessId(apiKey));
+  getStats(@CurrentApiKey() apiKey: { businessId?: string; allowedSessions?: string[] | null }) {
+    return this.slaService.getBreachStats(this.getBusinessId(apiKey), numberLimit(apiKey));
   }
 }
