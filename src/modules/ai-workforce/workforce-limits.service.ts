@@ -216,7 +216,8 @@ export class WorkforceLimitsService {
         .getRepository(WorkforceUsage)
         .createQueryBuilder()
         .insert()
-        .values({ id, businessId, metric })
+        // Our clock, not the database's: it is compared with the hire's start, to the millisecond.
+        .values({ id, businessId, metric, createdAt: new Date() })
         .orIgnore()
         .execute();
     } catch (err) {

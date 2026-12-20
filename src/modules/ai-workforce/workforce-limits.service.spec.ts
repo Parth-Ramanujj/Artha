@@ -334,9 +334,10 @@ describe('WorkforceLimitsService', () => {
       await limits.count(unsold, 'posts');
       expect(await ds.getRepository(WorkforceUsage).count()).toBe(0);
 
-      await hire('social');
+      const h = await hire('social', { startsAt: new Date() });
       await limits.count(biz, 'posts', 'post-1');
       await limits.count(biz, 'posts', 'post-1');
+      expect((await limits.usageOf(h)).used).toEqual({ posts: 1 }); // also in the hire's first second
       expect(await ds.getRepository(WorkforceUsage).count({ where: { businessId: biz, metric: 'posts' } })).toBe(1);
     });
 
