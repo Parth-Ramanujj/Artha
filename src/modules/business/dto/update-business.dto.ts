@@ -1,4 +1,5 @@
-import { IsString, IsOptional, IsBoolean, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsString, IsOptional, IsBoolean, MaxLength, MinLength } from 'class-validator';
+import { PLANS } from '../number-limit';
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
@@ -29,8 +30,7 @@ export class UpdateBusinessDto {
 
   @ApiPropertyOptional({ description: 'Subscription plan' })
   @IsOptional()
-  @IsString()
-  @MaxLength(50)
+  @IsIn(PLANS)
   plan?: string;
 
   @ApiPropertyOptional({ description: 'Whether the business is active' })

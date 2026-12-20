@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
@@ -137,6 +139,25 @@ export function Workspaces() {
       toast.error('Failed to update workspace', err instanceof Error ? err.message : undefined);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // FUNC-05: suspending had no button; it was only reachable through the API.
+  const handleToggleActive = async (b: Business) => {
+    if (
+      b.isActive &&
+      !window.confirm(
+        `Suspend "${b.name}"? Its background jobs stop and its keys lose most features until you activate it again.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await businessApi.update(b.id, { isActive: !b.isActive });
+      toast.success(b.isActive ? 'Workspace suspended' : 'Workspace activated', b.name);
+      await fetchBusinesses();
+    } catch (err) {
+      toast.error('Failed to change the workspace', err instanceof Error ? err.message : undefined);
     }
   };
 
@@ -310,7 +331,7 @@ export function Workspaces() {
                 </div>
                 <div className="workspace-detail-row">
                   <span className="detail-label">Max Sessions</span>
-                  <span className="detail-value">{b.settings?.maxSessions ? String(b.settings.maxSessions) : '5'}</span>
+                  <span className="detail-value">{b.settings?.maxSessions ? String(b.settings.maxSessions) : 'No limit'}</span>
                 </div>
                 <div className="workspace-detail-row">
                   <span className="detail-label">Created</span>
@@ -334,6 +355,15 @@ export function Workspaces() {
                 >
                   <Edit size={16} />
                   <span>Edit</span>
+                </button>
+                <button
+                  className="btn-action"
+                  onClick={() => void handleToggleActive(b)}
+                  disabled={b.slug === 'default'}
+                  title={b.isActive ? 'Suspend Workspace' : 'Activate Workspace'}
+                  aria-label={`${b.isActive ? 'Suspend' : 'Activate'} workspace ${b.name}`}
+                >
+                  {b.isActive ? <Pause size={16} /> : <Play size={16} />}
                 </button>
                 <button
                   className="btn-action btn-danger"
