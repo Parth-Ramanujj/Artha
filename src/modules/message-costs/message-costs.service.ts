@@ -216,32 +216,28 @@ export class MessageCostsService {
     const since = new Date(Date.now() - days * DAY);
     const price = await this.priceSql(businessId);
     // Totals are counted in the database: one row per message would block the server on a busy business.
-    const groups = sessionIds.length
-      ? await this.charged(price, sessionIds, since)
-          .select('c."category"', 'category')
-          .addSelect('c."billable"', 'billable')
-          .addSelect('c."campaignId"', 'campaignId')
-          .addSelect('c."status"', 'status')
-          .addSelect(this.daySql('c."createdAt"'), 'day')
-          .addSelect('COUNT(*)', 'messages')
-          .addSelect(`SUM(${price.sql})`, 'inr')
-          .addSelect(`SUM(CASE WHEN ${price.sql} > 0 THEN 1 ELSE 0 END)`, 'paid')
-          .groupBy('c."category"')
-          .addGroupBy('c."billable"')
-          .addGroupBy('c."campaignId"')
-          .addGroupBy('c."status"')
-          .addGroupBy('day')
-          .getRawMany<{
-            category: string | null;
-            billable: boolean | number | null;
-            campaignId: string | null;
-            status: string;
-            day: string;
-            messages: number | string;
-            inr: number | string | null;
-            paid: number | string;
-          }>()
-      : [];
+    // Three small groupings: one grouping by all five columns costs SQLite more than these together.
+    type Group = { messages: number | string; inr: number | string | null; paid: number | string };
+    const grouped = (...cols: Array<[string, string]>) => {
+      const qb = this.charged(price, sessionIds, since)
+        .select('COUNT(*)', 'messages')
+        .addSelect(`SUM(${price.sql})`, 'inr')
+        .addSelect(`SUM(CASE WHEN ${price.sql} > 0 THEN 1 ELSE 0 END)`, 'paid');
+      for (const [sql, alias] of cols) qb.addSelect(sql, alias).addGroupBy(sql);
+      return qb;
+    };
+    const num = (g: Group) => ({ n: Number(g.messages), cost: Number(g.inr ?? 0), paidN: Number(g.paid) });
+    const [types, daily, sends] = sessionIds.length
+      ? await Promise.all([
+          grouped(['c."category"', 'category'], ['c."billable"', 'billable']).getRawMany<
+            Group & { category: string | null; billable: boolean | number | null }
+          >(),
+          grouped([this.daySql('c."createdAt"'), 'day']).getRawMany<Group & { day: string }>(),
+          grouped(['c."campaignId"', 'campaignId'], ['c."status"', 'status'])
+            .andWhere('c."campaignId" IS NOT NULL')
+            .getRawMany<Group & { campaignId: string; status: string }>(),
+        ])
+      : [[], [], []];
 
     const byCategory: Record<string, { messages: number; paid: number; free: number; inr: number }> = {};
     const byDay: Record<string, { messages: number; inr: number }> = {};
@@ -253,10 +249,8 @@ export class MessageCostsService {
     let inr = 0;
     let free = 0;
     let paid = 0;
-    for (const g of groups) {
-      const n = Number(g.messages);
-      const cost = Number(g.inr ?? 0);
-      const paidN = Number(g.paid);
+    for (const g of types) {
+      const { n, cost, paidN } = num(g);
       const notBillable = g.billable !== null && !Number(g.billable); // SQLite gives 0/1, PostgreSQL false/true
       const c = (byCategory[g.category ?? 'unknown'] ??= { messages: 0, paid: 0, free: 0, inr: 0 });
       c.messages += n;
@@ -269,17 +263,21 @@ export class MessageCostsService {
       messages += n;
       inr += cost;
       paid += paidN;
+    }
+    for (const g of daily) {
+      const { n, cost } = num(g);
       const d = (byDay[g.day] ??= { messages: 0, inr: 0 });
       d.messages += n;
       d.inr += cost;
-      if (g.campaignId) {
-        const k = byCampaign.get(g.campaignId) ?? { messages: 0, delivered: 0, failed: 0, inr: 0, chats: new Set() };
-        k.messages += n;
-        k.inr += cost;
-        if (g.status === 'delivered' || g.status === 'read') k.delivered += n;
-        if (g.status === 'failed') k.failed += n;
-        byCampaign.set(g.campaignId, k);
-      }
+    }
+    for (const g of sends) {
+      const { n, cost } = num(g);
+      const k = byCampaign.get(g.campaignId) ?? { messages: 0, delivered: 0, failed: 0, inr: 0, chats: new Set() };
+      k.messages += n;
+      k.inr += cost;
+      if (g.status === 'delivered' || g.status === 'read') k.delivered += n;
+      if (g.status === 'failed') k.failed += n;
+      byCampaign.set(g.campaignId, k);
     }
     if (byCampaign.size) {
       // The people each campaign reached, for its replies: far fewer rows than messages.

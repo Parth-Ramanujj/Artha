@@ -8,6 +8,17 @@ import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateCol
 @Entity('message_charges')
 @Index('UQ_message_charges_session_wamid', ['sessionId', 'waMessageId'], { unique: true })
 @Index('IDX_message_charges_session_created', ['sessionId', 'createdAt'])
+// Covers the Message Costs totals, so they never read the table (migration 1793710000000).
+@Index('IDX_message_charges_cost', [
+  'sessionId',
+  'createdAt',
+  'category',
+  'billable',
+  'campaignId',
+  'status',
+  'estimatedInr',
+  'chatId',
+])
 export class MessageCharge {
   @PrimaryGeneratedColumn('uuid')
   id: string;
