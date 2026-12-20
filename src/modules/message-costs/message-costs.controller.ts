@@ -5,6 +5,7 @@ import { ArrayMaxSize, IsArray, IsInt, IsNumber, IsOptional, IsString, Max, MaxL
 import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
+import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { sessionScopeVisible } from '../../common/security/session-scope';
 import { MessageCostsService, type CostScope } from './message-costs.service';
 
@@ -50,6 +51,7 @@ class PrecheckDto {
 
 @ApiTags('message-costs')
 @Controller('message-costs')
+@RequireActiveBusiness()
 export class MessageCostsController {
   constructor(
     private readonly costs: MessageCostsService,
