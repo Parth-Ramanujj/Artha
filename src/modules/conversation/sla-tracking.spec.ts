@@ -44,9 +44,10 @@ describe('SLA tracking', () => {
       synchronize: true,
     });
     await ds.initialize();
-    [policies, events, tickets, conversations] = [SlaPolicy, SlaEvent, SlaTicket, Conversation].map(e =>
-      ds.getRepository<never>(e),
-    ) as never;
+    policies = ds.getRepository(SlaPolicy);
+    events = ds.getRepository(SlaEvent);
+    tickets = ds.getRepository(SlaTicket);
+    conversations = ds.getRepository(Conversation);
     const businesses = {
       getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'def' }),
       suspendedIds: () => Promise.resolve(suspended),
