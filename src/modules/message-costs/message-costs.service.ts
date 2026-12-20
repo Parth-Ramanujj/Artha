@@ -34,6 +34,8 @@ export interface CostScope {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+/** A reply counts for a campaign up to three days after the campaign ended. */
+const REPLY_WINDOW = 3 * DAY;
 const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
 const isDelivered = (status: string) => status === 'delivered' || status === 'read';
 const month = (d = new Date()) => d.toISOString().slice(0, 7);
@@ -267,25 +269,32 @@ export class MessageCostsService {
     const names = campaignIds.length
       ? await this.campaigns.find({
           where: { id: In(campaignIds) },
-          select: { id: true, name: true, startedAt: true, createdAt: true },
+          select: { id: true, name: true, sessionId: true, startedAt: true, createdAt: true, completedAt: true },
         })
       : [];
-    const campaigns = await Promise.all(
-      names.map(async c => {
-        const k = byCampaign.get(c.id)!;
-        const replies = await this.countRepliers(sessionIds, [...k.chats], c.startedAt ?? c.createdAt);
-        return {
-          id: c.id,
-          name: c.name,
-          messages: k.messages,
-          delivered: k.delivered,
-          failed: k.failed,
-          inr: round(k.inr),
-          replies,
-          costPerReply: replies ? round(k.inr / replies) : null,
-        };
-      }),
+    const replyCounts = await this.repliesByCampaign(
+      names.map(c => ({
+        id: c.id,
+        sessionId: c.sessionId,
+        start: c.startedAt ?? c.createdAt,
+        end: new Date((c.completedAt ?? new Date()).getTime() + REPLY_WINDOW),
+        chats: byCampaign.get(c.id)!.chats,
+      })),
     );
+    const campaigns = names.map(c => {
+      const k = byCampaign.get(c.id)!;
+      const replies = replyCounts.get(c.id) ?? 0;
+      return {
+        id: c.id,
+        name: c.name,
+        messages: k.messages,
+        delivered: k.delivered,
+        failed: k.failed,
+        inr: round(k.inr),
+        replies,
+        costPerReply: replies ? round(k.inr / replies) : null,
+      };
+    });
 
     const settings = await this.getSettings(businessId);
     const monthSpend = await this.monthSpend(sessionIds);
@@ -301,18 +310,38 @@ export class MessageCostsService {
     };
   }
 
-  /** People among `chatIds` who wrote to us after `since` (a campaign reply). */
-  private async countRepliers(sessionIds: string[], chatIds: string[], since: Date): Promise<number> {
-    if (!chatIds.length || !sessionIds.length) return 0;
-    const rows = await this.messages
-      .createQueryBuilder('m')
-      .select('DISTINCT m.chatId', 'chatId')
-      .where('m.sessionId IN (:...sessionIds)', { sessionIds })
-      .andWhere('m.direction = :dir', { dir: MessageDirection.INCOMING })
-      .andWhere('m.chatId IN (:...chatIds)', { chatIds: chatIds.slice(0, 5000) })
-      .andWhere('m.createdAt >= :since', { since })
-      .getRawMany<{ chatId: string }>();
-    return rows.length;
+  /**
+   * People who answered each campaign: a message from someone the campaign reached, on the campaign's own number,
+   * between its start and three days after it ended. Someone two campaigns reached counts for the later one.
+   */
+  private async repliesByCampaign(
+    campaigns: Array<Pick<Campaign, 'id' | 'sessionId'> & { start: Date; end: Date; chats: Set<string> }>,
+  ): Promise<Map<string, number>> {
+    const repliers = new Map(campaigns.map(c => [c.id, new Set<string>()]));
+    const sessionIds = [...new Set(campaigns.map(c => c.sessionId))];
+    const chatIds = [...new Set(campaigns.flatMap(c => [...c.chats]))];
+    if (!sessionIds.length || !chatIds.length) return new Map();
+    const since = new Date(Math.min(...campaigns.map(c => c.start.getTime())));
+    for (const ids of chunks(chatIds)) {
+      const rows = await this.messages.find({
+        where: {
+          sessionId: In(sessionIds),
+          chatId: In(ids),
+          direction: MessageDirection.INCOMING,
+          createdAt: MoreThanOrEqual(since),
+        },
+        select: { chatId: true, sessionId: true, createdAt: true },
+      });
+      for (const m of rows) {
+        const t = m.createdAt.getTime();
+        const answered = campaigns
+          .filter(c => c.sessionId === m.sessionId && c.chats.has(m.chatId))
+          .filter(c => c.start.getTime() <= t && t <= c.end.getTime())
+          .sort((a, b) => b.start.getTime() - a.start.getTime())[0];
+        if (answered) repliers.get(answered.id)!.add(m.chatId);
+      }
+    }
+    return new Map([...repliers].map(([id, set]) => [id, set.size]));
   }
 
   private async monthSpend(sessionIds: string[]): Promise<number> {
@@ -359,23 +388,28 @@ export class MessageCostsService {
   async precheck(scope: CostScope, chatIds: string[]) {
     const sessionIds = await this.sessionIdsFor(scope);
     if (!sessionIds.length || !chatIds.length) return { inWindow: 0, failedBefore: 0 };
-    const ids = chatIds.slice(0, 5000);
-    const open = await this.messages
-      .createQueryBuilder('m')
-      .select('DISTINCT m.chatId', 'chatId')
-      .where('m.sessionId IN (:...sessionIds)', { sessionIds })
-      .andWhere('m.direction = :dir', { dir: MessageDirection.INCOMING })
-      .andWhere('m.chatId IN (:...ids)', { ids })
-      .andWhere('m.createdAt >= :since', { since: new Date(Date.now() - DAY) })
-      .getRawMany<{ chatId: string }>();
-    const failed = await this.charges
-      .createQueryBuilder('c')
-      .select('DISTINCT c.chatId', 'chatId')
-      .where('c.sessionId IN (:...sessionIds)', { sessionIds })
-      .andWhere('c.status = :failed', { failed: 'failed' })
-      .andWhere('c.chatId IN (:...ids)', { ids })
-      .getRawMany<{ chatId: string }>();
-    return { inWindow: open.length, failedBefore: failed.length };
+    let inWindow = 0;
+    let failedBefore = 0;
+    for (const ids of chunks([...new Set(chatIds)])) {
+      const open = await this.messages
+        .createQueryBuilder('m')
+        .select('DISTINCT m.chatId', 'chatId')
+        .where('m.sessionId IN (:...sessionIds)', { sessionIds })
+        .andWhere('m.direction = :dir', { dir: MessageDirection.INCOMING })
+        .andWhere('m.chatId IN (:...ids)', { ids })
+        .andWhere('m.createdAt >= :since', { since: new Date(Date.now() - DAY) })
+        .getRawMany<{ chatId: string }>();
+      const failed = await this.charges
+        .createQueryBuilder('c')
+        .select('DISTINCT c.chatId', 'chatId')
+        .where('c.sessionId IN (:...sessionIds)', { sessionIds })
+        .andWhere('c.status = :failed', { failed: 'failed' })
+        .andWhere('c.chatId IN (:...ids)', { ids })
+        .getRawMany<{ chatId: string }>();
+      inWindow += open.length;
+      failedBefore += failed.length;
+    }
+    return { inWindow, failedBefore };
   }
 
   /**
@@ -472,3 +506,6 @@ export class MessageCostsService {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+/** Groups of 500 ids, so an IN list stays far below the database's limit on query values. */
+const chunks = <T>(items: T[], size = 500): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
