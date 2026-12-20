@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
 import { lazyWithRetry as lazy } from './utils/lazyWithRetry';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
@@ -71,7 +71,6 @@ const PublicBrochure = lazy(() =>
 );
 const ShopifyCommerce = lazy(() => import('./pages/ShopifyCommerce').then(m => ({ default: m.ShopifyCommerce })));
 const WaPricingRules = lazy(() => import('./pages/WaPricingRules').then(m => ({ default: m.WaPricingRules })));
-const RolesManagement = lazy(() => import('./pages/RolesManagement').then(m => ({ default: m.RolesManagement })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -155,6 +154,14 @@ function AppContent() {
 
   const canOpen = (route: string) => canOpenPage(route, role, allowedFeatures);
 
+  // An unknown address, or a page this key may not open, says so instead of silently going home (FE-01).
+  const notFound = (
+    <div role="alert" style={{ padding: '3rem 1.5rem', textAlign: 'center' }}>
+      <h1>Page not found</h1>
+      <p>This page does not exist, or your key cannot open it.</p>
+      <Link to="/">Go to the dashboard</Link>
+    </div>
+  );
   const loadingFallback = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
       <Loader2 className="animate-spin" size={32} />
@@ -231,9 +238,8 @@ function AppContent() {
               <Route path="ai-agents" element={<AiAgents />} />
               {role === 'admin' && <Route path="ai-workforce" element={<AiWorkforce />} />}
               {canOpen('/commerce') && <Route path="commerce" element={<ShopifyCommerce />} />}
-              {role === 'admin' && <Route path="roles" element={<RolesManagement />} />}
               {/* A page may only look closed until the role is known, so wait before sending anyone away. */}
-              <Route path="*" element={checkedKey === savedKey ? <Navigate to="/" replace /> : loadingFallback} />
+              <Route path="*" element={checkedKey === savedKey ? notFound : loadingFallback} />
             </Route>
           </Routes>
         </Suspense>

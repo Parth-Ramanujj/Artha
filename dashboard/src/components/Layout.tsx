@@ -53,7 +53,6 @@ import {
   Sparkles,
   BriefcaseBusiness,
   ShoppingBag,
-  ShieldAlert,
   BadgeCheck,
   Wallet,
   CreditCard,
@@ -127,7 +126,6 @@ const allNavItems = [
   { to: '/ai-agents', icon: Sparkles, key: 'aiAgents' as const, adminOnly: false },
   { to: '/ai-workforce', icon: BriefcaseBusiness, key: 'aiWorkforce' as const, adminOnly: true },
   { to: '/commerce', icon: ShoppingBag, key: 'commerce' as const, adminOnly: false },
-  { to: '/roles', icon: ShieldAlert, key: 'roles' as const, adminOnly: true },
   { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: false },
 ];
 
@@ -158,7 +156,6 @@ const NAV_HINTS: Record<string, string> = {
   '/followup': 'Re-engage chats that went quiet',
   '/sync': 'Sync contacts with Google Sheets and CRMs',
   '/commerce': 'Shopify store, abandoned-cart reminders and volume pricing',
-  '/roles': 'Preview — saved only in this browser and not enforced',
   '/workspaces': 'Your businesses, plans and members',
   '/logs': 'Who did what, and when',
 };
@@ -198,7 +195,7 @@ const navSections: { id: string; paths: string[] }[] = [
   { id: 'support', paths: ['/sla', '/advisor-alerts', '/feedback'] },
   { id: 'analytics', paths: ['/message-costs', '/campaign-analytics', '/workflow-analytics'] },
   { id: 'integrations', paths: ['/webhooks', '/integrations', '/commerce', '/sync'] },
-  { id: 'admin', paths: ['/workspaces', '/api-keys', '/roles', '/plugins', '/infrastructure', '/logs'] },
+  { id: 'admin', paths: ['/workspaces', '/api-keys', '/plugins', '/infrastructure', '/logs'] },
 ];
 
 const OPEN_SECTIONS_KEY = 'sidebar-open-sections';
