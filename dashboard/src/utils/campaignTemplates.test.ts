@@ -157,8 +157,8 @@ test('template: named variables, header variable, extra buttons and validity', (
 
 test('price: per message, campaign total and when it is free', () => {
   assert.deepEqual(templatePrice('MARKETING', 100), {
-    perMessage: '≈ ₹0.78 / message',
-    total: '≈ ₹78.00 for 100 people',
+    perMessage: '≈ ₹0.86 / message',
+    total: '≈ ₹86.31 for 100 people',
     free: 'Charged even inside the 24-hour window (free only for people who came from a Click-to-WhatsApp ad).',
   });
   assert.equal(templatePrice('utility').free, templatePrice('MARKETING').free);

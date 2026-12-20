@@ -52,10 +52,10 @@ describe('the monthly budget alert', () => {
   const alerts = () => ds.getRepository(Notification).find({ where: { type: 'budget_alert' } });
 
   it("reaches the owner for the owner's numbers, once, at 80%", async () => {
-    await service.updateSettings('default', 2); // 80% is 1.60; a message is 0.78
-    await deliver(owner, 2);
+    await service.updateSettings('default', 2); // 80% is 1.60; a message is 0.8631
+    await deliver(owner, 1);
     expect(await alerts()).toHaveLength(0);
-    await deliver(owner, 3);
+    await deliver(owner, 2);
     expect(await alerts()).toEqual([expect.objectContaining({ businessId: 'default' })]);
   });
 

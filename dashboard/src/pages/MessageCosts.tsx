@@ -251,7 +251,7 @@ export function MessageCosts() {
           </section>
 
           <p className="mc-muted mc-note">
-            Costs above are estimates from Meta&apos;s India rates (Marketing ≈ ₹0.78, Utility ≈ ₹0.12 per message) and the
+            Costs above are estimates from Meta&apos;s India rates (Marketing ≈ ₹0.86, Utility ≈ ₹0.115 per message, replies ≈ ₹0.115 after the first 1,000 a month) and the
             category Meta reports for each message. Only messages sent after this page was set up are counted. Meta&apos;s
             own bill is the final word.
           </p>

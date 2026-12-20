@@ -80,8 +80,8 @@ export function WalletAdmin({ razorpayConfigured }: { razorpayConfigured: boolea
           ))}
         </div>
         <span className="wl-muted">
-          Meta charges you about ₹0.78 (marketing) and ₹0.12 (utility/authentication) for Indian numbers; set your price
-          above that to cover costs.
+          Meta charges you about ₹0.86 (marketing) and ₹0.115 (utility, authentication, and replies after the first
+          1,000 a month) for Indian numbers; set your price above that to cover costs.
         </span>
         <div>
           <button className="btn btn-primary" disabled={!rates || saveRates.isPending} onClick={() => saveRates.mutate()}>

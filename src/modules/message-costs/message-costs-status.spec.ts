@@ -59,7 +59,7 @@ describe('WhatsApp status reports that arrive together', () => {
     await status('sent', PRICE);
     await Promise.all(order.map(s => status(s, PRICE)));
     expect((await campaign()).deliveredCount).toBe(1);
-    expect(await charge()).toMatchObject({ status: 'read', estimatedInr: 0.78 });
+    expect(await charge()).toMatchObject({ status: 'read', estimatedInr: 0.8631 });
     expect((await ds.getRepository(CampaignRecipient).findOneByOrFail({ campaignId })).status).toBe('read');
     expect(chargeMessage).toHaveBeenCalledTimes(1);
   });
@@ -72,7 +72,12 @@ describe('WhatsApp status reports that arrive together', () => {
 
   it('keeps the price and the campaign when the first report meets the send itself', async () => {
     await Promise.all([status('sent', PRICE), send()]);
-    expect(await charge()).toMatchObject({ campaignId, source: 'campaign', category: 'marketing', estimatedInr: 0.78 });
+    expect(await charge()).toMatchObject({
+      campaignId,
+      source: 'campaign',
+      category: 'marketing',
+      estimatedInr: 0.8631,
+    });
   });
 
   it('counts a delivery that was reported before the send was written down', async () => {

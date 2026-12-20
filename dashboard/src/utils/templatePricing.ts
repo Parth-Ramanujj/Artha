@@ -2,13 +2,14 @@ import { plainMt, type Mt } from '../i18n/plainMt.ts';
 
 /**
  * Approximate price Meta charges per delivered template message to an Indian (+91) number, in INR.
- * shortcut: hard-coded from Meta's India rate card (per-message pricing, mid-2025); Meta changes rates —
+ * shortcut: Meta's India rates from 1 October 2026 as reported in the press, not yet checked on Meta's rate card;
+ * the same numbers as message-cost-rules.ts on the server. Meta changes rates —
  * update here, or read them from Meta's pricing API, if the numbers drift.
  */
 export const INDIA_TEMPLATE_RATES_INR: Record<string, number> = {
-  MARKETING: 0.78,
-  UTILITY: 0.12,
-  AUTHENTICATION: 0.12,
+  MARKETING: 0.8631,
+  UTILITY: 0.115,
+  AUTHENTICATION: 0.115,
 };
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
