@@ -1,12 +1,8 @@
 import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import {
-  DB_SWITCH_MARKER_TABLE,
-  orderTablesByForeignKeys,
-  readDbSwitchConfig,
-  SUPABASE_SSL,
-} from '../../config/db-switch';
+import { DB_SWITCH_MARKER_TABLE, orderTablesByForeignKeys, readDbSwitchConfig } from '../../config/db-switch';
+import { supabaseSsl } from '../../config/database-tls';
 import { isMainPostgres } from '../../common/utils/column-types';
 import { ShutdownService } from '../../common/services/shutdown.service';
 import { createLogger } from '../../common/services/logger.service';
@@ -128,7 +124,7 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
     const target = new DataSource({
       ...this.data.options,
       ...this.cfg.supabase,
-      ssl: SUPABASE_SSL,
+      ssl: supabaseSsl(),
       name: 'supabase-switch',
       synchronize: false,
       migrationsRun: false,
@@ -152,7 +148,7 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
         const mainTarget = new DataSource({
           ...this.main.options,
           ...this.cfg.supabase,
-          ssl: SUPABASE_SSL,
+          ssl: supabaseSsl(),
           name: 'supabase-switch-main',
           synchronize: false,
           extra: { ...((this.main.options as { extra?: object }).extra ?? {}), max: 1 },

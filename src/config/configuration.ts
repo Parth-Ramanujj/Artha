@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { computeFeatureFlags } from './feature-flags';
 import { resolveInflightBodyBudgetBytes } from './inflight-body-budget';
+import { databaseCa } from './database-tls';
 import { readWsRateLimitConfig } from '../modules/events/ws-rate-limit';
 
 /**
@@ -181,6 +182,8 @@ export default () => ({
     // SSL configuration
     ssl: process.env.DATABASE_SSL === 'true',
     sslRejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+    // CA to check the server's certificate against (SEC-08): a PEM or a path, see database-tls.ts.
+    sslCa: databaseCa(),
   },
 
   // WhatsApp engine configuration

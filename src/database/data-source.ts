@@ -2,6 +2,7 @@ import { DataSource, DataSourceOptions } from 'typeorm';
 import * as path from 'path';
 import { loadCliEnv } from './load-cli-env';
 import { sqliteDataMainPathCollision } from '../config/env.validation';
+import { databaseCa } from '../config/database-tls';
 
 // Load env with the same precedence as the app (process.env > .env > data/.env.generated), so the
 // migration CLI targets the SAME database the dashboard configured — not the default SQLite DB.
@@ -101,6 +102,7 @@ export function buildPostgresDataSourceOptions(env: NodeJS.ProcessEnv = process.
       env.DATABASE_SSL === 'true'
         ? {
             rejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+            ca: databaseCa(env),
           }
         : false,
     extra: {
