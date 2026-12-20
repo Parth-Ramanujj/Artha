@@ -94,12 +94,15 @@ describe('CredentialsExportService', () => {
               platform: 'x',
               accountName: 'TechCo',
               accountId: '123456',
-              accessToken: JSON.stringify({
-                apiKey: 'x-api-key',
-                apiSecret: 'x-api-secret',
-                accessToken: 'x-token',
-                accessTokenSecret: 'x-token-secret',
-              }),
+              // Stored encrypted, as the column transformer keeps them (FUNC-07).
+              accessToken: encryptSecret(
+                JSON.stringify({
+                  apiKey: 'x-api-key',
+                  apiSecret: 'x-api-secret',
+                  accessToken: 'x-token',
+                  accessTokenSecret: 'x-token-secret',
+                }),
+              ),
               status: 'connected',
             },
             {
@@ -108,7 +111,7 @@ describe('CredentialsExportService', () => {
               platform: 'telegram',
               accountName: 'BotFather',
               accountId: 'bot_123',
-              accessToken: 'test_telegram_bot_token',
+              accessToken: encryptSecret('test_telegram_bot_token'),
               status: 'connected',
             },
           ]);

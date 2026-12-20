@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { secretTransformer } from '../social-automation/entities/secret.transformer';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { ApiKey } from './entities/api-key.entity';
@@ -359,7 +360,9 @@ export class CredentialsExportService {
 
     // 5. Process Social Accounts (Instagram, Facebook, Telegram, X, YouTube, LinkedIn)
     const socialAccounts = socialRows.map(acc => {
-      const rawToken = acc.accessToken ? text(acc.accessToken) : '';
+      // Stored encrypted with this server's key; exported readable so another server can encrypt it again
+      // with its own key on import (FUNC-07). A token this key cannot open stays as it is.
+      const rawToken = acc.accessToken ? String(secretTransformer.from(text(acc.accessToken))) : '';
       let xCredentials: { apiKey: string; apiSecret: string; accessToken: string; accessTokenSecret: string } | null =
         null;
       if (acc.platform === 'x' && rawToken.startsWith('{')) {
