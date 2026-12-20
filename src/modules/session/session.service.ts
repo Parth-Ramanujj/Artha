@@ -55,6 +55,15 @@ import { HookManager } from '../../core/hooks';
 import { WhatsAppLogsService } from '../whatsapp-logs/whatsapp-logs.service';
 import { ConversationService } from '../conversation/conversation.service';
 import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
+import { LidMapping } from '../../engine/identity/lid-mapping.entity';
+import { StatusUpdate } from '../status-store/entities/status-update.entity';
+import { AdReferral } from '../wa-business/entities/ad-referral.entity';
+import { WaCall } from '../wa-business/entities/wa-call.entity';
+import { WhatsAppEvent } from '../whatsapp-logs/entities/whatsapp-event.entity';
+import { WebhookDeliveryFailure } from '../webhook/entities/webhook-delivery-failure.entity';
+import { ConversationMapping } from '../integration/entities/conversation-mapping.entity';
+import { IngressEvent } from '../integration/entities/ingress-event.entity';
+import { IntegrationDeliveryFailure } from '../integration/entities/integration-delivery-failure.entity';
 
 // Message types that carry downloadable media. Any persisted row of these types must have a media
 // marker in metadata — never NULL — or the dashboard renders an empty bubble (no placeholder) and the
@@ -728,6 +737,20 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
         await manager.delete(Webhook, { sessionId: id });
         await manager.delete(Template, { sessionId: id });
         await manager.delete(BaileysStoredMessage, { sessionId: id });
+        // The number's chats, contacts and traffic in other modules go with it (FUNC-02).
+        for (const entity of [
+          LidMapping,
+          StatusUpdate,
+          AdReferral,
+          WaCall,
+          WhatsAppEvent,
+          WebhookDeliveryFailure,
+          ConversationMapping,
+          IngressEvent,
+          IntegrationDeliveryFailure,
+        ]) {
+          await manager.delete(entity, { sessionId: id });
+        }
         // Keep what the number's messages cost (Message Costs, budget), but not who they went to.
         await manager.update(MessageCharge, { sessionId: id }, { chatId: null });
         await manager.remove(session);
