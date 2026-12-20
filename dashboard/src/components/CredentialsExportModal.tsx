@@ -30,7 +30,7 @@ type TabKey = 'whatsapp' | 'ai' | 'integrations' | 'social' | 'system' | 'platfo
 
 export function CredentialsExportModal({ open, onClose, data }: CredentialsExportModalProps) {
   const [activeTab, setActiveTab] = useState<TabKey>('whatsapp');
-  const [maskSecrets, setMaskSecrets] = useState(false);
+  const [maskSecrets, setMaskSecrets] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
