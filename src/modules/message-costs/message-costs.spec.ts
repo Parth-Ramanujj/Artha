@@ -44,7 +44,10 @@ describe('message cost rules', () => {
     const failed = [1, 2].map(() => charge({ chatId: '91111@c.us', status: 'failed', estimatedInr: 0 }));
     const spam = [1, 2, 3, 4, 5].map(i => charge({ chatId: '91222@c.us', createdAt: new Date(now - i * HOUR) }));
     const s = buildCostSuggestions([...failed, ...spam], new Map(), now);
-    expect(s.find(x => x.id === 'failed_numbers')?.numbers).toEqual(['91111']);
+    expect(s.find(x => x.id === 'failed_numbers')).toMatchObject({
+      title: '1 number failed more than once',
+      numbers: ['91111'],
+    });
     expect(s.find(x => x.id === 'too_frequent')).toMatchObject({ numbers: ['91222'], savingInr: 1.73 }); // 2 extra at today's marketing rate
     expect(s.find(x => x.id === 'no_replies')?.numbers).toEqual(['91222']);
     expect(s.find(x => x.id === 'marketing_share')).toBeDefined();

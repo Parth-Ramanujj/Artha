@@ -332,7 +332,7 @@ export class MessageCostsService {
       pricing: price.source,
       totals: { messages, inr: round(inr), free, paid },
       byCategory: Object.entries(byCategory).map(([category, v]) => ({ category, ...v, inr: round(v.inr) })),
-      byDay: Object.entries(byDay)
+      byDay: Object.entries(messages ? withEveryDay(byDay, since) : byDay)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([date, v]) => ({ date, ...v, inr: round(v.inr) })),
       campaigns: campaigns.sort((a, b) => b.inr - a.inr),
@@ -572,6 +572,12 @@ export class MessageCostsService {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+/** Adds the days without messages, so the chart does not put 30 November next to 16 December. */
+const withEveryDay = (byDay: Record<string, { messages: number; inr: number }>, since: Date) => {
+  for (let t = since.getTime(); t <= Date.now(); t += DAY)
+    byDay[new Date(t).toISOString().slice(0, 10)] ??= { messages: 0, inr: 0 };
+  return byDay;
+};
 /** Groups of 500 ids, so an IN list stays far below the database's limit on query values. */
 const chunks = <T>(items: T[], size = 500): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
