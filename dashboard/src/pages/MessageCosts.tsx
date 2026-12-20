@@ -64,9 +64,9 @@ export function MessageCosts() {
         subtitle="What your WhatsApp messages cost, where the money goes, and how to spend less."
         icon={<IndianRupee size={24} />}
         actions={
-          <div className="mc-periods" role="tablist" aria-label="Period">
+          <div className="mc-periods" role="group" aria-label="Period">
             {PERIODS.map(p => (
-              <button key={p} role="tab" aria-selected={days === p} className={days === p ? 'is-active' : ''} onClick={() => setDays(p)}>
+              <button key={p} type="button" aria-pressed={days === p} className={days === p ? 'is-active' : ''} onClick={() => setDays(p)}>
                 {p} days
               </button>
             ))}
@@ -96,7 +96,7 @@ export function MessageCosts() {
               <span className="mc-muted">{budget ? `of ${inr(budget)} budget` : 'no budget set'}</span>
             </div>
             {budget !== null && (
-              <div className="mc-bar" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100}>
+              <div className="mc-bar" role="progressbar" aria-label="Budget used this month" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100}>
                 <span className={usedPct >= 80 ? 'is-warn' : ''} style={{ width: `${usedPct}%` }} />
               </div>
             )}

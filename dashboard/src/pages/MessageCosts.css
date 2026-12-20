@@ -2,6 +2,14 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 32px;
+}
+@media (max-width: 640px) {
+  .message-costs-page {
+    padding: 24px;
+  }
 }
 .message-costs-page .mc-periods {
   display: inline-flex;
@@ -18,9 +26,10 @@
   font-weight: 600;
   cursor: pointer;
 }
+/* Dark text: white on this green is about 2:1, below the 4.5:1 that small text needs. */
 .message-costs-page .mc-periods button.is-active {
   background: var(--primary);
-  color: #fff;
+  color: #06281a;
 }
 .message-costs-page .mc-state {
   padding: 2rem;
