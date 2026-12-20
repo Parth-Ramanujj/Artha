@@ -34,6 +34,17 @@ describe('ProvisioningController', () => {
     expect(businessService.remove).toHaveBeenCalledWith('biz-1');
   });
 
+  it("lists a tenant's keys without the stored key hash", async () => {
+    const businessService = { findOne: jest.fn().mockResolvedValue({ id: 'biz-1' }) };
+    const findAll = jest.fn().mockResolvedValue([
+      { id: 'k1', businessId: 'biz-1', keyPrefix: 'owa_k1_ab', keyHash: 'secret-hash' },
+      { id: 'k2', businessId: 'biz-2', keyPrefix: 'owa_k1_cd', keyHash: 'other-hash' },
+    ]);
+    const ctrl = new ProvisioningController(businessService as never, { findAll } as never);
+    const keys = await ctrl.listTenantKeys('biz-1');
+    expect(keys).toEqual([{ id: 'k1', businessId: 'biz-1', keyPrefix: 'owa_k1_ab' }]);
+  });
+
   it('rejects role=admin for a tenant key at validation', async () => {
     const errors = await validate(plainToInstance(CreateTenantKeyDto, { name: 'Team key', role: 'admin' }));
     expect(errors.map(e => e.property)).toContain('role');
