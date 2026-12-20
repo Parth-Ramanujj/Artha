@@ -298,6 +298,15 @@ export class CredentialsExportService {
 
     const sessions = sessionsRows.map(s => {
       const config = this.parseJson(s.config);
+      // This raw query skips the entity's decryption of the Cloud API credentials.
+      const cloud = config.cloudApi;
+      if (cloud && typeof cloud === 'object') {
+        const plain = { ...(cloud as Record<string, unknown>) };
+        for (const [key, value] of Object.entries(plain)) {
+          if (typeof value === 'string' && value.startsWith('v1.')) plain[key] = this.safeDecrypt(value);
+        }
+        config.cloudApi = plain;
+      }
       const cloudApiConfig = config.cloudApiConfig
         ? (config.cloudApiConfig as {
             accessToken?: string;

@@ -1,6 +1,24 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
 import { jsonColumnType, dateColumnType } from '../../../common/utils/column-types';
+import { secretTransformer } from '../../social-automation/entities/secret.transformer';
+
+/** The Cloud API credentials a session may carry in config.cloudApi; stored encrypted like other tokens (SEC-06). */
+export const CLOUD_API_SECRET_FIELDS = ['accessToken', 'appSecret', 'verifyToken'] as const;
+
+const mapCloudSecrets = (config: unknown, fn: (v: string) => unknown): unknown => {
+  if (!config || typeof config !== 'object') return config;
+  const cloud = (config as Record<string, unknown>).cloudApi;
+  if (!cloud || typeof cloud !== 'object') return config;
+  const next = { ...(cloud as Record<string, unknown>) };
+  for (const key of CLOUD_API_SECRET_FIELDS) if (typeof next[key] === 'string') next[key] = fn(next[key]);
+  return { ...(config as Record<string, unknown>), cloudApi: next };
+};
+
+const sessionConfigTransformer = {
+  to: (value: unknown) => mapCloudSecrets(value, v => secretTransformer.to(v)),
+  from: (value: unknown) => mapCloudSecrets(value, v => secretTransformer.from(v)),
+};
 
 export enum SessionStatus {
   CREATED = 'created',
@@ -46,7 +64,7 @@ export class Session {
   @Column({ type: 'varchar', length: 30, nullable: true })
   engineType: EngineType | null;
 
-  @Column({ type: jsonColumnType(), default: '{}' })
+  @Column({ type: jsonColumnType(), default: '{}', transformer: sessionConfigTransformer })
   config: Record<string, unknown>;
 
   // Phase 3: Proxy per session

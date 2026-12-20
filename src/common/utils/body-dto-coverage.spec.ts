@@ -87,6 +87,6 @@ describe('request bodies are validated DTOs', () => {
     ['SaveProviderSecretDto', SaveProviderSecretDto, { value: { a: 1 } }],
     ['TestEmailDto', TestEmailDto, { to: ['x@y.z'] }],
   ] as const)('%s refuses a value that is not text', async (_n, dto, body) => {
-    expect((await validate(plainToInstance(dto, body))).length).toBeGreaterThan(0);
+    expect((await validate(plainToInstance(dto as new () => object, body))).length).toBeGreaterThan(0);
   });
 });
