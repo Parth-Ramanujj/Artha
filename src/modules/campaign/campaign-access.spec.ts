@@ -254,6 +254,17 @@ describe('campaigns and scheduled messages stay inside their own business', () =
     expect(await analytics.getCampaignStats(me as never, id)).toMatchObject({ statusBreakdown: { pending: 1 } });
   });
 
+  it('shows a key limited to one number only the campaigns of that number', async () => {
+    const second = (await ds.getRepository(Session).save({ name: 'my-second-number', businessId: mine })).id;
+    const onMine = (await campaigns.create({ name: 'a', sessionId: myNumber, messageContent: 'hi' }, me)).id;
+    const onSecond = (await campaigns.create({ name: 'b', sessionId: second, messageContent: 'hi' }, me)).id;
+    const limited = { ...me, allowedSessions: [myNumber], numberLimit: [myNumber] } as ApiKey;
+    const all = (await analytics.getSummary(me as never)).totalCampaigns;
+    expect((await analytics.getSummary(limited as never)).totalCampaigns).toBe(all - 1);
+    expect(await analytics.getCampaignStats(limited as never, onMine)).toMatchObject({ campaign: { id: onMine } });
+    await expect(analytics.getCampaignStats(limited as never, onSecond)).rejects.toThrow('not available to you');
+  });
+
   describe('recipients from a contact segment', () => {
     let segments: ContactSegmentService;
     const rows = (campaignId: string) =>

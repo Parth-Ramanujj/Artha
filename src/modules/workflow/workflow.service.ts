@@ -456,22 +456,24 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   // ── Analytics ──
 
   /** Without a business (the owner's key) it counts every workflow, like the workflow list. */
-  async getAnalyticsSummary(businessId: string) {
+  async getAnalyticsSummary(businessId: string, numbers: string[] | null = null) {
     // Count in SQL: loading every run (with its steps JSON) just to count could exhaust a small instance.
-    const countBy = async <T extends ObjectLiteral>(repo: Repository<T>) => {
+    const countBy = async <T extends ObjectLiteral>(repo: Repository<T>, ofNumbers?: string[]) => {
       const qb = repo
         .createQueryBuilder('x')
         .select('x.status', 'status')
         .addSelect('COUNT(*)', 'c')
         .groupBy('x.status');
       if (businessId) qb.where('x.businessId = :businessId', { businessId });
+      if (ofNumbers?.length) qb.andWhere('x.sessionId IN (:...ofNumbers)', { ofNumbers });
       const rows = await qb.getRawMany<{ status: string; c: string | number }>();
       const by: Record<string, number> = {};
       for (const r of rows) by[r.status] = Number(r.c);
       return { by, total: Object.values(by).reduce((a, n) => a + n, 0) };
     };
     const defs = await countBy(this.workflowRepo);
-    const runCounts = await countBy(this.runRepo);
+    // Workflows belong to the business; only their runs belong to a number.
+    const runCounts = await countBy(this.runRepo, numbers ?? undefined);
     const total = defs.total;
     const published = defs.by[WorkflowStatus.PUBLISHED] ?? 0;
     const draft = defs.by[WorkflowStatus.DRAFT] ?? 0;
@@ -490,7 +492,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async getPathStats(workflowId: string, businessId: string) {
+  async getPathStats(workflowId: string, businessId: string, numbers: string[] | null = null) {
     const definition = await this.workflowRepo.findOne({
       where: { id: workflowId, ...(businessId ? { businessId } : {}) },
     });
@@ -499,7 +501,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     // shortcut: stats over the latest 1000 runs only, aggregate in SQL if exact all-time numbers are needed.
     const runs = await this.runRepo.find({
       select: { id: true, steps: true, createdAt: true, updatedAt: true },
-      where: { workflowId },
+      where: { workflowId, ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
       order: { createdAt: 'DESC' },
       take: 1000,
     });
