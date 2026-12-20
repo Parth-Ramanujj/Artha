@@ -960,10 +960,11 @@
     },
     "installModal": {
       "title": "Installer un plugin",
-      "hint": "Téléversez un plugin empaqueté au format .zip (avec un manifest.json). Il s'exécute en bac à sable une fois activé.",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": "Choisir un fichier .zip…",
       "tooLarge": "Le fichier dépasse la limite de 5 MB.",
-      "catalogHint": "Installez directement depuis le catalogue de plugins Artha. Le .zip est récupéré côté serveur via la protection SSRF, puis validé et exécuté en sandbox.",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "Vous cherchez des plugins ?",
       "catalogTeaserSuffix": "parcourt la place de marché officielle.",
       "tabCatalog": "Catalogue",

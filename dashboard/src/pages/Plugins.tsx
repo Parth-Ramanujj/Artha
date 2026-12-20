@@ -526,6 +526,9 @@ function SessionsTab({ plugin }: { plugin: Plugin }) {
   );
 }
 
+const CONFIRM_TRUST =
+  'Install "{{name}}"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.';
+
 export default function Plugins() {
   const { t, i18n } = useTranslation();
   useDocumentTitle(t('plugins.title'));
@@ -663,6 +666,8 @@ export default function Plugins() {
       );
       return;
     }
+    // SEC-07: a plugin is not sandboxed; it runs with the server's full rights.
+    if (!window.confirm(t('plugins.installModal.confirmTrust', CONFIRM_TRUST, { name: installFile.name }))) return;
     setInstalling(true);
     try {
       const installed = await pluginsApi.install(installFile);
@@ -705,6 +710,8 @@ export default function Plugins() {
       );
       return;
     }
+    // SEC-07: a plugin is not sandboxed; it runs with the server's full rights.
+    if (!window.confirm(t('plugins.installModal.confirmTrust', CONFIRM_TRUST, { name: entry.name }))) return;
     setInstallingId(entry.id);
     try {
       const installed = await pluginsApi.installFromUrl(entry.download);
@@ -991,7 +998,7 @@ export default function Plugins() {
               <p className="install-hint">
                 {t(
                   'plugins.installModal.hint',
-                  'Upload a plugin packaged as a .zip (with a manifest.json). It runs sandboxed once enabled.',
+                  'Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.',
                 )}
               </p>
               <label className={`install-drop${installFile ? ' has-file' : ''}`}>
@@ -1021,7 +1028,7 @@ export default function Plugins() {
               <p className="install-hint">
                 {t(
                   'plugins.installModal.catalogHint',
-                  'Install directly from the Artha plugin catalog. The .zip is fetched server-side through the SSRF guard, then validated and sandboxed.',
+                  'Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.',
                 )}
               </p>
               {catalogLoading ? (

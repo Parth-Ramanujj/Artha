@@ -984,10 +984,11 @@
     },
     "installModal": {
       "title": "Install a plugin",
-      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). It runs sandboxed once enabled.",
+      "hint": "Plugin को .zip (manifest.json के साथ) के रूप में upload करें। Plugin आपके server पर चलता है और उसके सारे data और settings देख सकता है: केवल भरोसेमंद plugin ही install करें।",
       "choose": "Choose a .zip file…",
       "tooLarge": "The file exceeds the 5 MB limit.",
-      "catalogHint": "कैटलॉग से प्लगइन चुनें",
+      "catalogHint": "Artha plugin catalog से install करें। हर package उसके sha256 checksum से मिलना चाहिए। Plugin आपके server पर चलता है और उसके सारे data और settings देख सकता है: केवल भरोसेमंद plugin ही install करें।",
+      "confirmTrust": "\"{{name}}\" install करें? यह आपके server पर चलेगा और आपके सारे data, numbers और settings देख सकेगा। केवल भरोसेमंद plugin ही install करें।",
       "catalogTeaser": "प्लगइन कैटलॉग ब्राउज़ करें",
       "catalogTeaserSuffix": "अधिक जानें",
       "tabCatalog": "कैटलॉग",

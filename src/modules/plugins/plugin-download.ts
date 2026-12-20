@@ -38,14 +38,16 @@ export function expectedSha256FromUrl(url: string): string | null {
 }
 
 /**
- * Fail-closed sha256 verification of a downloaded plugin package. No-op when the URL carries no
- * integrity marker (HTTPS + the SSRF guard remain the baseline); otherwise the digest of the
- * downloaded bytes MUST equal the expected one — a mismatch means the bytes were substituted in
- * transit (or the marker is stale), and the caller must not install them.
+ * Fail-closed sha256 verification of a downloaded plugin package. The URL MUST pin a digest: a plugin
+ * runs with the server's full rights, so unpinned bytes are never installed (SEC-07). The digest of the
+ * downloaded bytes MUST equal it — a mismatch means the bytes were substituted in transit (or the
+ * marker is stale), and the caller must not install them.
  */
 export function assertDownloadSha256(url: string, body: Buffer): void {
   const expected = expectedSha256FromUrl(url);
-  if (expected === null) return;
+  if (expected === null) {
+    throw new Error('the URL must end with #sha256=<64-character hex digest of the .zip>');
+  }
   const actual = createHash('sha256').update(body).digest('hex');
   if (actual !== expected) {
     throw new Error(`sha256 mismatch for the downloaded package (expected ${expected}, got ${actual})`);

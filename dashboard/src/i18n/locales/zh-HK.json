@@ -960,10 +960,11 @@
     },
     "installModal": {
       "title": "安裝外掛",
-      "hint": "上載打包成 .zip 的外掛（內含 manifest.json）。啟用後會以沙盒方式執行。",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": "選擇 .zip 檔案…",
       "tooLarge": "檔案超出 5 MB 上限。",
-      "catalogHint": "直接從 Artha 外掛目錄安裝。.zip 檔案由伺服器透過 SSRF 防護取得，然後經過驗證並在沙箱中執行。",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "在找外掛嗎？",
       "catalogTeaserSuffix": "瀏覽官方市場。",
       "tabCatalog": "目錄",

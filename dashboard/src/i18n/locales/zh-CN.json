@@ -960,10 +960,11 @@
     },
     "installModal": {
       "title": "安装插件",
-      "hint": "上传打包为 .zip 的插件（包含 manifest.json）。启用后将在沙箱中运行。",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": "选择 .zip 文件…",
       "tooLarge": "文件超过 5 MB 限制。",
-      "catalogHint": "直接从 Artha 插件目录安装。.zip 文件由服务器通过 SSRF 防护获取，然后经过验证并在沙箱中运行。",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "在找插件吗？",
       "catalogTeaserSuffix": "浏览官方市场。",
       "tabCatalog": "目录",

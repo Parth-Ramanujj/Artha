@@ -960,10 +960,11 @@
     },
     "installModal": {
       "title": "플러그인 설치",
-      "hint": "manifest.json이 포함된 .zip으로 패키징된 플러그인을 업로드하세요. 활성화되면 샌드박스에서 실행됩니다.",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": ".zip 파일 선택…",
       "tooLarge": "파일이 5MB 제한을 초과합니다.",
-      "catalogHint": "Artha 플러그인 카탈로그에서 직접 설치하세요. .zip 파일은 SSRF 가드를 통해 서버에서 가져온 후 검증되고 샌드박스에서 실행됩니다.",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "플러그인을 찾고 계신가요?",
       "catalogTeaserSuffix": "공식 마켓플레이스를 둘러봅니다.",
       "tabCatalog": "카탈로그",

@@ -975,10 +975,11 @@
     },
     "installModal": {
       "title": "تثبيت إضافة",
-      "hint": "ارفع إضافة معبّأة بصيغة .zip (تحتوي على manifest.json). تعمل في بيئة معزولة بعد تمكينها.",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": "اختر ملف .zip…",
       "tooLarge": "يتجاوز الملف الحد الأقصى البالغ 5 MB.",
-      "catalogHint": "ثبّت مباشرة من كتالوج إضافات Artha. يتم جلب ملف .zip من جانب الخادم عبر حماية SSRF، ثم يُتحقق منه ويُشغَّل في وضع الحماية.",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "تبحث عن إضافات؟",
       "catalogTeaserSuffix": "يتصفح المتجر الرسمي.",
       "tabCatalog": "الكتالوج",

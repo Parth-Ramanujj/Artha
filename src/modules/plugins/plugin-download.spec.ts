@@ -43,8 +43,9 @@ describe('assertDownloadSha256', () => {
   const body = Buffer.from('plugin zip bytes');
   const digest = createHash('sha256').update(body).digest('hex');
 
-  it('is a no-op when the URL carries no integrity marker', () => {
-    expect(() => assertDownloadSha256('https://h/pkg.zip', body)).not.toThrow();
+  // SEC-07: a plugin runs with the server's full rights, so a download without a pinned digest is refused.
+  it('refuses a URL that carries no integrity marker', () => {
+    expect(() => assertDownloadSha256('https://h/pkg.zip', body)).toThrow(/#sha256=/);
   });
 
   it('passes when the digest matches the downloaded bytes', () => {
