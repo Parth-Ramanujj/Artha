@@ -25,6 +25,8 @@ interface WorkflowSummary {
   completedRuns: number;
   failedRuns: number;
   successRate: number;
+  /** Completed, failed and timed-out runs: what the success rate is counted over. */
+  endedRuns?: number;
 }
 
 export function WorkflowAnalytics() {
@@ -71,7 +73,8 @@ export function WorkflowAnalytics() {
   }
 
   const s = summary;
-  const rate = s.totalRuns > 0 ? `${s.successRate}%` : 'No runs yet';
+  const ended = s.endedRuns ?? s.totalRuns;
+  const rate = ended > 0 ? `${s.successRate}%` : s.totalRuns > 0 ? 'No finished runs yet' : 'No runs yet';
 
   const statCards = [
     { label: 'Total Automations', value: s.totalWorkflows, icon: <Workflow size={20} />, color: 'var(--color-text)', bg: 'rgba(59, 130, 246, 0.1)' },
@@ -172,7 +175,7 @@ export function WorkflowAnalytics() {
               color: s.successRate >= 90 ? '#22c55e' : '#f59e0b',
             }}
           >
-            {s.totalRuns > 0 ? `${s.successRate}% Success Reliability` : 'No runs yet'}
+            {ended > 0 ? `${s.successRate}% of finished runs succeeded` : rate}
           </span>
         </div>
 

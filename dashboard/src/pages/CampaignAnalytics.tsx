@@ -28,6 +28,8 @@ interface AnalyticsSummary {
   totalDelivered: number;
   totalFailed: number;
   deliveryRate: number;
+  /** Messages from numbers that never report delivery (not Cloud API); the rate leaves them out. */
+  unmeasuredSent?: number;
 }
 
 export function CampaignAnalytics() {
@@ -213,6 +215,11 @@ export function CampaignAnalytics() {
             <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: 0 }}>
               {mt('Messages sent, delivered and failed. WhatsApp reports delivery only for official API numbers.')}
             </p>
+            {hasDelivery && (s.unmeasuredSent ?? 0) > 0 && (
+              <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: '4px 0 0' }}>
+                {mt('{{n}} messages went from normal WhatsApp numbers, which do not report delivery; the delivery rate leaves them out.', { n: s.unmeasuredSent })}
+              </p>
+            )}
           </div>
           {hasDelivery && (
             <span

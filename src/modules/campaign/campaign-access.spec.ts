@@ -9,7 +9,7 @@ import { ContactSegmentService } from '../conversation/contact-segment.service';
 import { ContactSegment } from '../conversation/entities/contact-segment.entity';
 import { Contact } from '../conversation/entities/contact.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
-import { Session } from '../session/entities/session.entity';
+import { EngineType, Session } from '../session/entities/session.entity';
 import { Template } from '../template/entities/template.entity';
 import { CampaignAnalyticsController } from './campaign-analytics.controller';
 import { CampaignController, ConsentController, ScheduledMessageController } from './campaign.controller';
@@ -263,6 +263,24 @@ describe('campaigns and scheduled messages stay inside their own business', () =
     expect((await analytics.getSummary(limited as never)).totalCampaigns).toBe(all - 1);
     expect(await analytics.getCampaignStats(limited as never, onMine)).toMatchObject({ campaign: { id: onMine } });
     await expect(analytics.getCampaignStats(limited as never, onSecond)).rejects.toThrow('not available to you');
+  });
+
+  it('works out the delivery rate from official numbers only', async () => {
+    const sessions = ds.getRepository(Session);
+    const biz = 'biz-rates';
+    const official = (await sessions.save({ name: 'rate-official', businessId: biz, engineType: EngineType.CLOUD_API }))
+      .id;
+    const normal = (await sessions.save({ name: 'rate-normal', businessId: biz, engineType: EngineType.BAILEYS })).id;
+    const repo = ds.getRepository(Campaign);
+    await repo.save({ businessId: biz, name: 'o', sessionId: official, sentCount: 10, deliveredCount: 9 });
+    await repo.save({ businessId: biz, name: 'n', sessionId: normal, sentCount: 90, failedCount: 2 });
+    expect(await analytics.getSummary({ businessId: biz })).toMatchObject({
+      totalSent: 100,
+      totalDelivered: 9,
+      totalFailed: 2,
+      deliveryRate: 90,
+      unmeasuredSent: 90,
+    });
   });
 
   describe('recipients from a contact segment', () => {
