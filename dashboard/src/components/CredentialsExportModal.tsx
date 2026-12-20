@@ -186,6 +186,7 @@ export function CredentialsExportModal({ open, onClose, data }: CredentialsExpor
                 style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}
               />
               <input
+                aria-label="Search keys, accounts, or providers"
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}

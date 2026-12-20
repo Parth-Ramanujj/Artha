@@ -650,6 +650,7 @@ export function ChatbotTraining() {
               <div className="cbt-search-box">
                 <Search size={16} className="cbt-search-icon" />
                 <input
+                  aria-label="Search knowledge documents"
                   type="text"
                   className="cbt-search-input"
                   placeholder="Search knowledge documents..."
@@ -1337,6 +1338,7 @@ export function ChatbotTraining() {
                 </span>
               </div>
               <textarea
+                aria-label="Knowledge Content"
                 className="input"
                 rows={9}
                 value={form.content}

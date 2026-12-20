@@ -117,6 +117,34 @@ export interface HashtagResult {
   posts: { likes: number | null; comments: number | null; caption?: string; mediaType?: string; permalink?: string }[];
 }
 
+/** One public post of an Instagram Business/Creator account, from Meta's Business Discovery API. */
+export interface InstagramFoundPost {
+  id: string;
+  caption: string | null;
+  mediaType: string | null;
+  mediaProductType: string | null;
+  mediaUrl: string | null;
+  permalink: string | null;
+  timestamp: string | null;
+  likeCount: number | null;
+  commentsCount: number | null;
+  children: { id: string; mediaType: string | null; mediaUrl: string | null }[];
+}
+
+export interface InstagramFoundAccount {
+  username: string;
+  name: string | null;
+  biography: string | null;
+  website: string | null;
+  profilePictureUrl: string | null;
+  followersCount: number | null;
+  followsCount: number | null;
+  mediaCount: number | null;
+  posts: InstagramFoundPost[];
+  /** False when the chosen maximum was reached before the last post. */
+  complete: boolean;
+}
+
 export interface TrendIdea {
   topic: string;
   format: string;

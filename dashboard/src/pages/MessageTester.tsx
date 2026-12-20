@@ -677,6 +677,7 @@ export function MessageTester() {
                           {`{{${placeholder}}}`}
                         </span>
                         <input
+                          aria-label={`Value for ${placeholder}`}
                           type="text"
                           value={templateVars[placeholder] || ''}
                           onChange={e =>
@@ -686,7 +687,6 @@ export function MessageTester() {
                             }))
                           }
                           placeholder={`Value for ${placeholder}`}
-                          aria-label={`Value for ${placeholder}`}
                         />
                       </div>
                     ))}
@@ -751,6 +751,7 @@ export function MessageTester() {
                   </button>
                 )}
                 <input
+                  aria-label={t('messageTester.uploadFile')}
                   ref={fileInputRef}
                   type="file"
                   style={{ display: 'none' }}
@@ -861,11 +862,11 @@ export function MessageTester() {
                 {pollOptions.map((option, index) => (
                   <div className="poll-option-row" key={index}>
                     <input
+                      aria-label={t('messageTester.pollOptionPlaceholder', { index: index + 1 })}
                       type="text"
                       value={option}
                       onChange={e => setPollOptions(prev => prev.map((o, i) => (i === index ? e.target.value : o)))}
                       placeholder={t('messageTester.pollOptionPlaceholder', { index: index + 1 })}
-                      aria-label={t('messageTester.pollOptionPlaceholder', { index: index + 1 })}
                     />
                     <button
                       type="button"

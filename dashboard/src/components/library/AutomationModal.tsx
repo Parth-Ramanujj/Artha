@@ -8,7 +8,7 @@ import { dayNames, isFinished, parseChats } from './format';
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
-/** ISO instant → value for <input type="datetime-local"> in the browser's zone. */
+/** ISO instant → value for a datetime-local input in the browser's zone. */
 function toLocalInput(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);

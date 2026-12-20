@@ -93,6 +93,7 @@ function ConfigField({
       <div className="form-group">
         {labelEl}
         <select
+          aria-label={label}
           value={String(value ?? '')}
           // Restore the option's original type (e.g. a number/boolean enum), not the raw string value.
           onChange={e => onChange(options.find(o => String(o) === e.target.value) ?? e.target.value)}
@@ -178,6 +179,7 @@ function ConfigField({
       <div className="form-group">
         {labelEl}
         <textarea
+          aria-label={label}
           value={value === undefined || value === null ? '' : String(value)}
           placeholder={field.default !== undefined ? String(field.default) : undefined}
           required={field.required}
@@ -196,6 +198,7 @@ function ConfigField({
     <div className="form-group">
       {labelEl}
       <input
+        aria-label={label}
         type={inputType}
         value={value === undefined || value === null ? '' : String(value)}
         placeholder={field.default !== undefined ? String(field.default) : undefined}
@@ -487,7 +490,12 @@ function SessionsTab({ plugin }: { plugin: Plugin }) {
         <section className="sessions-section">
           <h3>{t('plugins.sessions.perSessionTitle')}</h3>
           <small>{t('plugins.sessions.perSessionDesc')}</small>
-          <select className="sessions-select" value={selSession} onChange={e => setSelSession(e.target.value)}>
+          <select
+            aria-label={t('plugins.sessions.selectSession')}
+            className="sessions-select"
+            value={selSession}
+            onChange={e => setSelSession(e.target.value)}
+          >
             <option value="">{t('plugins.sessions.selectSession')}</option>
             {sessions.map(s => (
               <option key={s.id} value={s.id}>
@@ -1057,6 +1065,7 @@ export default function Plugins() {
                       <div className="catalog-search">
                         <Search size={15} />
                         <input
+                          aria-label={t('plugins.catalog.searchPlaceholder', 'Search plugins…')}
                           type="text"
                           value={catalogSearch}
                           onChange={e => setCatalogSearch(e.target.value)}

@@ -1985,7 +1985,13 @@ export function Chats() {
                   {/* Message input bar */}
                   <footer className="room-input-footer">
                     <form onSubmit={handleSend} className="input-form">
-                      <input type="file" ref={fileInputRef} onChange={handleFileChange} style={{ display: 'none' }} />
+                      <input
+                        aria-label={t('chats.attachTitle')}
+                        type="file"
+                        ref={fileInputRef}
+                        onChange={handleFileChange}
+                        style={{ display: 'none' }}
+                      />
 
                       <button
                         type="button"
@@ -2209,17 +2215,18 @@ export function Chats() {
               <div className="compose-field">
                 <label>{t('chats.status.composeText')}</label>
                 <textarea
+                  aria-label={t('chats.status.composeText')}
                   value={composeText}
                   onChange={e => setComposeText(e.target.value)}
                   maxLength={4096}
                   placeholder={t('chats.status.composeText')}
-                  aria-label={t('chats.status.composeText')}
                 />
               </div>
               <div className="compose-row">
                 <div className="compose-field">
                   <label>{t('chats.status.backgroundColor')}</label>
                   <input
+                    aria-label={t('chats.status.backgroundColor')}
                     type="color"
                     value={composeBgColor || '#000000'}
                     onChange={e => setComposeBgColor(e.target.value)}
@@ -2227,7 +2234,11 @@ export function Chats() {
                 </div>
                 <div className="compose-field">
                   <label>{t('chats.status.font')}</label>
-                  <select value={composeFont} onChange={e => setComposeFont(e.target.value)}>
+                  <select
+                    aria-label={t('chats.status.font')}
+                    value={composeFont}
+                    onChange={e => setComposeFont(e.target.value)}
+                  >
                     <option value="">{t('chats.status.fontDefault')}</option>
                     {/* The WhatsApp status font enum: 6 is the bold system face; 3–5 don't exist on
                         the wire and the backend rejects them. */}
@@ -2254,7 +2265,13 @@ export function Chats() {
               </div>
               <p className="compose-image-or">{t('chats.status.orLabel')}</p>
               <div className="compose-field">
-                <input type="file" accept="image/*" ref={composeFileInputRef} onChange={handleComposeImageFile} />
+                <input
+                  aria-label="Image file"
+                  type="file"
+                  accept="image/*"
+                  ref={composeFileInputRef}
+                  onChange={handleComposeImageFile}
+                />
               </div>
               <div className="compose-field">
                 <label>{t('chats.status.caption')}</label>

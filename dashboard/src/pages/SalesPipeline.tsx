@@ -378,6 +378,7 @@ export function SalesPipeline() {
           <div className="search-input-box">
             <Search size={16} style={{ color: 'var(--text-secondary)' }} />
             <input
+              aria-label="Search deals, contacts, companies, or phone"
               type="text"
               placeholder="Search deals, contacts, companies, or phone..."
               value={searchQuery}
@@ -385,7 +386,12 @@ export function SalesPipeline() {
             />
           </div>
 
-          <select className="pipeline-select" value={assigneeFilter} onChange={e => setAssigneeFilter(e.target.value)}>
+          <select
+            aria-label="Filter by sales agent"
+            className="pipeline-select"
+            value={assigneeFilter}
+            onChange={e => setAssigneeFilter(e.target.value)}
+          >
             <option value="all">All Sales Agents</option>
             {assignees.map(name => (
               <option key={name} value={name}>
@@ -394,7 +400,12 @@ export function SalesPipeline() {
             ))}
           </select>
 
-          <select className="pipeline-select" value={priorityFilter} onChange={e => setPriorityFilter(e.target.value)}>
+          <select
+            aria-label="Filter by priority"
+            className="pipeline-select"
+            value={priorityFilter}
+            onChange={e => setPriorityFilter(e.target.value)}
+          >
             <option value="all">All Priorities</option>
             <option value="high">High Priority</option>
             <option value="medium">Medium Priority</option>
@@ -499,6 +510,7 @@ export function SalesPipeline() {
 
                       <div className="deal-card-footer">
                         <select
+                          aria-label={`Pipeline stage for ${deal.title}`}
                           className="deal-move-select"
                           value={deal.stage}
                           disabled={!canWrite}
@@ -601,6 +613,7 @@ export function SalesPipeline() {
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Deal Title *</label>
               <input
+                aria-label="Deal Title"
                 type="text"
                 placeholder="e.g. Enterprise WhatsApp Annual Subscription"
                 value={newDeal.title || ''}
@@ -614,6 +627,7 @@ export function SalesPipeline() {
                 Link CRM Contact (optional)
               </label>
               <select
+                aria-label="Link CRM Contact (optional)"
                 value={newDeal.contactId || ''}
                 onChange={e => {
                   const picked = crmContacts.find(c => c.id === e.target.value);
@@ -644,6 +658,7 @@ export function SalesPipeline() {
                   Contact Name *
                 </label>
                 <input
+                  aria-label="Contact Name"
                   type="text"
                   placeholder="e.g. Rajesh Patel"
                   value={newDeal.contactName || ''}
@@ -662,6 +677,7 @@ export function SalesPipeline() {
                   WhatsApp Phone{newDeal.contactId ? '' : ' *'}
                 </label>
                 <input
+                  aria-label="WhatsApp Phone"
                   type="text"
                   placeholder="e.g. 919876543210"
                   value={newDeal.phone || ''}
@@ -717,6 +733,7 @@ export function SalesPipeline() {
                 Deal Amount (INR)
               </label>
               <input
+                aria-label="Deal Amount (INR)"
                 type="number"
                 placeholder="50000"
                 min={0}
@@ -737,6 +754,7 @@ export function SalesPipeline() {
                   Pipeline Stage
                 </label>
                 <select
+                  aria-label="Pipeline Stage"
                   value={newDeal.stage || 'lead'}
                   onChange={e => setNewDeal(prev => ({ ...prev, stage: e.target.value as Deal['stage'] }))}
                   style={{
@@ -757,6 +775,7 @@ export function SalesPipeline() {
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Priority</label>
                 <select
+                  aria-label="Priority"
                   value={newDeal.priority || 'medium'}
                   onChange={e => setNewDeal(prev => ({ ...prev, priority: e.target.value as Deal['priority'] }))}
                   style={{
@@ -796,6 +815,7 @@ export function SalesPipeline() {
                 Notes / Requirements
               </label>
               <textarea
+                aria-label="Notes / Requirements"
                 rows={3}
                 placeholder="Key requirements discussed with customer on WhatsApp..."
                 value={newDeal.notes || ''}

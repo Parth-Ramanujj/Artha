@@ -157,6 +157,7 @@ function ButtonRow({
       {mode === 'reply' && (
         <div className="ms-field">
           <textarea
+            aria-label={`Reply to send when someone taps “${button}”`}
             className="ms-input"
             rows={3}
             maxLength={4096}
@@ -184,7 +185,7 @@ function ButtonRow({
       )}
       {mode === 'workflow' && (
         <div className="ms-field">
-          <select className="ms-input" value={pick} onChange={e => setPick(e.target.value)} aria-label="Workflow">
+          <select aria-label="Workflow" className="ms-input" value={pick} onChange={e => setPick(e.target.value)}>
             <option value="">Choose a workflow with a keyword trigger</option>
             {candidates.map(w => (
               <option key={w.id} value={w.id}>

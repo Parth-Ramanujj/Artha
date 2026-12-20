@@ -459,6 +459,7 @@ export function Webhooks() {
         >
           <label>{t('webhooks.session')}</label>
           <select
+            aria-label={t('webhooks.session')}
             value={newWebhook.sessionId}
             onChange={e => setNewWebhook({ ...newWebhook, sessionId: e.target.value })}
           >
@@ -486,6 +487,7 @@ export function Webhooks() {
             </button>
           </div>
           <input
+            aria-label={t('common.url')}
             type="url"
             placeholder={`https://... or ${defaultTestUrl}`}
             value={newWebhook.url}
@@ -517,6 +519,7 @@ export function Webhooks() {
           )}
           <label>{t('webhooks.signingSecret', 'Signing secret (optional, write-only)')}</label>
           <input
+            aria-label={t('webhooks.signingSecret', 'Signing secret (optional, write-only)')}
             type="password"
             autoComplete="new-password"
             placeholder={t('webhooks.signingSecretPlaceholder', 'Used for X-Artha-Signature HMAC-SHA256')}
@@ -525,6 +528,7 @@ export function Webhooks() {
           />
           <label>{t('webhooks.customHeaders', 'Custom headers (optional, one "Name: value" per line)')}</label>
           <textarea
+            aria-label={t('webhooks.customHeaders', 'Custom headers (optional, one "Name: value" per line)')}
             rows={2}
             placeholder={'X-Api-Key: secret-token'}
             value={newWebhook.headersText}
@@ -532,6 +536,7 @@ export function Webhooks() {
           />
           <label>{t('webhooks.retryCount', 'Max delivery attempts (0–5)')}</label>
           <input
+            aria-label={t('webhooks.retryCount', 'Max delivery attempts (0–5)')}
             type="number"
             min={0}
             max={5}
@@ -580,6 +585,7 @@ export function Webhooks() {
             </button>
           </div>
           <input
+            aria-label={t('common.url')}
             type="url"
             placeholder={`https://... or ${defaultTestUrl}`}
             value={editWebhook.url}
@@ -611,6 +617,7 @@ export function Webhooks() {
           )}
           <label>{t('webhooks.signingSecret', 'Signing secret (leave blank to keep existing)')}</label>
           <input
+            aria-label={t('webhooks.signingSecret', 'Signing secret (leave blank to keep existing)')}
             type="password"
             autoComplete="new-password"
             disabled={Boolean(editWebhook.clearSecret)}
@@ -628,6 +635,7 @@ export function Webhooks() {
           </label>
           <label>{t('webhooks.customHeaders', 'Replace custom headers (optional, one "Name: value" per line)')}</label>
           <textarea
+            aria-label={t('webhooks.customHeaders', 'Replace custom headers (optional, one "Name: value" per line)')}
             rows={2}
             placeholder={'Leave blank to keep existing headers'}
             value={editWebhook.headersText ?? ''}
@@ -635,6 +643,7 @@ export function Webhooks() {
           />
           <label>{t('webhooks.retryCount', 'Max delivery attempts (0–5)')}</label>
           <input
+            aria-label={t('webhooks.retryCount', 'Max delivery attempts (0–5)')}
             type="number"
             min={0}
             max={5}

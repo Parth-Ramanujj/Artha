@@ -93,6 +93,7 @@ export function DiscountsTab({
             Messages per month
           </label>
           <input
+            aria-label="Messages per month"
             className="input"
             type="number"
             min={0}

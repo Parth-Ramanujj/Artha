@@ -402,6 +402,7 @@ export function Feedback() {
                 style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}
               />
               <input
+                aria-label="Search reviews"
                 type="text"
                 className="input"
                 placeholder="Search reviews..."
@@ -523,6 +524,7 @@ export function Feedback() {
                 Customer WhatsApp Phone / Chat ID *
               </label>
               <input
+                aria-label="Customer WhatsApp Phone / Chat ID"
                 className="input"
                 style={{ width: '100%' }}
                 value={requestForm.chatId}

@@ -531,9 +531,9 @@ function BuilderInnerCanvas({ workflow, onClose, onSaved, sessions = [] }: Visua
   const constructDefinitionPayload = () => {
     // Determine trigger from trigger node if exists
     const triggerNode = nodes.find(n => n.type === 'trigger');
-    const triggerConfig = (triggerNode?.data?.config as
-      | { triggerType?: string; keyword?: string; workingHoursOnly?: boolean }
-      | undefined) || {};
+    const triggerConfig =
+      (triggerNode?.data?.config as
+        { triggerType?: string; keyword?: string; workingHoursOnly?: boolean } | undefined) || {};
     const triggerType = triggerConfig.triggerType || 'message_received';
 
     // Format clean nodes and edges
@@ -708,6 +708,7 @@ function BuilderInnerCanvas({ workflow, onClose, onSaved, sessions = [] }: Visua
 
           <div className="wf-toolbar-title-box">
             <input
+              aria-label="Workflow name"
               type="text"
               className="wf-toolbar-title-input"
               value={name}
@@ -1053,7 +1054,12 @@ function BuilderInnerCanvas({ workflow, onClose, onSaved, sessions = [] }: Visua
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
             <label className="form-label">WhatsApp Session</label>
-            <select className="form-select" value={testSessionId} onChange={e => setTestSessionId(e.target.value)}>
+            <select
+              aria-label="WhatsApp Session"
+              className="form-select"
+              value={testSessionId}
+              onChange={e => setTestSessionId(e.target.value)}
+            >
               {sessions.length === 0 ? (
                 <option value="">No Active Sessions (Mock Run)</option>
               ) : (
@@ -1069,6 +1075,7 @@ function BuilderInnerCanvas({ workflow, onClose, onSaved, sessions = [] }: Visua
           <div>
             <label className="form-label">Customer WhatsApp Number / Chat ID</label>
             <input
+              aria-label="Customer WhatsApp Number / Chat ID"
               type="text"
               className="form-input"
               value={testChatId}
@@ -1080,6 +1087,7 @@ function BuilderInnerCanvas({ workflow, onClose, onSaved, sessions = [] }: Visua
           <div>
             <label className="form-label">Simulated Incoming Message</label>
             <input
+              aria-label="Simulated Incoming Message"
               type="text"
               className="form-input"
               value={testMessageBody}

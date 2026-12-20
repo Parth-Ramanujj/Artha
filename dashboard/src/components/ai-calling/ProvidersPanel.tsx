@@ -94,6 +94,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
     <div key={name}>
       <label style={label}>Voice for {text}</label>
       <select
+        aria-label={`Voice for ${text}`}
         style={field}
         value={draft[name]}
         onChange={e => setDraft({ ...draft, [name]: e.target.value as 'sarvam' | 'elevenlabs' })}
@@ -118,6 +119,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
         <div>
           <label style={label}>Speech-to-text (what the customer says)</label>
           <select
+            aria-label="Speech-to-text (what the customer says)"
             style={field}
             value={draft.stt}
             onChange={e => setDraft({ ...draft, stt: e.target.value as 'sarvam' | 'deepgram' })}
@@ -132,6 +134,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
         <div>
           <label style={label}>ElevenLabs voice id</label>
           <input
+            aria-label="ElevenLabs voice id"
             style={field}
             value={draft.elevenVoiceId}
             onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })}
@@ -140,6 +143,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
         <div>
           <label style={label}>ElevenLabs model</label>
           <input
+            aria-label="ElevenLabs model"
             style={field}
             value={draft.elevenModel}
             onChange={e => setDraft({ ...draft, elevenModel: e.target.value })}
@@ -149,6 +153,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
         <div>
           <label style={label}>Language model</label>
           <select
+            aria-label="Language model"
             style={field}
             value={draft.llm}
             onChange={e => setDraft({ ...draft, llm: e.target.value as 'groq' | 'openai-compatible' })}
@@ -162,6 +167,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
             <div>
               <label style={label}>LLM base address</label>
               <input
+                aria-label="LLM base address"
                 style={field}
                 placeholder="https://api.openai.com/v1"
                 value={draft.llmBaseUrl}
@@ -171,6 +177,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
             <div>
               <label style={label}>LLM model</label>
               <input
+                aria-label="LLM model"
                 style={field}
                 value={draft.llmModel}
                 onChange={e => setDraft({ ...draft, llmModel: e.target.value })}
@@ -195,6 +202,7 @@ export function ProvidersPanel({ onChanged }: { onChanged?: () => void } = {}) {
             </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
+                aria-label={k.label}
                 type="password"
                 autoComplete="off"
                 style={{ ...field, flex: 1 }}

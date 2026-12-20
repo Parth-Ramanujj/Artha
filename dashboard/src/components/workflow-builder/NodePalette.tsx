@@ -501,6 +501,7 @@ export function NodePalette({ onAddNode }: NodePaletteProps) {
       <div className="wf-palette-search">
         <Search size={14} className="wf-search-icon" />
         <input
+          aria-label="Search nodes"
           type="text"
           placeholder="Search nodes..."
           value={searchTerm}

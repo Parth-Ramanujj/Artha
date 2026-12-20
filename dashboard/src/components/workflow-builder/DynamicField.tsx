@@ -14,10 +14,7 @@ export interface DynamicInputProps {
   placeholder?: string;
   value: string;
   onChange: (value: string) => void;
-  onOpenVariablePicker?: (context: {
-    fieldName: string;
-    insertToken: (token: string) => void;
-  }) => void;
+  onOpenVariablePicker?: (context: { fieldName: string; insertToken: (token: string) => void }) => void;
   description?: string;
   error?: string;
   className?: string;
@@ -172,10 +169,7 @@ export interface DynamicTextareaProps {
   placeholder?: string;
   value: string;
   onChange: (value: string) => void;
-  onOpenVariablePicker?: (context: {
-    fieldName: string;
-    insertToken: (token: string) => void;
-  }) => void;
+  onOpenVariablePicker?: (context: { fieldName: string; insertToken: (token: string) => void }) => void;
   description?: string;
   error?: string;
   rows?: number;
@@ -184,159 +178,153 @@ export interface DynamicTextareaProps {
   quickTokens?: Array<{ label: string; token: string }>;
 }
 
-export const DynamicTextarea = forwardRef<DynamicInputRef, DynamicTextareaProps>(
-  function DynamicTextarea(
-    {
-      id,
-      label,
-      required = false,
-      placeholder,
-      value,
-      onChange,
-      onOpenVariablePicker,
-      description,
-      error,
-      rows = 4,
-      className = '',
-      disabled = false,
-      quickTokens = [],
+export const DynamicTextarea = forwardRef<DynamicInputRef, DynamicTextareaProps>(function DynamicTextarea(
+  {
+    id,
+    label,
+    required = false,
+    placeholder,
+    value,
+    onChange,
+    onOpenVariablePicker,
+    description,
+    error,
+    rows = 4,
+    className = '',
+    disabled = false,
+    quickTokens = [],
+  },
+  ref,
+) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [selectionRange, setSelectionRange] = useState<{ start: number; end: number }>({
+    start: (value || '').length,
+    end: (value || '').length,
+  });
+
+  const updateSelection = () => {
+    if (textareaRef.current) {
+      setSelectionRange({
+        start: textareaRef.current.selectionStart ?? (value || '').length,
+        end: textareaRef.current.selectionEnd ?? (value || '').length,
+      });
+    }
+  };
+
+  const insertToken = useCallback(
+    (rawToken: string) => {
+      const token = rawToken.startsWith('{{') ? rawToken : `{{${rawToken}}}`;
+      const currentVal = value || '';
+      const start = selectionRange.start ?? currentVal.length;
+      const end = selectionRange.end ?? currentVal.length;
+
+      const before = currentVal.substring(0, start);
+      const after = currentVal.substring(end);
+      const nextVal = `${before}${token}${after}`;
+      const newCursorPos = start + token.length;
+
+      onChange(nextVal);
+      setSelectionRange({ start: newCursorPos, end: newCursorPos });
+
+      setTimeout(() => {
+        if (textareaRef.current) {
+          textareaRef.current.focus();
+          textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
+        }
+      }, 50);
     },
-    ref,
-  ) {
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const [selectionRange, setSelectionRange] = useState<{ start: number; end: number }>({
-      start: (value || '').length,
-      end: (value || '').length,
-    });
+    [value, selectionRange, onChange],
+  );
 
-    const updateSelection = () => {
-      if (textareaRef.current) {
-        setSelectionRange({
-          start: textareaRef.current.selectionStart ?? (value || '').length,
-          end: textareaRef.current.selectionEnd ?? (value || '').length,
-        });
-      }
-    };
+  useImperativeHandle(ref, () => ({
+    insertToken,
+    focus: () => textareaRef.current?.focus(),
+    getValue: () => value || '',
+  }));
 
-    const insertToken = useCallback(
-      (rawToken: string) => {
-        const token = rawToken.startsWith('{{') ? rawToken : `{{${rawToken}}}`;
-        const currentVal = value || '';
-        const start = selectionRange.start ?? currentVal.length;
-        const end = selectionRange.end ?? currentVal.length;
+  const handleOpenPicker = () => {
+    updateSelection();
+    if (onOpenVariablePicker) {
+      onOpenVariablePicker({
+        fieldName: label || id || 'Textarea',
+        insertToken,
+      });
+    }
+  };
 
-        const before = currentVal.substring(0, start);
-        const after = currentVal.substring(end);
-        const nextVal = `${before}${token}${after}`;
-        const newCursorPos = start + token.length;
+  return (
+    <div className={`dynamic-field-container ${className}`}>
+      <div className="dynamic-field-label-row">
+        {label && (
+          <label htmlFor={id} className="dynamic-field-label">
+            {label}
+            {required && <span className="dynamic-field-required">*</span>}
+          </label>
+        )}
+        {onOpenVariablePicker && (
+          <button
+            type="button"
+            className="dynamic-field-var-btn"
+            onClick={handleOpenPicker}
+            title="Insert variable from previous steps"
+            tabIndex={-1}
+          >
+            <Braces size={12} className="dynamic-var-icon" />
+            <span>Insert Variable</span>
+          </button>
+        )}
+      </div>
 
-        onChange(nextVal);
-        setSelectionRange({ start: newCursorPos, end: newCursorPos });
+      <div className={`dynamic-textarea-wrapper ${error ? 'has-error' : ''}`}>
+        <textarea
+          ref={textareaRef}
+          id={id}
+          rows={rows}
+          className="dynamic-textarea-control"
+          placeholder={placeholder}
+          value={value || ''}
+          onChange={e => {
+            onChange(e.target.value);
+            updateSelection();
+          }}
+          onSelect={updateSelection}
+          onClick={updateSelection}
+          onKeyUp={updateSelection}
+          disabled={disabled}
+        />
+      </div>
 
-        setTimeout(() => {
-          if (textareaRef.current) {
-            textareaRef.current.focus();
-            textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
-          }
-        }, 50);
-      },
-      [value, selectionRange, onChange],
-    );
-
-    useImperativeHandle(ref, () => ({
-      insertToken,
-      focus: () => textareaRef.current?.focus(),
-      getValue: () => value || '',
-    }));
-
-    const handleOpenPicker = () => {
-      updateSelection();
-      if (onOpenVariablePicker) {
-        onOpenVariablePicker({
-          fieldName: label || id || 'Textarea',
-          insertToken,
-        });
-      }
-    };
-
-    return (
-      <div className={`dynamic-field-container ${className}`}>
-        <div className="dynamic-field-label-row">
-          {label && (
-            <label htmlFor={id} className="dynamic-field-label">
-              {label}
-              {required && <span className="dynamic-field-required">*</span>}
-            </label>
-          )}
-          {onOpenVariablePicker && (
+      {quickTokens && quickTokens.length > 0 && (
+        <div className="dynamic-quick-chips">
+          <span className="dynamic-chips-label">Quick variables:</span>
+          {quickTokens.map(qt => (
             <button
+              key={qt.token}
               type="button"
-              className="dynamic-field-var-btn"
-              onClick={handleOpenPicker}
-              title="Insert variable from previous steps"
-              tabIndex={-1}
+              className="dynamic-chip-pill"
+              onClick={() => insertToken(qt.token)}
+              title={`Insert {{${qt.token}}}`}
             >
-              <Braces size={12} className="dynamic-var-icon" />
-              <span>Insert Variable</span>
+              + {qt.label}
+            </button>
+          ))}
+          {onOpenVariablePicker && (
+            <button type="button" className="dynamic-chip-pill more-btn" onClick={handleOpenPicker}>
+              <Sparkles size={11} /> All Variables...
             </button>
           )}
         </div>
+      )}
 
-        <div className={`dynamic-textarea-wrapper ${error ? 'has-error' : ''}`}>
-          <textarea
-            ref={textareaRef}
-            id={id}
-            rows={rows}
-            className="dynamic-textarea-control"
-            placeholder={placeholder}
-            value={value || ''}
-            onChange={e => {
-              onChange(e.target.value);
-              updateSelection();
-            }}
-            onSelect={updateSelection}
-            onClick={updateSelection}
-            onKeyUp={updateSelection}
-            disabled={disabled}
-          />
-        </div>
-
-        {quickTokens && quickTokens.length > 0 && (
-          <div className="dynamic-quick-chips">
-            <span className="dynamic-chips-label">Quick variables:</span>
-            {quickTokens.map(qt => (
-              <button
-                key={qt.token}
-                type="button"
-                className="dynamic-chip-pill"
-                onClick={() => insertToken(qt.token)}
-                title={`Insert {{${qt.token}}}`}
-              >
-                + {qt.label}
-              </button>
-            ))}
-            {onOpenVariablePicker && (
-              <button
-                type="button"
-                className="dynamic-chip-pill more-btn"
-                onClick={handleOpenPicker}
-              >
-                <Sparkles size={11} /> All Variables...
-              </button>
-            )}
-          </div>
-        )}
-
-        {description && !error && <span className="dynamic-field-hint">{description}</span>}
-        {error && (
-          <span className="dynamic-field-error">
-            <AlertCircle size={12} /> {error}
-          </span>
-        )}
-      </div>
-    );
-  },
-);
+      {description && !error && <span className="dynamic-field-hint">{description}</span>}
+      {error && (
+        <span className="dynamic-field-error">
+          <AlertCircle size={12} /> {error}
+        </span>
+      )}
+    </div>
+  );
+});
 
 export interface KeyValueItem {
   key: string;
@@ -351,10 +339,7 @@ export interface DynamicKeyValueEditorProps {
   keyPlaceholder?: string;
   valuePlaceholder?: string;
   addButtonLabel?: string;
-  onOpenVariablePicker?: (context: {
-    fieldName: string;
-    insertToken: (token: string) => void;
-  }) => void;
+  onOpenVariablePicker?: (context: { fieldName: string; insertToken: (token: string) => void }) => void;
 }
 
 export function DynamicKeyValueEditor({
@@ -387,12 +372,7 @@ export function DynamicKeyValueEditor({
         <label className="dynamic-field-label">
           {label} ({items.length})
         </label>
-        <button
-          type="button"
-          className="dynamic-kv-add-btn"
-          onClick={handleAdd}
-          title={addButtonLabel}
-        >
+        <button type="button" className="dynamic-kv-add-btn" onClick={handleAdd} title={addButtonLabel}>
           <Plus size={12} /> {addButtonLabel}
         </button>
       </div>
@@ -408,6 +388,7 @@ export function DynamicKeyValueEditor({
           items.map((item, idx) => (
             <div key={idx} className="dynamic-kv-row">
               <input
+                aria-label={`${label} key ${idx + 1}`}
                 type="text"
                 className="dynamic-input-control kv-key-input"
                 placeholder={keyPlaceholder}
@@ -417,6 +398,7 @@ export function DynamicKeyValueEditor({
               <span className="dynamic-kv-separator">:</span>
               <div className="dynamic-kv-val-wrapper">
                 <input
+                  aria-label={`${label} value ${idx + 1}`}
                   type="text"
                   className="dynamic-input-control kv-val-input"
                   placeholder={valuePlaceholder}

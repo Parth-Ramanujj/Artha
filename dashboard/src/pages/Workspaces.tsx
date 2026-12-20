@@ -270,6 +270,7 @@ export function Workspaces() {
         <div className="search-box">
           <Search size={18} className="search-icon" />
           <input
+            aria-label="Search workspaces by name or slug"
             type="text"
             placeholder="Search workspaces by name or slug..."
             value={search}
@@ -390,6 +391,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Workspace Name *</label>
             <input
+              aria-label="Workspace Name"
               type="text"
               required
               placeholder="e.g. Acme Corporation"
@@ -405,6 +407,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Slug (URL identifier)</label>
             <input
+              aria-label="Slug (URL identifier)"
               type="text"
               placeholder="e.g. acme-corp"
               value={formSlug}
@@ -415,6 +418,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Plan Tier</label>
               <select
+                aria-label="Plan Tier"
                 value={formPlan}
                 onChange={e => setFormPlan(e.target.value as 'starter' | 'growth' | 'enterprise')}
               >
@@ -426,6 +430,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Max WhatsApp Sessions</label>
               <input
+                aria-label="Max WhatsApp Sessions"
                 type="number"
                 min="1"
                 max="100"
@@ -510,6 +515,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Workspace Name *</label>
             <input
+              aria-label="Workspace Name"
               type="text"
               required
               value={formName}
@@ -519,6 +525,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Slug</label>
             <input
+              aria-label="Slug"
               type="text"
               value={formSlug}
               onChange={e => setFormSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
@@ -528,6 +535,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Plan Tier</label>
               <select
+                aria-label="Plan Tier"
                 value={formPlan}
                 onChange={e => setFormPlan(e.target.value as 'starter' | 'growth' | 'enterprise')}
               >
@@ -539,6 +547,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Max WhatsApp Sessions</label>
               <input
+                aria-label="Max WhatsApp Sessions"
                 type="number"
                 min="1"
                 max="100"
@@ -580,6 +589,7 @@ export function Workspaces() {
             <div className="form-group member-select-group">
               <label>API Key / Identity</label>
               <select
+                aria-label="API Key / Identity"
                 value={selectedApiKeyId}
                 onChange={e => setSelectedApiKeyId(e.target.value)}
                 required

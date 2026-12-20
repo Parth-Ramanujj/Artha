@@ -366,6 +366,7 @@ export function ApiKeys() {
               {isImporting ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
               Restore from Export
               <input
+                aria-label="Restore from Export"
                 type="file"
                 accept="application/json,.json"
                 onChange={handleImportFile}
@@ -438,13 +439,18 @@ export function ApiKeys() {
             <>
               <label>{t('common.name')}</label>
               <input
+                aria-label={t('common.name')}
                 type="text"
                 placeholder={t('apiKeys.namePlaceholder')}
                 value={newKey.name}
                 onChange={e => setNewKey({ ...newKey, name: e.target.value })}
               />
               <label>{t('common.role')}</label>
-              <select value={newKey.role} onChange={e => setNewKey({ ...newKey, role: e.target.value })}>
+              <select
+                aria-label={t('common.role')}
+                value={newKey.role}
+                onChange={e => setNewKey({ ...newKey, role: e.target.value })}
+              >
                 {roleNames
                   // Customer keys are never admin: admin routes are server-wide (the API refuses it too).
                   .filter(r => !(newKey.businessId && r === 'admin'))

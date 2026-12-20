@@ -1343,6 +1343,7 @@ function NodeInspectorBody({
         <div className="wf-inspector-title-area">
           <span className="wf-inspector-type-pill">{type.replace(/_/g, ' ').toUpperCase()}</span>
           <input
+            aria-label="Node title"
             type="text"
             className="wf-inspector-title-input"
             value={label}
@@ -1450,6 +1451,7 @@ function NodeInspectorBody({
                 Insert into field:
               </span>
               <select
+                aria-label="Insert into field"
                 className="wf-target-field-select"
                 value={targetField}
                 onChange={e => setTargetField(e.target.value)}
@@ -1474,6 +1476,7 @@ function NodeInspectorBody({
             <div className="wf-upstream-search-box">
               <Search size={14} className="wf-upstream-search-icon" />
               <input
+                aria-label="Filter variables"
                 type="text"
                 className="wf-upstream-search-input"
                 placeholder="Filter variables by name, token or description..."
@@ -1565,6 +1568,7 @@ function NodeInspectorBody({
                           <span className="wf-custom-path-label">Explore Custom JSON Path from this API:</span>
                           <div className="wf-custom-path-row">
                             <input
+                              aria-label="Custom JSON path"
                               type="text"
                               className="wf-custom-path-input"
                               placeholder="e.g. data.items[0].id or data.trackingUrl"
@@ -1682,6 +1686,7 @@ function NodeInspectorBody({
               <div className="wf-inspector-section">
                 <label className="wf-field-label">Trigger Condition</label>
                 <select
+                  aria-label="Trigger Condition"
                   className="wf-field-select"
                   value={config.triggerType || 'message_received'}
                   onChange={e => updateConfig('triggerType', e.target.value)}
@@ -1694,6 +1699,7 @@ function NodeInspectorBody({
                   <div className="wf-field-group">
                     <label className="wf-field-label">Match Keywords (comma separated)</label>
                     <input
+                      aria-label="Match Keywords (comma separated)"
                       type="text"
                       className="wf-field-input"
                       placeholder="e.g. price, menu, demo, help"
@@ -1774,6 +1780,7 @@ function NodeInspectorBody({
                       <div key={btn.id || idx} className="wf-inspector-button-row">
                         <span className="wf-btn-num-pill">{idx + 1}</span>
                         <input
+                          aria-label={`Button ${idx + 1} title`}
                           type="text"
                           className="wf-field-input"
                           value={btn.text}
@@ -1798,6 +1805,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">WhatsApp Send Mode</label>
                   <select
+                    aria-label="WhatsApp Send Mode"
                     className="wf-field-select"
                     value={config.mode || 'auto'}
                     onChange={e => updateConfig('mode', e.target.value)}
@@ -1812,6 +1820,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Wait for Reply Timeout (Minutes)</label>
                   <input
+                    aria-label="Wait for Reply Timeout (Minutes)"
                     type="number"
                     min="1"
                     className="wf-field-input"
@@ -1848,6 +1857,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Expected Format Validation</label>
                   <select
+                    aria-label="Expected Format Validation"
                     className="wf-field-select"
                     value={config.validation || 'any'}
                     onChange={e => updateConfig('validation', e.target.value)}
@@ -1870,6 +1880,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Max Validation Retries</label>
                   <input
+                    aria-label="Max Validation Retries"
                     type="number"
                     min="1"
                     max="5"
@@ -1904,6 +1915,7 @@ function NodeInspectorBody({
                   )}
                 </div>
                 <select
+                  aria-label="Evaluation Field"
                   className="wf-field-select"
                   value={config.field || 'tag'}
                   onChange={e => updateConfig('field', e.target.value)}
@@ -1954,6 +1966,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Operator</label>
                   <select
+                    aria-label="Operator"
                     className="wf-field-select"
                     value={config.operator || 'contains'}
                     onChange={e => updateConfig('operator', e.target.value)}
@@ -2032,6 +2045,7 @@ function NodeInspectorBody({
               <div className="wf-inspector-section">
                 <label className="wf-field-label">Wait Duration (Seconds)</label>
                 <input
+                  aria-label="Wait Duration (Seconds)"
                   type="number"
                   min="1"
                   className="wf-field-input"
@@ -2224,6 +2238,7 @@ function NodeInspectorBody({
                         <div key={idx} className="wf-kv-wrapper">
                           <div className="wf-kv-row">
                             <input
+                              aria-label={`Query parameter ${idx + 1} key`}
                               type="text"
                               className="wf-kv-input"
                               placeholder="key (e.g. phone)"
@@ -2232,6 +2247,7 @@ function NodeInspectorBody({
                             />
                             <span className="wf-kv-arrow">=</span>
                             <input
+                              aria-label={`Query parameter ${idx + 1} value`}
                               type="text"
                               className="wf-kv-input"
                               placeholder="value (e.g. {{phone}})"
@@ -2320,6 +2336,7 @@ function NodeInspectorBody({
                       {customHeaders.map((header, idx) => (
                         <div key={idx} className="wf-kv-row">
                           <input
+                            aria-label={`Header ${idx + 1} name`}
                             type="text"
                             className="wf-kv-input"
                             placeholder="Header (e.g. Authorization)"
@@ -2328,6 +2345,7 @@ function NodeInspectorBody({
                           />
                           <span className="wf-kv-arrow">:</span>
                           <input
+                            aria-label={`Header ${idx + 1} value`}
                             type="text"
                             className="wf-kv-input"
                             placeholder="Value (e.g. Bearer token)"
@@ -2457,6 +2475,7 @@ function NodeInspectorBody({
                       {responseMapping.map((item, idx) => (
                         <div key={idx} className="wf-kv-row">
                           <input
+                            aria-label={`Response mapping ${idx + 1} path`}
                             type="text"
                             className="wf-kv-input"
                             placeholder="Path (e.g. data.id or status)"
@@ -2465,6 +2484,7 @@ function NodeInspectorBody({
                           />
                           <span className="wf-kv-arrow">→ vars.</span>
                           <input
+                            aria-label={`Response mapping ${idx + 1} variable`}
                             type="text"
                             className="wf-kv-input"
                             placeholder="Variable (e.g. crm_id)"
@@ -2488,6 +2508,7 @@ function NodeInspectorBody({
                   <div className="wf-field-group" style={{ marginTop: '0.35rem' }}>
                     <label className="wf-field-label">Or Save Entire Response to Variable</label>
                     <input
+                      aria-label="Or Save Entire Response to Variable"
                       type="text"
                       className="wf-field-input"
                       placeholder="e.g. api_response (accessible as {{vars.api_response}})"
@@ -2501,6 +2522,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Timeout (Milliseconds)</label>
                   <input
+                    aria-label="Timeout (Milliseconds)"
                     type="number"
                     min="1000"
                     max="30000"
@@ -2531,6 +2553,7 @@ function NodeInspectorBody({
                       <div className="wf-test-var-item">
                         <span className="wf-test-var-label">phone:</span>
                         <input
+                          aria-label="phone"
                           type="text"
                           className="wf-test-var-input"
                           value={testVars.phone}
@@ -2540,6 +2563,7 @@ function NodeInspectorBody({
                       <div className="wf-test-var-item">
                         <span className="wf-test-var-label">name:</span>
                         <input
+                          aria-label="name"
                           type="text"
                           className="wf-test-var-input"
                           value={testVars.name}
@@ -2549,6 +2573,7 @@ function NodeInspectorBody({
                       <div className="wf-test-var-item">
                         <span className="wf-test-var-label">message:</span>
                         <input
+                          aria-label="message"
                           type="text"
                           className="wf-test-var-input"
                           value={testVars.message}
@@ -2660,6 +2685,7 @@ function NodeInspectorBody({
                         style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.5rem', alignItems: 'center' }}
                       >
                         <input
+                          aria-label={`Variable ${idx + 1} name`}
                           type="text"
                           className="wf-field-input"
                           placeholder="Name"
@@ -2673,6 +2699,7 @@ function NodeInspectorBody({
                         />
                         <span style={{ color: 'var(--text-secondary)' }}>=</span>
                         <input
+                          aria-label={`Variable ${idx + 1} value`}
                           type="text"
                           className="wf-field-input"
                           placeholder="Value"
@@ -2725,6 +2752,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Operator</label>
                   <select
+                    aria-label="Operator"
                     className="wf-field-select"
                     value={config.operator || 'contains'}
                     onChange={e => updateConfig('operator', e.target.value)}
@@ -2817,6 +2845,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Media Type</label>
                   <select
+                    aria-label="Media Type"
                     className="wf-field-select"
                     value={config.mediaType || 'image'}
                     onChange={e => updateConfig('mediaType', e.target.value)}
@@ -2852,6 +2881,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Primary Service</label>
                   <select
+                    aria-label="Primary Service"
                     className="wf-field-select"
                     value={config.mainService || 'insurance'}
                     onChange={e => updateConfig('mainService', e.target.value)}
@@ -2877,6 +2907,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Maximum Advisors to Display</label>
                   <input
+                    aria-label="Maximum Advisors to Display"
                     type="number"
                     min={1}
                     max={5}
@@ -2912,6 +2943,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Main Service</label>
                   <select
+                    aria-label="Main Service"
                     className="wf-field-select"
                     value={config.mainService || 'insurance'}
                     onChange={e => updateConfig('mainService', e.target.value)}
@@ -3000,6 +3032,7 @@ function NodeInspectorBody({
                   <div className="wf-field-group">
                     <label className="wf-field-label">Opening Time</label>
                     <input
+                      aria-label="Opening Time"
                       type="time"
                       className="wf-field-input"
                       value={config.openTime || '09:00'}
@@ -3009,6 +3042,7 @@ function NodeInspectorBody({
                   <div className="wf-field-group">
                     <label className="wf-field-label">Closing Time</label>
                     <input
+                      aria-label="Closing Time"
                       type="time"
                       className="wf-field-input"
                       value={config.closeTime || '20:00'}
@@ -3019,6 +3053,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group mt-2">
                   <label className="wf-field-label">Office Timezone</label>
                   <select
+                    aria-label="Office Timezone"
                     className="wf-field-select"
                     value={config.timezone || 'Asia/Kolkata'}
                     onChange={e => updateConfig('timezone', e.target.value)}
@@ -3088,6 +3123,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Variant A Percentage ({config.splitRatio || 50}%)</label>
                   <input
+                    aria-label="Variant A Percentage"
                     type="range"
                     min={0}
                     max={100}
@@ -3110,6 +3146,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Calculation Mode</label>
                   <select
+                    aria-label="Calculation Mode"
                     className="wf-field-select"
                     value={config.mode || 'SIP'}
                     onChange={e => updateConfig('mode', e.target.value)}
@@ -3155,6 +3192,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Payment Gateway / Method</label>
                   <select
+                    aria-label="Payment Gateway / Method"
                     className="wf-field-select"
                     value={config.provider || 'UPI'}
                     onChange={e => updateConfig('provider', e.target.value)}
@@ -3193,6 +3231,7 @@ function NodeInspectorBody({
                 <div className="wf-field-group">
                   <label className="wf-field-label">Target Document Type</label>
                   <select
+                    aria-label="Target Document Type"
                     className="wf-field-select"
                     value={config.documentType || 'POLICY'}
                     onChange={e => updateConfig('documentType', e.target.value)}

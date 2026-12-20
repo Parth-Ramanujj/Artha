@@ -51,7 +51,6 @@ export function TextField({
   const describedBy =
     [hint ? `${id}-hint` : '', issues.length ? `${id}-issues` : ''].filter(Boolean).join(' ') || undefined;
   const common = {
-    id,
     className: `ms-input ${issues.some(i => i.severity === 'error') || over ? 'is-invalid' : ''}`,
     value,
     placeholder,
@@ -73,9 +72,9 @@ export function TextField({
         )}
       </div>
       {multiline ? (
-        <textarea {...common} rows={rows} onChange={e => onChange(e.target.value)} />
+        <textarea id={id} {...common} rows={rows} onChange={e => onChange(e.target.value)} />
       ) : (
-        <input {...common} type={type} inputMode={inputMode} onChange={e => onChange(e.target.value)} />
+        <input id={id} {...common} type={type} inputMode={inputMode} onChange={e => onChange(e.target.value)} />
       )}
       {hint && (
         <span className="ms-hint" id={`${id}-hint`}>

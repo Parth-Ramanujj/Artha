@@ -568,6 +568,7 @@ export function Sessions() {
         <div className="search-input">
           <Search size={18} />
           <input
+            aria-label={t('sessions.searchPlaceholder')}
             type="text"
             placeholder={t('sessions.searchPlaceholder')}
             value={searchQuery}
@@ -627,6 +628,7 @@ export function Sessions() {
         >
           <label>{t('sessions.create.label')}</label>
           <input
+            aria-label={t('sessions.create.label')}
             type="text"
             placeholder={t('sessions.create.placeholder')}
             value={newSessionName}
@@ -696,18 +698,21 @@ export function Sessions() {
               <label style={{ marginTop: 16 }}>{t('sessions.create.cloudApiTitle')}</label>
               <p className="input-hint">{t('sessions.create.cloudApiHint')}</p>
               <input
+                aria-label={t('sessions.create.cloudApiTokenPlaceholder')}
                 type="password"
                 placeholder={t('sessions.create.cloudApiTokenPlaceholder')}
                 value={cloudApiToken}
                 onChange={e => setCloudApiToken(e.target.value)}
               />
               <input
+                aria-label={t('sessions.create.cloudApiPhoneIdPlaceholder')}
                 type="text"
                 placeholder={t('sessions.create.cloudApiPhoneIdPlaceholder')}
                 value={cloudApiPhoneId}
                 onChange={e => setCloudApiPhoneId(e.target.value)}
               />
               <input
+                aria-label={t('sessions.create.cloudApiWabaIdPlaceholder')}
                 type="text"
                 placeholder={t('sessions.create.cloudApiWabaIdPlaceholder')}
                 value={cloudApiWabaId}

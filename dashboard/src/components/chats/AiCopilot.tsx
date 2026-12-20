@@ -373,6 +373,7 @@ export function AiCopilot({
               </p>
               <div className="translate-row">
                 <select
+                  aria-label="Language to translate the draft into"
                   className="translate-select"
                   value={selectedLanguage}
                   onChange={e => setSelectedLanguage(e.target.value)}
