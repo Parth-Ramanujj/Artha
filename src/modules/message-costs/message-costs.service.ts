@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, MoreThanOrEqual, Repository } from 'typeorm';
+import { Between, In, IsNull, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { Session } from '../session/entities/session.entity';
@@ -9,6 +9,7 @@ import { Campaign } from '../campaign/entities/campaign.entity';
 import { CampaignRecipient, RecipientStatus } from '../campaign/entities/campaign-recipient.entity';
 import { Notification } from '../conversation/entities/notification.entity';
 import { sessionScopeVisible } from '../../common/security/session-scope';
+import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { MessageCharge } from './entities/message-charge.entity';
 import { MessageCostSetting } from './entities/message-cost-setting.entity';
 import { buildCostSuggestions, estimateInr, type CostSuggestion } from './message-cost-rules';
@@ -33,6 +34,7 @@ export interface CostScope {
 
 const DAY = 24 * 60 * 60 * 1000;
 const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
+const isDelivered = (status: string) => status === 'delivered' || status === 'read';
 const month = (d = new Date()) => d.toISOString().slice(0, 7);
 
 type MetaBillEngine = {
@@ -68,17 +70,14 @@ export class MessageCostsService {
     source: string;
   }) {
     try {
-      const existing = await this.charges.findOne({
-        where: { sessionId: input.sessionId, waMessageId: input.waMessageId },
-      });
-      if (existing) {
-        await this.charges.update(existing.id, {
-          campaignId: input.campaignId ?? existing.campaignId,
-          source: input.source,
-        });
-      } else {
-        await this.charges.insert({ ...input, campaignId: input.campaignId ?? null, status: 'sent' });
-      }
+      const { sessionId, waMessageId, chatId, campaignId, source } = input;
+      const { before, after } = await this.changeCharge({ sessionId, waMessageId, chatId, source }, row => ({
+        campaignId: campaignId ?? row.campaignId,
+        source,
+      }));
+      // WhatsApp reported this message before we knew its campaign, so the campaign has not counted it yet.
+      if (after.campaignId && !before.campaignId && before.status !== 'sent')
+        await this.advanceCampaign(after.campaignId, chatId, 'sent', after.status, after);
     } catch (err) {
       this.logger.warn(`Could not record send ${input.waMessageId}: ${String(err)}`);
     }
@@ -93,35 +92,73 @@ export class MessageCostsService {
     info: AckPricing,
   ) {
     try {
-      let row = await this.charges.findOne({ where: { sessionId, waMessageId } });
-      if (!row) {
-        // Only Cloud API sends carry pricing; other acks (no pricing, no error) are not ours to track.
-        if (info.billable === undefined && !info.category && !info.errorCode && !info.errorTitle) return;
-        row = this.charges.create({ sessionId, waMessageId, chatId: chatId ?? null, source: 'other', status: 'sent' });
-      }
-      const before = row.status;
-      if ((STATUS_RANK[status] ?? 0) > (STATUS_RANK[row.status] ?? 0)) row.status = status;
-      if (info.category) row.category = info.category.toLowerCase();
-      if (info.type) row.pricingType = info.type.toLowerCase();
-      if (info.billable !== undefined) row.billable = info.billable;
-      if (info.errorCode) row.errorCode = info.errorCode;
-      if (info.errorTitle) row.errorTitle = info.errorTitle;
-      if (!row.chatId && chatId) row.chatId = chatId;
-      row.estimatedInr = row.status === 'failed' ? 0 : estimateInr(row.category, row.billable);
-      await this.charges.save(row);
+      // Only Cloud API sends carry pricing; other acks (no pricing, no error) are not ours to track.
+      const tracked = info.billable !== undefined || info.category || info.errorCode || info.errorTitle;
+      if (!tracked && !(await this.charges.existsBy({ sessionId, waMessageId }))) return;
 
-      if (row.campaignId && row.chatId && row.status !== before)
-        await this.advanceCampaign(row.campaignId, row.chatId, before, row.status, row);
-      if (row.estimatedInr > 0 && before === 'sent' && status !== 'sent') await this.checkBudget(sessionId);
+      const { before, after } = await this.changeCharge(
+        { sessionId, waMessageId, chatId: chatId ?? null, source: 'other' },
+        row => {
+          const next = {
+            status: (STATUS_RANK[status] ?? 0) > (STATUS_RANK[row.status] ?? 0) ? status : row.status,
+            category: info.category ? info.category.toLowerCase() : row.category,
+            pricingType: info.type ? info.type.toLowerCase() : row.pricingType,
+            billable: info.billable ?? row.billable,
+            errorCode: info.errorCode || row.errorCode,
+            errorTitle: info.errorTitle || row.errorTitle,
+            chatId: row.chatId || (chatId ?? null),
+          };
+          return { ...next, estimatedInr: next.status === 'failed' ? 0 : estimateInr(next.category, next.billable) };
+        },
+      );
+
+      if (after.campaignId && after.chatId && after.status !== before.status)
+        await this.advanceCampaign(after.campaignId, after.chatId, before.status, after.status, after);
       // Meta bills a paid message once it is delivered; the customer's wallet is charged at the same
       // moment (failed messages cost nothing). The wallet ignores a repeat for the same message.
-      const delivered = (s: string) => s === 'delivered' || s === 'read';
-      if (this.wallet && row.billable && row.estimatedInr > 0 && delivered(row.status) && !delivered(before)) {
-        await this.wallet.chargeMessage(sessionId, waMessageId, row.category);
+      const due = (row: MessageCharge) => isDelivered(row.status) && row.estimatedInr > 0;
+      if (due(after) && !due(before)) {
+        await this.checkBudget(sessionId);
+        if (after.billable) await this.wallet?.chargeMessage(sessionId, waMessageId, after.category);
       }
     } catch (err) {
       this.logger.warn(`Could not record status for ${waMessageId}: ${String(err)}`);
     }
+  }
+
+  /**
+   * Changes one message's row as a single step. Meta's reports for a message can arrive together, and at the
+   * same moment as our own send: the write only lands on the row as it was read, otherwise it is read again.
+   * So for each step exactly one caller sees it happen, and counts it.
+   */
+  private async changeCharge(
+    seed: Pick<MessageCharge, 'sessionId' | 'waMessageId' | 'chatId' | 'source'>,
+    change: (row: MessageCharge) => Partial<MessageCharge>,
+  ): Promise<{ before: MessageCharge; after: MessageCharge }> {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const row = await this.charges.findOne({
+        where: { sessionId: seed.sessionId, waMessageId: seed.waMessageId },
+      });
+      if (!row) {
+        await this.charges.insert({ ...seed, status: 'sent' }).catch((err: unknown) => {
+          if (!isUniqueConstraintError(err)) throw err; // someone else just wrote it
+        });
+        continue;
+      }
+      const patch = change(row);
+      const written = await this.charges.update(
+        {
+          id: row.id,
+          status: row.status,
+          campaignId: row.campaignId ?? IsNull(),
+          category: row.category ?? IsNull(),
+          billable: row.billable ?? IsNull(),
+        },
+        patch,
+      );
+      if (written.affected) return { before: row, after: { ...row, ...patch } };
+    }
+    throw new Error('the row kept changing');
   }
 
   /** Campaign delivery counters were never fed by acks; this keeps recipients and totals honest. */
@@ -142,13 +179,14 @@ export class MessageCostsService {
             : null;
     if (!recipientStatus) return;
     await this.recipients.update(
-      { campaignId, chatId },
+      // "delivered" may be written after "read" when both arrive together; it must not undo it.
+      { campaignId, chatId, ...(after === 'delivered' ? { status: Not(RecipientStatus.READ) } : {}) },
       after === 'failed'
         ? { status: recipientStatus, errorMessage: explainDeliveryError(row.errorCode, row.errorTitle).why }
         : { status: recipientStatus, deliveredAt: new Date() },
     );
-    const wasDelivered = before === 'delivered' || before === 'read';
-    if ((after === 'delivered' || after === 'read') && !wasDelivered) {
+    const wasDelivered = isDelivered(before);
+    if (isDelivered(after) && !wasDelivered) {
       await this.campaigns.increment({ id: campaignId }, 'deliveredCount', 1);
     } else if (after === 'failed' && !wasDelivered) {
       await this.campaigns.increment({ id: campaignId }, 'failedCount', 1);
@@ -412,8 +450,11 @@ export class MessageCostsService {
       await this.sessionIdsFor({ businessId: session.businessId, defaultBusinessId: session.businessId }),
     );
     if (spend < setting.monthlyBudgetInr * 0.8) return;
-    setting.alertedMonth = month();
-    await this.settings.save(setting);
+    const claimed = await this.settings.update(
+      { id: setting.id, alertedMonth: setting.alertedMonth ?? IsNull() },
+      { alertedMonth: month() },
+    );
+    if (!claimed.affected) return; // another message just sent this alert
     await this.notifications.insert({
       businessId: session.businessId,
       recipientId: null,

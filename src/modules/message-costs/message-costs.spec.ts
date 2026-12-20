@@ -142,7 +142,7 @@ describe('message costs storage', () => {
     expect(campaigns.increment).toHaveBeenCalledTimes(1);
     expect(campaigns.increment).toHaveBeenCalledWith({ id: 'c1' }, 'deliveredCount', 1);
     expect(recipients.update).toHaveBeenCalledWith(
-      { campaignId: 'c1', chatId: '91999@c.us' },
+      expect.objectContaining({ campaignId: 'c1', chatId: '91999@c.us' }),
       expect.objectContaining({ status: 'delivered' }),
     );
 

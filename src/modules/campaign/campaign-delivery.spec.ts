@@ -1,8 +1,8 @@
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { CampaignService } from './campaign.service';
 import { Campaign, CampaignStatus } from './entities/campaign.entity';
-import { CampaignRecipient } from './entities/campaign-recipient.entity';
+import { CampaignRecipient, RecipientStatus } from './entities/campaign-recipient.entity';
 import { ContactConsent } from './entities/contact-consent.entity';
 import { ScheduledMessage, ScheduledMessageStatus } from './entities/scheduled-message.entity';
 
@@ -207,6 +207,20 @@ describe('campaign delivery', () => {
     await finished(id);
     expect(recordSend).toHaveBeenCalledTimes(3);
     expect((await service.getCampaignStats(id, 'biz')).statusBreakdown).toEqual({ sent: 3 });
+  });
+
+  it('does not undo a delivery WhatsApp reported before the send was saved', async () => {
+    const recipients = ds.getRepository(CampaignRecipient);
+    const recordSend = jest.fn((m: { campaignId: string; chatId: string }) =>
+      recipients.update({ campaignId: m.campaignId, chatId: m.chatId }, { status: RecipientStatus.DELIVERED }),
+    );
+    Object.assign(service, { messageCosts: { recordSend } });
+    Object.assign(engine, { sendTemplateMessage: jest.fn() });
+    const id = await campaign();
+    await service.startCampaign(id, 'biz');
+    await finished(id);
+    expect((await service.getCampaignStats(id, 'biz')).statusBreakdown).toEqual({ delivered: 3 });
+    expect(await recipients.countBy({ campaignId: id, sentAt: IsNull() })).toBe(0);
   });
 
   it('never leaves {{name}} in a message', async () => {

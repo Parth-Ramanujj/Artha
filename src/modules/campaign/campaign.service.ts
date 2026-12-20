@@ -655,10 +655,12 @@ export class CampaignService implements OnModuleInit, OnModuleDestroy {
               .catch((err: unknown) => this.logger.warn(`Cost of message ${sent.id} not recorded: ${String(err)}`));
           }
 
-          recipient.status = RecipientStatus.SENT;
-          recipient.sentAt = new Date();
-          recipient.errorMessage = null;
-          await this.recipientRepo.save(recipient);
+          await this.recipientRepo.update({ id: recipient.id }, { sentAt: new Date() });
+          // Only from the claimed state: WhatsApp may have reported delivered, read or failed already.
+          await this.recipientRepo.update(
+            { id: recipient.id, status: RecipientStatus.FAILED, errorMessage: INTERRUPTED },
+            { status: RecipientStatus.SENT, errorMessage: null },
+          );
 
           await this.campaignRepo.increment({ id: campaignId }, 'sentCount', 1);
           this.logger.log(`Campaign ${campaignId} message sent to ${recipient.chatId}`);
