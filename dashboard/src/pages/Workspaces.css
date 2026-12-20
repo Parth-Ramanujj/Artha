@@ -120,7 +120,8 @@
 
 .workspaces-page .workspaces-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  /* min(): a 360px card never wider than a phone screen (FE-01). */
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   gap: 1.5rem;
 }
 

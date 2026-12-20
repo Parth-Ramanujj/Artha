@@ -329,16 +329,26 @@
     font-size: 0.75rem;
   }
 
-  /* Session, API Key, IP - inline info */
-  .logs-page .logs-table .table-row > span:nth-child(3),
+  /* Phones keep what happened and who did it (details, number, key); only the IP is left out (FE-01). */
+  .logs-page .logs-table .table-row > span:nth-child(3) {
+    order: 3;
+    overflow-wrap: anywhere;
+  }
+
   .logs-page .logs-table .table-row > span:nth-child(4),
   .logs-page .logs-table .table-row > span:nth-child(5) {
+    order: 4;
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+  }
+
+  .logs-page .logs-table .table-row > span:nth-child(6) {
     display: none;
   }
 
   /* Severity badge stays visible */
   .logs-page .logs-table .table-row > span:last-child {
-    order: 3;
+    order: 5;
     justify-self: flex-start;
   }
 
