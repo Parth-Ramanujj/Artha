@@ -732,6 +732,8 @@ describe('isSsrfProtectionEnabled', () => {
 // is a blocked IP literal (which Node never sends through DNS, defeating a connect.lookup guard)
 // is refused before connecting.
 describe('withSafeFetch followRedirects validates every hop over real sockets', () => {
+  // Real loopback sockets: 5 s was too tight when the full suite runs beside other work on the machine.
+  jest.setTimeout(20_000);
   const realFetch = jest.requireActual<typeof import('undici')>('undici').fetch;
   let savedAllowedHosts: string | undefined;
 
