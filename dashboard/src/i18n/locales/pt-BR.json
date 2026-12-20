@@ -549,7 +549,8 @@
       "role": "Função",
       "status": "Status",
       "lastUsed": "Último uso",
-      "actions": "Ações"
+      "actions": "Ações",
+      "access": "Acesso"
     },
     "statuses": {
       "active": "Ativa",
@@ -571,6 +572,50 @@
       "copy": "Copiar",
       "revoke": "Revogar",
       "delete": "Excluir"
+    },
+    "access": {
+      "business": "Empresa do cliente",
+      "platform": "Plataforma (super admin)",
+      "validity": "Válida por",
+      "noExpiry": "Sem expiração",
+      "expires": "Expira em {{date}}",
+      "expired": "Expirou em {{date}}",
+      "features": "Recursos aprovados",
+      "featuresHint": "Sessões e mensagens estão sempre incluídas. Marque apenas o que este cliente pagou.",
+      "restrict": "Limitar esta chave apenas aos recursos selecionados",
+      "allFeatures": "Todos os recursos",
+      "featureCount_one": "{{count}} recurso",
+      "featureCount_other": "{{count}} recursos",
+      "validityUnit": "Unidade de validade",
+      "validityInvalid": "Digite um número inteiro igual ou maior que 1",
+      "units": {
+        "minutes": "Minutos",
+        "hours": "Horas",
+        "days": "Dias",
+        "never": "Sem expiração"
+      }
+    },
+    "featureNames": {
+      "webhooks": "Webhooks",
+      "templates": "Modelos",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "Formulários do WhatsApp",
+      "conversations": "Caixa de entrada e CRM",
+      "support": "SLA, alertas e feedback",
+      "followup": "Recuperação por follow-up",
+      "workflows": "Fluxos de trabalho e testes A/B",
+      "campaigns": "Campanhas",
+      "ai": "IA e agentes de IA",
+      "aiCalling": "Chamadas com IA",
+      "customerCare": "Atendimento ao cliente",
+      "salesAgent": "Agente de vendas",
+      "scraping": "Web scraping",
+      "googleBusiness": "Google Business",
+      "library": "Biblioteca",
+      "growth": "Crescimento",
+      "socialAutomation": "Automação de redes sociais",
+      "commerce": "Shopify Commerce",
+      "integrations": "Integrações"
     }
   },
   "logs": {
@@ -1089,7 +1134,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "Diagnóstico e logs"
     },
     "status": {
       "queued": "Queued",
@@ -1244,7 +1290,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "Em uso para todos os agentes: {{value}}. Um administrador define isso em Mecanismos de voz e fala.",
+      "choose": "Agente",
+      "default": "padrão",
+      "discard": "Suas alterações não salvas neste agente serão perdidas. Continuar?",
+      "callFrom": "As chamadas começam às",
+      "callUntil": "As chamadas param às"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1253,7 +1305,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "Essas pessoas concordaram em receber nossas ligações, e os números delas não estão na lista nacional DND.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "Encerrar também as chamadas em andamento ({{count}})? OK encerra, Cancelar deixa terminarem.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1273,7 +1327,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "Mais {{count}} linhas ficaram de fora: uma lista comporta 10.000. Envie o restante em um segundo arquivo."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1308,6 +1363,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "Encerrar esta chamada agora",
+      "confirmEnd": "Encerrar esta chamada agora? A pessoa será desconectada.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1329,7 +1386,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "Carregando a conversa",
+      "loadFailed": "Não foi possível carregar a conversa",
+      "delete": "Excluir esta chamada",
+      "deleteNumber": "Excluir todas as chamadas com este número",
+      "confirmDelete": "Excluir esta chamada permanentemente? O número, o nome, a conversa e o resumo serão removidos. Isso não pode ser desfeito.",
+      "confirmDeleteNumber": "Excluir permanentemente todas as chamadas com {{phone}}? As chamadas na fila serão canceladas. Isso não pode ser desfeito.",
+      "deleted": "Excluída",
+      "deleteFailed": "Não foi possível excluir"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1344,6 +1409,59 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "Chamadas perdidas e assistente",
+    "loadFailed": "Não foi possível carregar as configurações",
+    "agentsFailed": "Não foi possível carregar os agentes de voz: {{reason}}",
+    "rowsFailed": "Não foi possível carregar as chamadas perdidas: {{reason}}",
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "saved": "Salvo",
+    "saveFailed": "Não foi possível salvar",
+    "you": "Você",
+    "ownerName": "Seu nome ou o nome da sua empresa (a IA fala em seu nome: {owner})",
+    "missedTitle": "Chamada perdida → WhatsApp → chamada com IA",
+    "missedEnabled": "Enviar uma mensagem no WhatsApp quando eu perder uma chamada",
+    "whatsappCalls": "Também para chamadas perdidas do WhatsApp",
+    "sendFrom": "Enviar do número",
+    "anyNumber": "Qualquer número conectado",
+    "message": "Mensagem do WhatsApp ({name} e {owner} são preenchidos)",
+    "callOnNoReply": "Se não responderem no WhatsApp, a IA liga para eles",
+    "waitMinutes": "Aguardar resposta (minutos)",
+    "voiceAgent": "Agente de voz",
+    "defaultAgent": "Agente padrão",
+    "callGreeting": "O que a IA diz primeiro na chamada",
+    "callLogHelp": "Registro de chamadas do telefone: faça seu celular Android (um app de registro de chamadas, ou um gatilho \"Chamada perdida\" do MacroDroid/Tasker) enviar <code>POST {{url}}</code> com o cabeçalho <code>X-API-Key</code> e o corpo <code>{{body}}</code>. As chamadas com IA usam a configuração de Chamadas com IA (operadora e URL pública).",
+    "assistantTitle": "WhatsApp → link para o assistente de IA",
+    "assistantEnabled": "Quando alguém enviar mensagem no WhatsApp, oferecer um link para conversar com o assistente de IA",
+    "onlyNumber": "Apenas no número",
+    "allNumbers": "Todos os números",
+    "cooldown": "Oferecer novamente após (horas)",
+    "offerMessage": "Mensagem de oferta (o link é adicionado abaixo)",
+    "instructions": "Instruções extras para o assistente",
+    "assistantHelp": "O assistente sabe o nome do cliente, a conversa recente no WhatsApp, os detalhes do lead e sua base de conhecimento de IA. Ele não recebe o número, as tags nem as notas de chamadas anteriores. Um link vale por 24 horas e usa a URL pública da configuração de Chamadas com IA.",
+    "recent": "Chamadas perdidas recentes",
+    "testPhone": "Testar com um número",
+    "test": "Enviar um teste real",
+    "confirmTest": "Isso envia uma mensagem real do WhatsApp para {{phone}}. Enviar?",
+    "confirmTestCall": "Isso envia uma mensagem real do WhatsApp para {{phone}}, e a IA liga se ninguém responder. Enviar?",
+    "testResult": "Teste de chamada perdida: {{status}}",
+    "testFailed": "Não foi possível enviar o teste",
+    "when": "Quando",
+    "number": "Número",
+    "source": "Origem",
+    "status": "Status",
+    "phone": "Telefone",
+    "none": "Nenhuma chamada perdida ainda.",
+    "statuses": {
+      "new": "Nova",
+      "messaged": "WhatsApp enviado, aguardando resposta",
+      "replied": "Respondeu no WhatsApp",
+      "called": "Chamada com IA na fila",
+      "skipped": "Ignorada",
+      "failed": "Falhou"
     }
   },
   "integrationsPage": {

@@ -594,7 +594,8 @@
       "role": "角色",
       "status": "狀態",
       "lastUsed": "上次使用",
-      "actions": "操作"
+      "actions": "操作",
+      "access": "存取權限"
     },
     "statuses": {
       "active": "活躍",
@@ -616,6 +617,50 @@
       "copy": "複製",
       "revoke": "撤銷",
       "delete": "刪除"
+    },
+    "access": {
+      "business": "客戶企業",
+      "platform": "平台（超級管理員）",
+      "validity": "有效期",
+      "noExpiry": "永不過期",
+      "expires": "{{date}} 到期",
+      "expired": "已於 {{date}} 到期",
+      "features": "已批准的功能",
+      "featuresHint": "工作階段及訊息功能一律包括在內。只剔選此客戶已付費的功能。",
+      "restrict": "將此金鑰只限於所選功能",
+      "allFeatures": "所有功能",
+      "featureCount_one": "{{count}} 項功能",
+      "featureCount_other": "{{count}} 項功能",
+      "validityUnit": "有效期單位",
+      "validityInvalid": "請輸入 1 或以上的整數",
+      "units": {
+        "minutes": "分鐘",
+        "hours": "小時",
+        "days": "日",
+        "never": "永不過期"
+      }
+    },
+    "featureNames": {
+      "webhooks": "Webhook",
+      "templates": "範本",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "WhatsApp 表格",
+      "conversations": "收件匣及 CRM",
+      "support": "SLA、提示及意見",
+      "followup": "跟進挽回",
+      "workflows": "工作流程及 A/B 測試",
+      "campaigns": "推廣活動",
+      "ai": "AI 及 AI 代理",
+      "aiCalling": "AI 外撥",
+      "customerCare": "客戶服務",
+      "salesAgent": "銷售代理",
+      "scraping": "網頁擷取",
+      "googleBusiness": "Google Business",
+      "library": "素材庫",
+      "growth": "增長",
+      "socialAutomation": "社交媒體自動化",
+      "commerce": "Shopify Commerce",
+      "integrations": "整合"
     }
   },
   "logs": {
@@ -1089,7 +1134,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "診斷及記錄"
     },
     "status": {
       "queued": "Queued",
@@ -1244,7 +1290,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "所有代理正在使用：{{value}}。管理員可於「語音及語音辨識引擎」中設定。",
+      "choose": "代理",
+      "default": "預設",
+      "discard": "你對此代理未儲存的變更將會遺失。要繼續嗎？",
+      "callFrom": "通話開始時間",
+      "callUntil": "通話結束時間"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1253,7 +1305,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "這些人已同意接聽我們的電話，而且他們的號碼不在全國 DND 名單上。",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "同時結束正在進行的通話（{{count}}）？按「確定」結束通話，按「取消」讓通話完成。",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1273,7 +1327,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "另有 {{count}} 行未有匯入：每個名單最多 10,000 行。請將其餘部分以第二個檔案上載。"
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1308,6 +1363,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "立即結束此通話",
+      "confirmEnd": "立即結束此通話？對方將被掛斷。",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1329,7 +1386,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "正在載入對話",
+      "loadFailed": "無法載入對話",
+      "delete": "刪除此通話",
+      "deleteNumber": "刪除與此號碼的所有通話",
+      "confirmDelete": "永久刪除此通話？號碼、名稱、對話及摘要將被移除。此操作無法復原。",
+      "confirmDeleteNumber": "永久刪除與 {{phone}} 的所有通話？排隊中的通話將被取消。此操作無法復原。",
+      "deleted": "已刪除",
+      "deleteFailed": "無法刪除"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1344,6 +1409,59 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "未接來電與助理",
+    "loadFailed": "無法載入設定",
+    "agentsFailed": "無法載入語音代理：{{reason}}",
+    "rowsFailed": "無法載入未接來電：{{reason}}",
+    "save": "儲存",
+    "saving": "正在儲存…",
+    "saved": "已儲存",
+    "saveFailed": "無法儲存",
+    "you": "你",
+    "ownerName": "你的名稱或商號名稱（AI 會代表你說話：{owner}）",
+    "missedTitle": "未接來電 → WhatsApp → AI 外撥",
+    "missedEnabled": "當我錯過來電時發送 WhatsApp 訊息",
+    "whatsappCalls": "亦適用於未接的 WhatsApp 通話",
+    "sendFrom": "發送號碼",
+    "anyNumber": "任何已連接號碼",
+    "message": "WhatsApp 訊息（會自動填入 {name} 及 {owner}）",
+    "callOnNoReply": "如果對方沒有在 WhatsApp 回覆，AI 會致電對方",
+    "waitMinutes": "等待回覆（分鐘）",
+    "voiceAgent": "語音代理",
+    "defaultAgent": "預設代理",
+    "callGreeting": "AI 在通話中說的第一句話",
+    "callLogHelp": "手機通話記錄：讓你的 Android 手機（通話記錄 App，或 MacroDroid/Tasker 的「未接來電」觸發器）發送 <code>POST {{url}}</code>，標頭為 <code>X-API-Key</code>，內容為 <code>{{body}}</code>。AI 外撥使用 AI 外撥設定（電話公司及公開 URL）。",
+    "assistantTitle": "WhatsApp → AI 助理連結",
+    "assistantEnabled": "當有人在 WhatsApp 發訊息時，提供與 AI 助理聊天的連結",
+    "onlyNumber": "只限號碼",
+    "allNumbers": "所有號碼",
+    "cooldown": "再次提供的間隔（小時）",
+    "offerMessage": "提供訊息（連結會加在下方）",
+    "instructions": "給助理的額外指示",
+    "assistantHelp": "助理知道客戶的名稱、最近的 WhatsApp 對話、潛在客戶資料及你的 AI 知識庫。助理不會得知客戶的號碼、標籤或之前通話的備註。連結有效 24 小時，並使用 AI 外撥設定中的公開 URL。",
+    "recent": "最近的未接來電",
+    "testPhone": "用號碼測試",
+    "test": "發送真實測試",
+    "confirmTest": "這會向 {{phone}} 發送一則真實的 WhatsApp 訊息。要發送嗎？",
+    "confirmTestCall": "這會向 {{phone}} 發送一則真實的 WhatsApp 訊息，如無人回覆，AI 會致電該號碼。要發送嗎？",
+    "testResult": "未接來電測試：{{status}}",
+    "testFailed": "無法發送測試",
+    "when": "時間",
+    "number": "號碼",
+    "source": "來源",
+    "status": "狀態",
+    "phone": "電話",
+    "none": "暫時沒有未接來電。",
+    "statuses": {
+      "new": "新",
+      "messaged": "已發送 WhatsApp，等待回覆",
+      "replied": "已在 WhatsApp 回覆",
+      "called": "AI 外撥已排隊",
+      "skipped": "已略過",
+      "failed": "失敗"
     }
   },
   "integrationsPage": {

@@ -594,7 +594,8 @@
       "role": "Rolle",
       "status": "Status",
       "lastUsed": "Zuletzt verwendet",
-      "actions": "Aktionen"
+      "actions": "Aktionen",
+      "access": "Zugriff"
     },
     "statuses": {
       "active": "Aktiv",
@@ -616,6 +617,50 @@
       "copy": "Kopieren",
       "revoke": "Widerrufen",
       "delete": "Löschen"
+    },
+    "access": {
+      "business": "Kundenunternehmen",
+      "platform": "Plattform (Super-Admin)",
+      "validity": "Gültig für",
+      "noExpiry": "Kein Ablauf",
+      "expires": "Läuft ab am {{date}}",
+      "expired": "Abgelaufen am {{date}}",
+      "features": "Freigegebene Funktionen",
+      "featuresHint": "Sitzungen und Nachrichten sind immer enthalten. Wähle nur aus, wofür dieser Kunde bezahlt hat.",
+      "restrict": "Diesen Schlüssel auf die ausgewählten Funktionen beschränken",
+      "allFeatures": "Alle Funktionen",
+      "featureCount_one": "{{count}} Funktion",
+      "featureCount_other": "{{count}} Funktionen",
+      "validityUnit": "Gültigkeitseinheit",
+      "validityInvalid": "Gib eine ganze Zahl ab 1 ein",
+      "units": {
+        "minutes": "Minuten",
+        "hours": "Stunden",
+        "days": "Tage",
+        "never": "Kein Ablauf"
+      }
+    },
+    "featureNames": {
+      "webhooks": "Webhooks",
+      "templates": "Vorlagen",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "WhatsApp-Formulare",
+      "conversations": "Posteingang & CRM",
+      "support": "SLA, Warnungen & Feedback",
+      "followup": "Follow-up-Wiederherstellung",
+      "workflows": "Workflows & A/B-Tests",
+      "campaigns": "Kampagnen",
+      "ai": "KI & KI-Agenten",
+      "aiCalling": "KI-Anrufe",
+      "customerCare": "Kundenservice",
+      "salesAgent": "Vertriebsagent",
+      "scraping": "Web-Scraping",
+      "googleBusiness": "Google Business",
+      "library": "Bibliothek",
+      "growth": "Wachstum",
+      "socialAutomation": "Social-Media-Automatisierung",
+      "commerce": "Shopify Commerce",
+      "integrations": "Integrationen"
     }
   },
   "logs": {
@@ -1089,7 +1134,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "Diagnose & Protokolle"
     },
     "status": {
       "queued": "Queued",
@@ -1244,7 +1290,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "Für alle Agenten in Verwendung: {{value}}. Ein Administrator legt dies unter „Stimm- & Sprach-Engines“ fest.",
+      "choose": "Agent",
+      "default": "Standard",
+      "discard": "Deine ungespeicherten Änderungen an diesem Agenten gehen verloren. Fortfahren?",
+      "callFrom": "Anrufe beginnen um",
+      "callUntil": "Anrufe enden um"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1253,7 +1305,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "Diese Personen haben zugestimmt, von uns angerufen zu werden, und ihre Nummern stehen nicht auf der nationalen DND-Liste.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "Auch die laufenden Anrufe jetzt beenden ({{count}})? OK beendet sie, Abbrechen lässt sie zu Ende laufen.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1273,7 +1327,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "{{count}} weitere Zeilen wurden ausgelassen: Eine Liste fasst 10.000. Lade den Rest als zweite Datei hoch."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1308,6 +1363,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "Diesen Anruf jetzt beenden",
+      "confirmEnd": "Diesen Anruf jetzt beenden? Die Person wird getrennt.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1329,7 +1386,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "Gespräch wird geladen",
+      "loadFailed": "Das Gespräch konnte nicht geladen werden",
+      "delete": "Diesen Anruf löschen",
+      "deleteNumber": "Alle Anrufe mit dieser Nummer löschen",
+      "confirmDelete": "Diesen Anruf endgültig löschen? Nummer, Name, Gespräch und Zusammenfassung werden entfernt. Das kann nicht rückgängig gemacht werden.",
+      "confirmDeleteNumber": "Alle Anrufe mit {{phone}} endgültig löschen? Geplante Anrufe werden storniert. Das kann nicht rückgängig gemacht werden.",
+      "deleted": "Gelöscht",
+      "deleteFailed": "Löschen fehlgeschlagen"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1344,6 +1409,59 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "Verpasste Anrufe & Assistent",
+    "loadFailed": "Die Einstellungen konnten nicht geladen werden",
+    "agentsFailed": "Die Sprachagenten konnten nicht geladen werden: {{reason}}",
+    "rowsFailed": "Die verpassten Anrufe konnten nicht geladen werden: {{reason}}",
+    "save": "Speichern",
+    "saving": "Wird gespeichert…",
+    "saved": "Gespeichert",
+    "saveFailed": "Speichern fehlgeschlagen",
+    "you": "Du",
+    "ownerName": "Dein Name oder Firmenname (die KI spricht in deinem Namen: {owner})",
+    "missedTitle": "Verpasster Anruf → WhatsApp → KI-Anruf",
+    "missedEnabled": "Eine WhatsApp-Nachricht senden, wenn ich einen Anruf verpasse",
+    "whatsappCalls": "Auch bei verpassten WhatsApp-Anrufen",
+    "sendFrom": "Senden von Nummer",
+    "anyNumber": "Beliebige verbundene Nummer",
+    "message": "WhatsApp-Nachricht ({name} und {owner} werden eingesetzt)",
+    "callOnNoReply": "Wenn keine Antwort auf WhatsApp kommt, ruft die KI an",
+    "waitMinutes": "Auf Antwort warten (Minuten)",
+    "voiceAgent": "Sprachagent",
+    "defaultAgent": "Standardagent",
+    "callGreeting": "Was die KI zu Beginn des Anrufs sagt",
+    "callLogHelp": "Telefon-Anrufliste: Lass dein Android-Handy (eine Anruflisten-App oder einen MacroDroid/Tasker-Auslöser „Verpasster Anruf“) <code>POST {{url}}</code> mit dem Header <code>X-API-Key</code> und dem Body <code>{{body}}</code> senden. KI-Anrufe nutzen die KI-Anruf-Einrichtung (Telefonanbieter und öffentliche URL).",
+    "assistantTitle": "WhatsApp → Link zum KI-Assistenten",
+    "assistantEnabled": "Wenn jemand auf WhatsApp schreibt, einen Link zum Chat mit dem KI-Assistenten anbieten",
+    "onlyNumber": "Nur auf Nummer",
+    "allNumbers": "Alle Nummern",
+    "cooldown": "Erneut anbieten nach (Stunden)",
+    "offerMessage": "Angebotsnachricht (der Link wird darunter angefügt)",
+    "instructions": "Zusätzliche Anweisungen für den Assistenten",
+    "assistantHelp": "Der Assistent kennt den Namen des Kunden, seinen letzten WhatsApp-Chat, seine Lead-Details und deine KI-Wissensdatenbank. Nummer, Tags und Notizen zu früheren Anrufen erfährt er nicht. Ein Link gilt 24 Stunden und nutzt die öffentliche URL aus der KI-Anruf-Einrichtung.",
+    "recent": "Letzte verpasste Anrufe",
+    "testPhone": "Mit einer Nummer testen",
+    "test": "Echten Test senden",
+    "confirmTest": "Dies sendet eine echte WhatsApp-Nachricht an {{phone}}. Senden?",
+    "confirmTestCall": "Dies sendet eine echte WhatsApp-Nachricht an {{phone}}, und die KI ruft an, wenn niemand antwortet. Senden?",
+    "testResult": "Test verpasster Anruf: {{status}}",
+    "testFailed": "Der Test konnte nicht gesendet werden",
+    "when": "Wann",
+    "number": "Nummer",
+    "source": "Quelle",
+    "status": "Status",
+    "phone": "Telefon",
+    "none": "Noch keine verpassten Anrufe.",
+    "statuses": {
+      "new": "Neu",
+      "messaged": "WhatsApp gesendet, warte auf Antwort",
+      "replied": "Auf WhatsApp geantwortet",
+      "called": "KI-Anruf geplant",
+      "skipped": "Übersprungen",
+      "failed": "Fehlgeschlagen"
     }
   },
   "integrationsPage": {

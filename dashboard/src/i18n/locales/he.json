@@ -603,7 +603,8 @@
       "role": "תפקיד",
       "status": "סטטוס",
       "lastUsed": "שימוש אחרון",
-      "actions": "פעולות"
+      "actions": "פעולות",
+      "access": "גישה"
     },
     "statuses": {
       "active": "פעיל",
@@ -625,6 +626,50 @@
       "copy": "העתקה",
       "revoke": "ביטול",
       "delete": "מחיקה"
+    },
+    "access": {
+      "business": "העסק של הלקוח",
+      "platform": "פלטפורמה (מנהל-על)",
+      "validity": "תקף למשך",
+      "noExpiry": "ללא תפוגה",
+      "expires": "יפוג ב-{{date}}",
+      "expired": "פג ב-{{date}}",
+      "features": "תכונות מאושרות",
+      "featuresHint": "סשנים והודעות כלולים תמיד. יש לסמן רק את מה שהלקוח הזה שילם עליו.",
+      "restrict": "הגבלת המפתח הזה לתכונות שנבחרו בלבד",
+      "allFeatures": "כל התכונות",
+      "featureCount_one": "{{count}} תכונה",
+      "featureCount_other": "{{count}} תכונות",
+      "validityUnit": "יחידת תוקף",
+      "validityInvalid": "יש להזין מספר שלם של 1 ומעלה",
+      "units": {
+        "minutes": "דקות",
+        "hours": "שעות",
+        "days": "ימים",
+        "never": "ללא תפוגה"
+      }
+    },
+    "featureNames": {
+      "webhooks": "Webhooks",
+      "templates": "תבניות",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "טופסי WhatsApp",
+      "conversations": "תיבת דואר נכנס ו-CRM",
+      "support": "SLA, התראות ומשוב",
+      "followup": "שחזור במעקב",
+      "workflows": "תהליכי עבודה ובדיקות A/B",
+      "campaigns": "קמפיינים",
+      "ai": "AI וסוכני AI",
+      "aiCalling": "שיחות AI",
+      "customerCare": "שירות לקוחות",
+      "salesAgent": "סוכן מכירות",
+      "scraping": "גריפת אתרים",
+      "googleBusiness": "Google Business",
+      "library": "ספרייה",
+      "growth": "צמיחה",
+      "socialAutomation": "אוטומציה לרשתות חברתיות",
+      "commerce": "Shopify Commerce",
+      "integrations": "אינטגרציות"
     }
   },
   "logs": {
@@ -1098,7 +1143,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "אבחון ויומנים"
     },
     "status": {
       "queued": "Queued",
@@ -1253,7 +1299,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "בשימוש עבור כל הסוכנים: {{value}}. מנהל המערכת מגדיר זאת תחת מנועי קול ודיבור.",
+      "choose": "סוכן",
+      "default": "ברירת מחדל",
+      "discard": "השינויים שלא נשמרו בסוכן הזה יאבדו. להמשיך?",
+      "callFrom": "השיחות מתחילות ב-",
+      "callUntil": "השיחות נעצרות ב-"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1262,7 +1314,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "האנשים האלה הסכימו שנתקשר אליהם, והמספרים שלהם אינם ברשימת ה-DND הלאומית.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "לסיים גם את השיחות שמתנהלות כעת ({{count}})? אישור מסיים אותן, ביטול מאפשר להן להסתיים.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1282,7 +1336,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "עוד {{count}} שורות הושמטו: רשימה אחת מכילה עד 10,000. יש להעלות את השאר כקובץ שני."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1317,6 +1372,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "סיום השיחה הזו עכשיו",
+      "confirmEnd": "לסיים את השיחה הזו עכשיו? השיחה עם האדם תנותק.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1338,7 +1395,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "טוען את השיחה",
+      "loadFailed": "לא ניתן לטעון את השיחה",
+      "delete": "מחיקת השיחה הזו",
+      "deleteNumber": "מחיקת כל השיחות עם המספר הזה",
+      "confirmDelete": "למחוק את השיחה הזו לצמיתות? המספר, השם, השיחה והסיכום יוסרו. לא ניתן לבטל פעולה זו.",
+      "confirmDeleteNumber": "למחוק לצמיתות כל שיחה עם {{phone}}? שיחות בתור יבוטלו. לא ניתן לבטל פעולה זו.",
+      "deleted": "נמחק",
+      "deleteFailed": "לא ניתן למחוק"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1353,6 +1418,59 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "שיחות שלא נענו ועוזר",
+    "loadFailed": "לא ניתן לטעון את ההגדרות",
+    "agentsFailed": "לא ניתן לטעון את הסוכנים הקוליים: {{reason}}",
+    "rowsFailed": "לא ניתן לטעון את השיחות שלא נענו: {{reason}}",
+    "save": "שמירה",
+    "saving": "שומר…",
+    "saved": "נשמר",
+    "saveFailed": "לא ניתן לשמור",
+    "you": "את/ה",
+    "ownerName": "השם שלך או שם העסק (ה-AI מדבר בשמך: {owner})",
+    "missedTitle": "שיחה שלא נענתה ← WhatsApp ← שיחת AI",
+    "missedEnabled": "שליחת הודעת WhatsApp כשאני מפספס שיחה",
+    "whatsappCalls": "גם עבור שיחות WhatsApp שלא נענו",
+    "sendFrom": "שליחה מהמספר",
+    "anyNumber": "כל מספר מחובר",
+    "message": "הודעת WhatsApp ({name} ו-{owner} ממולאים אוטומטית)",
+    "callOnNoReply": "אם אין תשובה ב-WhatsApp, ה-AI מתקשר אליהם",
+    "waitMinutes": "המתנה לתשובה (דקות)",
+    "voiceAgent": "סוכן קולי",
+    "defaultAgent": "סוכן ברירת מחדל",
+    "callGreeting": "מה ה-AI אומר ראשון בשיחה",
+    "callLogHelp": "יומן שיחות של הטלפון: יש להגדיר בטלפון ה-Android (אפליקציית יומן שיחות, או טריגר \"שיחה שלא נענתה\" ב-MacroDroid/Tasker) שליחת <code>POST {{url}}</code> עם הכותרת <code>X-API-Key</code> והגוף <code>{{body}}</code>. שיחות AI משתמשות בהגדרת שיחות AI (חברת הטלפון וכתובת URL ציבורית).",
+    "assistantTitle": "WhatsApp ← קישור לעוזר ה-AI",
+    "assistantEnabled": "כשמישהו שולח הודעה ב-WhatsApp, להציע קישור לצ'אט עם עוזר ה-AI",
+    "onlyNumber": "רק במספר",
+    "allNumbers": "כל המספרים",
+    "cooldown": "הצעה חוזרת אחרי (שעות)",
+    "offerMessage": "הודעת ההצעה (הקישור מתווסף מתחתיה)",
+    "instructions": "הוראות נוספות לעוזר",
+    "assistantHelp": "העוזר מכיר את שם הלקוח, את צ'אט ה-WhatsApp האחרון שלו, את פרטי הליד שלו ואת מאגר הידע של ה-AI שלך. הוא לא מקבל את המספר, התגיות או ההערות על שיחות קודמות. קישור תקף ל-24 שעות ומשתמש בכתובת ה-URL הציבורית מהגדרת שיחות AI.",
+    "recent": "שיחות אחרונות שלא נענו",
+    "testPhone": "בדיקה עם מספר",
+    "test": "שליחת בדיקה אמיתית",
+    "confirmTest": "פעולה זו שולחת הודעת WhatsApp אמיתית אל {{phone}}. לשלוח?",
+    "confirmTestCall": "פעולה זו שולחת הודעת WhatsApp אמיתית אל {{phone}}, וה-AI מתקשר אליו אם אף אחד לא עונה. לשלוח?",
+    "testResult": "בדיקת שיחה שלא נענתה: {{status}}",
+    "testFailed": "לא ניתן לשלוח את הבדיקה",
+    "when": "מתי",
+    "number": "מספר",
+    "source": "מקור",
+    "status": "סטטוס",
+    "phone": "טלפון",
+    "none": "אין עדיין שיחות שלא נענו.",
+    "statuses": {
+      "new": "חדש",
+      "messaged": "WhatsApp נשלח, ממתין לתשובה",
+      "replied": "ענה ב-WhatsApp",
+      "called": "שיחת AI בתור",
+      "skipped": "דולג",
+      "failed": "נכשל"
     }
   },
   "integrationsPage": {

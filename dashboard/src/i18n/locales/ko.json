@@ -594,7 +594,8 @@
       "role": "역할",
       "status": "상태",
       "lastUsed": "마지막 사용",
-      "actions": "작업"
+      "actions": "작업",
+      "access": "액세스"
     },
     "statuses": {
       "active": "활성",
@@ -616,6 +617,50 @@
       "copy": "복사",
       "revoke": "폐기",
       "delete": "삭제"
+    },
+    "access": {
+      "business": "고객 비즈니스",
+      "platform": "플랫폼 (최고 관리자)",
+      "validity": "유효 기간",
+      "noExpiry": "만료 없음",
+      "expires": "{{date}}에 만료",
+      "expired": "{{date}}에 만료됨",
+      "features": "승인된 기능",
+      "featuresHint": "세션과 메시징은 항상 포함됩니다. 이 고객이 결제한 항목만 선택하세요.",
+      "restrict": "이 키를 선택한 기능으로만 제한",
+      "allFeatures": "모든 기능",
+      "featureCount_one": "기능 {{count}}개",
+      "featureCount_other": "기능 {{count}}개",
+      "validityUnit": "유효 기간 단위",
+      "validityInvalid": "1 이상의 정수를 입력하세요",
+      "units": {
+        "minutes": "분",
+        "hours": "시간",
+        "days": "일",
+        "never": "만료 없음"
+      }
+    },
+    "featureNames": {
+      "webhooks": "웹훅",
+      "templates": "템플릿",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "WhatsApp 양식",
+      "conversations": "받은편지함 및 CRM",
+      "support": "SLA, 알림 및 피드백",
+      "followup": "후속 연락 복구",
+      "workflows": "워크플로 및 A/B 테스트",
+      "campaigns": "캠페인",
+      "ai": "AI 및 AI 에이전트",
+      "aiCalling": "AI 전화",
+      "customerCare": "고객 지원",
+      "salesAgent": "영업 에이전트",
+      "scraping": "웹 스크래핑",
+      "googleBusiness": "Google Business",
+      "library": "라이브러리",
+      "growth": "성장",
+      "socialAutomation": "소셜 자동화",
+      "commerce": "Shopify Commerce",
+      "integrations": "연동"
     }
   },
   "logs": {
@@ -1089,7 +1134,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "진단 및 로그"
     },
     "status": {
       "queued": "Queued",
@@ -1244,7 +1290,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "모든 에이전트에 사용 중: {{value}}. 관리자가 음성 및 음성 인식 엔진에서 설정합니다.",
+      "choose": "에이전트",
+      "default": "기본값",
+      "discard": "이 에이전트에 대한 저장되지 않은 변경 사항이 사라집니다. 계속하시겠습니까?",
+      "callFrom": "통화 시작 시각",
+      "callUntil": "통화 종료 시각"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1253,7 +1305,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "이 사람들은 저희의 전화를 받는 데 동의했으며, 번호가 국가 DND 목록에 없습니다.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "현재 진행 중인 통화({{count}})도 종료할까요? 확인을 누르면 종료되고, 취소를 누르면 끝날 때까지 유지됩니다.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1273,7 +1327,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "{{count}}개 행이 제외되었습니다. 목록 하나에는 10,000개까지 들어갑니다. 나머지는 두 번째 파일로 업로드하세요."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1308,6 +1363,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "지금 이 통화 종료",
+      "confirmEnd": "지금 이 통화를 종료할까요? 상대방의 연결이 끊어집니다.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1329,7 +1386,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "대화를 불러오는 중",
+      "loadFailed": "대화를 불러올 수 없습니다",
+      "delete": "이 통화 삭제",
+      "deleteNumber": "이 번호의 모든 통화 삭제",
+      "confirmDelete": "이 통화를 영구적으로 삭제할까요? 번호, 이름, 대화 및 요약이 삭제됩니다. 되돌릴 수 없습니다.",
+      "confirmDeleteNumber": "{{phone}}의 모든 통화를 영구적으로 삭제할까요? 대기 중인 통화는 취소됩니다. 되돌릴 수 없습니다.",
+      "deleted": "삭제됨",
+      "deleteFailed": "삭제할 수 없습니다"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1344,6 +1409,59 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "부재중 전화 및 어시스턴트",
+    "loadFailed": "설정을 불러올 수 없습니다",
+    "agentsFailed": "음성 에이전트를 불러올 수 없습니다: {{reason}}",
+    "rowsFailed": "부재중 전화를 불러올 수 없습니다: {{reason}}",
+    "save": "저장",
+    "saving": "저장 중…",
+    "saved": "저장됨",
+    "saveFailed": "저장할 수 없습니다",
+    "you": "나",
+    "ownerName": "내 이름 또는 상호 (AI가 나를 대신해 말합니다: {owner})",
+    "missedTitle": "부재중 전화 → WhatsApp → AI 전화",
+    "missedEnabled": "전화를 놓치면 WhatsApp 메시지 보내기",
+    "whatsappCalls": "놓친 WhatsApp 통화에도 적용",
+    "sendFrom": "보낼 번호",
+    "anyNumber": "연결된 아무 번호",
+    "message": "WhatsApp 메시지 ({name}과 {owner}가 자동으로 채워집니다)",
+    "callOnNoReply": "WhatsApp으로 답장이 없으면 AI가 전화합니다",
+    "waitMinutes": "답장 대기 시간 (분)",
+    "voiceAgent": "음성 에이전트",
+    "defaultAgent": "기본 에이전트",
+    "callGreeting": "통화에서 AI가 처음 하는 말",
+    "callLogHelp": "휴대폰 통화 기록: Android 휴대폰(통화 기록 앱 또는 MacroDroid/Tasker의 \"부재중 전화\" 트리거)이 <code>X-API-Key</code> 헤더와 <code>{{body}}</code> 본문으로 <code>POST {{url}}</code>을 보내도록 설정하세요. AI 전화는 AI 전화 설정(전화 회사 및 공개 URL)을 사용합니다.",
+    "assistantTitle": "WhatsApp → AI 어시스턴트 링크",
+    "assistantEnabled": "누군가 WhatsApp으로 메시지를 보내면 AI 어시스턴트와 채팅할 수 있는 링크 제공",
+    "onlyNumber": "이 번호에서만",
+    "allNumbers": "모든 번호",
+    "cooldown": "다시 제공하기까지 (시간)",
+    "offerMessage": "제공 메시지 (링크는 아래에 추가됩니다)",
+    "instructions": "어시스턴트를 위한 추가 지침",
+    "assistantHelp": "어시스턴트는 고객의 이름, 최근 WhatsApp 채팅, 리드 정보와 AI 지식 베이스를 알고 있습니다. 고객의 번호, 태그, 이전 통화에 대한 메모는 전달되지 않습니다. 링크는 24시간 동안 유효하며 AI 전화 설정의 공개 URL을 사용합니다.",
+    "recent": "최근 부재중 전화",
+    "testPhone": "번호로 테스트",
+    "test": "실제 테스트 보내기",
+    "confirmTest": "{{phone}}(으)로 실제 WhatsApp 메시지를 보냅니다. 보낼까요?",
+    "confirmTestCall": "{{phone}}(으)로 실제 WhatsApp 메시지를 보내고, 아무도 답하지 않으면 AI가 전화합니다. 보낼까요?",
+    "testResult": "부재중 전화 테스트: {{status}}",
+    "testFailed": "테스트를 보낼 수 없습니다",
+    "when": "시간",
+    "number": "번호",
+    "source": "출처",
+    "status": "상태",
+    "phone": "전화번호",
+    "none": "아직 부재중 전화가 없습니다.",
+    "statuses": {
+      "new": "신규",
+      "messaged": "WhatsApp 전송됨, 답장 대기 중",
+      "replied": "WhatsApp으로 답장함",
+      "called": "AI 전화 대기 중",
+      "skipped": "건너뜀",
+      "failed": "실패"
     }
   },
   "integrationsPage": {

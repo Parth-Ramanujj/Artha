@@ -609,7 +609,8 @@
       "role": "الدور",
       "status": "الحالة",
       "lastUsed": "آخر استخدام",
-      "actions": "إجراءات"
+      "actions": "إجراءات",
+      "access": "الوصول"
     },
     "statuses": {
       "active": "نشط",
@@ -631,6 +632,50 @@
       "copy": "نسخ",
       "revoke": "إلغاء",
       "delete": "حذف"
+    },
+    "access": {
+      "business": "نشاط العميل التجاري",
+      "platform": "المنصة (مشرف عام)",
+      "validity": "صالح لمدة",
+      "noExpiry": "بلا انتهاء",
+      "expires": "تنتهي في {{date}}",
+      "expired": "انتهت في {{date}}",
+      "features": "الميزات المعتمدة",
+      "featuresHint": "الجلسات والمراسلة مضمنة دائمًا. حدد فقط ما دفع هذا العميل مقابله.",
+      "restrict": "قصر هذا المفتاح على الميزات المحددة فقط",
+      "allFeatures": "كل الميزات",
+      "featureCount_one": "{{count}} ميزة",
+      "featureCount_other": "{{count}} ميزات",
+      "validityUnit": "وحدة الصلاحية",
+      "validityInvalid": "أدخل عددًا صحيحًا يساوي 1 أو أكثر",
+      "units": {
+        "minutes": "دقائق",
+        "hours": "ساعات",
+        "days": "أيام",
+        "never": "بلا انتهاء"
+      }
+    },
+    "featureNames": {
+      "webhooks": "Webhooks",
+      "templates": "القوالب",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "نماذج WhatsApp",
+      "conversations": "صندوق الوارد وCRM",
+      "support": "SLA والتنبيهات والملاحظات",
+      "followup": "الاسترداد بالمتابعة",
+      "workflows": "سير العمل واختبارات A/B",
+      "campaigns": "الحملات",
+      "ai": "الذكاء الاصطناعي ووكلاؤه",
+      "aiCalling": "الاتصال بالذكاء الاصطناعي",
+      "customerCare": "خدمة العملاء",
+      "salesAgent": "وكيل المبيعات",
+      "scraping": "استخراج بيانات الويب",
+      "googleBusiness": "Google Business",
+      "library": "المكتبة",
+      "growth": "النمو",
+      "socialAutomation": "أتمتة وسائل التواصل الاجتماعي",
+      "commerce": "Shopify Commerce",
+      "integrations": "التكاملات"
     }
   },
   "logs": {
@@ -1104,7 +1149,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "التشخيص والسجلات"
     },
     "status": {
       "queued": "Queued",
@@ -1259,7 +1305,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "مستخدم لجميع الوكلاء: {{value}}. يضبط المسؤول هذا الإعداد من محركات الصوت والكلام.",
+      "choose": "الوكيل",
+      "default": "افتراضي",
+      "discard": "ستفقد تغييراتك غير المحفوظة على هذا الوكيل. هل تريد المتابعة؟",
+      "callFrom": "تبدأ المكالمات في",
+      "callUntil": "تتوقف المكالمات في"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1268,7 +1320,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "وافق هؤلاء الأشخاص على أن نتصل بهم، وأرقامهم ليست مدرجة في قائمة DND الوطنية.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "هل تريد إنهاء المكالمات الجارية الآن أيضًا ({{count}})؟ موافق ينهيها، وإلغاء يتركها حتى تنتهي.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1288,7 +1342,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "تم استبعاد {{count}} صفًا إضافيًا: القائمة الواحدة تتسع لـ 10,000. ارفع الباقي في ملف ثانٍ."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1323,6 +1378,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "إنهاء هذه المكالمة الآن",
+      "confirmEnd": "هل تريد إنهاء هذه المكالمة الآن؟ سينقطع الاتصال بالشخص.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1344,7 +1401,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "جارٍ تحميل المحادثة",
+      "loadFailed": "تعذر تحميل المحادثة",
+      "delete": "حذف هذه المكالمة",
+      "deleteNumber": "حذف كل المكالمات مع هذا الرقم",
+      "confirmDelete": "هل تريد حذف هذه المكالمة نهائيًا؟ ستتم إزالة الرقم والاسم والمحادثة والملخص. لا يمكن التراجع عن ذلك.",
+      "confirmDeleteNumber": "هل تريد حذف كل المكالمات مع {{phone}} نهائيًا؟ سيتم إلغاء المكالمات في قائمة الانتظار. لا يمكن التراجع عن ذلك.",
+      "deleted": "تم الحذف",
+      "deleteFailed": "تعذر الحذف"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1359,6 +1424,59 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "المكالمات الفائتة والمساعد",
+    "loadFailed": "تعذر تحميل الإعدادات",
+    "agentsFailed": "تعذر تحميل الوكلاء الصوتيين: {{reason}}",
+    "rowsFailed": "تعذر تحميل المكالمات الفائتة: {{reason}}",
+    "save": "حفظ",
+    "saving": "جارٍ الحفظ…",
+    "saved": "تم الحفظ",
+    "saveFailed": "تعذر الحفظ",
+    "you": "أنت",
+    "ownerName": "اسمك أو اسم نشاطك التجاري (يتحدث الذكاء الاصطناعي نيابة عنك: {owner})",
+    "missedTitle": "مكالمة فائتة ← WhatsApp ← مكالمة بالذكاء الاصطناعي",
+    "missedEnabled": "أرسل رسالة WhatsApp عندما تفوتني مكالمة",
+    "whatsappCalls": "وأيضًا لمكالمات WhatsApp الفائتة",
+    "sendFrom": "الإرسال من الرقم",
+    "anyNumber": "أي رقم متصل",
+    "message": "رسالة WhatsApp (يتم ملء {name} و{owner} تلقائيًا)",
+    "callOnNoReply": "إذا لم يردوا على WhatsApp، يتصل بهم الذكاء الاصطناعي",
+    "waitMinutes": "انتظار الرد (بالدقائق)",
+    "voiceAgent": "الوكيل الصوتي",
+    "defaultAgent": "الوكيل الافتراضي",
+    "callGreeting": "أول ما يقوله الذكاء الاصطناعي في المكالمة",
+    "callLogHelp": "سجل مكالمات الهاتف: اجعل هاتف Android (تطبيق سجل مكالمات، أو مشغّل \"مكالمة فائتة\" في MacroDroid/Tasker) يرسل <code>POST {{url}}</code> مع الترويسة <code>X-API-Key</code> والمحتوى <code>{{body}}</code>. تستخدم مكالمات الذكاء الاصطناعي إعداد الاتصال بالذكاء الاصطناعي (شركة الاتصالات والرابط العام).",
+    "assistantTitle": "WhatsApp ← رابط مساعد الذكاء الاصطناعي",
+    "assistantEnabled": "عندما يراسلك أحد على WhatsApp، اعرض عليه رابطًا للدردشة مع مساعد الذكاء الاصطناعي",
+    "onlyNumber": "على الرقم فقط",
+    "allNumbers": "كل الأرقام",
+    "cooldown": "العرض مجددًا بعد (بالساعات)",
+    "offerMessage": "رسالة العرض (يُضاف الرابط أسفلها)",
+    "instructions": "تعليمات إضافية للمساعد",
+    "assistantHelp": "يعرف المساعد اسم العميل ومحادثته الأخيرة على WhatsApp وتفاصيل العميل المحتمل وقاعدة معارف الذكاء الاصطناعي لديك. لا يُبلَّغ برقمه أو وسومه أو ملاحظات المكالمات السابقة. يعمل الرابط لمدة 24 ساعة ويستخدم الرابط العام من إعداد الاتصال بالذكاء الاصطناعي.",
+    "recent": "المكالمات الفائتة الأخيرة",
+    "testPhone": "اختبار برقم",
+    "test": "إرسال اختبار حقيقي",
+    "confirmTest": "سيؤدي هذا إلى إرسال رسالة WhatsApp حقيقية إلى {{phone}}. هل تريد إرسالها؟",
+    "confirmTestCall": "سيؤدي هذا إلى إرسال رسالة WhatsApp حقيقية إلى {{phone}}، وسيتصل الذكاء الاصطناعي بالرقم إذا لم يرد أحد. هل تريد إرسالها؟",
+    "testResult": "اختبار مكالمة فائتة: {{status}}",
+    "testFailed": "تعذر إرسال الاختبار",
+    "when": "الوقت",
+    "number": "الرقم",
+    "source": "المصدر",
+    "status": "الحالة",
+    "phone": "الهاتف",
+    "none": "لا توجد مكالمات فائتة بعد.",
+    "statuses": {
+      "new": "جديدة",
+      "messaged": "تم إرسال WhatsApp، بانتظار الرد",
+      "replied": "رد على WhatsApp",
+      "called": "مكالمة الذكاء الاصطناعي في قائمة الانتظار",
+      "skipped": "تم التخطي",
+      "failed": "فشلت"
     }
   },
   "integrationsPage": {
