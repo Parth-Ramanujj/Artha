@@ -100,7 +100,7 @@ export function buildCostSuggestions(
   if (deadNumbers.length) {
     out.push({
       id: 'failed_numbers',
-      title: `${deadNumbers.length} numbers failed more than once`,
+      title: `${deadNumbers.length} ${deadNumbers.length === 1 ? 'number' : 'numbers'} failed more than once`,
       detail:
         'They are probably not on WhatsApp or have blocked you. Remove them from your lists so campaigns finish faster and your number keeps a good quality rating.',
       savingInr: 0,

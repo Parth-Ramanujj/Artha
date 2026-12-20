@@ -54,7 +54,7 @@ export function MessageCosts() {
   });
 
   const s = summary.data;
-  const budget = s?.budget.monthlyBudgetInr ?? null;
+  const budget = s?.budget.monthlyBudgetInr || null; // 0 means no budget here, as for the alert
   const usedPct = budget ? Math.min(100, Math.round(((s?.budget.monthSpendInr ?? 0) / budget) * 100)) : 0;
 
   return (
@@ -286,6 +286,9 @@ function Suggestions({ items, loading }: { items: CostSuggestion[]; loading: boo
         <p className="mc-muted">Nothing to fix right now. Suggestions appear here once you send paid messages.</p>
       ) : (
         <ul className="mc-tip-list">
+          {items.filter(t => t.savingInr > 0).length > 1 && (
+            <li className="mc-muted">Savings can overlap: one message may count in more than one tip.</li>
+          )}
           {items.map(t => (
             <li key={t.id} className="mc-tip">
               <div className="mc-tip-head">

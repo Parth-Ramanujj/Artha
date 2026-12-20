@@ -115,7 +115,10 @@ describe('the Message Costs summary', () => {
       ]),
     );
     expect(s.byCategory).toHaveLength(4);
-    expect(s.byDay).toEqual([
+    // Every day of the period, so the chart shows the gaps; the last three hold the messages.
+    expect(s.byDay).toHaveLength(31);
+    expect(s.byDay.slice(-4)).toEqual([
+      { date: day(3), messages: 0, inr: 0 },
       { date: day(2), messages: 2, inr: 0 },
       { date: day(1), messages: 3, inr: 0.98 },
       { date: day(0), messages: 1, inr: 0.86 },
