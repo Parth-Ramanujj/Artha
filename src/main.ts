@@ -95,6 +95,8 @@ async function bootstrap() {
   // Disable Nest's default body parser so we can set an explicit size cap below.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   appInstance = app;
+  // Nest's own Logger instances go through the app logger too, so its redaction and phone masking cover them.
+  app.useLogger(createLogger('Nest'));
 
   // Aggregate in-flight body budget (DoS hardening): once too many body bytes are being buffered
   // across ALL connections, new requests get 503 + Retry-After without their body being read.

@@ -40,12 +40,9 @@ export function toE164(raw: string | number | null | undefined): string | null {
   return digits ? `+${digits}` : null;
 }
 
-/** The WhatsApp chat id for an E.164 number. */
-/** Phone numbers in a log line, cut to the country code and the last four digits. */
-export function maskPhones(text: string): string {
-  return text.replace(/(?<![\w+-])(\+\d{2})?\d{6,11}(\d{4})(?![\w-])/g, (_, code = '', last) => `${code}******${last}`);
-}
+export { maskPhones } from '../../common/utils/mask-phones';
 
+/** The WhatsApp chat id for an E.164 number. */
 export function chatIdFor(e164: string): string {
   return `${e164.replace(/\D/g, '')}@c.us`;
 }

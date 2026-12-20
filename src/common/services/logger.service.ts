@@ -1,4 +1,5 @@
 import { Injectable, LoggerService as NestLoggerService, Scope } from '@nestjs/common';
+import { maskPhones } from '../utils/mask-phones';
 import { getRequestId } from './request-context';
 
 export enum LogLevel {
@@ -119,8 +120,10 @@ export class LoggerService implements NestLoggerService {
     this.writeLog(LogLevel.VERBOSE, message, context);
   }
 
-  private writeLog(level: LogLevel, message: string, context?: string | LogContext): void {
+  private writeLog(level: LogLevel, rawMessage: string, context?: string | LogContext): void {
     if (!this.shouldLog(level)) return;
+    // Phone numbers and WhatsApp chat ids never reach the log sink in full (COMP-01, DPDP).
+    const message = maskPhones(String(rawMessage));
 
     const timestamp = new Date().toISOString();
     const contextName = typeof context === 'string' ? context : this.context;
