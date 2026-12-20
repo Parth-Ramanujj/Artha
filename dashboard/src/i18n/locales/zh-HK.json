@@ -514,15 +514,15 @@
       "session.qr": "產生 QR 碼時",
       "all": "所有事件"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "簽章密鑰（可選，僅寫入）",
+    "signingSecretPlaceholder": "用於 X-Artha-Signature HMAC-SHA256 簽章",
+    "signingSecretKeep": "留空以保留現有密鑰",
+    "clearSigningSecret": "移除現有簽章密鑰",
+    "customHeaders": "自訂標頭（可選，每行一組 \"Name: value\"）",
+    "retryCount": "最大傳送嘗試次數 (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "最近傳送失敗記錄",
+    "noFailures": "尚無失敗的 Webhook 傳送記錄。"
   },
   "templates": {
     "title": "範本",
@@ -1347,23 +1347,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "電郵與平台整合",
+    "subtitle": "將 WhatsApp 對話及聯絡人連接到電郵與 Google Workspace",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "搜尋整合..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "將聯絡人及對話傳送至 URL 或 Google Sheet",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "Shopify 電商與用量折扣",
+    "subtitle": "連接你的 Shopify 商店，將商品同步至 WhatsApp 並挽回棄購購物車",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "棄購購物車挽回",
+      "discounts": "用量折扣與帳單"
     }
   }
 }

@@ -228,7 +228,29 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
   }
 
   async disconnect(businessId: string): Promise<void> {
-    const store = await this.storeFor(businessId);
+    const store = await this.storeFor(businessId, true);
+    try {
+      const subs = await this.gql<{
+        webhookSubscriptions: {
+          nodes: Array<{ id: string; endpoint?: { callbackUrl?: string | null } | null }>;
+        };
+      }>(
+        store,
+        `{ webhookSubscriptions(first: 25) { nodes { id endpoint { ... on WebhookHttpEndpoint { callbackUrl } } } } }`,
+      );
+      for (const sub of subs?.webhookSubscriptions?.nodes ?? []) {
+        const url = sub.endpoint?.callbackUrl ?? '';
+        if (url.includes('/api/commerce/shopify/webhook')) {
+          await this.gql(
+            store,
+            `mutation($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId } }`,
+            { id: sub.id },
+          ).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Best-effort cleanup at Shopify; local disconnect still proceeds.
+    }
     this.tokens.delete(store.shopDomain);
     await this.stores.delete(store.id);
   }

@@ -529,15 +529,15 @@
       "session.qr": "عند إنشاء رمز QR",
       "all": "كل الأحداث"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "مفتاح التوقيع السري (اختياري، للكتابة فقط)",
+    "signingSecretPlaceholder": "يُستخدم لتوقيع X-Artha-Signature HMAC-SHA256",
+    "signingSecretKeep": "اتركه فارغاً للاحتفاظ بالمفتاح الحالي",
+    "clearSigningSecret": "إزالة مفتاح التوقيع الحالي",
+    "customHeaders": "ترويسات مخصصة (اختياري، \"Name: value\" في كل سطر)",
+    "retryCount": "الحد الأقصى لمحاولات الإرسال (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "عمليات الإرسال الفاشلة الأخيرة",
+    "noFailures": "لا توجد عمليات إرسال ويب هوك فاشلة."
   },
   "templates": {
     "title": "القوالب",
@@ -1362,23 +1362,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "تكاملات البريد وGoogle Workspace",
+    "subtitle": "اربط محادثات وجهات اتصال واتساب مع البريد الإلكتروني وGoogle Workspace",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "ابحث في التكاملات..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "أرسل جهات الاتصال والمحادثات إلى رابط URL أو Google Sheet",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "تجارة Shopify وخصومات الكمية",
+    "subtitle": "اربط متجر Shopify واجلب منتجاته إلى واتساب واستعد السلال المتروكة",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "استرداد السلال المتروكة",
+      "discounts": "خصومات الكمية والفوترة"
     }
   }
 }

@@ -38,6 +38,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { googleApi, integrationApi } from '../services/api';
+import { buildIntegrationPayloads } from '../utils/integrationsHelpers';
 import './Integrations.css';
 
 interface IntegrationType {
@@ -176,49 +177,14 @@ export function Integrations() {
   };
 
   const handleSave = async () => {
-    const selectedType = types.find(t => t.type === form.type);
-    const finalName = form.name.trim() || selectedType?.label || form.type;
-
-    const emailConfig =
-      form.type === 'email_smtp'
-        ? {
-            host: form.smtpHost.trim(),
-            port: Number(form.smtpPort),
-            secure: form.smtpSecure,
-            username: form.smtpUser.trim(),
-            password: form.smtpPassword,
-            fromAddress: form.fromAddress.trim(),
-            fromName: form.fromName.trim() || undefined,
-          }
-        : form.type === 'email_brevo'
-          ? {
-              apiKey: form.brevoApiKey.trim(),
-              fromAddress: form.fromAddress.trim(),
-              fromName: form.fromName.trim() || undefined,
-              replyTo: form.replyTo.trim() || undefined,
-            }
-          : {};
-
-    const payload = {
-      type: form.type,
-      name: finalName,
-      config:
-        form.type === 'email_smtp' || form.type === 'email_brevo'
-          ? emailConfig
-          : {
-              webhookUrl: form.webhookUrl.trim() || undefined,
-              url: form.webhookUrl.trim() || undefined,
-              apiKey: form.apiKey.trim() || undefined,
-              environment: form.environment,
-            },
-    };
+    const { createBody, updateBody } = buildIntegrationPayloads(form, types);
 
     try {
       if (editingId) {
-        await integrationApi.update(editingId, { name: payload.name, config: payload.config });
+        await integrationApi.update(editingId, updateBody);
         toast.success(t('common.success'), 'Integration updated successfully');
       } else {
-        await integrationApi.create(payload);
+        await integrationApi.create(createBody);
         toast.success(t('common.success'), 'Integration created successfully');
       }
       setShowModal(false);

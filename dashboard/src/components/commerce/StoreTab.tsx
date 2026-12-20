@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, ShoppingBag, Unplug } from 'lucide-react';
 import type { ShopifyOverview } from '../../services/api';
 import { field, fmtMoney, label } from '../../utils/commerceFormat';
+import { buildShopifyConnectInput } from '../../utils/integrationsHelpers';
 
 const TOPIC_LABEL: Record<string, string> = {
   CHECKOUTS_CREATE: 'checkouts/create',
@@ -96,7 +97,7 @@ export function StoreTab({
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '1.5rem' }}>
         <div className="recovery-config-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
@@ -123,13 +124,15 @@ export function StoreTab({
               style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
               onSubmit={e => {
                 e.preventDefault();
-                void onConnect({
-                  shopDomain,
-                  clientId,
-                  clientSecret: clientSecret || undefined,
-                  accessToken: accessToken || undefined,
-                  ...(clearAccessToken ? { clearAccessToken: true } : {}),
-                }).then(() => {
+                void onConnect(
+                  buildShopifyConnectInput({
+                    shopDomain,
+                    clientId,
+                    clientSecret,
+                    accessToken,
+                    clearAccessToken,
+                  }),
+                ).then(() => {
                   setClientSecret('');
                   setAccessToken('');
                   setClearAccessToken(false);

@@ -29,6 +29,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { syncApi } from '../services/api';
+import { APPS_SCRIPT_UPSERT_TEMPLATE, buildSyncPayload } from '../utils/integrationsHelpers';
 
 interface PreviewRecord {
   customerName?: string;
@@ -158,17 +159,7 @@ export function SyncManager() {
       return;
     }
 
-    const payload = {
-      provider: form.provider,
-      name: form.name.trim(),
-      direction: form.direction,
-      dataType: form.dataType,
-      config: {
-        webhookUrl: form.webhookUrl.trim() || undefined,
-        sheetUrl: form.webhookUrl.trim() || undefined,
-        apiKey: form.apiKey.trim() || undefined,
-      },
-    };
+    const payload = buildSyncPayload(form);
 
     try {
       if (editingId) {
@@ -233,7 +224,7 @@ export function SyncManager() {
     setPreviewConfig(c);
     setPreviewLoading(true);
     try {
-      const res = (await syncApi.exportData(c.id, 'json')) as { data: unknown; total?: number };
+      const res = (await syncApi.exportData(c.id, 'json', 50)) as { data: unknown; total?: number };
       if (Array.isArray(res.data)) {
         setPreviewRecords(res.data as PreviewRecord[]);
         setPreviewTotal(typeof res.total === 'number' ? res.total : res.data.length);
@@ -269,53 +260,7 @@ export function SyncManager() {
   };
 
   const copyAppsScript = () => {
-    const code = `// Google Apps Script for Artha WhatsApp Sync (updates existing rows by phone/chatId)
-function doPost(e) {
-  try {
-    var payload = JSON.parse(e.postData.contents);
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    var isConv = payload.dataType === "conversations";
-    var keyCol = isConv ? 1 : 1; // index 1 = Chat ID (conversations) or Phone Number (contacts)
-
-    if (sheet.getLastRow() === 0) {
-      if (isConv) {
-        sheet.appendRow(["Customer Name", "Chat ID", "Status", "Assigned Agent", "Last Message", "Unread Count", "Last Message At", "Synced At"]);
-      } else {
-        sheet.appendRow(["Customer Name", "Phone Number", "Email", "Notes", "Tags", "City", "Synced At"]);
-      }
-      sheet.getRange(1, 1, 1, isConv ? 8 : 7).setFontWeight("bold").setBackground("#e2e8f0");
-    }
-
-    var values = sheet.getDataRange().getValues();
-    var rowByKey = {};
-    for (var i = 1; i < values.length; i++) {
-      var k = String(values[i][keyCol] || "").trim();
-      if (k) rowByKey[k] = i + 1;
-    }
-
-    if (payload.records && payload.records.length > 0) {
-      payload.records.forEach(function(r) {
-        var row = isConv
-          ? [r.customerName, r.chatId, r.status, r.assignedAgent, r.lastMessage, r.unreadCount, r.lastMessageAt, r.syncedAt]
-          : [r.name, r.phone, r.email, r.notes, r.tags, r.city, r.syncedAt];
-        var key = String(isConv ? (r.chatId || "") : (r.phone || "")).trim();
-        if (key && rowByKey[key]) {
-          sheet.getRange(rowByKey[key], 1, 1, row.length).setValues([row]);
-        } else {
-          sheet.appendRow(row);
-          if (key) rowByKey[key] = sheet.getLastRow();
-        }
-      });
-    }
-
-    return ContentService.createTextOutput(JSON.stringify({ status: "success", count: (payload.records || []).length }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch(err) {
-    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-}`;
-    navigator.clipboard.writeText(code);
+    navigator.clipboard.writeText(APPS_SCRIPT_UPSERT_TEMPLATE);
     setScriptCopied(true);
     setTimeout(() => setScriptCopied(false), 2500);
     toast.success('Script Copied', 'Google Apps Script snippet copied to clipboard!');

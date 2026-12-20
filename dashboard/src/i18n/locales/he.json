@@ -523,15 +523,15 @@
       "session.qr": "כאשר נוצר קוד QR",
       "all": "כל האירועים"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "סוד חתימה (אופציונלי, לכתיבה בלבד)",
+    "signingSecretPlaceholder": "משמש לחתימת X-Artha-Signature HMAC-SHA256",
+    "signingSecretKeep": "השאר ריק כדי לשמור על הסוד הקיים",
+    "clearSigningSecret": "הסר את סוד החתימה הקיים",
+    "customHeaders": "כותרות מותאמות אישית (אופציונלי, \"Name: value\" בכל שורה)",
+    "retryCount": "מספר ניסיונות משלוח מרבי (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "משלוחים שנכשלו לאחרונה",
+    "noFailures": "לא נרשמו משלוחי Webhook שנכשלו."
   },
   "templates": {
     "title": "תבניות",
@@ -1356,23 +1356,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "אינטגרציות אימייל ופלטפורמות",
+    "subtitle": "חבר שיחות ואנשי קשר מוואטסאפ לאימייל ול-Google Workspace",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "חפש אינטגרציות..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "שלח אנשי קשר ושיחות לכתובת URL או ל-Google Sheet",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "מסחר Shopify והנחות כמות",
+    "subtitle": "חבר את חנות Shopify, ייבא מוצרים לוואטסאפ ושחזר עגלות נטושות",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "שחזור עגלות נטושות",
+      "discounts": "הנחות כמות וחיוב"
     }
   }
 }

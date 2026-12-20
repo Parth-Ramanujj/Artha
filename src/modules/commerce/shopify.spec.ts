@@ -421,3 +421,52 @@ describe('ShopifyWebhookController', () => {
     expect(handleWebhook).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('Shopify disconnect cleanup', () => {
+  it('best-effort unsubscribes Artha webhooks at Shopify before deleting the local store', async () => {
+    const stores = {
+      createQueryBuilder: () => ({
+        addSelect() {
+          return this;
+        },
+        where() {
+          return this;
+        },
+        getOne: () =>
+          Promise.resolve({
+            id: 's1',
+            businessId: 'b1',
+            shopDomain: 'my-shop.myshopify.com',
+            clientId: 'cid',
+            clientSecret: 'sec',
+            legacyToken: 'shpat_tok',
+          }),
+      }),
+      delete: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const svc = new ShopifyService(stores as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const gqlSpy = jest
+      .spyOn(shopifyApi, 'shopifyGraphql')
+      .mockResolvedValueOnce({
+        webhookSubscriptions: {
+          nodes: [
+            {
+              id: 'gid://shopify/WebhookSubscription/1',
+              endpoint: { callbackUrl: 'https://api.example/api/commerce/shopify/webhook' },
+            },
+            { id: 'gid://shopify/WebhookSubscription/2', endpoint: { callbackUrl: 'https://other.example/hook' } },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        webhookSubscriptionDelete: { deletedWebhookSubscriptionId: 'gid://shopify/WebhookSubscription/1' },
+      });
+    try {
+      await svc.disconnect('b1');
+      expect(gqlSpy).toHaveBeenCalledTimes(2);
+      expect(stores.delete).toHaveBeenCalledWith('s1');
+    } finally {
+      gqlSpy.mockRestore();
+    }
+  });
+});

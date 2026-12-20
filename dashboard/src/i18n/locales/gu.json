@@ -538,15 +538,15 @@
       "session.qr": "When QR code is generated",
       "all": "All events"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "સાઇનિંગ સિક્રેટ (વૈકલ્પિક, ફક્ત લખવા માટે)",
+    "signingSecretPlaceholder": "X-Artha-Signature HMAC-SHA256 માટે વપરાય છે",
+    "signingSecretKeep": "હાલનું સિક્રેટ જાળવી રાખવા ખાલી રાખો",
+    "clearSigningSecret": "હાલનું સાઇનિંગ સિક્રેટ દૂર કરો",
+    "customHeaders": "કસ્ટમ હેડર્સ (વૈકલ્પિક, દરેક લાઇનમાં એક \"Name: value\")",
+    "retryCount": "મહત્તમ ડિલિવરી પ્રયાસો (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "તાજેતરની નિષ્ફળ ડિલિવરી",
+    "noFailures": "કોઈ નિષ્ફળ વેબહૂક ડિલિવરી નોંધાયેલી નથી."
   },
   "templates": {
     "title": "ટેમ્પ્લેટ્સ",
@@ -1520,23 +1520,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "ઈમેલ અને પ્લેટફોર્મ ઈન્ટિગ્રેશન",
+    "subtitle": "વોટ્સએપ ચેટ્સ અને કોન્ટેક્ટ્સને ઈમેલ અને Google Workspace સાથે જોડો",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "ઈન્ટિગ્રેશન શોધો..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "કોન્ટેક્ટ્સ અને ચેટ્સને URL અથવા Google Sheet માં મોકલો",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "Shopify કોમર્સ અને વોલ્યુમ ડિસ્કાઉન્ટ",
+    "subtitle": "તમારો Shopify સ્ટોર જોડો, પ્રોડક્ટ્સ લાવો અને અધૂરી કાર્ટ રિકવર કરો",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "અધૂરી કાર્ટ રિકવરી",
+      "discounts": "વોલ્યુમ ડિસ્કાઉન્ટ અને બિલિંગ"
     }
   }
 }

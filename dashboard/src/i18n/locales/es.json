@@ -514,15 +514,15 @@
       "session.qr": "Cuando se genera un código QR",
       "all": "Todos los eventos"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "Secreto de firma (opcional, solo escritura)",
+    "signingSecretPlaceholder": "Usado para X-Artha-Signature HMAC-SHA256",
+    "signingSecretKeep": "Déjalo vacío para mantener el secreto actual",
+    "clearSigningSecret": "Eliminar el secreto de firma actual",
+    "customHeaders": "Cabeceras personalizadas (opcional, \"Nombre: valor\" por línea)",
+    "retryCount": "Máximo de intentos de entrega (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "Entregas fallidas recientes",
+    "noFailures": "No hay entregas de webhook fallidas registradas."
   },
   "apiKeys": {
     "title": "Claves API",
@@ -1347,23 +1347,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "Integraciones de Correo y Plataforma",
+    "subtitle": "Conecta conversaciones y contactos de WhatsApp con correo y Google Workspace",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "Buscar integraciones..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "Enviar contactos y conversaciones a una URL o Google Sheet",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "Comercio Shopify y Descuentos por Volumen",
+    "subtitle": "Conecta tu tienda Shopify, importa productos a WhatsApp y recupera carritos abandonados",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "Recuperación de carritos",
+      "discounts": "Descuentos por volumen y facturación"
     }
   }
 }

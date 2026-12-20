@@ -514,15 +514,15 @@
       "session.qr": "生成 QR 码时",
       "all": "所有事件"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "签名密钥（可选，仅写入）",
+    "signingSecretPlaceholder": "用于 X-Artha-Signature HMAC-SHA256 签名",
+    "signingSecretKeep": "留空以保留现有密钥",
+    "clearSigningSecret": "移除现有签名密钥",
+    "customHeaders": "自定义请求头（可选，每行一个 \"Name: value\"）",
+    "retryCount": "最大投递尝试次数 (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "最近投递失败记录",
+    "noFailures": "尚无失败的 Webhook 投递记录。"
   },
   "templates": {
     "title": "模板",
@@ -1347,23 +1347,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "邮件与平台集成",
+    "subtitle": "将 WhatsApp 对话与联系人连接到邮件服务和 Google Workspace",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "搜索集成..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "将联系人和对话发送到 URL 或 Google Sheet",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "Shopify 电商与批量折扣",
+    "subtitle": "连接您的 Shopify 商店，同步商品到 WhatsApp 并挽回弃购订单",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "弃购挽回",
+      "discounts": "批量折扣与计费"
     }
   }
 }

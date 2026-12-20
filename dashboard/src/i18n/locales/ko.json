@@ -514,15 +514,15 @@
       "session.qr": "QR 코드가 생성되었을 때",
       "all": "모든 이벤트"
     },
-    "signingSecret": "Signing secret (optional, write-only)",
-    "signingSecretPlaceholder": "Used for X-Artha-Signature HMAC-SHA256",
-    "signingSecretKeep": "Leave empty to keep existing secret",
-    "clearSigningSecret": "Remove existing signing secret",
-    "customHeaders": "Custom headers (optional, one \"Name: value\" per line)",
-    "retryCount": "Max delivery attempts (0–5)",
+    "signingSecret": "서명 비밀 키 (선택 사항, 쓰기 전용)",
+    "signingSecretPlaceholder": "X-Artha-Signature HMAC-SHA256 서명에 사용됨",
+    "signingSecretKeep": "기존 비밀 키를 유지하려면 비워 두세요",
+    "clearSigningSecret": "기존 서명 비밀 키 제거",
+    "customHeaders": "사용자 지정 헤더 (선택 사항, 줄마다 \"Name: value\")",
+    "retryCount": "최대 전송 시도 횟수 (0–5)",
     "retries": "Retries",
-    "failedDeliveries": "Recent failed deliveries",
-    "noFailures": "No failed webhook deliveries recorded."
+    "failedDeliveries": "최근 실패한 전송",
+    "noFailures": "기록된 웹훅 전송 실패가 없습니다."
   },
   "templates": {
     "title": "템플릿",
@@ -1347,23 +1347,23 @@
     }
   },
   "integrationsPage": {
-    "title": "CRM & Platform Integrations",
-    "subtitle": "Connect WhatsApp conversations, contacts, and leads with email and Google Workspace",
+    "title": "이메일 및 플랫폼 연동",
+    "subtitle": "WhatsApp 대화와 연락처를 이메일 및 Google Workspace와 연결하세요",
     "add": "Add Integration",
-    "searchPlaceholder": "Search integrations..."
+    "searchPlaceholder": "연동 검색..."
   },
   "sync": {
-    "subtitle": "Send contacts and conversations to a URL or Google Sheet",
+    "subtitle": "연락처와 대화를 URL 또는 Google Sheet로 전송",
     "newJob": "New Sync Job",
     "searchPlaceholder": "Search sync jobs..."
   },
   "commercePage": {
-    "title": "Shopify Commerce & Volume Discounts",
-    "subtitle": "Connect your Shopify store, bring its products into WhatsApp, win back abandoned carts, and see your message volume pricing",
+    "title": "Shopify 커머스 및 볼륨 할인",
+    "subtitle": "Shopify 스토어를 연결해 제품을 가져오고 장바구니 이탈 고객을 복구하세요",
     "tabs": {
       "store": "Shopify Store",
-      "recovery": "Abandoned Cart Recovery",
-      "discounts": "Volume Discounts & Billing"
+      "recovery": "이탈 장바구니 복구",
+      "discounts": "볼륨 할인 및 결제"
     }
   }
 }

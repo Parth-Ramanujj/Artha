@@ -29,6 +29,7 @@ import {
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
 import { isOwnerKey } from '../utils/features';
+import { parseHeadersText, WEBHOOK_AVAILABLE_EVENTS } from '../utils/integrationsHelpers';
 import {
   useWebhooksQuery,
   useSessionsQuery,
@@ -99,30 +100,8 @@ function FilterBadge({ filters }: { filters: WebhookFilters }) {
   );
 }
 
-// Must stay aligned with the backend WEBHOOK_EVENTS: the API now rejects unknown
-// event names, so offering e.g. the never-emitted 'session.connected' would 400 on save.
-const availableEventNames = [
-  'message.received',
-  'message.sent',
-  'message.ack',
-  'message.failed',
-  'message.revoked',
-  'message.reaction',
-  'message.edited',
-  'session.status',
-  'session.qr',
-  'session.authenticated',
-  'session.disconnected',
-  'session.reconnect_loop',
-  'group.join',
-  'group.leave',
-  'group.update',
-  'call.received',
-  'status.received',
-  'social.message.received',
-  'social.comment.received',
-  '*',
-] as const;
+// Must stay aligned with the backend WEBHOOK_EVENTS (tested via integrationsHelpers.test.ts).
+const availableEventNames = WEBHOOK_AVAILABLE_EVENTS;
 
 interface WebhookDeliveryFailureRow {
   id: string;
@@ -134,26 +113,6 @@ interface WebhookDeliveryFailureRow {
   lastStatusCode: number | null;
   lastError: string;
   createdAt: string;
-}
-
-function parseHeadersText(raw: string): Record<string, string> | undefined {
-  const lines = raw
-    .split('\n')
-    .map(l => l.trim())
-    .filter(Boolean);
-  if (!lines.length) return undefined;
-  const out: Record<string, string> = {};
-  for (const line of lines) {
-    const idx = line.indexOf(':');
-    if (idx <= 0) {
-      throw new Error(`Invalid header "${line}". Use "Header-Name: value" one per line.`);
-    }
-    const key = line.slice(0, idx).trim();
-    const val = line.slice(idx + 1).trim();
-    if (!key) throw new Error(`Invalid header "${line}".`);
-    out[key] = val;
-  }
-  return out;
 }
 
 export function Webhooks() {
