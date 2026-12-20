@@ -1,10 +1,11 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Feedback } from './entities/feedback.entity';
 import { CreateFeedbackDto, SubmitFeedbackViaWhatsAppDto } from './dto/feedback.dto';
 import { EngineRegistry } from '../../engine/engine-registry.service';
+import { sessionScopeVisible } from '../../common/security/session-scope';
 
 @Injectable()
 export class FeedbackService {
@@ -18,13 +19,14 @@ export class FeedbackService {
 
   async findAll(
     businessId: string,
-    opts?: { agentName?: string; minRating?: number; limit?: number; offset?: number },
+    opts?: { numbers?: string[] | null; agentName?: string; minRating?: number; limit?: number; offset?: number },
   ) {
     const qb = this.repo
       .createQueryBuilder('f')
       .where('f.businessId = :businessId', { businessId })
       .orderBy('f.createdAt', 'DESC');
 
+    if (opts?.numbers?.length) qb.andWhere('f.sessionId IN (:...numbers)', { numbers: opts.numbers });
     if (opts?.agentName) qb.andWhere('f.agentName = :agent', { agent: opts.agentName });
     if (opts?.minRating) qb.andWhere('f.rating >= :min', { min: opts.minRating });
     if (opts?.limit) qb.take(opts.limit);
@@ -33,9 +35,9 @@ export class FeedbackService {
     return qb.getMany();
   }
 
-  async findOne(id: string, businessId: string) {
+  async findOne(id: string, businessId: string, numbers?: string[] | null) {
     const fb = await this.repo.findOne({ where: { id, businessId } });
-    if (!fb) throw new NotFoundException('Feedback not found');
+    if (!fb || !sessionScopeVisible(numbers, fb.sessionId)) throw new NotFoundException('Feedback not found');
     return fb;
   }
 
@@ -44,8 +46,10 @@ export class FeedbackService {
     return this.repo.save(feedback);
   }
 
-  async getStats(businessId: string) {
-    const all = await this.repo.find({ where: { businessId } });
+  async getStats(businessId: string, numbers?: string[] | null) {
+    const all = await this.repo.find({
+      where: { businessId, ...(numbers?.length ? { sessionId: In(numbers) } : {}) },
+    });
     const total = all.length;
     if (total === 0) return { total: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } };
 
@@ -122,8 +126,8 @@ export class FeedbackService {
     }
   }
 
-  async remove(id: string, businessId: string) {
-    const fb = await this.findOne(id, businessId);
+  async remove(id: string, businessId: string, numbers?: string[] | null) {
+    const fb = await this.findOne(id, businessId, numbers);
     await this.repo.remove(fb);
   }
 }

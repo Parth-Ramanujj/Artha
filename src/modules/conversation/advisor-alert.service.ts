@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { NotificationType } from './entities/notification.entity';
 import { AdvisorAlertConfig } from './entities/advisor-alert-config.entity';
 import { NotificationService } from './notification.service';
+import { BusinessService } from '../business/business.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 
 export interface AlertConfig {
@@ -20,6 +21,7 @@ export class AdvisorAlertService {
     @InjectRepository(AdvisorAlertConfig, 'data')
     private readonly configRepo: Repository<AdvisorAlertConfig>,
     private readonly notificationService: NotificationService,
+    private readonly businessService: BusinessService,
     @Optional() private readonly engineRegistry?: EngineRegistry,
   ) {}
 
@@ -63,6 +65,11 @@ export class AdvisorAlertService {
     const advisors = await this.getAdvisors(businessId);
     for (const advisor of advisors) {
       try {
+        // '' is the platform admin, who may use any number.
+        if (businessId && !(await this.businessService.mayUseSession(businessId, advisor.sessionId))) {
+          this.logger.warn(`Advisor alert skipped: business ${businessId} may not use session ${advisor.sessionId}`);
+          continue;
+        }
         const engine = this.engineRegistry?.get(advisor.sessionId);
         if (engine) {
           const alertText = `🚨 *${title}*\n\n${message}`;
