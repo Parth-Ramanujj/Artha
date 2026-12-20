@@ -92,6 +92,28 @@ describe('Message Costs reads', () => {
       expect(tips.find(t => t.id === 'too_frequent')).toBeUndefined();
     });
 
+    it('finds the same with more than 500 people, where it reads the period in one go', async () => {
+      const written = '919000000600@c.us';
+      for (let i = 0; i <= 600; i++)
+        await charge(mine, {
+          chatId: `9190000${String(i).padStart(5, '0')}@c.us`,
+          createdAt: new Date(Date.now() - HOUR),
+        });
+      for (const sessionId of [mine, theirs])
+        await ds.getRepository(Message).save({
+          sessionId,
+          waMessageId: `in-${sessionId}`,
+          chatId: sessionId === mine ? written : '919000000001@c.us',
+          from: 'x',
+          to: 'me',
+          body: 'hi',
+          direction: MessageDirection.INCOMING,
+          createdAt: new Date(Date.now() - 2 * HOUR),
+        });
+      // Only the person who wrote to this business's number; the message to the other business does not count.
+      expect((await service().suggestions(scope, 30)).find(t => t.id === 'paid_in_window')).toMatchObject({ count: 1 });
+    });
+
     it('gives none to a business without numbers', async () => {
       expect(await service().suggestions({ businessId: 'empty', defaultBusinessId: 'default' }, 30)).toEqual([]);
     });
