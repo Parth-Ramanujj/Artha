@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
 import { Wallet } from './entities/wallet.entity';
@@ -115,6 +115,32 @@ describe('wallet ledger', () => {
       credited: false,
     });
     expect(await balance()).toBe(50_000);
+  });
+
+  it('credits once when verify and the webhook arrive at the same time', async () => {
+    await ds.getRepository(WalletTransaction).insert({
+      businessId: 'b1',
+      type: 'recharge',
+      status: 'pending',
+      amountPaise: 30_000,
+      balanceAfterPaise: null,
+      description: 'Recharge',
+      reference: 'order_2',
+      razorpayPaymentId: null,
+    });
+    const verify = () => service.verifyRecharge('b1', 'order_2', 'pay_2', sign('order_2|pay_2'));
+    const stale = await ds.getRepository(WalletTransaction).findOneByOrFail({ reference: 'order_2' });
+    await expect(verify()).resolves.toMatchObject({ credited: true });
+    // The racing call read the row before the first one committed, so it still sees 'pending'.
+    const spy = jest
+      .spyOn(EntityManager.prototype, 'findOne')
+      .mockResolvedValueOnce(stale) // the ownership check in verifyRecharge
+      .mockResolvedValueOnce(stale); // the read inside creditRecharge
+    await expect(verify()).resolves.toMatchObject({ credited: false, balancePaise: 30_000 });
+    spy.mockRestore();
+    expect(await balance()).toBe(30_000);
+    const tx = await ds.getRepository(WalletTransaction).findOneByOrFail({ reference: 'order_2' });
+    expect(tx).toMatchObject({ status: 'success', balanceAfterPaise: 30_000, razorpayPaymentId: 'pay_2' });
   });
 
   it('charges a delivered paid message once, only when billing is on', async () => {

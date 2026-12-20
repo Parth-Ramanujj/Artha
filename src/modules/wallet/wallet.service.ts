@@ -213,13 +213,24 @@ export class WalletService {
       const tx = await m.findOne(WalletTransaction, { where: { type: 'recharge', reference: orderId } });
       if (!tx) throw new NotFoundException('Unknown payment order');
       if (tx.status === 'success') return { credited: false, balancePaise: tx.balanceAfterPaise };
+      // Claim the order in one conditional UPDATE: when verify and the webhook race (Postgres READ COMMITTED),
+      // only the transaction whose UPDATE changed the row credits the wallet (FUNC-01).
+      const claim = await m
+        .createQueryBuilder()
+        .update(WalletTransaction)
+        .set({
+          status: 'success',
+          razorpayPaymentId: paymentId,
+          description: `Recharge ${inr(tx.amountPaise)} via Razorpay`,
+        })
+        .where('id = :id AND status != :done', { id: tx.id, done: 'success' })
+        .execute();
+      if (!claim.affected) {
+        const done = await m.findOneOrFail(WalletTransaction, { where: { id: tx.id } });
+        return { credited: false, balancePaise: done.balanceAfterPaise };
+      }
       const balance = await this.applyDelta(m, tx.businessId, tx.amountPaise);
-      await m.update(WalletTransaction, tx.id, {
-        status: 'success',
-        balanceAfterPaise: balance,
-        razorpayPaymentId: paymentId,
-        description: `Recharge ${inr(tx.amountPaise)} via Razorpay`,
-      });
+      await m.update(WalletTransaction, tx.id, { balanceAfterPaise: balance });
       await m.update(Wallet, { businessId: tx.businessId }, { lowBalanceAlerted: false });
       return { credited: true, balancePaise: balance };
     });
