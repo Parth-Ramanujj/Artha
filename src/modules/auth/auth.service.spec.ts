@@ -107,6 +107,7 @@ describe('AuthService', () => {
       save: jest.fn(),
       remove: jest.fn(),
       increment: jest.fn(),
+      update: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -625,11 +626,13 @@ describe('AuthService', () => {
         usageCount: 5,
       });
       (repository.findOne as jest.Mock).mockResolvedValue(key);
-      (repository.save as jest.Mock).mockImplementation(k => Promise.resolve(k));
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
 
       await service.validateApiKey(rawKey);
 
-      expect(repository.save).toHaveBeenCalled(); // persisted after the window
+      // persisted after the window, only the usage columns (SEC-05)
+      expect(repository.update).toHaveBeenCalledWith(key.id, expect.objectContaining({ usageCount: 6 }));
+      expect(repository.save).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthorizedException for invalid key', async () => {
@@ -721,9 +724,9 @@ describe('AuthService', () => {
       const freshRow = () =>
         createMockApiKey({ keyHash: hashKey(rawKey), lastUsedAt: new Date(Date.now() - 5 * 60_000), usageCount: 5 });
       (repository.findOne as jest.Mock).mockImplementation(() => Promise.resolve(freshRow()));
-      (repository.save as jest.Mock)
+      (repository.update as jest.Mock)
         .mockRejectedValueOnce(new Error('db write failed'))
-        .mockImplementation(k => Promise.resolve(k));
+        .mockResolvedValue({ affected: 1 });
 
       // The windowed write fails: the request still succeeds (the key is valid) and the delta is kept.
       const first = await service.validateApiKey(rawKey);
@@ -732,8 +735,8 @@ describe('AuthService', () => {
       // Still due on the next request (DB lastUsedAt was never written) → the retry persists the
       // failed delta plus this request's increment — nothing is lost.
       await service.validateApiKey(rawKey);
-      const saves = (repository.save as jest.Mock).mock.calls as Array<[ApiKey]>;
-      expect(saves[1][0].usageCount).toBe(7); // DB 5 + failed delta 1 + this request 1
+      const saves = (repository.update as jest.Mock).mock.calls as Array<[string, Partial<ApiKey>]>;
+      expect(saves[1][1].usageCount).toBe(7); // DB 5 + failed delta 1 + this request 1
 
       // The successful retry drained the accumulator — nothing left for the shutdown flush.
       await service.onModuleDestroy();
