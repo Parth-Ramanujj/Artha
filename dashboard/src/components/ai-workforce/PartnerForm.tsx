@@ -145,7 +145,8 @@ export function PartnerForm({ draft, agents, onChange }: PartnerFormProps) {
           </tbody>
         </table>
         <small className="aw-muted">
-          Empty = the price list's cap (shown greyed). Lead searches stop and calls wait when a cap is used up.
+          Empty = the price list's cap (shown greyed). When a cap is used up, the AI leaves the chats to
+          the team, posts and calls wait, and lead searches stop.
         </small>
       </fieldset>
 

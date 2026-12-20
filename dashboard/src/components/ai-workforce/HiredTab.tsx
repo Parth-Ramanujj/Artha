@@ -449,9 +449,9 @@ export function HiredTab({ partners, agents, plans, partnerId, reloadKey }: Hire
               </table>
               <p className="aw-muted">
                 Leads are new businesses found; a pincode lookup, or a paid map search with nothing new, counts as one.
-                The limit in force is the lower of your cap and the partner's own limit. When it is used up, lead
-                searches stop and calls wait until it resets. A 30-day cap is shared out
-                by days: a 3-day hire gets a tenth of it, unless you set a cap for this hire. This cycle:{' '}
+                The limit in force is the lower of your cap and the partner's own limit. When it is used up, the AI
+                leaves the chats to the team, posts and calls wait, and lead searches stop until it resets. A 30-day cap is
+                shared out by days: a 3-day hire gets a tenth of it, unless you set a cap for this hire. This cycle:{' '}
                 {new Date(usage.data.period.cycleStart).toLocaleDateString('en-IN')} –{' '}
                 {new Date(usage.data.period.cycleEnd).toLocaleDateString('en-IN')}.
               </p>

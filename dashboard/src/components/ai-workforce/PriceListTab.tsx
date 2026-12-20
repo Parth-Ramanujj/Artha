@@ -105,8 +105,8 @@ export function PriceListTab({ catalog, onSaved }: PriceListTabProps) {
           </table>
         </div>
         <small className="aw-muted">
-          Caps apply to every hire of the agent, also partners' customers. When a cap is used up, lead searches stop
-          and queued calls wait until it resets or you raise it. A partner or a single hire can get its own caps.
+          Caps apply to every hire of the agent, also partners' customers. When a cap is used up, the AI leaves
+          the chats to the team, posts and calls wait, and lead searches stop until it resets or you raise it. A partner or a single hire can get its own caps.
         </small>
         <label className="aw-inline">
           One-time setup fee ₹
