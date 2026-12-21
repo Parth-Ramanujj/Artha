@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import '../i18n';
+import en from '../i18n/locales/en.json';
+import { Login } from './Login';
+
+describe('Login', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const typeKeyAndConnect = (key: string) => {
+    fireEvent.change(screen.getByLabelText(en.login.apiKey), { target: { value: key } });
+    fireEvent.click(screen.getByRole('button', { name: en.login.connect }));
+  };
+
+  it('asks for a key instead of calling the server when the field is empty', () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const onLogin = vi.fn();
+    render(<Login onLogin={onLogin} />);
+    typeKeyAndConnect('   ');
+    expect(screen.getByText(en.login.apiKeyRequired)).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it('signs in with a key the server accepts, sending it in the X-API-Key header', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetch);
+    const onLogin = vi.fn();
+    render(<Login onLogin={onLogin} />);
+    typeKeyAndConnect('owa_test_key');
+    await vi.waitFor(() => expect(onLogin).toHaveBeenCalledWith('owa_test_key'));
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/auth\/validate$/);
+    expect((init.headers as Record<string, string>)['X-API-Key']).toBe('owa_test_key');
+  });
+
+  it("shows the server's reason for a refused key, and does not sign in", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, json: () => Promise.resolve({ message: 'Key revoked' }) }),
+    );
+    const onLogin = vi.fn();
+    render(<Login onLogin={onLogin} />);
+    typeKeyAndConnect('owa_old');
+    expect(await screen.findByText('Key revoked')).toBeTruthy();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it('says the server cannot be reached when the request fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    render(<Login onLogin={vi.fn()} />);
+    typeKeyAndConnect('owa_x');
+    expect(await screen.findByText(en.login.connectionError)).toBeTruthy();
+  });
+});
