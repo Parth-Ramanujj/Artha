@@ -24,6 +24,13 @@ export class SlaEvent {
   @Column({ type: 'varchar', length: 36, nullable: true })
   policyId: string | null;
 
+  /** The WhatsApp number of the chat, so a key limited to some numbers sees only theirs. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  sessionId: string | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  ticketId: string | null;
+
   @Column({ type: 'varchar', length: 40 })
   type: string;
 

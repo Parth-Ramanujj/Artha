@@ -16,13 +16,15 @@ import { Feedback } from './entities/feedback.entity';
 import { NotificationType } from './entities/notification.entity';
 import { SlaEvent } from './entities/sla-event.entity';
 import { SlaPolicy } from './entities/sla-policy.entity';
+import { SlaTicket } from './entities/sla-ticket.entity';
+import { Conversation } from './entities/conversation.entity';
 import { FeedbackController } from './feedback.controller';
 import { FeedbackService } from './feedback.service';
 import { NotificationService } from './notification.service';
 import { SlaController } from './sla.controller';
 import { SlaService } from './sla.service';
 
-const ENTITIES = [AdvisorAlertConfig, Feedback, SlaPolicy, SlaEvent];
+const ENTITIES = [AdvisorAlertConfig, Feedback, SlaPolicy, SlaEvent, SlaTicket, Conversation];
 const SESSIONS: Record<string, string> = { a1: 'A', a2: 'A', b1: 'B' };
 
 /** Stands in for the API key guard: the x-key header is the key it would put on the request. */

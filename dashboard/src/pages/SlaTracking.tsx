@@ -42,7 +42,8 @@ interface SlaStats {
   total: number;
   breaches: number;
   met: number;
-  complianceRate: number;
+  /** null until something was measured. */
+  complianceRate: number | null;
 }
 
 export function SlaTracking() {
@@ -209,8 +210,14 @@ export function SlaTracking() {
             </div>
             <div>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>SLA Compliance Rate</div>
-              <div style={{ fontSize: 26, fontWeight: 700, color: stats.complianceRate >= 90 ? '#22c55e' : '#f59e0b' }}>
-                {stats.complianceRate}%
+              <div
+                style={{
+                  fontSize: 26,
+                  fontWeight: 700,
+                  color: stats.complianceRate === null ? 'inherit' : stats.complianceRate >= 90 ? '#22c55e' : '#f59e0b',
+                }}
+              >
+                {stats.complianceRate === null ? '—' : `${stats.complianceRate}%`}
               </div>
             </div>
           </div>
@@ -395,11 +402,26 @@ export function SlaTracking() {
                   }}
                 >
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        marginBottom: 8,
+                      }}
+                    >
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span style={{ fontWeight: 600, fontSize: 15 }}>{p.name}</span>
-                          <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 8, background: 'var(--border)', fontWeight: 700 }}>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              padding: '1px 6px',
+                              borderRadius: 8,
+                              background: 'var(--border)',
+                              fontWeight: 700,
+                            }}
+                          >
                             P{p.priority}
                           </span>
                         </div>
@@ -415,7 +437,11 @@ export function SlaTracking() {
                         style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0 }}
                         title={p.enabled ? 'Click to Pause' : 'Click to Enable'}
                       >
-                        {p.enabled ? <ToggleRight size={28} color="#22c55e" /> : <ToggleLeft size={28} color="var(--text-secondary)" />}
+                        {p.enabled ? (
+                          <ToggleRight size={28} color="#22c55e" />
+                        ) : (
+                          <ToggleLeft size={28} color="var(--text-secondary)" />
+                        )}
                       </button>
                     </div>
 
@@ -460,7 +486,9 @@ export function SlaTracking() {
                       borderTop: '1px solid var(--border)',
                     }}
                   >
-                    <span style={{ fontSize: 12, color: p.enabled ? '#22c55e' : 'var(--text-secondary)', fontWeight: 600 }}>
+                    <span
+                      style={{ fontSize: 12, color: p.enabled ? '#22c55e' : 'var(--text-secondary)', fontWeight: 600 }}
+                    >
                       {p.enabled ? '● Policy Active' : '○ Policy Paused'}
                     </span>
 
@@ -504,19 +532,24 @@ export function SlaTracking() {
               {events.length === 0 ? (
                 <tr>
                   <td colSpan={5} style={{ padding: 30, textAlign: 'center', color: 'var(--text-secondary)' }}>
-                    No SLA events recorded yet. Once conversations arrive and agents respond, deadlines will be logged here.
+                    No SLA events recorded yet. Once conversations arrive and agents respond, deadlines will be logged
+                    here.
                   </td>
                 </tr>
               ) : (
                 events.map(ev => {
-                  const isBreach = ev.actualMinutes && ev.targetMinutes ? ev.actualMinutes > ev.targetMinutes : false;
+                  const isBreach = ev.type.endsWith('_breached');
                   return (
                     <tr key={ev.id} style={{ borderBottom: '1px solid var(--border)' }}>
                       <td style={{ padding: '10px 14px', fontWeight: 600, textTransform: 'capitalize' }}>
-                        {ev.type.replace('_', ' ')}
+                        {ev.type.replace(/_(met|breached)$/, '').replace('_', ' ')}
                       </td>
-                      <td style={{ padding: '10px 14px' }}>{ev.targetMinutes || 15} mins</td>
-                      <td style={{ padding: '10px 14px' }}>{ev.actualMinutes || 8} mins</td>
+                      <td style={{ padding: '10px 14px' }}>
+                        {ev.targetMinutes === null ? '—' : `${ev.targetMinutes} mins`}
+                      </td>
+                      <td style={{ padding: '10px 14px' }}>
+                        {ev.actualMinutes !== null ? `${ev.actualMinutes} mins` : isBreach ? 'Not yet done' : '—'}
+                      </td>
                       <td style={{ padding: '10px 14px' }}>
                         <span
                           style={{
@@ -548,9 +581,7 @@ export function SlaTracking() {
         <Modal title={editPolicy ? 'Edit SLA Policy' : 'Create SLA Policy'} onClose={() => setShowModal(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Policy Name *
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Policy Name *</label>
               <input
                 className="input"
                 style={{ width: '100%' }}
@@ -561,9 +592,7 @@ export function SlaTracking() {
             </div>
 
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Description
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Description</label>
               <input
                 className="input"
                 style={{ width: '100%' }}

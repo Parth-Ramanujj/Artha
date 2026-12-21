@@ -27,6 +27,7 @@ import { createLogger } from '../../common/services/logger.service';
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { ConversationService } from '../conversation/conversation.service';
+import { SlaService } from '../conversation/sla.service';
 import { MessageCostsService } from '../message-costs/message-costs.service';
 import { HookManager } from '../../core/hooks';
 import {
@@ -88,6 +89,8 @@ export class MessageProjector {
     private readonly conversationService?: ConversationService,
     @Optional()
     private readonly messageCosts?: MessageCostsService,
+    @Optional()
+    private readonly sla?: SlaService,
   ) {}
 
   /** Engine callback body, lifted out of initializeEngine so the wiring table stays readable. */
@@ -737,6 +740,9 @@ export class MessageProjector {
     const preview = message.body?.substring(0, 200) ?? message.type ?? '';
     const timestamp = message.timestamp ? new Date(message.timestamp * 1000) : new Date();
     await this.conversationService!.updateLastMessage(sessionId, message.chatId, preview, timestamp, !!message.fromMe);
+    await this.sla
+      ?.onMessage(conv, !!message.fromMe, timestamp)
+      .catch(err => this.logger.warn('SLA tracking failed', { sessionId, error: String(err) }));
 
     if (!message.fromMe) {
       await this.conversationService!.incrementUnread(sessionId, message.chatId);
