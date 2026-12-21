@@ -10,11 +10,6 @@ import { dirname, join, relative } from 'node:path';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
-// Files another session was editing when the rest were labelled; remove each once it is done.
-const PENDING: Record<string, string> = {
-  'pages/SlaTracking.tsx': 'being rewritten in another session (SLA tickets)',
-};
-
 // Files whose own Field wrapper names every control, which a text scan cannot see.
 const NAMED_BY_WRAPPER: Record<string, string> = {
   'components/ai-calling/AgentTab.tsx': 'Field clones an id onto the control and renders <label htmlFor={id}>',
@@ -65,10 +60,14 @@ test('every input, select and textarea has an accessible name', () => {
   const missing: string[] = [];
   for (const file of tsxFiles(SRC)) {
     const rel = relative(SRC, file).replace(/\\/g, '/');
-    if (rel in PENDING || rel in NAMED_BY_WRAPPER) continue;
+    if (rel in NAMED_BY_WRAPPER) continue;
     for (const line of unlabeled(readFileSync(file, 'utf8'))) missing.push(`${rel}:${line}`);
   }
-  assert.deepEqual(missing, [], `Give these controls an aria-label (or a <label htmlFor> + id):\n${missing.join('\n')}`);
+  assert.deepEqual(
+    missing,
+    [],
+    `Give these controls an aria-label (or a <label htmlFor> + id):\n${missing.join('\n')}`,
+  );
 });
 
 test('the scan sees a bare input and accepts the ways of naming one', () => {
