@@ -64,7 +64,8 @@
     "infrastructure": "Infraestructura",
     "plugins": "Plugins",
     "logs": "Registros",
-    "templates": "Plantillas"
+    "templates": "Plantillas",
+    "usernameLookup": "Búsqueda de usuario"
   },
   "chats": {
     "media": {

@@ -2440,3 +2440,30 @@ export const aiAssistantApi = {
     request<unknown>('/ai/documents', { method: 'POST', body: JSON.stringify(data) }),
   deleteDocument: (id: string) => request<void>(`/ai/documents/${id}`, { method: 'DELETE' }),
 };
+
+// ── Username lookup (tools/sherlock) ──────────────────────────────────────────
+
+export type UsernameLookupScope = 'priority' | 'all' | 'secondary';
+
+export interface UsernameLookupRow {
+  tier: 1 | 2;
+  site: string;
+  display: string;
+  /** Claimed, Available, Unknown, WAF, Illegal or Manual */
+  status: string;
+  url: string;
+  note: string;
+  httpStatus: string;
+}
+
+export interface UsernameLookupResult {
+  username: string;
+  scope: UsernameLookupScope;
+  checkedAt: string;
+  results: UsernameLookupRow[];
+}
+
+export const usernameLookupApi = {
+  lookup: (username: string, scope: UsernameLookupScope) =>
+    request<UsernameLookupResult>('/username-lookup', { method: 'POST', body: JSON.stringify({ username, scope }) }),
+};

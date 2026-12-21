@@ -64,7 +64,8 @@
     "messageTester": "Messaggio di prova",
     "infrastructure": "Infrastruttura",
     "plugins": "Plugin",
-    "logs": "Log"
+    "logs": "Log",
+    "usernameLookup": "Ricerca username"
   },
   "chats": {
     "media": {

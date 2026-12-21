@@ -91,6 +91,7 @@
     "commerce": "Shopify Commerce",
     "roles": "Roles & RBAC",
     "logs": "Logs",
+    "usernameLookup": "Username Lookup",
     "sections": {
       "core": "Overview",
       "messaging": "Messaging",
@@ -98,7 +99,8 @@
       "support": "Support & Quality",
       "analytics": "Analytics",
       "integrations": "Integrations",
-      "admin": "Administration"
+      "admin": "Administration",
+      "research": "Research"
     }
   },
   "chats": {

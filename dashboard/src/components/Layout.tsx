@@ -47,6 +47,7 @@ import {
   Sparkles,
   ShoppingBag,
   ShieldAlert,
+  ScanSearch,
 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { type UserRole } from '../hooks/useRole';
@@ -97,6 +98,7 @@ const allNavItems = [
   { to: '/commerce', icon: ShoppingBag, key: 'commerce' as const, adminOnly: false },
   { to: '/roles', icon: ShieldAlert, key: 'roles' as const, adminOnly: true },
   { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: false },
+  { to: '/username-lookup', icon: ScanSearch, key: 'usernameLookup' as const, adminOnly: false },
 ];
 
 type NavItemDef = (typeof allNavItems)[number];
@@ -135,6 +137,7 @@ const navSections: { id: string; paths: string[] }[] = [
   { id: 'support', paths: ['/sla', '/advisor-alerts', '/feedback'] },
   { id: 'analytics', paths: ['/campaign-analytics', '/workflow-analytics'] },
   { id: 'integrations', paths: ['/webhooks', '/integrations', '/commerce', '/sync'] },
+  { id: 'research', paths: ['/username-lookup'] },
   { id: 'admin', paths: ['/workspaces', '/api-keys', '/roles', '/plugins', '/infrastructure', '/logs'] },
 ];
 

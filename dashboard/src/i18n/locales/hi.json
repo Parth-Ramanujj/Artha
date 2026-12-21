@@ -91,6 +91,7 @@
     "commerce": "शॉपिफाई ई-कॉमर्स",
     "roles": "रोल्स और RBAC",
     "logs": "लॉग्स",
+    "usernameLookup": "यूज़रनेम खोज",
     "sections": {
       "core": "सामान्य",
       "messaging": "मैसेजिंग",
@@ -98,7 +99,8 @@
       "support": "सपोर्ट और गुणवत्ता",
       "analytics": "एनालिटिक्स",
       "integrations": "इंटीग्रेशन",
-      "admin": "एडमिनिस्ट्रेशन"
+      "admin": "एडमिनिस्ट्रेशन",
+      "research": "रिसर्च"
     }
   },
   "chats": {

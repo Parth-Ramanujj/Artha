@@ -64,7 +64,8 @@
     "messageTester": "Testeur de messages",
     "infrastructure": "Infrastructure",
     "plugins": "Plugins",
-    "logs": "Journaux"
+    "logs": "Journaux",
+    "usernameLookup": "Recherche de pseudo"
   },
   "chats": {
     "media": {

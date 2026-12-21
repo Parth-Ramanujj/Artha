@@ -329,6 +329,7 @@ def test_csv_has_tier_column_with_tier1_rows_first(cli):
     assert [r["tier"] for r in rows[:7]] == ["1"] * 7
     assert {r["tier"] for r in rows[7:]} == {"2"}
     assert rows[2]["exists"] == "Manual"
+    assert rows[2]["note"] == "WhatsApp is phone-number based; cannot be checked by username"
 
 
 def test_xlsx_has_tier_column(cli):

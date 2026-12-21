@@ -63,6 +63,7 @@ def test_csv_honors_output_flag(stubbed_env):
         "http_status",
         "response_time_s",
         "tier",
+        "note",
     ]
     assert rows[1][0] == "daniel"
     assert rows[1][4] == "Claimed"

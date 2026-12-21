@@ -64,7 +64,8 @@
     "messageTester": "메시지 테스터",
     "infrastructure": "인프라",
     "plugins": "플러그인",
-    "logs": "로그"
+    "logs": "로그",
+    "usernameLookup": "사용자 이름 조회"
   },
   "chats": {
     "media": {

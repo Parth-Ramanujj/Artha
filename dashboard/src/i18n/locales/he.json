@@ -64,7 +64,8 @@
     "messageTester": "בדיקת הודעות",
     "infrastructure": "תשתית",
     "plugins": "תוספים",
-    "logs": "לוגים"
+    "logs": "לוגים",
+    "usernameLookup": "חיפוש שם משתמש"
   },
   "chats": {
     "media": {

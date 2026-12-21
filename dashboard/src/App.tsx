@@ -43,6 +43,7 @@ const SyncManager = lazy(() => import('./pages/SyncManager').then(m => ({ defaul
 const FollowupRecovery = lazy(() => import('./pages/FollowupRecovery').then(m => ({ default: m.FollowupRecovery })));
 const Leads = lazy(() => import('./pages/Leads').then(m => ({ default: m.Leads })));
 const AiCalling = lazy(() => import('./pages/AiCalling').then(m => ({ default: m.AiCalling })));
+const UsernameLookup = lazy(() => import('./pages/UsernameLookup').then(m => ({ default: m.UsernameLookup })));
 const SalesPipeline = lazy(() => import('./pages/SalesPipeline').then(m => ({ default: m.SalesPipeline })));
 const AiAgents = lazy(() => import('./pages/AiAgents').then(m => ({ default: m.AiAgents })));
 const ShopifyCommerce = lazy(() => import('./pages/ShopifyCommerce').then(m => ({ default: m.ShopifyCommerce })));
@@ -173,6 +174,9 @@ function AppContent() {
               <Route path="followup" element={<FollowupRecovery />} />
               <Route path="leads" element={<Leads />} />
               <Route path="ai-calling" element={<AiCalling />} />
+              {(role === 'admin' || role === 'operator') && (
+                <Route path="username-lookup" element={<UsernameLookup />} />
+              )}
               <Route path="sales-pipeline" element={<SalesPipeline />} />
               <Route path="ai-agents" element={<AiAgents />} />
               <Route path="commerce" element={<ShopifyCommerce />} />

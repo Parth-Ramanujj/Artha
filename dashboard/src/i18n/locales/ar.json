@@ -64,7 +64,8 @@
     "messageTester": "اختبار الرسائل",
     "infrastructure": "البنية التحتية",
     "plugins": "الإضافات",
-    "logs": "السجلات"
+    "logs": "السجلات",
+    "usernameLookup": "البحث عن اسم المستخدم"
   },
   "chats": {
     "media": {

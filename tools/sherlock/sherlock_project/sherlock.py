@@ -750,7 +750,7 @@ def write_csv_report(result_file, username, results, print_found=True, print_all
     with open(result_file, "w", newline="", encoding="utf-8") as csv_report:
         writer = csv.writer(csv_report)
         writer.writerow(
-            ["username", "name", "url_main", "url_user", "exists", "http_status", "response_time_s", "tier"]
+            ["username", "name", "url_main", "url_user", "exists", "http_status", "response_time_s", "tier", "note"]
         )
         for site, result in _report_rows(results, print_found, print_all):
             response_time_s = result["status"].query_time
@@ -764,6 +764,7 @@ def write_csv_report(result_file, username, results, print_found=True, print_all
                     result["http_status"],
                     "" if response_time_s is None else response_time_s,
                     result.get("tier", 2),
+                    result["status"].context or "",
                 ]
             )
 
