@@ -182,6 +182,15 @@ RUN if [ "$TARGETARCH" = arm64 ]; then \
     fi
 ENV SCRAPER_EXECUTABLE_PATH=/usr/local/bin/scraper-chrome
 
+# Username lookup (dashboard "Research" section) runs the bundled Sherlock CLI (tools/sherlock)
+# in its own venv; UsernameLookupService finds it through SHERLOCK_PYTHON.
+COPY tools/sherlock ./tools/sherlock
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/sherlock \
+    && /opt/sherlock/bin/pip install --no-cache-dir ./tools/sherlock
+ENV SHERLOCK_PYTHON=/opt/sherlock/bin/python
+
 # Data directories with correct ownership. Only data/ (and /app itself) is the app's to write: every
 # runtime write lands under data/. Not `chown -R /app`: that rewrote all of node_modules into a new
 # image layer on every deploy (hundreds of MB to build, push and pull for a few MB of changed code).

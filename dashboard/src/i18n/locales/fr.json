@@ -120,9 +120,11 @@
       "analytics": "Analyses",
       "integrations": "Intégrations",
       "admin": "Administration",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
-    "aiWorkforce": "AI Workforce"
+    "aiWorkforce": "AI Workforce",
+    "usernameLookup": "Recherche de pseudo"
   },
   "chats": {
     "media": {

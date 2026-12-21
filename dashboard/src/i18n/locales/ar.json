@@ -120,9 +120,11 @@
       "analytics": "التحليلات",
       "integrations": "التكاملات",
       "admin": "الإدارة",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
-    "aiWorkforce": "AI Workforce"
+    "aiWorkforce": "AI Workforce",
+    "usernameLookup": "البحث عن اسم المستخدم"
   },
   "chats": {
     "media": {

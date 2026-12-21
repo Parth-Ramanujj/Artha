@@ -119,10 +119,12 @@
       "analytics": "Análises",
       "integrations": "Integrações",
       "admin": "Administração",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
     "templates": "Modelos",
-    "aiWorkforce": "AI Workforce"
+    "aiWorkforce": "AI Workforce",
+    "usernameLookup": "Busca de usuário"
   },
   "chats": {
     "media": {

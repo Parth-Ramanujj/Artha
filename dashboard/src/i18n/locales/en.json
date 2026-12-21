@@ -107,6 +107,7 @@
     "commerce": "Shopify Commerce",
     "roles": "Team Roles (preview)",
     "logs": "Audit Logs",
+    "usernameLookup": "Username Lookup",
     "sections": {
       "content": "Message Content",
       "crm": "Contacts & Sales",
@@ -120,7 +121,8 @@
       "analytics": "Analytics",
       "integrations": "Integrations",
       "admin": "Administration",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
     "aiWorkforce": "AI Workforce"
   },

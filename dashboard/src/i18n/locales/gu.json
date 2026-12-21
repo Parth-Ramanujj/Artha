@@ -107,6 +107,7 @@
     "commerce": "શોપિફાઇ ઈ-કોમર્સ",
     "roles": "રોલ્સ અને RBAC",
     "logs": "લૉગ્સ",
+    "usernameLookup": "યુઝરનેમ શોધ",
     "sections": {
       "content": "મેસેજ કન્ટેન્ટ",
       "crm": "કોન્ટેક્ટ્સ અને સેલ્સ",
@@ -120,7 +121,8 @@
       "analytics": "એનાલિટિક્સ",
       "integrations": "ઇન્ટિગ્રેશન",
       "admin": "એડમિનિસ્ટ્રેશન",
-      "aiWorkforce": "AI એજન્ટ વેચો"
+      "aiWorkforce": "AI એજન્ટ વેચો",
+      "research": "સંશોધન"
     },
     "aiWorkforce": "AI વર્કફોર્સ"
   },

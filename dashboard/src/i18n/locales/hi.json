@@ -107,6 +107,7 @@
     "commerce": "शॉपिफाई ई-कॉमर्स",
     "roles": "रोल्स और RBAC",
     "logs": "लॉग्स",
+    "usernameLookup": "यूज़रनेम खोज",
     "sections": {
       "content": "मैसेज कंटेंट",
       "crm": "कॉन्टैक्ट्स और सेल्स",
@@ -120,7 +121,8 @@
       "analytics": "एनालिटिक्स",
       "integrations": "इंटीग्रेशन",
       "admin": "एडमिनिस्ट्रेशन",
-      "aiWorkforce": "AI एजेंट बेचें"
+      "aiWorkforce": "AI एजेंट बेचें",
+      "research": "रिसर्च"
     },
     "aiWorkforce": "AI वर्कफ़ोर्स"
   },

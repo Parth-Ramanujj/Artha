@@ -63,6 +63,7 @@ const WhatsAppFormBuilder = lazy(() =>
 );
 const MessageComposer = lazy(() => import('./pages/MessageComposer').then(m => ({ default: m.MessageComposer })));
 const AiCalling = lazy(() => import('./pages/AiCalling').then(m => ({ default: m.AiCalling })));
+const UsernameLookup = lazy(() => import('./pages/UsernameLookup').then(m => ({ default: m.UsernameLookup })));
 const SalesPipeline = lazy(() => import('./pages/SalesPipeline').then(m => ({ default: m.SalesPipeline })));
 const AiAgents = lazy(() => import('./pages/AiAgents').then(m => ({ default: m.AiAgents })));
 const AiWorkforce = lazy(() => import('./pages/AiWorkforce').then(m => ({ default: m.AiWorkforce })));
@@ -226,6 +227,9 @@ function AppContent() {
               <Route path="whatsapp-forms" element={<WhatsAppForms />} />
               <Route path="whatsapp-forms/:id" element={<WhatsAppFormBuilder />} />
               <Route path="wa-pricing" element={<WaPricingRules />} />
+              {(role === 'admin' || role === 'operator') && (
+                <Route path="username-lookup" element={<UsernameLookup />} />
+              )}
               <Route path="sales-pipeline" element={<SalesPipeline />} />
               <Route path="sales-agent" element={<SalesAgent />} />
               <Route path="scraping" element={<Scraping />} />

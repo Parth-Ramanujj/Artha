@@ -4439,3 +4439,30 @@ export const waToolsApi = {
   sendInvoice: (id: string) => request<InvoiceRow>(`/wa-business/invoices/${id}/send`, { method: 'POST' }),
   invoicePdf: (id: string) => requestBlob(`/wa-business/invoices/${id}/pdf`),
 };
+
+// ── Username lookup (tools/sherlock) ──────────────────────────────────────────
+
+export type UsernameLookupScope = 'priority' | 'all' | 'secondary';
+
+export interface UsernameLookupRow {
+  tier: 1 | 2;
+  site: string;
+  display: string;
+  /** Claimed, Available, Unknown, WAF, Illegal or Manual */
+  status: string;
+  url: string;
+  note: string;
+  httpStatus: string;
+}
+
+export interface UsernameLookupResult {
+  username: string;
+  scope: UsernameLookupScope;
+  checkedAt: string;
+  results: UsernameLookupRow[];
+}
+
+export const usernameLookupApi = {
+  lookup: (username: string, scope: UsernameLookupScope) =>
+    request<UsernameLookupResult>('/username-lookup', { method: 'POST', body: JSON.stringify({ username, scope }) }),
+};

@@ -120,9 +120,11 @@
       "analytics": "분석",
       "integrations": "연동",
       "admin": "관리",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
-    "aiWorkforce": "AI Workforce"
+    "aiWorkforce": "AI Workforce",
+    "usernameLookup": "사용자 이름 조회"
   },
   "chats": {
     "media": {

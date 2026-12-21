@@ -120,9 +120,11 @@
       "analytics": "విశ్లేషణలు",
       "integrations": "ఇంటిగ్రేషన్లు",
       "admin": "నిర్వహణ",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
-    "aiWorkforce": "AI Workforce"
+    "aiWorkforce": "AI Workforce",
+    "usernameLookup": "యూజర్‌నేమ్ శోధన"
   },
   "chats": {
     "media": {

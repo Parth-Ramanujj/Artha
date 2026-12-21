@@ -52,6 +52,7 @@ import { CampaignModule } from './modules/campaign/campaign.module';
 import { AiCallingModule } from './modules/ai-calling/ai-calling.module';
 import { MessageStudioModule } from './modules/message-studio/message-studio.module';
 import { WhatsAppFormModule } from './modules/whatsapp-form/whatsapp-form.module';
+import { UsernameLookupModule } from './modules/username-lookup/username-lookup.module';
 import { IntegrationModule as IntegrationsModule } from './modules/integrations/integration.module';
 import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
 import { GoogleBusinessModule } from './modules/google-business/google-business.module';
@@ -423,6 +424,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     AiCallingModule, // AI voice calls to leads (Twilio + Sarvam + Groq)
     MessageStudioModule, // Visual WhatsApp message builder, product catalog, test sends
     WhatsAppFormModule, // WhatsApp Forms: visual builder for Meta WhatsApp Flows
+    UsernameLookupModule, // Username existence check on priority platforms (tools/sherlock)
     IntegrationsModule, // CRM, e-commerce, and calendar integration stubs
     CloudApiWebhookModule, // Official WhatsApp Cloud API webhook receiver
     ...searchModules, // Global message search (opt-out via SEARCH_ENABLED=false; default ON)

@@ -120,9 +120,11 @@
       "analytics": "分析",
       "integrations": "集成",
       "admin": "管理",
-      "aiWorkforce": "Sell AI Agents"
+      "aiWorkforce": "Sell AI Agents",
+      "research": "Research"
     },
-    "aiWorkforce": "AI Workforce"
+    "aiWorkforce": "AI Workforce",
+    "usernameLookup": "用户名查询"
   },
   "chats": {
     "media": {
