@@ -228,6 +228,9 @@ jobs:
       - name: Run dashboard unit tests
         run: cd dashboard && npm run test:unit
 
+      - name: Run dashboard component tests
+        run: cd dashboard && npm run test:components
+
   # The repo ships several host-level shell smoke scripts (scripts/smoke-test-*.sh, plus
   # scripts/backup.sh / scripts/restore.sh exercised by smoke-test-backup-restore.sh). None of them
   # are exercised by the jest suites, so without this gate a regression in the bash hardening lands

@@ -329,6 +329,7 @@ export function SlaTracking() {
               }}
             />
             <input
+              aria-label="Search SLA policies"
               type="text"
               className="input input-sm"
               placeholder="Search SLA policies..."
@@ -583,6 +584,7 @@ export function SlaTracking() {
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Policy Name *</label>
               <input
+                aria-label="Policy Name"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Urgent Mediclaim Claim Response"
@@ -594,6 +596,7 @@ export function SlaTracking() {
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Description</label>
               <input
+                aria-label="Description"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. For urgent emergency hospital admission inquiries"
@@ -608,6 +611,7 @@ export function SlaTracking() {
                   First Response Target (Minutes) *
                 </label>
                 <input
+                  aria-label="First Response Target (Minutes)"
                   type="number"
                   min={1}
                   className="input"
@@ -622,6 +626,7 @@ export function SlaTracking() {
                   Resolution Target (Minutes) *
                 </label>
                 <input
+                  aria-label="Resolution Target (Minutes)"
                   type="number"
                   min={1}
                   className="input"
@@ -637,6 +642,7 @@ export function SlaTracking() {
                 Priority Level (1 = Top Urgency)
               </label>
               <input
+                aria-label="Priority Level (1 = Top Urgency)"
                 type="number"
                 min={1}
                 max={99}

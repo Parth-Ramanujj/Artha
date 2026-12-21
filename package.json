@@ -151,6 +151,7 @@
     ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
+    "testTimeout": 15000,
     "transform": {
       "^.+\\.(t|j)s$": [
         "ts-jest",

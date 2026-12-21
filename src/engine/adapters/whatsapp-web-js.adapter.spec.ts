@@ -52,6 +52,20 @@ jest.mock('qrcode', () => ({
 // jest.spyOn cannot redefine execFile on it. The adapter reads execFile live off this same object.
 const childProcess = jest.requireActual<typeof import('child_process')>('child_process');
 
+// forceDestroy() and initialize() sweep for orphaned Chromium. On Windows that runs real powershell and taskkill,
+// seconds each, which passes the 5 s test timeout on a busy machine. Answer every execFile with empty output
+// instead; the orphan-sweep block below sets its own process table.
+let processScanStub: jest.SpyInstance;
+beforeEach(() => {
+  processScanStub = jest
+    .spyOn(childProcess as unknown as { execFile: (...args: unknown[]) => void }, 'execFile')
+    .mockImplementation((...args: unknown[]) => {
+      const callback = args[args.length - 1];
+      if (typeof callback === 'function') (callback as (e: null, out: string, err: string) => void)(null, '', '');
+    });
+});
+afterEach(() => processScanStub.mockRestore());
+
 describe('wwebjsAckToDeliveryStatus (engine ack-int -> neutral DeliveryStatus boundary, #265)', () => {
   // Regression-locks the integer boundary the decoupling moved behaviour into, incl. the
   // PLAYED(4) -> 'read' collapse that the old ackToMessageStatus(4) -> READ test used to cover.
@@ -2927,7 +2941,7 @@ describe('WhatsAppWebJsAdapter call event + rejectCall', () => {
     async malformed => {
       const { adapter, onCall, client } = wireCallHandler();
 
-      client.emit('call', malformed === null ? null : liveCall(malformed as Record<string, unknown>));
+      client.emit('call', malformed === null ? null : liveCall(malformed));
 
       expect(onCall).not.toHaveBeenCalled();
       await expect(adapter.rejectCall('CALL1')).rejects.toBeInstanceOf(CallNotFoundError);

@@ -113,7 +113,7 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Text in the action, method, path, error or IP",
+            "description": "Text in the action, method, path, error, IP or details",
             "schema": {
               "type": "string"
             }
@@ -16507,6 +16507,78 @@
           }
         },
         "summary": "Benchmark competitors through the official Business Discovery API (public counts only)",
+        "tags": [
+          "social-automation"
+        ]
+      }
+    },
+    "/api/social-automation/growth/{accountId}/instagram/{username}/posts": {
+      "get": {
+        "operationId": "SocialAutomationController_instagramPosts",
+        "parameters": [
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "max",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Profile and public posts of an Instagram Business/Creator account (official Business Discovery API)",
+        "tags": [
+          "social-automation"
+        ]
+      }
+    },
+    "/api/social-automation/growth/{accountId}/instagram/{username}/export": {
+      "get": {
+        "operationId": "SocialAutomationController_instagramPostsExport",
+        "parameters": [
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The same posts as a ZIP: JSON, CSV and the photos and videos",
         "tags": [
           "social-automation"
         ]

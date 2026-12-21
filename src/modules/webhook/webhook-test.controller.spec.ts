@@ -1,5 +1,7 @@
 import type { Request, Response } from 'express';
 import { WebhookTestController } from './webhook-test.controller';
+import { PUBLIC_KEY, REQUIRED_ROLE_KEY, UNSCOPED_KEY } from '../auth/decorators/auth.decorators';
+import { ApiKeyRole } from '../auth/entities/api-key.entity';
 
 interface EchoBody {
   success: boolean;
@@ -133,5 +135,54 @@ describe('WebhookTestController', () => {
 
     controller.handleInspectorUi(mockReq, mockRes);
     expect(htmlOutput).toContain('Artha Webhook Echo & Live Inspector');
+  });
+
+  it('lets anyone send a webhook, but only a super admin read or clear what was received', () => {
+    const meta = (key: string, handler: keyof WebhookTestController): unknown =>
+      Reflect.getMetadata(
+        key,
+        Object.getOwnPropertyDescriptor(WebhookTestController.prototype, handler)?.value as object,
+      );
+
+    expect(Reflect.getMetadata(PUBLIC_KEY, WebhookTestController)).toBeUndefined();
+    for (const handler of ['handleInspectorUi', 'getRequests', 'getLatestRequest', 'clearRequests'] as const) {
+      expect(meta(PUBLIC_KEY, handler)).toBeUndefined();
+      expect(meta(REQUIRED_ROLE_KEY, handler)).toBe(ApiKeyRole.ADMIN);
+      expect(meta(UNSCOPED_KEY, handler)).toBe(true);
+    }
+    for (const handler of [
+      'handleEchoWebhook',
+      'handleCatchWebhook',
+      'handleScopedWebhook',
+      'handleRootWebhook',
+    ] as const) {
+      expect(meta(PUBLIC_KEY, handler)).toBe(true);
+    }
+  });
+
+  it('does not show earlier requests to a browser that opens the public receiver', () => {
+    const jsonRes = { status: () => ({ json: (d: unknown) => d }) } as unknown as Response;
+    controller.handleEchoWebhook(
+      {
+        method: 'POST',
+        query: {},
+        headers: { authorization: 'Bearer someone-elses-secret' },
+        body: {},
+      } as unknown as Request,
+      jsonRes,
+    );
+
+    let html = '';
+    const htmlRes = {
+      setHeader: jest.fn(),
+      status: () => ({ send: (out: string) => (html = out) }),
+    } as unknown as Response;
+    controller.handleEchoWebhook(
+      { method: 'GET', query: {}, headers: { accept: 'text/html' }, protocol: 'http' } as unknown as Request,
+      htmlRes,
+    );
+
+    expect(html).toContain('Artha Webhook Echo');
+    expect(html).not.toContain('someone-elses-secret');
   });
 });

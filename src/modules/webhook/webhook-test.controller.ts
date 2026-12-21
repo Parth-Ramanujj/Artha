@@ -1,7 +1,8 @@
 import { Controller, All, Get, Delete, Req, Res, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { Public } from '../auth/decorators/auth.decorators';
+import { Public, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { renderWebhookInspectorHtml } from './webhook-inspector.html';
 
 export interface CapturedWebhookRequest {
@@ -17,8 +18,10 @@ export interface CapturedWebhookRequest {
 }
 
 @ApiTags('webhook-test')
+// Receiving is public (workflows and outside services post here without a key). Reading or clearing what
+// was received is super-admin only, and not for a session-restricted key: the history is one list shared
+// by every business.
 @Controller('webhook-test')
-@Public()
 export class WebhookTestController {
   private static readonly MAX_HISTORY = 100;
   private static readonly requestHistory: CapturedWebhookRequest[] = [];
@@ -27,6 +30,8 @@ export class WebhookTestController {
    * Dedicated interactive UI endpoint: /api/webhook-test/ui
    */
   @Get('ui')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Interactive Webhook Inspector & Live Tester UI' })
   handleInspectorUi(@Req() req: Request, @Res() res: Response) {
     const host = (req.get ? req.get('host') : req.headers?.host) || 'localhost:2785';
@@ -47,6 +52,8 @@ export class WebhookTestController {
    * Get recently received webhook requests (newest first)
    */
   @Get('requests')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Get list of recently received webhook test calls' })
   @ApiResponse({ status: 200, description: 'List of received webhook calls' })
   getRequests() {
@@ -60,6 +67,8 @@ export class WebhookTestController {
    * Get the single latest received webhook request
    */
   @Get('latest')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Get the latest received webhook test call' })
   @ApiResponse({ status: 200, description: 'Latest received webhook call' })
   getLatestRequest(@Res() res: Response) {
@@ -76,6 +85,8 @@ export class WebhookTestController {
    * Clear captured requests history
    */
   @Delete('requests')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Clear captured webhook request history' })
   @ApiResponse({ status: 200, description: 'History cleared' })
   clearRequests() {
@@ -90,6 +101,7 @@ export class WebhookTestController {
    * Dedicated echo endpoint for testing webhooks: /api/webhook-test/echo
    */
   @All('echo')
+  @Public()
   @ApiOperation({ summary: 'Dedicated echo endpoint for testing webhooks' })
   handleEchoWebhook(@Req() req: Request, @Res() res: Response) {
     return this.captureAndRespond(req, res);
@@ -99,6 +111,7 @@ export class WebhookTestController {
    * Catch-all endpoint: /api/webhook-test/catch
    */
   @All('catch')
+  @Public()
   @ApiOperation({ summary: 'Catch endpoint for testing webhooks' })
   handleCatchWebhook(@Req() req: Request, @Res() res: Response) {
     return this.captureAndRespond(req, res);
@@ -108,6 +121,7 @@ export class WebhookTestController {
    * Parameter-scoped receiver endpoint: /api/webhook-test/receiver/:id
    */
   @All('receiver/:id')
+  @Public()
   @ApiOperation({ summary: 'Parameter-scoped receiver endpoint' })
   handleScopedWebhook(@Req() req: Request, @Res() res: Response) {
     return this.captureAndRespond(req, res);
@@ -117,6 +131,7 @@ export class WebhookTestController {
    * Root catch-all endpoint: /api/webhook-test
    */
   @All()
+  @Public()
   @ApiOperation({ summary: 'Catch and echo any webhook or API call' })
   handleRootWebhook(@Req() req: Request, @Res() res: Response) {
     return this.captureAndRespond(req, res);
@@ -167,7 +182,8 @@ export class WebhookTestController {
       const protocol = req.protocol || 'http';
       const fullUrl = `${protocol}://${host}${req.originalUrl || req.url}`;
       const nonce = (res.locals?.cspNonce as string) || '';
-      const html = renderWebhookInspectorHtml(fullUrl, captured, WebhookTestController.requestHistory, nonce);
+      // Only the caller's own request: this path is public.
+      const html = renderWebhookInspectorHtml(fullUrl, captured, [captured], nonce);
       res.setHeader?.('Content-Type', 'text/html; charset=utf-8');
       const statusRes = res.status(HttpStatus.OK);
       if (typeof statusRes?.send === 'function') {
