@@ -300,6 +300,26 @@ describe('InfraController PostgreSQL schema (POSTGRES_SCHEMA)', () => {
     expect(env).not.toContain('POSTGRES_SCHEMA=');
   });
 
+  // REL-02: on Render without a disk, ./data is wiped at restart, taking saved settings (and keys and
+  // audit logs while the main database is SQLite) with it. The screen gave no hint.
+  it('getConfig warns on Render that saved settings do not survive a restart', () => {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    const before = { RENDER: process.env.RENDER, MAIN_DATABASE_TYPE: process.env.MAIN_DATABASE_TYPE };
+    try {
+      process.env.RENDER = 'true';
+      delete process.env.MAIN_DATABASE_TYPE;
+      const onRender = newController().getConfig().warnings.join(' ');
+      expect(onRender).toMatch(/Render/);
+      expect(onRender).toMatch(/API keys/);
+      delete process.env.RENDER;
+      expect(newController().getConfig().warnings).toEqual([]);
+    } finally {
+      Object.assign(process.env, before);
+      if (before.RENDER === undefined) delete process.env.RENDER;
+      if (before.MAIN_DATABASE_TYPE === undefined) delete process.env.MAIN_DATABASE_TYPE;
+    }
+  });
+
   it('getConfig surfaces the saved POSTGRES_SCHEMA, defaulting to public', () => {
     (fs.existsSync as jest.Mock).mockReturnValue(true);
     (fs.readFileSync as jest.Mock).mockReturnValue('DATABASE_TYPE=postgres\nPOSTGRES_SCHEMA=openwa\n');
@@ -2791,5 +2811,57 @@ describe('InfraController storage stream failures surface as request errors, not
       cwdSpy.mockRestore();
       fs.rmSync(cwd, { recursive: true, force: true });
     }
+  });
+});
+
+// FUNC-03: values were written unquoted, so `#` started a comment and edge spaces were trimmed on
+// the next boot. Every value must read back exactly as saved, with the same parser the boot uses.
+describe('InfraController.saveConfig writes values that read back unchanged', () => {
+  const newController = () =>
+    new InfraController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+  function savedPassword(password: string): string | undefined {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    (fs.writeFileSync as jest.Mock).mockClear();
+    newController().saveConfig({
+      database: { type: 'postgres', host: 'db.example.com', password, sslEnabled: true },
+    } as never);
+    const [[, content]] = (fs.writeFileSync as jest.Mock).mock.calls as Array<[string, string]>;
+    return jest.requireActual<typeof import('dotenv')>('dotenv').parse(content).DATABASE_PASSWORD;
+  }
+
+  it.each([
+    ['a hash', 'Abc#12345'],
+    ['spaces at the edges', '  lead  '],
+    ['a single quote', "it's"],
+    ['double quotes', '"quoted"pw'],
+    ['a backtick', 'a`b'],
+    ['a dollar sign', 'pa$$word'],
+    ['a backslash and n', 'a\\nb'],
+  ])('keeps a password with %s', (_label, password) => {
+    expect(savedPassword(password)).toBe(password);
+  });
+
+  it('refuses, and writes nothing, when no quote can hold the value', () => {
+    (fs.writeFileSync as jest.Mock).mockClear();
+    expect(() => savedPassword(`'"\`#`)).toThrow(BadRequestException);
+    expect(fs.writeFileSync as jest.Mock).not.toHaveBeenCalled();
+  });
+
+  it('still writes a plain value without quotes', () => {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    (fs.writeFileSync as jest.Mock).mockClear();
+    newController().saveConfig({ engine: { browserArgs: '--no-sandbox' } });
+    const [[, content]] = (fs.writeFileSync as jest.Mock).mock.calls as Array<[string, string]>;
+    expect(content).toContain('\nPUPPETEER_ARGS=--no-sandbox\n');
   });
 });

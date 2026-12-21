@@ -49,6 +49,15 @@ import {
   getSessionReconnectAttemptsTotal,
   getSessionReconnectLoopAlertsTotal,
 } from '../../common/metrics/session-reconnect-metrics';
+import { LidMapping } from '../../engine/identity/lid-mapping.entity';
+import { StatusUpdate } from '../status-store/entities/status-update.entity';
+import { AdReferral } from '../wa-business/entities/ad-referral.entity';
+import { WaCall } from '../wa-business/entities/wa-call.entity';
+import { WhatsAppEvent } from '../whatsapp-logs/entities/whatsapp-event.entity';
+import { WebhookDeliveryFailure } from '../webhook/entities/webhook-delivery-failure.entity';
+import { ConversationMapping } from '../integration/entities/conversation-mapping.entity';
+import { IngressEvent } from '../integration/entities/ingress-event.entity';
+import { IntegrationDeliveryFailure } from '../integration/entities/integration-delivery-failure.entity';
 
 function createMockSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -939,6 +948,20 @@ describe('SessionService', () => {
       // Message Costs keeps the amounts of a deleted number, but not who its messages went to.
       expect(managerUpdate).toHaveBeenCalledWith(MessageCharge, { sessionId: 'sess-uuid-1' }, { chatId: null });
       expect(managerDelete).toHaveBeenCalledWith(BaileysStoredMessage, { sessionId: 'sess-uuid-1' });
+      // FUNC-02: these also hold the number's chats, contacts or traffic and were left behind.
+      for (const entity of [
+        LidMapping,
+        StatusUpdate,
+        AdReferral,
+        WaCall,
+        WhatsAppEvent,
+        WebhookDeliveryFailure,
+        ConversationMapping,
+        IngressEvent,
+        IntegrationDeliveryFailure,
+      ]) {
+        expect(managerDelete).toHaveBeenCalledWith(entity, { sessionId: 'sess-uuid-1' });
+      }
       expect(managerRemove).toHaveBeenCalledWith(session);
     });
   });

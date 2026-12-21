@@ -59,6 +59,7 @@ export function MediaField({ kind, media, onChange, issues }: MediaFieldProps) {
         </button>
       </div>
       <input
+        aria-label={`Upload ${NOUN[kind]}`}
         ref={input}
         type="file"
         hidden

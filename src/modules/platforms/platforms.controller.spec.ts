@@ -13,7 +13,7 @@ function build(session = { id: 's1', businessId: 'biz-B', status: 'ready' }) {
     create: jest.fn().mockResolvedValue({ id: 'new', name: 'n', status: 'created', createdAt: new Date() }),
   };
   const businessService = { getOrCreateDefaultBusiness: jest.fn().mockResolvedValue({ id: 'default-biz' }) };
-  const googleService = { startAuth: jest.fn().mockReturnValue({ url: 'u' }) };
+  const googleService = { startAuth: jest.fn().mockReturnValue({ url: 'u', state: 'st', browserToken: 'bt' }) };
   const ctrl = new PlatformsController(
     sessionService as never,
     {} as never,
@@ -43,7 +43,7 @@ describe('PlatformsController', () => {
     const { ctrl, sessionService, googleService } = build();
     await ctrl.connectWhatsApp(key(null), { name: 'n', accessToken: 't', phoneNumberId: 'p' });
     expect(sessionService.create).toHaveBeenCalledWith(expect.anything(), 'default-biz');
-    await ctrl.connectGoogle(key(null), { services: [] }, { headers: {} } as never);
+    await ctrl.connectGoogle(key(null), { services: [] }, { headers: {} } as never, { cookie: jest.fn() } as never);
     expect(googleService.startAuth).toHaveBeenCalledWith(
       'default-biz',
       expect.anything(),

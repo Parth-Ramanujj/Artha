@@ -12,7 +12,7 @@ export class WebhooksListController {
   constructor(private readonly webhookService: WebhookService) {}
 
   @Get('delivery-failures')
-  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'List recently-failed webhook deliveries (all retries exhausted)' })
   @ApiResponse({ status: 200, description: 'Permanently-failed webhook deliveries, most recent first' })
   @ApiQuery({ name: 'sessionId', required: false, description: 'Filter to a single session' })
@@ -33,6 +33,7 @@ export class WebhooksListController {
         offset: offset ? parseInt(offset, 10) : undefined,
       },
       apiKey?.allowedSessions,
+      apiKey?.businessId,
     );
   }
 
@@ -51,13 +52,17 @@ export class WebhooksListController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ): Promise<WebhookResponseDto[]> {
-    // Scope to the key's allowedSessions so a session-restricted key cannot enumerate every
-    // session's webhook URLs. A null/empty allowlist (e.g. ADMIN) still sees all.
+    // Scope to the key's allowedSessions and businessId so a business key without allowedFeatures
+    // cannot enumerate another business's webhook URLs.
     return WebhookResponseDto.fromEntities(
-      await this.webhookService.findAll(apiKey?.allowedSessions, {
-        limit: limit ? parseInt(limit, 10) : undefined,
-        offset: offset ? parseInt(offset, 10) : undefined,
-      }),
+      await this.webhookService.findAll(
+        apiKey?.allowedSessions,
+        {
+          limit: limit ? parseInt(limit, 10) : undefined,
+          offset: offset ? parseInt(offset, 10) : undefined,
+        },
+        apiKey?.businessId,
+      ),
     );
   }
 }

@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsString,
   IsOptional,
@@ -20,6 +21,7 @@ export class CreateApiKeyDto {
     description: 'Friendly name for the API key',
     example: 'Production Bot',
   })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(3)
   @MaxLength(100)
@@ -133,6 +135,7 @@ export class ApiKeyCreatedResponseDto extends ApiKeyResponseDto {
 export class UpdateApiKeyDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(3)
   @MaxLength(100)

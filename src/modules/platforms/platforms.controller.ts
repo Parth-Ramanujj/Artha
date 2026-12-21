@@ -8,9 +8,10 @@ import {
   Param,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
@@ -22,7 +23,7 @@ import { IntegrationService } from '../integrations/integration.service';
 import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
 import { ConnectWhatsAppDto, ConnectGoogleDto } from './dto/platforms.dto';
 import { CreateSocialAccountDto } from '../social-automation/dto/social-automation.dto';
-import { returnOriginFor, serverOriginFor } from '../integrations/google/google.controller';
+import { returnOriginFor, serverOriginFor, setOauthBrowserCookie } from '../integrations/google/google.controller';
 import { isCustomerKey } from '../auth/features';
 import { NO_DASHBOARD } from '../../common/utils/connect-result-page';
 
@@ -190,14 +191,25 @@ export class PlatformsController {
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Start Google OAuth and get the consent URL' })
   @ApiResponse({ status: 200, description: 'Returns the Google consent URL to redirect the user to' })
-  async connectGoogle(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ConnectGoogleDto, @Req() req: Request) {
-    return this.googleService.startAuth(
+  async connectGoogle(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Body() dto: ConnectGoogleDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const serverOrigin = serverOriginFor(req);
+    const { url, state, browserToken } = this.googleService.startAuth(
       await this.resolveBusiness(apiKey),
       { services: dto.services, integrationId: null },
       // An agent key has no Artha dashboard to land on: the callback shows a "done" page instead.
       apiKey && isCustomerKey(apiKey) ? NO_DASHBOARD : returnOriginFor(req),
-      serverOriginFor(req),
+      serverOrigin,
     );
+    setOauthBrowserCookie(res, browserToken, serverOrigin);
+    if (serverOrigin) {
+      return { url: `${serverOrigin}/api/google/oauth/confirm?state=${encodeURIComponent(state)}` };
+    }
+    return { url };
   }
 
   // ------------------------------------------------- test connection

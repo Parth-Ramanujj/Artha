@@ -136,7 +136,7 @@ export class AgentService implements OnModuleInit {
       {
         businessId: 'default',
         name: 'Artha Advisory Desk (Certified Pan-India Desk)',
-        phone: '919227102108',
+        phone: (process.env.ADVISORY_HELPLINE_PHONE || '919876501000').replace(/\D/g, '') || '919876501000',
         email: 'support@artha-advisor.com',
         rating: 5.0,
         experienceYears: 18,
@@ -165,9 +165,8 @@ export class AgentService implements OnModuleInit {
         isActive: true,
         leadCapacity: 500,
         currentLeadsCount: 45,
-        callLink: 'tel:+919227102108',
-        whatsappLink:
-          'https://wa.me/919227102108?text=Hi%20Advisor,%20I%20need%20assistance%20with%20Insurance%20and%20Mutual%20Funds',
+        callLink: `tel:+${(process.env.ADVISORY_HELPLINE_PHONE || '919876501000').replace(/\D/g, '') || '919876501000'}`,
+        whatsappLink: `https://wa.me/${(process.env.ADVISORY_HELPLINE_PHONE || '919876501000').replace(/\D/g, '') || '919876501000'}?text=Hi%20Advisor,%20I%20need%20assistance%20with%20Insurance%20and%20Mutual%20Funds`,
       },
     ];
 
@@ -371,11 +370,12 @@ export class AgentService implements OnModuleInit {
 
   formatAgentProfilesMessage(agents: Agent[], customerPincode: string): string {
     if (!agents || agents.length === 0) {
+      const helpline = (process.env.ADVISORY_HELPLINE_PHONE || '919876501000').replace(/\D/g, '') || '919876501000';
       return (
         `📍 We have recorded your pincode (*${customerPincode}*).\n\n` +
         `Our Senior Financial Advisory Desk has been assigned to your request and will connect with you shortly.\n\n` +
-        `📞 Direct Helpline: +91 92271 02108\n` +
-        `💬 WhatsApp Support: https://wa.me/919227102108`
+        `📞 Direct Helpline: +${helpline}\n` +
+        `💬 WhatsApp Support: https://wa.me/${helpline}`
       );
     }
 

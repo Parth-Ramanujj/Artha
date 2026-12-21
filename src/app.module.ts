@@ -199,7 +199,10 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             password: configService.get<string>('dataDatabase.password'),
             database: configService.get<string>('dataDatabase.name', 'openwa'),
             ssl: configService.get<boolean>('dataDatabase.ssl', false)
-              ? { rejectUnauthorized: configService.get<boolean>('dataDatabase.sslRejectUnauthorized', true) }
+              ? {
+                  rejectUnauthorized: configService.get<boolean>('dataDatabase.sslRejectUnauthorized', true),
+                  ca: configService.get<string>('dataDatabase.sslCa'),
+                }
               : false,
             entities: mainEntities,
             synchronize: true,
@@ -297,6 +300,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             ssl: configService.get<boolean>('dataDatabase.ssl', false)
               ? {
                   rejectUnauthorized: configService.get<boolean>('dataDatabase.sslRejectUnauthorized', true),
+                  ca: configService.get<string>('dataDatabase.sslCa'),
                 }
               : false,
 

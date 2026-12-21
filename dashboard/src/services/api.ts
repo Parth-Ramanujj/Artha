@@ -349,8 +349,6 @@ export interface AllCredentialsExport {
     createdAt: string;
   }>;
   systemApiKeys: {
-    bootstrapAdminKey: string | null;
-    masterKeyFromEnv: string | null;
     keys: Array<{
       id: string;
       name: string;
@@ -732,6 +730,8 @@ export interface SavedConfig {
     cloudApiVerifyToken: string;
     cloudApiGraphVersion: string;
   };
+  /** Server-side warnings to show above the form (REL-02). */
+  warnings?: string[];
 }
 
 export interface SaveConfigPayload {
@@ -1342,10 +1342,21 @@ export const workforceApi = {
 // =============================================================================
 
 export const auditApi = {
-  list: (params?: { action?: string; severity?: string; limit?: number; offset?: number }) => {
+  list: (params?: {
+    action?: string;
+    severity?: string;
+    search?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
     const query = new URLSearchParams();
     if (params?.action) query.set('action', params.action);
     if (params?.severity) query.set('severity', params.severity);
+    if (params?.search) query.set('search', params.search);
+    if (params?.from) query.set('from', params.from);
+    if (params?.to) query.set('to', params.to);
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.offset) query.set('offset', String(params.offset));
     const queryStr = query.toString();
@@ -2687,9 +2698,10 @@ export const businessApi = {
     request<Business>('/businesses', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: string, data: Partial<Business>) =>
     request<Business>(`/businesses/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  delete: (id: string) => request<void>(`/businesses/${id}`, { method: 'DELETE' }),
+  delete: (id: string, confirmName: string) =>
+    request<void>(`/businesses/${id}`, { method: 'DELETE', body: JSON.stringify({ confirmName }) }),
   getMemberships: (businessId: string) => request<BusinessMembership[]>(`/businesses/${businessId}/memberships`),
-  addMembership: (businessId: string, data: { apiKeyId: string; role?: string }) =>
+  addMembership: (businessId: string, data: { apiKeyId: string; businessRole?: BusinessMembership['businessRole'] }) =>
     request<BusinessMembership>(`/businesses/${businessId}/memberships`, {
       method: 'POST',
       body: JSON.stringify(data),
@@ -3322,8 +3334,10 @@ export const syncApi = {
     request<{ success: boolean; recordsSynced: number; destination: string }>(`/sync/${id}/trigger`, {
       method: 'POST',
     }),
-  exportData: (id: string, format: 'json' | 'csv' = 'json') =>
-    request<{ data: unknown; mimeType: string; filename: string }>(`/sync/${id}/export?format=${format}`),
+  exportData: (id: string, format: 'json' | 'csv' = 'json', limit?: number) =>
+    request<{ data: unknown; total?: number; mimeType: string; filename: string }>(
+      `/sync/${id}/export?format=${format}${limit ? `&limit=${limit}` : ''}`,
+    ),
   delete: (id: string) => request<void>(`/sync/${id}`, { method: 'DELETE' }),
 };
 

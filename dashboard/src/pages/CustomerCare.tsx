@@ -96,8 +96,8 @@ export function CustomerCare() {
     });
   };
 
-  const sessionSelect = (value: string, onChange: (v: string) => void, anyLabel: string) => (
-    <select className="input" value={value} onChange={e => onChange(e.target.value)}>
+  const sessionSelect = (value: string, onChange: (v: string) => void, anyLabel: string, name: string) => (
+    <select aria-label={name} className="input" value={value} onChange={e => onChange(e.target.value)}>
       <option value="">{anyLabel}</option>
       {sessions.map(s => (
         <option key={s.id} value={s.id}>
@@ -164,6 +164,7 @@ export function CustomerCare() {
                 cfg.missedCall.sessionId,
                 sessionId => setMissed({ sessionId }),
                 t('customerCare.anyNumber'),
+                t('customerCare.sendFrom'),
               )}
             </label>
           </div>
@@ -246,6 +247,7 @@ export function CustomerCare() {
                 cfg.assistant.sessionId,
                 sessionId => setAssistant({ sessionId }),
                 t('customerCare.allNumbers'),
+                t('customerCare.onlyNumber'),
               )}
             </label>
             <label>

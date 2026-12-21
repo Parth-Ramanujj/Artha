@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Delete, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { NotificationService } from './notification.service';
 import { numberLimit } from '../../common/security/session-scope';
@@ -69,6 +69,7 @@ export class NotificationController {
 
   @Delete()
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete all notifications' })
   async deleteAll(@CurrentApiKey() apiKey: ScopedKey) {

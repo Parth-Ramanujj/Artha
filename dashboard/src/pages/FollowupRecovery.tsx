@@ -478,6 +478,7 @@ export function FollowupRecovery() {
           <div className="fr-search-box">
             <Search size={15} className="fr-search-icon" />
             <input
+              aria-label={tab === 'dropped' ? 'Search dropped users' : 'Search rules'}
               type="text"
               className="fr-search-input"
               placeholder={tab === 'dropped' ? 'Search dropped users...' : 'Search rules...'}
@@ -890,6 +891,7 @@ export function FollowupRecovery() {
                   <>
                     Send Time (India) *
                     <input
+                      aria-label="Send Time (India)"
                       className="input"
                       type="time"
                       value={form.sendAt}
@@ -900,6 +902,7 @@ export function FollowupRecovery() {
                   <>
                     Delay (minutes) *
                     <input
+                      aria-label="Delay (minutes)"
                       className="input"
                       type="number"
                       value={form.delayMinutes}
@@ -928,6 +931,7 @@ export function FollowupRecovery() {
                 </span>
               </div>
               <textarea
+                aria-label="Recovery Message"
                 className="input"
                 rows={3}
                 value={form.message}

@@ -1,4 +1,5 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { secretTransformer } from '../social-automation/entities/secret.transformer';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { ApiKey } from './entities/api-key.entity';
@@ -6,8 +7,7 @@ import { createLogger } from '../../common/services/logger.service';
 import { isMissingTableError } from '../../common/utils/db-errors';
 import { STORED_ENCRYPTED } from '../integrations/config-secrets';
 import { decryptSecret } from '../integrations/google/google-token-crypto';
-import { readBootstrapKey } from './bootstrap-key-file';
-import { PUBLIC_URL_SETTING, SECRET_ENV, SECRET_NAMES, SecretName } from '../ai-calling/provider-settings';
+import { PUBLIC_URL_SETTING, SECRET_ENV, SecretName } from '../ai-calling/provider-settings';
 
 export interface CredentialsExportResult {
   exportedAt: string;
@@ -137,8 +137,6 @@ export interface CredentialsExportResult {
     createdAt: string;
   }>;
   systemApiKeys: {
-    bootstrapAdminKey: string | null;
-    masterKeyFromEnv: string | null;
     keys: Array<{
       id: string;
       name: string;
@@ -175,6 +173,14 @@ export interface CredentialsExportResult {
     jwtSecretConfigured: boolean;
   };
 }
+
+/** A raw-query column as text: values only, never '[object Object]'. Dates from Postgres keep their time. */
+const text = (v: unknown): string => {
+  if (v instanceof Date) return v.toISOString();
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean'
+    ? String(v)
+    : '';
+};
 
 @Injectable()
 export class CredentialsExportService {
@@ -293,6 +299,15 @@ export class CredentialsExportService {
 
     const sessions = sessionsRows.map(s => {
       const config = this.parseJson(s.config);
+      // This raw query skips the entity's decryption of the Cloud API credentials.
+      const cloud = config.cloudApi;
+      if (cloud && typeof cloud === 'object') {
+        const plain = { ...(cloud as Record<string, unknown>) };
+        for (const [key, value] of Object.entries(plain)) {
+          if (typeof value === 'string' && value.startsWith('v1.')) plain[key] = this.safeDecrypt(value);
+        }
+        config.cloudApi = plain;
+      }
       const cloudApiConfig = config.cloudApiConfig
         ? (config.cloudApiConfig as {
             accessToken?: string;
@@ -303,16 +318,16 @@ export class CredentialsExportService {
         : null;
 
       return {
-        id: String(s.id || ''),
-        name: String(s.name || ''),
-        phone: s.phone ? String(s.phone) : null,
-        pushName: s.pushName ? String(s.pushName) : null,
-        engineType: s.engineType ? String(s.engineType) : null,
-        status: String(s.status || 'unknown'),
-        businessId: s.businessId ? String(s.businessId) : null,
-        proxyUrl: s.proxyUrl ? String(s.proxyUrl) : null,
-        proxyType: s.proxyType ? String(s.proxyType) : null,
-        connectedAt: s.connectedAt ? new Date(String(s.connectedAt)).toISOString() : null,
+        id: text(s.id || ''),
+        name: text(s.name || ''),
+        phone: s.phone ? text(s.phone) : null,
+        pushName: s.pushName ? text(s.pushName) : null,
+        engineType: s.engineType ? text(s.engineType) : null,
+        status: text(s.status || 'unknown'),
+        businessId: s.businessId ? text(s.businessId) : null,
+        proxyUrl: s.proxyUrl ? text(s.proxyUrl) : null,
+        proxyType: s.proxyType ? text(s.proxyType) : null,
+        connectedAt: s.connectedAt ? new Date(text(s.connectedAt)).toISOString() : null,
         cloudApiConfig,
         config,
       };
@@ -330,32 +345,34 @@ export class CredentialsExportService {
       }
 
       return {
-        id: String(intg.id || ''),
-        businessId: String(intg.businessId || ''),
-        type: String(intg.type || ''),
-        name: String(intg.name || ''),
-        status: String(intg.status || 'unknown'),
+        id: text(intg.id || ''),
+        businessId: text(intg.businessId || ''),
+        type: text(intg.type || ''),
+        name: text(intg.name || ''),
+        status: text(intg.status || 'unknown'),
         enabled: Boolean(intg.enabled ?? true),
         config,
         metadata: this.parseJson(intg.metadata),
-        lastError: intg.lastError ? String(intg.lastError) : null,
-        createdAt: intg.createdAt ? new Date(String(intg.createdAt)).toISOString() : new Date().toISOString(),
+        lastError: intg.lastError ? text(intg.lastError) : null,
+        createdAt: intg.createdAt ? new Date(text(intg.createdAt)).toISOString() : new Date().toISOString(),
       };
     });
 
     // 5. Process Social Accounts (Instagram, Facebook, Telegram, X, YouTube, LinkedIn)
     const socialAccounts = socialRows.map(acc => {
-      const rawToken = acc.accessToken ? String(acc.accessToken) : '';
+      // Stored encrypted with this server's key; exported readable so another server can encrypt it again
+      // with its own key on import (FUNC-07). A token this key cannot open stays as it is.
+      const rawToken = acc.accessToken ? String(secretTransformer.from(text(acc.accessToken))) : '';
       let xCredentials: { apiKey: string; apiSecret: string; accessToken: string; accessTokenSecret: string } | null =
         null;
       if (acc.platform === 'x' && rawToken.startsWith('{')) {
         try {
-          const parsed = JSON.parse(rawToken);
+          const parsed = JSON.parse(rawToken) as Record<string, unknown>;
           xCredentials = {
-            apiKey: String(parsed.apiKey || ''),
-            apiSecret: String(parsed.apiSecret || ''),
-            accessToken: String(parsed.accessToken || ''),
-            accessTokenSecret: String(parsed.accessTokenSecret || ''),
+            apiKey: text(parsed.apiKey || ''),
+            apiSecret: text(parsed.apiSecret || ''),
+            accessToken: text(parsed.accessToken || ''),
+            accessTokenSecret: text(parsed.accessTokenSecret || ''),
           };
         } catch {
           // keep as raw token
@@ -363,24 +380,23 @@ export class CredentialsExportService {
       }
 
       return {
-        id: String(acc.id || ''),
-        businessId: String(acc.businessId || ''),
-        platform: String(acc.platform || ''),
-        accountName: String(acc.accountName || ''),
-        accountId: String(acc.accountId || ''),
+        id: text(acc.id || ''),
+        businessId: text(acc.businessId || ''),
+        platform: text(acc.platform || ''),
+        accountName: text(acc.accountName || ''),
+        accountId: text(acc.accountId || ''),
         accessToken: rawToken,
         xCredentials,
-        pageId: acc.pageId ? String(acc.pageId) : null,
-        webhookVerifyToken: acc.webhookVerifyToken ? String(acc.webhookVerifyToken) : null,
-        status: String(acc.status || 'connected'),
-        createdAt: acc.createdAt ? new Date(String(acc.createdAt)).toISOString() : new Date().toISOString(),
+        pageId: acc.pageId ? text(acc.pageId) : null,
+        webhookVerifyToken: acc.webhookVerifyToken ? text(acc.webhookVerifyToken) : null,
+        status: text(acc.status || 'connected'),
+        createdAt: acc.createdAt ? new Date(text(acc.createdAt)).toISOString() : new Date().toISOString(),
       };
     });
 
     // 6. Process System API Keys from 'main' DB
     const apiKeys = await this.apiKeyRepo.find({ order: { createdAt: 'DESC' } });
-    const bootstrapAdminKey = readBootstrapKey(this.logger);
-    const masterKeyFromEnv = process.env.API_MASTER_KEY?.trim() || null;
+    // The master key and the first admin key stay out: this file is downloaded as plain JSON (SEC-03).
 
     const systemKeys = apiKeys.map(k => ({
       id: k.id,
@@ -504,8 +520,6 @@ export class CredentialsExportService {
       integrations,
       socialAccounts,
       systemApiKeys: {
-        bootstrapAdminKey,
-        masterKeyFromEnv,
         keys: systemKeys,
       },
       platformSecrets: {

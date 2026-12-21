@@ -530,6 +530,106 @@ describe('WebhookService', () => {
       expect(mockFetch).toHaveBeenCalledTimes(5);
     });
 
+    it('caps per-session concurrency so one slow session does not starve another session', async () => {
+      (configService.get as jest.Mock).mockImplementation(<T>(key: string, def?: T): T | boolean | number => {
+        if (key === 'queue.enabled') return false;
+        if (key === 'webhook.dispatchConcurrency') return 6;
+        if (key === 'webhook.perSessionDispatchConcurrency') return 2;
+        return def as T;
+      });
+      (service as unknown as { dispatchLimiter: ConcurrencyLimiter }).dispatchLimiter = new ConcurrencyLimiter(6, 100);
+      const hooksA = Array.from({ length: 4 }, (_, i) =>
+        createMockWebhook({
+          id: `wh-a-${i}`,
+          sessionId: 'sess-A',
+          url: `https://a${i}.example/hook`,
+          events: ['message.received'],
+        }),
+      );
+      const hookB = createMockWebhook({
+        id: 'wh-b',
+        sessionId: 'sess-B',
+        url: 'https://b.example/hook',
+        events: ['message.received'],
+      });
+      (repository.find as jest.Mock).mockImplementation(({ where }: { where: { sessionId: string } }) =>
+        Promise.resolve(where.sessionId === 'sess-A' ? hooksA : [hookB]),
+      );
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      (hookManager.execute as jest.Mock).mockResolvedValue({ continue: true, data: {} });
+
+      const releaseSlow: Array<() => void> = [];
+      let bDelivered = false;
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes('b.example')) {
+          bDelivered = true;
+          return Promise.resolve({ ok: true, status: 200 });
+        }
+        return new Promise(resolve => releaseSlow.push(() => resolve({ ok: true, status: 200 })));
+      });
+
+      const dispatchA = service.dispatch('sess-A', 'message.received', { from: 'a@c.us' });
+      for (let i = 0; i < 20 && releaseSlow.length < 2; i++) {
+        await new Promise(r => setImmediate(r));
+      }
+      expect(releaseSlow).toHaveLength(2); // sess-A capped at 2, leaving global slots free
+
+      await service.dispatch('sess-B', 'message.received', { from: 'b@c.us' });
+      expect(bDelivered).toBe(true);
+
+      for (let i = 0; i < 20 && releaseSlow.length < 4; i++) {
+        while (releaseSlow.length) (releaseSlow.shift() as () => void)();
+        await new Promise(r => setImmediate(r));
+      }
+      await dispatchA;
+    });
+
+    it('releases its concurrency slot while sleeping between retry attempts', async () => {
+      (configService.get as jest.Mock).mockImplementation(<T>(key: string, def?: T): T | boolean | number => {
+        if (key === 'queue.enabled') return false;
+        if (key === 'webhook.retryDelay') return 150;
+        return def as T;
+      });
+      (service as unknown as { dispatchLimiter: ConcurrencyLimiter }).dispatchLimiter = new ConcurrencyLimiter(1, 100);
+      const hookA = createMockWebhook({
+        id: 'wh-a',
+        sessionId: 'sess-A',
+        url: 'https://a.example/hook',
+        retryCount: 2,
+      });
+      const hookB = createMockWebhook({
+        id: 'wh-b',
+        sessionId: 'sess-B',
+        url: 'https://b.example/hook',
+        retryCount: 1,
+      });
+      (repository.find as jest.Mock).mockImplementation(({ where }: { where: { sessionId: string } }) =>
+        Promise.resolve(where.sessionId === 'sess-A' ? [hookA] : [hookB]),
+      );
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      (hookManager.execute as jest.Mock).mockResolvedValue({ continue: true, data: {} });
+
+      let aAttempts = 0;
+      let bDeliveredWhileASlept = false;
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes('a.example')) {
+          aAttempts += 1;
+          return Promise.resolve({ ok: aAttempts > 1, status: aAttempts > 1 ? 200 : 500, statusText: 'Err' });
+        }
+        bDeliveredWhileASlept = aAttempts === 1;
+        return Promise.resolve({ ok: true, status: 200 });
+      });
+
+      const dispatchA = service.dispatch('sess-A', 'message.received', { from: 'a@c.us' });
+      for (let i = 0; i < 20 && aAttempts === 0; i++) {
+        await new Promise(r => setImmediate(r));
+      }
+      await service.dispatch('sess-B', 'message.received', { from: 'b@c.us' });
+      expect(bDeliveredWhileASlept).toBe(true);
+      await dispatchA;
+      expect(aAttempts).toBe(2);
+    });
+
     it('records a durable failure when the bounded dispatch queue is full', async () => {
       const wA = createMockWebhook({ id: 'wh-a', url: 'https://a.example/hook', events: ['message.received'] });
       const wB = createMockWebhook({ id: 'wh-b', url: 'https://b.example/hook', events: ['message.received'] });

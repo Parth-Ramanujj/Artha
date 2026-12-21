@@ -1343,7 +1343,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               Keys are encrypted using AES-256 in the database. Saved keys are write-only and never shown again.
             </p>
             <a
-              href="/api-keys?export=true"
+              href="/api-keys"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',

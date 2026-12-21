@@ -43,7 +43,14 @@ export function AttachButton({ platform, disabled, onFile, onError }: AttachButt
 
   return (
     <>
-      <input ref={input} type="file" hidden accept={accept} onChange={e => void picked(e.target.files?.[0])} />
+      <input
+        aria-label="Attach a file"
+        ref={input}
+        type="file"
+        hidden
+        accept={accept}
+        onChange={e => void picked(e.target.files?.[0])}
+      />
       <button
         type="button"
         className="btn btn-secondary"

@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { DataSource, EntityMetadata, LessThanOrEqual, QueryRunner } from 'typeorm';
 import { DateUtils } from 'typeorm/util/DateUtils';
 import { isMissingTableError } from '../../common/utils/db-errors';
@@ -9,6 +10,20 @@ import { SalesOutboxItem } from '../sales-agent/entities/sales-agent.entity';
 export type BackupRow = Record<string, unknown>;
 /** Rows per table. The first tables ever exported kept a key of their own; every other one goes by its table name. */
 export type BackupTables = Record<string, BackupRow[] | undefined>;
+
+/** A restore body must be `{ tables: { name: [row, ...] } }`; anything else is a 400, not a crash (API-02). */
+export function assertBackupShape(data: unknown): asserts data is { tables: BackupTables } {
+  const tables = (data as { tables?: unknown } | null)?.tables;
+  if (!tables || typeof tables !== 'object' || Array.isArray(tables)) {
+    throw new BadRequestException('This backup file has no "tables" object');
+  }
+  for (const [name, rows] of Object.entries(tables)) {
+    if (rows === undefined || rows === null) continue;
+    if (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object' || Array.isArray(r))) {
+      throw new BadRequestException(`Backup table "${name}" must be a list of rows`);
+    }
+  }
+}
 
 const KEY_OF: Record<string, string> = {
   message_batches: 'messageBatches',

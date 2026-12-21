@@ -1,21 +1,29 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { ModuleRef } from '@nestjs/core';
+import { EventsGateway } from '../events/events.gateway';
+import { EntityManager, In, IsNull, MoreThan, ObjectLiteral, Repository } from 'typeorm';
 import { Business } from './entities/business.entity';
 import { BusinessMembership, BusinessRole } from './entities/business-membership.entity';
 import { CreateBusinessDto } from './dto/create-business.dto';
 import { UpdateBusinessDto } from './dto/update-business.dto';
 import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto';
-import { AiAgent } from '../ai/entities/ai-agent.entity';
-import { AiConfig } from '../ai/entities/ai-config.entity';
-import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
-import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
-import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { createLogger } from '../../common/services/logger.service';
-import { ApiKey } from '../auth/entities/api-key.entity';
+import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { Session } from '../session/entities/session.entity';
 import { sessionScopeVisible } from '../../common/security/session-scope';
+import { Integration } from '../integrations/entities/integration.entity';
+import { isGoogleType } from '../integrations/google/google-workspace.service';
+import { decryptSecret } from '../integrations/google/google-token-crypto';
+import { ERASED_TABLES } from './business-erasure';
 
 @Injectable()
 export class BusinessService implements OnModuleInit {
@@ -30,7 +38,18 @@ export class BusinessService implements OnModuleInit {
     private readonly apiKeyRepo: Repository<ApiKey>,
     @InjectRepository(Session, 'data')
     private readonly sessionRepo: Repository<Session>,
+    private readonly moduleRef?: ModuleRef,
   ) {}
+
+  /** Close the live connections of keys that just lost access. Best-effort, as in AuthService. */
+  private evictKeys(keyIds: string[]): void {
+    try {
+      const gateway = this.moduleRef?.get(EventsGateway, { strict: false });
+      for (const id of keyIds) gateway?.evictApiKey(id, 'revoked');
+    } catch (error) {
+      this.logger.warn('Could not close live connections', { error: String(error) });
+    }
+  }
 
   async onModuleInit(): Promise<void> {
     try {
@@ -98,29 +117,132 @@ export class BusinessService implements OnModuleInit {
 
   async update(id: string, dto: UpdateBusinessDto): Promise<Business> {
     const business = await this.findOne(id);
-    if (dto.name !== undefined) business.name = dto.name.trim();
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      const clash = await this.businessRepo.findOne({ where: { name }, select: { id: true } });
+      if (clash && clash.id !== id) throw new ConflictException('Business name already exists');
+      business.name = name;
+    }
     if (dto.slug !== undefined) {
       const cleanSlug = this.generateSlug(dto.slug);
+      if (business.slug === 'default' && cleanSlug && cleanSlug !== 'default') {
+        throw new ConflictException('The Default business keeps its slug');
+      }
       if (cleanSlug) business.slug = cleanSlug;
     }
     if (dto.plan !== undefined) business.plan = dto.plan;
+    const suspending = dto.isActive === false && business.isActive;
     if (dto.isActive !== undefined) business.isActive = dto.isActive;
     if (dto.settings !== undefined) business.settings = dto.settings;
-    return this.businessRepo.save(business);
+    const saved = await this.businessRepo.save(business);
+    if (suspending) {
+      // Close its live connections at suspension (SEC-04); they may reconnect to read.
+      const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
+      this.evictKeys(keys.map(k => k.id));
+    }
+    return saved;
   }
 
-  /** Its AI data and its place with a partner go too. Its hires stay, stopped, for the accounts. */
+  /**
+   * Erases the business's own data and its WhatsApp numbers, keeps money, legal and security records
+   * (lists in business-erasure.ts, FUNC-02). Access is closed first and the business switched off, so if a
+   * step fails the business stays deactivated, background jobs leave it out, and deleting again resumes.
+   */
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
+    // The owner's own data lives here (FUNC-08).
+    if (business.slug === 'default') throw new ConflictException('The Default business cannot be deleted');
+    await this.assertNothingOpen(id);
+
+    const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
+    await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
+    this.evictKeys(keys.map(k => k.id));
+    if (business.isActive) await this.businessRepo.update({ id }, { isActive: false });
+
+    // Revoke Google tokens best-effort before deleting integration rows.
+    const integrations = await this.businessRepo.manager
+      .find(Integration, { where: { businessId: id }, select: { id: true, type: true, config: true } })
+      .catch(() => [] as Integration[]);
+    for (const intg of integrations) {
+      const refreshToken = intg.config?.refreshToken;
+      if (isGoogleType(intg.type) && typeof refreshToken === 'string' && refreshToken) {
+        try {
+          const token = decryptSecret(refreshToken);
+          await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: AbortSignal.timeout(5000),
+          });
+        } catch {
+          // Best-effort revocation; local deletion still proceeds.
+        }
+      }
+    }
+
+    // Each number goes the way "Delete number" goes: engine stopped, its rows and login files erased.
+    const numbers = await this.sessionRepo.find({ where: { businessId: id }, select: { id: true } });
+    if (numbers.length) {
+      // Required at call time: the session module imports half the app, so a top-level import risks a cycle.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { SessionService } = require('../session/session.service') as typeof import('../session/session.service');
+      const sessions = this.moduleRef?.get(SessionService, { strict: false });
+      if (!sessions) throw new Error('Session service unavailable; the business was switched off, not deleted');
+      for (const n of numbers) await sessions.delete(n.id);
+    }
+
+    const erased: Record<string, number> = {};
     await this.businessRepo.manager.transaction(async manager => {
-      for (const entity of [AiConfig, AiAgent, KnowledgeDocument, WorkforceCustomer, WorkforceUsage]) {
-        await manager.delete(entity, { businessId: id });
+      const campaigns = this.tableRepo(manager, 'campaigns');
+      const recipients = this.tableRepo(manager, 'campaign_recipients');
+      if (campaigns && recipients) {
+        const ids = (await campaigns.find({ where: { businessId: id }, select: { id: true } })).map(
+          c => (c as { id: string }).id,
+        );
+        for (let i = 0; i < ids.length; i += 500) {
+          await recipients.delete({ campaignId: In(ids.slice(i, i + 500)) });
+        }
+      }
+      for (const table of ERASED_TABLES) {
+        const repo = this.tableRepo(manager, table);
+        if (repo) erased[table] = (await repo.delete({ businessId: id })).affected ?? 0;
       }
       await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });
-      await manager.remove(business);
+      await manager.delete(Business, { id });
     });
-    await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
-    this.logger.log('Business deleted', { businessId: id });
+    // Counts only: no names or phone numbers in the log.
+    const counts = Object.fromEntries(Object.entries(erased).filter(([, n]) => n > 0));
+    this.logger.log('Business deleted', { businessId: id, numbers: numbers.length, erased: counts });
+  }
+
+  /** Money still in the wallet, or a partner whose customers still run its AI agents: settle first. */
+  private async assertNothingOpen(id: string): Promise<void> {
+    const manager = this.businessRepo.manager;
+    const wallets = this.tableRepo(manager, 'wallets');
+    const wallet = (await wallets?.findOne({ where: { businessId: id } })) as { balancePaise?: number } | null;
+    if (wallet && Number(wallet.balancePaise) > 0) {
+      const rupees = (Number(wallet.balancePaise) / 100).toFixed(2);
+      throw new ConflictException(`The wallet still holds ₹${rupees}. Refund it or write it off first.`);
+    }
+    const partners = this.tableRepo(manager, 'workforce_partners');
+    const partnerIds = ((await partners?.find({ where: { businessId: id }, select: { id: true } })) ?? []).map(
+      p => (p as { id: string }).id,
+    );
+    if (partnerIds.length) {
+      const running = await manager.count(WorkforceHire, {
+        where: { partnerId: In(partnerIds), stoppedAt: IsNull(), endsAt: MoreThan(new Date()) },
+      });
+      if (running) {
+        throw new ConflictException(
+          `This partner still has ${running} running AI hire(s) for its customers. Stop them first.`,
+        );
+      }
+    }
+  }
+
+  /** A table's repository by name, or undefined where the entity is not registered (narrow test databases). */
+  private tableRepo(manager: EntityManager, table: string): Repository<ObjectLiteral> | undefined {
+    const meta = manager.connection.entityMetadatas.find(m => m.tableName === table);
+    return meta ? manager.getRepository(meta.target) : undefined;
   }
 
   async addMembership(businessId: string, dto: AddMembershipDto): Promise<BusinessMembership> {
@@ -128,6 +250,12 @@ export class BusinessService implements OnModuleInit {
 
     const apiKey = await this.apiKeyRepo.findOne({ where: { id: dto.apiKeyId } });
     if (!apiKey) throw new NotFoundException('API key not found');
+    // No check reads the member role, so an admin key would keep platform-wide rights as a "viewer" (SEC-06).
+    if (apiKey.role === ApiKeyRole.ADMIN) {
+      throw new BadRequestException(
+        'A platform admin key cannot be a business member: it already reaches every business. Use an operator or viewer key.',
+      );
+    }
 
     const existingMembership = await this.membershipRepo.findOne({ where: { apiKeyId: dto.apiKeyId } });
     if (existingMembership) {
@@ -178,10 +306,11 @@ export class BusinessService implements OnModuleInit {
     if (!membership) throw new NotFoundException('Membership not found');
     await this.membershipRepo.remove(membership);
 
+    // Switch the key off but keep its business: no business would mean the owner's level (SEC-02).
     const apiKey = await this.apiKeyRepo.findOne({ where: { id: membership.apiKeyId } });
     if (apiKey && apiKey.businessId === businessId) {
-      apiKey.businessId = null;
-      await this.apiKeyRepo.save(apiKey);
+      await this.apiKeyRepo.update({ id: apiKey.id }, { isActive: false });
+      this.evictKeys([apiKey.id]);
     }
 
     this.logger.log('Membership removed', { businessId, membershipId });
@@ -231,9 +360,20 @@ export class BusinessService implements OnModuleInit {
     );
   }
 
-  /** Deactivated businesses; background jobs leave them out (see notSuspended). */
+  /**
+   * Deactivated businesses; background jobs leave them out (see notSuspended). A deleted business counts
+   * too while its WhatsApp numbers remain, so its campaigns and other jobs stop with it (FUNC-02).
+   */
   async suspendedIds(): Promise<string[]> {
-    return (await this.businessRepo.find({ where: { isActive: false }, select: { id: true } })).map(b => b.id);
+    const inactive = await this.businessRepo.find({ where: { isActive: false }, select: { id: true } });
+    const deleted = await this.sessionRepo
+      .createQueryBuilder('s')
+      .select('DISTINCT s.businessId', 'businessId')
+      .leftJoin(Business, 'b', 'b.id = s.businessId')
+      .where('s.businessId IS NOT NULL')
+      .andWhere('b.id IS NULL')
+      .getRawMany<{ businessId: string }>();
+    return [...inactive.map(b => b.id), ...deleted.map(r => r.businessId)];
   }
 
   private async ownsSession(businessId: string, sessionId: string): Promise<boolean> {

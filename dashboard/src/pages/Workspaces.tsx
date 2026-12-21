@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
@@ -44,8 +46,12 @@ export function Workspaces() {
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [selectedApiKeyId, setSelectedApiKeyId] = useState('');
-  const [selectedRole, setSelectedRole] = useState<'owner' | 'admin' | 'agent' | 'viewer'>('agent');
   const [addingMember, setAddingMember] = useState(false);
+
+  // Delete: the exact name must be typed, because the workspace's data is erased (FUNC-02).
+  const [deleteTarget, setDeleteTarget] = useState<Business | null>(null);
+  const [deleteName, setDeleteName] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const fetchBusinesses = useCallback(async () => {
     try {
@@ -135,17 +141,43 @@ export function Workspaces() {
     }
   };
 
-  const handleDelete = async (b: Business) => {
-    if (!window.confirm(`Are you sure you want to delete workspace "${b.name}"? This cannot be undone.`)) {
+  // FUNC-05: suspending had no button; it was only reachable through the API.
+  const handleToggleActive = async (b: Business) => {
+    if (
+      b.isActive &&
+      !window.confirm(
+        `Suspend "${b.name}"? Its background jobs stop and its keys lose most features until you activate it again.`,
+      )
+    ) {
       return;
     }
-
     try {
-      await businessApi.delete(b.id);
-      toast.success('Workspace deleted', `Workspace "${b.name}" has been removed.`);
+      await businessApi.update(b.id, { isActive: !b.isActive });
+      toast.success(b.isActive ? 'Workspace suspended' : 'Workspace activated', b.name);
+      await fetchBusinesses();
+    } catch (err) {
+      toast.error('Failed to change the workspace', err instanceof Error ? err.message : undefined);
+    }
+  };
+
+  const handleDelete = (b: Business) => {
+    setDeleteTarget(b);
+    setDeleteName('');
+  };
+
+  const handleConfirmDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget || deleteName.trim() !== deleteTarget.name) return;
+    try {
+      setDeleting(true);
+      await businessApi.delete(deleteTarget.id, deleteName.trim());
+      toast.success('Workspace deleted', `Workspace "${deleteTarget.name}" and its data have been erased.`);
+      setDeleteTarget(null);
       await fetchBusinesses();
     } catch (err) {
       toast.error('Failed to delete workspace', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -159,9 +191,11 @@ export function Workspaces() {
         apiKeyApi.list().catch(() => []),
       ]);
       setMembers(membersData);
-      setApiKeys(keysData);
-      if (keysData.length > 0) {
-        setSelectedApiKeyId(keysData[0].id);
+      // A platform admin key reaches every business already and cannot be a member (SEC-06).
+      const memberable = keysData.filter(k => k.role !== 'admin');
+      setApiKeys(memberable);
+      if (memberable.length > 0) {
+        setSelectedApiKeyId(memberable[0].id);
       }
     } catch (err) {
       toast.error('Failed to load memberships', err instanceof Error ? err.message : undefined);
@@ -178,7 +212,6 @@ export function Workspaces() {
       setAddingMember(true);
       await businessApi.addMembership(selectedBusiness.id, {
         apiKeyId: selectedApiKeyId,
-        role: selectedRole,
       });
       toast.success('Member added', 'API Key added to workspace.');
       const updated = await businessApi.getMemberships(selectedBusiness.id);
@@ -237,6 +270,7 @@ export function Workspaces() {
         <div className="search-box">
           <Search size={18} className="search-icon" />
           <input
+            aria-label="Search workspaces by name or slug"
             type="text"
             placeholder="Search workspaces by name or slug..."
             value={search}
@@ -298,7 +332,7 @@ export function Workspaces() {
                 </div>
                 <div className="workspace-detail-row">
                   <span className="detail-label">Max Sessions</span>
-                  <span className="detail-value">{b.settings?.maxSessions ? String(b.settings.maxSessions) : '5'}</span>
+                  <span className="detail-value">{b.settings?.maxSessions ? String(b.settings.maxSessions) : 'No limit'}</span>
                 </div>
                 <div className="workspace-detail-row">
                   <span className="detail-label">Created</span>
@@ -324,9 +358,20 @@ export function Workspaces() {
                   <span>Edit</span>
                 </button>
                 <button
+                  className="btn-action"
+                  onClick={() => void handleToggleActive(b)}
+                  disabled={b.slug === 'default'}
+                  title={b.isActive ? 'Suspend Workspace' : 'Activate Workspace'}
+                  aria-label={`${b.isActive ? 'Suspend' : 'Activate'} workspace ${b.name}`}
+                >
+                  {b.isActive ? <Pause size={16} /> : <Play size={16} />}
+                </button>
+                <button
                   className="btn-action btn-danger"
-                  onClick={() => void handleDelete(b)}
-                  title="Delete Workspace"
+                  onClick={() => handleDelete(b)}
+                  disabled={b.slug === 'default'}
+                  title={b.slug === 'default' ? 'The Default workspace holds your own data and cannot be deleted' : 'Delete Workspace'}
+                  aria-label={`Delete workspace ${b.name}`}
                 >
                   <Trash2 size={16} />
                 </button>
@@ -346,6 +391,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Workspace Name *</label>
             <input
+              aria-label="Workspace Name"
               type="text"
               required
               placeholder="e.g. Acme Corporation"
@@ -361,6 +407,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Slug (URL identifier)</label>
             <input
+              aria-label="Slug (URL identifier)"
               type="text"
               placeholder="e.g. acme-corp"
               value={formSlug}
@@ -371,6 +418,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Plan Tier</label>
               <select
+                aria-label="Plan Tier"
                 value={formPlan}
                 onChange={e => setFormPlan(e.target.value as 'starter' | 'growth' | 'enterprise')}
               >
@@ -382,6 +430,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Max WhatsApp Sessions</label>
               <input
+                aria-label="Max WhatsApp Sessions"
                 type="number"
                 min="1"
                 max="100"
@@ -412,6 +461,50 @@ export function Workspaces() {
         </form>
       </Modal>
 
+      {/* Delete Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={`Delete Workspace: ${deleteTarget?.name || ''}`}
+        onClose={() => !deleting && setDeleteTarget(null)}
+      >
+        <form onSubmit={handleConfirmDelete} className="workspace-form">
+          <p>
+            <strong>Erased for good:</strong> its WhatsApp numbers and messages, contacts, deals, campaigns, workflows,
+            social accounts, AI agents and all its other data.
+          </p>
+          <p>
+            <strong>Kept:</strong> the wallet and its history, invoices, Meta charges, partner records, its API keys
+            (switched off) and the audit log.
+          </p>
+          <p>Take a backup first (Infrastructure). A workspace with money in its wallet cannot be deleted.</p>
+          <div className="form-group">
+            <label htmlFor="delete-workspace-name">
+              Type <strong>{deleteTarget?.name}</strong> to confirm
+            </label>
+            <input
+              id="delete-workspace-name"
+              type="text"
+              autoComplete="off"
+              value={deleteName}
+              onChange={e => setDeleteName(e.target.value)}
+            />
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="primary-button btn-danger"
+              disabled={deleting || deleteName.trim() !== deleteTarget?.name}
+            >
+              {deleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+              <span>Delete and erase data</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Edit Modal */}
       <Modal
         open={editModalOpen && Boolean(selectedBusiness)}
@@ -422,6 +515,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Workspace Name *</label>
             <input
+              aria-label="Workspace Name"
               type="text"
               required
               value={formName}
@@ -431,6 +525,7 @@ export function Workspaces() {
           <div className="form-group">
             <label>Slug</label>
             <input
+              aria-label="Slug"
               type="text"
               value={formSlug}
               onChange={e => setFormSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
@@ -440,6 +535,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Plan Tier</label>
               <select
+                aria-label="Plan Tier"
                 value={formPlan}
                 onChange={e => setFormPlan(e.target.value as 'starter' | 'growth' | 'enterprise')}
               >
@@ -451,6 +547,7 @@ export function Workspaces() {
             <div className="form-group">
               <label>Max WhatsApp Sessions</label>
               <input
+                aria-label="Max WhatsApp Sessions"
                 type="number"
                 min="1"
                 max="100"
@@ -492,28 +589,17 @@ export function Workspaces() {
             <div className="form-group member-select-group">
               <label>API Key / Identity</label>
               <select
+                aria-label="API Key / Identity"
                 value={selectedApiKeyId}
                 onChange={e => setSelectedApiKeyId(e.target.value)}
                 required
               >
-                {apiKeys.length === 0 && <option value="">No API keys available</option>}
+                {apiKeys.length === 0 && <option value="">No API keys available (admin keys cannot be members)</option>}
                 {apiKeys.map(k => (
                   <option key={k.id} value={k.id}>
                     {k.name} ({k.role}) - {k.id.substring(0, 8)}...
                   </option>
                 ))}
-              </select>
-            </div>
-            <div className="form-group member-role-group">
-              <label>Workspace Role</label>
-              <select
-                value={selectedRole}
-                onChange={e => setSelectedRole(e.target.value as 'owner' | 'admin' | 'agent' | 'viewer')}
-              >
-                <option value="owner">Owner</option>
-                <option value="admin">Admin</option>
-                <option value="agent">Agent</option>
-                <option value="viewer">Viewer</option>
               </select>
             </div>
             <button
@@ -544,7 +630,7 @@ export function Workspaces() {
                   <thead>
                     <tr>
                       <th>Identity ID</th>
-                      <th>Role</th>
+                      <th>Key role</th>
                       <th>Assigned</th>
                       <th>Actions</th>
                     </tr>
@@ -561,9 +647,10 @@ export function Workspaces() {
                             </div>
                           </td>
                           <td>
-                            <span className={`role-badge role-${m.businessRole}`}>
+                            {/* What the key may do comes from its own role; the stored member role is not used (SEC-06). */}
+                            <span className={`role-badge role-${matchedKey?.role ?? 'unknown'}`}>
                               <Shield size={12} />
-                              {m.businessRole}
+                              {matchedKey?.role ?? '—'}
                             </span>
                           </td>
                           <td>{new Date(m.createdAt).toLocaleDateString()}</td>

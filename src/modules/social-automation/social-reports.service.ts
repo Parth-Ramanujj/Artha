@@ -228,7 +228,7 @@ export class SocialReportsService implements OnModuleInit, OnModuleDestroy {
 
     if (emails.length) {
       const integration = (await this.integrations?.findAll(account.businessId))?.find(
-        i => i.type === 'email_smtp' || i.type === 'email_brevo',
+        i => (i.type === 'email_smtp' || i.type === 'email_brevo') && i.enabled !== false,
       );
       if (!integration) errors.push('Email: no email integration (SMTP or Brevo) is set up');
       for (const to of integration ? emails : []) {

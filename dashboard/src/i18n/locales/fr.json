@@ -513,7 +513,16 @@
       "session.disconnected": "Lorsqu'une session se déconnecte",
       "session.qr": "Lorsqu'un code QR est généré",
       "all": "Tous les événements"
-    }
+    },
+    "signingSecret": "Secret de signature (facultatif, écriture seule)",
+    "signingSecretPlaceholder": "Utilisé pour X-Artha-Signature HMAC-SHA256",
+    "signingSecretKeep": "Laissez vide pour conserver le secret actuel",
+    "clearSigningSecret": "Supprimer le secret de signature actuel",
+    "customHeaders": "En-têtes personnalisés (facultatif, « Nom: valeur » par ligne)",
+    "retryCount": "Tentatives d’envoi max (0–5)",
+    "retries": "Retries",
+    "failedDeliveries": "Échecs de livraison récents",
+    "noFailures": "Aucun échec de livraison webhook enregistré."
   },
   "templates": {
     "title": "Templates",
@@ -585,7 +594,8 @@
       "role": "Rôle",
       "status": "Statut",
       "lastUsed": "Dernière utilisation",
-      "actions": "Actions"
+      "actions": "Actions",
+      "access": "Accès"
     },
     "statuses": {
       "active": "Active",
@@ -607,6 +617,50 @@
       "copy": "Copier",
       "revoke": "Révoquer",
       "delete": "Supprimer"
+    },
+    "access": {
+      "business": "Entreprise cliente",
+      "platform": "Plateforme (super admin)",
+      "validity": "Valable pendant",
+      "noExpiry": "Sans expiration",
+      "expires": "Expire le {{date}}",
+      "expired": "Expirée le {{date}}",
+      "features": "Fonctionnalités autorisées",
+      "featuresHint": "Les sessions et la messagerie sont toujours incluses. Cochez uniquement ce que ce client a payé.",
+      "restrict": "Limiter cette clé aux fonctionnalités sélectionnées",
+      "allFeatures": "Toutes les fonctionnalités",
+      "featureCount_one": "{{count}} fonctionnalité",
+      "featureCount_other": "{{count}} fonctionnalités",
+      "validityUnit": "Unité de validité",
+      "validityInvalid": "Saisissez un nombre entier égal ou supérieur à 1",
+      "units": {
+        "minutes": "Minutes",
+        "hours": "Heures",
+        "days": "Jours",
+        "never": "Sans expiration"
+      }
+    },
+    "featureNames": {
+      "webhooks": "Webhooks",
+      "templates": "Modèles",
+      "messageStudio": "Message Studio",
+      "whatsappForms": "Formulaires WhatsApp",
+      "conversations": "Boîte de réception & CRM",
+      "support": "SLA, alertes & avis",
+      "followup": "Relances de récupération",
+      "workflows": "Workflows & tests A/B",
+      "campaigns": "Campagnes",
+      "ai": "IA & agents IA",
+      "aiCalling": "Appels IA",
+      "customerCare": "Service client",
+      "salesAgent": "Agent commercial",
+      "scraping": "Web scraping",
+      "googleBusiness": "Google Business",
+      "library": "Bibliothèque",
+      "growth": "Croissance",
+      "socialAutomation": "Automatisation des réseaux sociaux",
+      "commerce": "Shopify Commerce",
+      "integrations": "Intégrations"
     }
   },
   "logs": {
@@ -906,10 +960,11 @@
     },
     "installModal": {
       "title": "Installer un plugin",
-      "hint": "Téléversez un plugin empaqueté au format .zip (avec un manifest.json). Il s'exécute en bac à sable une fois activé.",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": "Choisir un fichier .zip…",
       "tooLarge": "Le fichier dépasse la limite de 5 MB.",
-      "catalogHint": "Installez directement depuis le catalogue de plugins Artha. Le .zip est récupéré côté serveur via la protection SSRF, puis validé et exécuté en sandbox.",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "Vous cherchez des plugins ?",
       "catalogTeaserSuffix": "parcourt la place de marché officielle.",
       "tabCatalog": "Catalogue",
@@ -1080,7 +1135,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "Diagnostics & journaux"
     },
     "status": {
       "queued": "Queued",
@@ -1235,7 +1291,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "Utilisé pour tous les agents : {{value}}. Un administrateur le définit dans Moteurs de voix et de parole.",
+      "choose": "Agent",
+      "default": "par défaut",
+      "discard": "Vos modifications non enregistrées sur cet agent seront perdues. Continuer ?",
+      "callFrom": "Les appels commencent à",
+      "callUntil": "Les appels s'arrêtent à"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1244,7 +1306,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "Ces personnes ont accepté d'être appelées par nous, et leurs numéros ne figurent pas sur la liste nationale DND.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "Terminer aussi les appels en cours ({{count}}) ? OK les termine, Annuler les laisse se terminer.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1264,7 +1328,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "{{count}} lignes supplémentaires ont été ignorées : une liste contient 10 000 lignes au maximum. Importez le reste dans un second fichier."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1299,6 +1364,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "Terminer cet appel maintenant",
+      "confirmEnd": "Terminer cet appel maintenant ? La personne sera coupée.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1320,7 +1387,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "Chargement de la conversation",
+      "loadFailed": "Impossible de charger la conversation",
+      "delete": "Supprimer cet appel",
+      "deleteNumber": "Supprimer tous les appels avec ce numéro",
+      "confirmDelete": "Supprimer définitivement cet appel ? Le numéro, le nom, la conversation et le résumé seront supprimés. Cette action est irréversible.",
+      "confirmDeleteNumber": "Supprimer définitivement tous les appels avec {{phone}} ? Les appels en file d'attente sont annulés. Cette action est irréversible.",
+      "deleted": "Supprimé",
+      "deleteFailed": "Impossible de supprimer"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1335,6 +1410,79 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "Appels manqués & assistant",
+    "loadFailed": "Impossible de charger les paramètres",
+    "agentsFailed": "Impossible de charger les agents vocaux : {{reason}}",
+    "rowsFailed": "Impossible de charger les appels manqués : {{reason}}",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "saved": "Enregistré",
+    "saveFailed": "Impossible d'enregistrer",
+    "you": "Vous",
+    "ownerName": "Votre nom ou celui de votre entreprise (l'IA parle en votre nom : {owner})",
+    "missedTitle": "Appel manqué → WhatsApp → appel IA",
+    "missedEnabled": "Envoyer un message WhatsApp quand je manque un appel",
+    "whatsappCalls": "Aussi pour les appels WhatsApp manqués",
+    "sendFrom": "Envoyer depuis le numéro",
+    "anyNumber": "N'importe quel numéro connecté",
+    "message": "Message WhatsApp ({name} et {owner} sont remplis automatiquement)",
+    "callOnNoReply": "S'ils ne répondent pas sur WhatsApp, l'IA les appelle",
+    "waitMinutes": "Attendre une réponse (minutes)",
+    "voiceAgent": "Agent vocal",
+    "defaultAgent": "Agent par défaut",
+    "callGreeting": "Ce que l'IA dit en premier pendant l'appel",
+    "callLogHelp": "Journal d'appels du téléphone : faites envoyer par votre téléphone Android (une appli de journal d'appels, ou un déclencheur MacroDroid/Tasker « Appel manqué ») <code>POST {{url}}</code> avec l'en-tête <code>X-API-Key</code> et le corps <code>{{body}}</code>. Les appels IA utilisent la configuration Appels IA (opérateur téléphonique et URL publique).",
+    "assistantTitle": "WhatsApp → lien vers l'assistant IA",
+    "assistantEnabled": "Quand quelqu'un écrit sur WhatsApp, proposer un lien pour discuter avec l'assistant IA",
+    "onlyNumber": "Uniquement sur le numéro",
+    "allNumbers": "Tous les numéros",
+    "cooldown": "Proposer à nouveau après (heures)",
+    "offerMessage": "Message de proposition (le lien est ajouté en dessous)",
+    "instructions": "Instructions supplémentaires pour l'assistant",
+    "assistantHelp": "L'assistant connaît le nom du client, sa conversation WhatsApp récente, les détails de son lead et votre base de connaissances IA. Il ne reçoit ni son numéro, ni ses tags, ni les notes des appels précédents. Un lien est valable 24 heures et utilise l'URL publique de la configuration Appels IA.",
+    "recent": "Appels manqués récents",
+    "testPhone": "Tester avec un numéro",
+    "test": "Envoyer un vrai test",
+    "confirmTest": "Ceci envoie un vrai message WhatsApp au {{phone}}. L'envoyer ?",
+    "confirmTestCall": "Ceci envoie un vrai message WhatsApp au {{phone}}, et l'IA appelle ce numéro si personne ne répond. L'envoyer ?",
+    "testResult": "Test d'appel manqué : {{status}}",
+    "testFailed": "Impossible d'envoyer le test",
+    "when": "Quand",
+    "number": "Numéro",
+    "source": "Source",
+    "status": "Statut",
+    "phone": "Téléphone",
+    "none": "Aucun appel manqué pour l'instant.",
+    "statuses": {
+      "new": "Nouveau",
+      "messaged": "WhatsApp envoyé, en attente de réponse",
+      "replied": "A répondu sur WhatsApp",
+      "called": "Appel IA en file d'attente",
+      "skipped": "Ignoré",
+      "failed": "Échec"
+    }
+  },
+  "integrationsPage": {
+    "title": "Intégrations E-mail et Plateforme",
+    "subtitle": "Connectez conversations et contacts WhatsApp à la messagerie et à Google Workspace",
+    "add": "Add Integration",
+    "searchPlaceholder": "Rechercher des intégrations..."
+  },
+  "sync": {
+    "subtitle": "Envoyer contacts et conversations vers une URL ou Google Sheet",
+    "newJob": "New Sync Job",
+    "searchPlaceholder": "Search sync jobs..."
+  },
+  "commercePage": {
+    "title": "Commerce Shopify et Remises sur Volume",
+    "subtitle": "Connectez votre boutique Shopify, importez vos produits et récupérez les paniers abandonnés",
+    "tabs": {
+      "store": "Shopify Store",
+      "recovery": "Récupération de paniers",
+      "discounts": "Remises sur volume et facturation"
     }
   }
 }

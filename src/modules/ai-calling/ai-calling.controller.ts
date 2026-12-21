@@ -46,6 +46,7 @@ import {
   DeleteNumberDto,
   PublicUrlDto,
   QueueCallDto,
+  SaveProviderSecretDto,
   TestCallDto,
   VoiceAgentDto,
 } from './dto/ai-calling.dto';
@@ -117,7 +118,7 @@ export class AiCallingController {
   @Put('providers/secrets/:name')
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Save an API key (encrypted). Send value null to remove the saved key.' })
-  async saveSecret(@Param('name') name: string, @Body() body: { value?: string | null }) {
+  async saveSecret(@Param('name') name: string, @Body() body: SaveProviderSecretDto) {
     if (!(SECRET_NAMES as readonly string[]).includes(name)) throw new BadRequestException('Unknown key name');
     await this.providerSettings.saveSecret(name as SecretName, body?.value ?? null);
     return {

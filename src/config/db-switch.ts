@@ -1,4 +1,5 @@
 import { DataSource } from 'typeorm';
+import { databaseCa, supabaseSsl } from './database-tls';
 
 /**
  * Render free Postgres → Supabase switch-over.
@@ -95,10 +96,7 @@ function sslOption(env: NodeJS.ProcessEnv): false | { rejectUnauthorized: boolea
   return env.DATABASE_SSL === 'true' ? { rejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false' } : false;
 }
 
-/** Supabase needs TLS; its pooler certificate is not in Node's default CA store. */
-export const SUPABASE_SSL = { rejectUnauthorized: false };
-
-type PgOpts = PgTarget & { ssl: false | { rejectUnauthorized: boolean } };
+type PgOpts = PgTarget & { ssl: false | { rejectUnauthorized: boolean; ca?: string } };
 
 /** Runs `sqls` in order on a throwaway connection; returns the last result, or the error if anything failed. */
 async function run(opts: PgOpts, sqls: string[]): Promise<unknown[] | Error> {
@@ -131,13 +129,14 @@ async function noteRenderDown(supa: PgOpts, now: Date): Promise<Date | null> {
 }
 
 function pointEnvAtSupabase(env: NodeJS.ProcessEnv, s: PgTarget): void {
+  // Supabase's certificate is not in Node's default store: checked only against DATABASE_SSL_CA (SEC-08).
   env.DATABASE_HOST = s.host;
   env.DATABASE_PORT = String(s.port);
   env.DATABASE_USERNAME = s.username;
   env.DATABASE_PASSWORD = s.password;
   env.DATABASE_NAME = s.database;
   env.DATABASE_SSL = 'true';
-  env.DATABASE_SSL_REJECT_UNAUTHORIZED = 'false';
+  env.DATABASE_SSL_REJECT_UNAUTHORIZED = databaseCa(env) ? 'true' : 'false';
   // Supabase free pooler allows few clients.
   env.DATABASE_POOL_SIZE = String(Math.min(Number(env.DATABASE_POOL_SIZE || 10), 5));
 }
@@ -160,7 +159,12 @@ export async function resolveActiveDatabase(
   env.DB_SWITCH_ACTIVE = 'render';
   env.DB_SWITCH_REASON = 'primary';
 
-  const supa = { ...cfg.supabase, ssl: SUPABASE_SSL };
+  const supa = { ...cfg.supabase, ssl: supabaseSsl(env) };
+  if (!supa.ssl.ca) {
+    log.warn(
+      "Database: Supabase's certificate is not checked. Set DATABASE_SSL_CA to its CA file (from the Supabase database settings) to check it.",
+    );
+  }
   if (await probe(supa, `SELECT 1 FROM ${DB_SWITCH_MARKER_TABLE} LIMIT 1`)) {
     pointEnvAtSupabase(env, cfg.supabase);
     env.DB_SWITCH_ACTIVE = 'supabase';

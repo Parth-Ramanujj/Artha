@@ -18,6 +18,7 @@ import { runBootstrapOrExit } from './config/bootstrap-fatal';
 import { resolveActiveDatabase } from './config/db-switch';
 import { applyHttpTimeouts, HttpTimeoutConfig, HttpTimeoutSink } from './config/http-timeouts';
 import { createInflightBodyBudget, resolveInflightBodyBudgetBytes } from './config/inflight-body-budget';
+import { bodyParseErrorHandler } from './common/middleware/body-parse-error.middleware';
 import { applyGlobalValidation } from './config/app-validation';
 import { requestContextMiddleware } from './common/middleware/request-context.middleware';
 import { responseCompression } from './config/response-compression';
@@ -95,6 +96,8 @@ async function bootstrap() {
   // Disable Nest's default body parser so we can set an explicit size cap below.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   appInstance = app;
+  // Nest's own Logger instances go through the app logger too, so its redaction and phone masking cover them.
+  app.useLogger(createLogger('Nest'));
 
   // Aggregate in-flight body budget (DoS hardening): once too many body bytes are being buffered
   // across ALL connections, new requests get 503 + Retry-After without their body being read.
@@ -134,6 +137,9 @@ async function bootstrap() {
       },
     }),
   );
+
+  // A refused body gets 413 or 400 here, before the static-file library can turn it into a 404 (API-01).
+  app.use(bodyParseErrorHandler);
 
   // Assign a request id to every inbound request (X-Request-ID), echo it on the response, and run
   // the whole downstream chain inside its scope so every log line + audit row carries it.

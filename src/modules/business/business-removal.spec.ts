@@ -7,6 +7,10 @@ import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.e
 import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { Session } from '../session/entities/session.entity';
+import { Integration, IntegrationStatus, IntegrationType } from '../integrations/entities/integration.entity';
+import { SyncConfig } from '../integrations/entities/sync-config.entity';
+import { ShopifyCheckout, ShopifyStore } from '../commerce/entities/shopify.entity';
+import { encryptSecret } from '../integrations/google/google-token-crypto';
 import { BusinessService } from './business.service';
 import { Business } from './entities/business.entity';
 
@@ -32,6 +36,10 @@ describe('AI data of a business', () => {
         WorkforceCustomer,
         WorkforceHire,
         WorkforceUsage,
+        Integration,
+        SyncConfig,
+        ShopifyStore,
+        ShopifyCheckout,
       ],
       synchronize: true,
     });
@@ -39,7 +47,7 @@ describe('AI data of a business', () => {
     businesses = new BusinessService(
       ds.getRepository(Business),
       {} as never,
-      { update: updateKeys } as never,
+      { update: updateKeys, find: () => Promise.resolve([]) } as never,
       ds.getRepository(Session),
     );
   });
@@ -93,6 +101,55 @@ describe('AI data of a business', () => {
       ['hire-Stays', false],
     ]);
     expect(updateKeys).toHaveBeenCalledWith({ businessId: ids[0] }, { isActive: false });
+  });
+
+  it('removes integrations, sync configs, and Shopify store/checkouts only for that business and revokes Google tokens (COMP-02)', async () => {
+    const { id: goneId } = await businesses.create({ name: 'GoneStore' });
+    const { id: stayId } = await businesses.create({ name: 'StayStore' });
+
+    for (const businessId of [goneId, stayId]) {
+      await ds.getRepository(Integration).save({
+        businessId,
+        type: IntegrationType.GOOGLE_SHEETS,
+        name: `Sheets-${businessId}`,
+        status: IntegrationStatus.CONNECTED,
+        config: { refreshToken: encryptSecret(`1//rt-${businessId}`) },
+      });
+      await ds.getRepository(SyncConfig).save({
+        businessId,
+        name: `Sync-${businessId}`,
+        provider: 'webhook',
+        dataType: 'contacts',
+        direction: 'push',
+      });
+      await ds.getRepository(ShopifyStore).save({
+        businessId,
+        shopDomain: `${businessId}.myshopify.com`,
+        clientId: 'cid',
+        clientSecret: 'csec',
+        messageTemplate: 'Hi {{first_name}}',
+      });
+      await ds.getRepository(ShopifyCheckout).save({
+        businessId,
+        token: `tok-${businessId}`,
+        status: 'waiting',
+      });
+    }
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
+    try {
+      await businesses.remove(goneId);
+    } finally {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://oauth2.googleapis.com/revoke?token='),
+        expect.objectContaining({ method: 'POST' }),
+      );
+      fetchSpy.mockRestore();
+    }
+
+    for (const entity of [Integration, SyncConfig, ShopifyStore, ShopifyCheckout]) {
+      expect((await ds.getRepository(entity).find()).map(r => r.businessId)).toEqual([stayId]);
+    }
   });
 
   describe('the login of an external agent', () => {

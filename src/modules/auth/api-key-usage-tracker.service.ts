@@ -54,7 +54,8 @@ export class ApiKeyUsageTracker {
     }
     this.pending.delete(apiKey.id);
     try {
-      await this.apiKeyRepository.save(apiKey);
+      // Only the two usage columns: saving the whole entity would undo a revoke made since it was read (SEC-05).
+      await this.apiKeyRepository.update(apiKey.id, { lastUsedAt: apiKey.lastUsedAt, usageCount: apiKey.usageCount });
     } catch (error) {
       // Lost-update safe: a failed windowed write must not drop the accumulated increments —
       // merge them back (accumulate, never overwrite, in case a concurrent path re-added a

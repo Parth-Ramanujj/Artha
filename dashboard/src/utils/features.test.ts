@@ -33,7 +33,15 @@ test('Meta Ads opens only for the owner, never for a customer or viewer key', ()
 });
 
 test('viewers do not get the pages the API refuses them; operators keep them', () => {
-  for (const route of ['/growth', '/library', '/social-automation', '/google-business', '/assignment-rules']) {
+  for (const route of [
+    '/growth',
+    '/library',
+    '/social-automation',
+    '/google-business',
+    '/assignment-rules',
+    '/sync',
+    '/commerce',
+  ]) {
     assert.equal(canOpenPage(route, 'viewer', null), false, route);
     assert.equal(canOpenPage(route, 'operator', null), true, route);
     assert.equal(canOpenPage(route, 'admin', null), true, route);
@@ -41,6 +49,9 @@ test('viewers do not get the pages the API refuses them; operators keep them', (
   assert.equal(canOpenPage('/campaigns', 'viewer', null), true);
   assert.equal(canOpenPage('/growth', 'operator', ['growth']), true);
   assert.equal(canOpenPage('/growth', 'operator', ['library']), false);
+  assert.equal(canOpenPage('/integrations', 'operator', ['integrations']), true);
+  assert.equal(canOpenPage('/sync', 'operator', ['integrations']), true);
+  assert.equal(canOpenPage('/commerce', 'operator', ['commerce']), true);
 });
 
 test('button rules follow the API guard', () => {

@@ -386,6 +386,7 @@ export function Leads() {
             }}
           />
           <input
+            aria-label="Search name, phone or lead number"
             className="input"
             placeholder="Search name, phone or lead number"
             value={search}
@@ -394,6 +395,7 @@ export function Leads() {
           />
         </div>
         <select
+          aria-label="Filter by status"
           className="input"
           value={statusFilter}
           onChange={e => {
@@ -401,7 +403,6 @@ export function Leads() {
             setPage(1);
           }}
           style={{ width: 'auto' }}
-          aria-label="Filter by status"
         >
           <option value="all">All statuses ({stats.total})</option>
           {STATUS_OPTIONS.map(s => (
@@ -411,6 +412,7 @@ export function Leads() {
           ))}
         </select>
         <select
+          aria-label="Filter by temperature"
           className="input"
           value={temperatureFilter}
           onChange={e => {
@@ -418,7 +420,6 @@ export function Leads() {
             setPage(1);
           }}
           style={{ width: 'auto' }}
-          aria-label="Filter by temperature"
         >
           <option value="all">Hot, warm and cold</option>
           {TEMPERATURE_OPTIONS.map(o => (
@@ -514,13 +515,13 @@ export function Leads() {
                   </td>
                   <td style={cellStyle}>
                     <select
+                      aria-label={`Temperature of ${lead.leadNumber}`}
                       className="input"
                       value={lead.temperature ?? ''}
                       disabled={savingId === lead.id}
                       onChange={e =>
                         void changeClassification(lead, { temperature: e.target.value as LeadTemperature })
                       }
-                      aria-label={`Temperature of ${lead.leadNumber}`}
                       title={lead.classificationReason ?? undefined}
                       style={compactSelect(temperatureColor(lead.temperature))}
                     >
@@ -547,11 +548,11 @@ export function Leads() {
                   </td>
                   <td style={{ ...cellStyle, maxWidth: 280 }}>
                     <select
+                      aria-label={`Interest of ${lead.leadNumber}`}
                       className="input"
                       value={lead.interest ?? ''}
                       disabled={savingId === lead.id}
                       onChange={e => void changeClassification(lead, { interest: e.target.value as LeadInterest })}
-                      aria-label={`Interest of ${lead.leadNumber}`}
                       style={{ width: 'auto', padding: '4px 8px' }}
                     >
                       {!lead.interest && (
@@ -587,11 +588,11 @@ export function Leads() {
                   </td>
                   <td style={cellStyle}>
                     <select
+                      aria-label={`Status of ${lead.leadNumber}`}
                       className="input"
                       value={lead.status}
                       disabled={savingId === lead.id}
                       onChange={e => void changeStatus(lead, e.target.value as LeadStatus)}
-                      aria-label={`Status of ${lead.leadNumber}`}
                       style={compactSelect(statusColor(lead.status))}
                     >
                       {STATUS_OPTIONS.map(s => (

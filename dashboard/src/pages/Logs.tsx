@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Search, Filter, Loader2, FileText, AlertCircle } from 'lucide-react';
 import type { AuditLog } from '../services/api';
@@ -29,17 +29,28 @@ export function Logs() {
   const [exporting, setExporting] = useState(false);
   const limit = 20;
 
-  const severityParam = severityFilter !== 'all' ? severityFilter : undefined;
-  const { data, isLoading: loading, isError: logsError } = useLogsQuery({ severity: severityParam, page, limit });
+  // Search and dates go to the server, so they cover every page, and the CSV gets the same rows (FUNC-06).
+  const [search, setSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [searchQuery]);
+  const filters = {
+    severity: severityFilter !== 'all' ? severityFilter : undefined,
+    search: search || undefined,
+    // Local days: from the start of the first to the end of the last.
+    from: fromDate ? new Date(`${fromDate}T00:00:00`).toISOString() : undefined,
+    to: toDate ? new Date(`${toDate}T23:59:59.999`).toISOString() : undefined,
+  };
+  const { data, isLoading: loading, isError: logsError } = useLogsQuery({ ...filters, page, limit });
   const logs: AuditLog[] = data?.data ?? [];
   const total: number = data?.total ?? 0;
-
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch =
-      log.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      auditDetails(log).toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesSearch;
-  });
+  const filteredLogs = logs;
 
   const totalPages = Math.ceil(total / limit);
 
@@ -94,13 +105,7 @@ export function Logs() {
     if (exporting) return;
     setExporting(true);
     try {
-      const all = await fetchAllPages<AuditLog>((limit, offset) =>
-        auditApi.list({ severity: severityParam, limit, offset }),
-      );
-      const q = searchQuery.toLowerCase();
-      const rows = q
-        ? all.filter(l => l.action.toLowerCase().includes(q) || (l.errorMessage || '').toLowerCase().includes(q))
-        : all;
+      const rows = await fetchAllPages<AuditLog>((limit, offset) => auditApi.list({ ...filters, limit, offset }));
       if (rows.length > 0) download(buildCsv(rows));
     } catch {
       if (filteredLogs.length > 0) download(buildCsv(filteredLogs)); // graceful fallback to the page
@@ -146,8 +151,34 @@ export function Logs() {
           <input
             type="text"
             placeholder={t('logs.searchPlaceholder')}
+            aria-label={t('logs.searchPlaceholder')}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        <div className="filter-group">
+          <label htmlFor="logs-from">{t('logs.from', 'From')}</label>
+          <input
+            id="logs-from"
+            type="date"
+            value={fromDate}
+            max={toDate || undefined}
+            onChange={e => {
+              setFromDate(e.target.value);
+              setPage(1);
+            }}
+          />
+          <label htmlFor="logs-to">{t('logs.to', 'To')}</label>
+          <input
+            id="logs-to"
+            type="date"
+            value={toDate}
+            min={fromDate || undefined}
+            onChange={e => {
+              setToDate(e.target.value);
+              setPage(1);
+            }}
           />
         </div>
 

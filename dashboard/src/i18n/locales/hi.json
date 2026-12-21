@@ -537,7 +537,16 @@
       "session.disconnected": "When a session disconnects",
       "session.qr": "When QR code is generated",
       "all": "All events"
-    }
+    },
+    "signingSecret": "साइनिंग सीक्रेट (वैकल्पिक, केवल लिखने योग्य)",
+    "signingSecretPlaceholder": "X-Artha-Signature HMAC-SHA256 के लिए उपयोग होता है",
+    "signingSecretKeep": "मौजूदा सीक्रेट बनाए रखने के लिए खाली छोड़ें",
+    "clearSigningSecret": "मौजूदा साइनिंग सीक्रेट हटाएं",
+    "customHeaders": "कस्टम हेडर (वैकल्पिक, प्रति पंक्ति एक \"Name: value\")",
+    "retryCount": "अधिकतम डिलीवरी प्रयास (0–5)",
+    "retries": "Retries",
+    "failedDeliveries": "हाल की विफल डिलीवरी",
+    "noFailures": "कोई विफल वेबहुक डिलीवरी दर्ज नहीं है।"
   },
   "templates": {
     "title": "टेम्प्लेट्स",
@@ -674,6 +683,7 @@
       "library": "लाइब्रेरी",
       "growth": "ग्रोथ",
       "socialAutomation": "सोशल ऑटोमेशन",
+      "commerce": "Shopify कॉमर्स",
       "integrations": "इंटीग्रेशन"
     }
   },
@@ -974,10 +984,11 @@
     },
     "installModal": {
       "title": "Install a plugin",
-      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). It runs sandboxed once enabled.",
+      "hint": "Plugin को .zip (manifest.json के साथ) के रूप में upload करें। Plugin आपके server पर चलता है और उसके सारे data और settings देख सकता है: केवल भरोसेमंद plugin ही install करें।",
       "choose": "Choose a .zip file…",
       "tooLarge": "The file exceeds the 5 MB limit.",
-      "catalogHint": "कैटलॉग से प्लगइन चुनें",
+      "catalogHint": "Artha plugin catalog से install करें। हर package उसके sha256 checksum से मिलना चाहिए। Plugin आपके server पर चलता है और उसके सारे data और settings देख सकता है: केवल भरोसेमंद plugin ही install करें।",
+      "confirmTrust": "\"{{name}}\" install करें? यह आपके server पर चलेगा और आपके सारे data, numbers और settings देख सकेगा। केवल भरोसेमंद plugin ही install करें।",
       "catalogTeaser": "प्लगइन कैटलॉग ब्राउज़ करें",
       "catalogTeaserSuffix": "अधिक जानें",
       "tabCatalog": "कैटलॉग",
@@ -1180,7 +1191,8 @@
       "verified": "वेरिफ़ाइड लीड्स",
       "lists": "कॉल लिस्ट",
       "agent": "एजेंट सेटिंग्स",
-      "test": "टेस्ट कॉल"
+      "test": "टेस्ट कॉल",
+      "logs": "डायग्नोस्टिक्स और लॉग"
     },
     "status": {
       "queued": "कतार में",
@@ -1507,6 +1519,26 @@
       "called": "AI कॉल कतार में है",
       "skipped": "छोड़ दिया",
       "failed": "असफल"
+    }
+  },
+  "integrationsPage": {
+    "title": "ईमेल और प्लेटफ़ॉर्म इंटीग्रेशन",
+    "subtitle": "व्हाट्सएप चैट और संपर्क को ईमेल और Google Workspace से जोड़ें",
+    "add": "Add Integration",
+    "searchPlaceholder": "इंटीग्रेशन खोजें..."
+  },
+  "sync": {
+    "subtitle": "संपर्क और चैट को किसी URL या Google Sheet पर भेजें",
+    "newJob": "New Sync Job",
+    "searchPlaceholder": "Search sync jobs..."
+  },
+  "commercePage": {
+    "title": "Shopify कॉमर्स और वॉल्यूम डिस्काउंट",
+    "subtitle": "अपना Shopify स्टोर जोड़ें, प्रोडक्ट्स लाएं और छोड़ी गई कार्ट रिकवर करें",
+    "tabs": {
+      "store": "Shopify Store",
+      "recovery": "छोड़ी गई कार्ट रिकवरी",
+      "discounts": "वॉल्यूम डिस्काउंट और बिलिंग"
     }
   }
 }

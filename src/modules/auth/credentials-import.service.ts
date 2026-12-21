@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 import { SocialAccount } from '../social-automation/entities/social-automation.entity';
 import { Integration } from '../integrations/entities/integration.entity';
 import { AiCallingSetting } from '../ai-calling/entities/ai-calling-setting.entity';
-import { encryptSecret } from '../integrations/google/google-token-crypto';
+import { decryptSecret, encryptSecret } from '../integrations/google/google-token-crypto';
 import { PUBLIC_URL_SETTING, type SecretName } from '../ai-calling/provider-settings';
 import type { CredentialsExportResult } from './credentials-export.service';
 
@@ -21,6 +21,16 @@ export interface CredentialsImportResult {
  * Restores what the "Extract all" export read from the database: social accounts, integrations and the
  * AI calling keys. Rows keep their ids, so importing the same file twice updates instead of duplicating.
  */
+/** Files made before FUNC-07 carry tokens encrypted with the old server's key. */
+const opens = (token: string): boolean => {
+  try {
+    decryptSecret(token);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 @Injectable()
 export class CredentialsImportService {
   constructor(@InjectDataSource('data') private readonly data: DataSource) {}
@@ -28,6 +38,17 @@ export class CredentialsImportService {
   async importAll(file: CredentialsExportResult): Promise<CredentialsImportResult> {
     if (!file || typeof file !== 'object' || !file.exportedAt || !file.summary) {
       throw new BadRequestException('This is not an "Extract all API keys" export file');
+    }
+    // A damaged or hand-edited file is a 400, not a crash halfway through (API-02).
+    for (const list of ['socialAccounts', 'integrations'] as const) {
+      const rows = file[list] as unknown;
+      if (rows != null && (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object'))) {
+        throw new BadRequestException(`"${list}" in the file must be a list of entries`);
+      }
+    }
+    const aiPart = file.aiAndCalling as unknown;
+    if (aiPart != null && (typeof aiPart !== 'object' || Array.isArray(aiPart))) {
+      throw new BadRequestException('"aiAndCalling" in the file must be an object');
     }
     const out: CredentialsImportResult = {
       socialAccounts: 0,
@@ -41,6 +62,10 @@ export class CredentialsImportService {
     for (const a of file.socialAccounts ?? []) {
       if (!a.id || !a.platform || !a.accountId || !a.accessToken) {
         out.skipped.push(`social ${a.accountName || a.id || '?'}: missing token`);
+        continue;
+      }
+      if (/^v1\./.test(a.accessToken) && !opens(a.accessToken)) {
+        out.skipped.push(`social ${a.accountName || a.id}: token from another server's key; connect the account again`);
         continue;
       }
       await social.save({

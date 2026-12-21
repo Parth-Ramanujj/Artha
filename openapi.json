@@ -108,6 +108,33 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Text in the action, method, path, error or IP",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "ISO date-time, inclusive",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "ISO date-time, inclusive",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -774,6 +801,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshAccessTokenDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Token updated successfully"
@@ -3969,6 +4006,7 @@
         ]
       },
       "delete": {
+        "description": "Erases its data and WhatsApp numbers; keeps wallet, invoices, charges, keys (switched off) and audit logs. The body must carry the exact business name.",
         "operationId": "BusinessController_remove",
         "parameters": [
           {
@@ -3980,6 +4018,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteBusinessDto"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": ""
@@ -10406,6 +10454,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTestRunDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -10430,6 +10488,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTestRunDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -10454,6 +10522,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateReplyDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -12522,6 +12600,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestEmailDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -12764,6 +12852,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12830,6 +12926,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SheetLookupDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -12908,12 +13014,50 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleTestDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
           }
         },
         "summary": "Check the Google connection, or run one read or test call for a service",
+        "tags": [
+          "google"
+        ]
+      }
+    },
+    "/api/google/oauth/confirm": {
+      "get": {
+        "operationId": "GoogleOAuthCallbackController_confirmPage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Confirm connecting Google for a business (cross-device partner flow)",
+        "tags": [
+          "google"
+        ]
+      },
+      "post": {
+        "operationId": "GoogleOAuthCallbackController_confirmSubmit",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Confirm and forward to Google consent (sets browser binding cookie)",
         "tags": [
           "google"
         ]
@@ -13040,6 +13184,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProviderSecretDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -21290,6 +21444,18 @@
           "status"
         ]
       },
+      "RefreshAccessTokenDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "New Cloud API access token"
+          }
+        },
+        "required": [
+          "accessToken"
+        ]
+      },
       "ChatSummaryDto": {
         "type": "object",
         "properties": {
@@ -21903,6 +22069,19 @@
             "description": "Workspace settings"
           }
         }
+      },
+      "DeleteBusinessDto": {
+        "type": "object",
+        "properties": {
+          "confirmName": {
+            "type": "string",
+            "description": "The business's exact name, typed by the person deleting it",
+            "example": "Acme Store"
+          }
+        },
+        "required": [
+          "confirmName"
+        ]
       },
       "AddMembershipDto": {
         "type": "object",
@@ -23553,6 +23732,14 @@
         "type": "object",
         "properties": {}
       },
+      "WorkflowTestRunDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SimulateReplyDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateAbTestDto": {
         "type": "object",
         "properties": {}
@@ -24192,11 +24379,23 @@
         "type": "object",
         "properties": {}
       },
+      "TestEmailDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateSyncConfigDto": {
         "type": "object",
         "properties": {}
       },
       "UpdateSyncConfigDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SheetLookupDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "GoogleTestDto": {
         "type": "object",
         "properties": {}
       },
@@ -24211,6 +24410,10 @@
         "required": [
           "url"
         ]
+      },
+      "SaveProviderSecretDto": {
+        "type": "object",
+        "properties": {}
       },
       "VoiceAgentDto": {
         "type": "object",
@@ -26653,6 +26856,10 @@
           "accessToken": {
             "type": "string",
             "description": "Only for older admin-created custom apps: their Admin API access token"
+          },
+          "clearAccessToken": {
+            "type": "boolean",
+            "description": "When true, removes any previously saved legacy Admin API access token"
           }
         },
         "required": [
@@ -26695,6 +26902,35 @@
             "type": "string",
             "example": "91",
             "description": "Added to phone numbers saved without a country code"
+          },
+          "recoveryCooldownHours": {
+            "type": "number",
+            "example": 24,
+            "description": "Minimum hours between cart reminders to the same phone (0 = unlimited)"
+          },
+          "quietHoursEnabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Hold reminders during quiet hours until they end"
+          },
+          "quietStart": {
+            "type": "string",
+            "example": "21:00",
+            "description": "Quiet hours start (HH:mm, 24h)"
+          },
+          "quietEnd": {
+            "type": "string",
+            "example": "09:00",
+            "description": "Quiet hours end (HH:mm, 24h)"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Kolkata",
+            "description": "IANA timezone for quiet hours"
+          },
+          "metaTemplate": {
+            "type": "object",
+            "description": "Approved Meta template used when sending via an official Cloud API number"
           }
         }
       },

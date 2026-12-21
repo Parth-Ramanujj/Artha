@@ -72,7 +72,10 @@ export function Workflows() {
   const { data: sessions = [] } = useSessionsQuery();
   const activeSessionId = sessions[0]?.id || '';
   const [selectedSessionId, setSelectedSessionId] = useState(activeSessionId);
-  const { data: templates = [] } = useTemplatesQuery(selectedSessionId || activeSessionId, Boolean(selectedSessionId || activeSessionId));
+  const { data: templates = [] } = useTemplatesQuery(
+    selectedSessionId || activeSessionId,
+    Boolean(selectedSessionId || activeSessionId),
+  );
   // Approved Meta templates belong to the WhatsApp account, so any official number lists them.
   const cloudSessionId = sessions.find(s => s.engineType === 'cloud-api')?.id ?? '';
 
@@ -155,7 +158,10 @@ export function Workflows() {
   const handlePublish = async (id: string) => {
     try {
       await workflowApi.publish(id);
-      toast.success(t('workflows.published', 'Workflow Published'), t('workflows.publishedDesc', 'Workflow is now active and listening.'));
+      toast.success(
+        t('workflows.published', 'Workflow Published'),
+        t('workflows.publishedDesc', 'Workflow is now active and listening.'),
+      );
       loadWorkflows();
     } catch (err) {
       toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to publish workflow');
@@ -165,7 +171,10 @@ export function Workflows() {
   const handleDisable = async (id: string) => {
     try {
       await workflowApi.disable(id);
-      toast.info(t('workflows.disabled', 'Workflow Disabled'), t('workflows.disabledDesc', 'Workflow execution is paused.'));
+      toast.info(
+        t('workflows.disabled', 'Workflow Disabled'),
+        t('workflows.disabledDesc', 'Workflow execution is paused.'),
+      );
       loadWorkflows();
     } catch (err) {
       toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to disable workflow');
@@ -278,7 +287,10 @@ export function Workflows() {
       };
 
       await workflowApi.create(data);
-      toast.success(t('workflows.created', 'Workflow Created'), t('workflows.createdDesc', 'New workflow draft created successfully.'));
+      toast.success(
+        t('workflows.created', 'Workflow Created'),
+        t('workflows.createdDesc', 'New workflow draft created successfully.'),
+      );
       setShowCreateModal(false);
       setName('');
       setDescription('');
@@ -377,10 +389,7 @@ export function Workflows() {
           <Layers size={16} />
           {t('workflows.allWorkflows', 'Workflows')} ({workflows.length})
         </button>
-        <button
-          className={`tab-btn ${activeTab === 'runs' ? 'active' : ''}`}
-          onClick={() => setActiveTab('runs')}
-        >
+        <button className={`tab-btn ${activeTab === 'runs' ? 'active' : ''}`} onClick={() => setActiveTab('runs')}>
           <History size={16} />
           {t('workflows.runsHistory', 'Execution History')}
         </button>
@@ -435,7 +444,8 @@ export function Workflows() {
                         <div className="workflow-name">{wf.name}</div>
                         {wf.description && <div className="workflow-desc">{wf.description}</div>}
                         <div style={{ marginTop: '4px' }}>
-                          <span className="slug-badge">{wf.slug}</span> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>v{wf.version}</span>
+                          <span className="slug-badge">{wf.slug}</span>{' '}
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>v{wf.version}</span>
                         </div>
                       </td>
                       <td>
@@ -487,9 +497,7 @@ export function Workflows() {
                         )}
                       </td>
                       <td>
-                        <span className={`workflow-badge ${wf.status}`}>
-                          {wf.status}
-                        </span>
+                        <span className={`workflow-badge ${wf.status}`}>{wf.status}</span>
                       </td>
                       <td>{new Date(wf.updatedAt).toLocaleDateString()}</td>
                       {(isAdmin || canWrite) && (
@@ -573,11 +581,7 @@ export function Workflows() {
               <button className="btn-secondary" onClick={() => setShowCreateModal(false)}>
                 {t('common.cancel', 'Cancel')}
               </button>
-              <button
-                className="btn-primary"
-                onClick={handleCreateWorkflow}
-                disabled={saving || !name.trim()}
-              >
+              <button className="btn-primary" onClick={handleCreateWorkflow} disabled={saving || !name.trim()}>
                 {saving ? <Loader2 className="animate-spin" size={16} /> : t('common.create', 'Save & Create Draft')}
               </button>
             </>
@@ -590,6 +594,7 @@ export function Workflows() {
               <div className="form-group">
                 <label className="form-label">Workflow Name *</label>
                 <input
+                  aria-label="Workflow Name"
                   className="form-input"
                   type="text"
                   placeholder="e.g. Price Inquiry Bot, Welcome Auto-Reply"
@@ -600,6 +605,7 @@ export function Workflows() {
               <div className="form-group" style={{ marginTop: '0.6rem' }}>
                 <label className="form-label">Description (Optional)</label>
                 <input
+                  aria-label="Description (Optional)"
                   className="form-input"
                   type="text"
                   placeholder="Brief description of when this workflow executes"
@@ -615,6 +621,7 @@ export function Workflows() {
               <div className="form-group">
                 <label className="form-label">Trigger Condition</label>
                 <select
+                  aria-label="Trigger Condition"
                   className="form-select"
                   value={triggerType}
                   onChange={e => setTriggerType(e.target.value as typeof triggerType)}
@@ -628,6 +635,7 @@ export function Workflows() {
                 <div className="form-group" style={{ marginTop: '0.6rem' }}>
                   <label className="form-label">Match Keywords (comma separated) *</label>
                   <input
+                    aria-label="Match Keywords (comma separated)"
                     className="form-input"
                     type="text"
                     placeholder="e.g. price, cost, offer, help, menu"
@@ -655,7 +663,9 @@ export function Workflows() {
             {/* Actions Pipeline */}
             <div className="form-section">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h4 className="section-title" style={{ margin: 0 }}>3. Action Pipeline Steps</h4>
+                <h4 className="section-title" style={{ margin: 0 }}>
+                  3. Action Pipeline Steps
+                </h4>
                 <button type="button" className="btn-secondary btn-sm" onClick={addActionStep}>
                   <Plus size={14} /> Add Next Step
                 </button>
@@ -667,6 +677,7 @@ export function Workflows() {
                     <div className="step-header">
                       <span className="step-num-badge">Step {index + 1}</span>
                       <select
+                        aria-label={`Step ${index + 1} action type`}
                         className="form-select step-type-select"
                         value={act.type}
                         onChange={e => updateActionType(index, e.target.value as ActionStep['type'])}
@@ -715,6 +726,7 @@ export function Workflows() {
                         <div className="form-group">
                           <label className="form-label">Message Content</label>
                           <textarea
+                            aria-label="Message Content"
                             className="form-textarea"
                             rows={3}
                             placeholder="Hello {{sender}}, thank you for reaching out! We received: '{{message}}'"
@@ -773,6 +785,7 @@ export function Workflows() {
                           <div className="form-group">
                             <label className="form-label">Select Template</label>
                             <select
+                              aria-label="Select Template"
                               className="form-select"
                               value={act.config.templateName || ''}
                               onChange={e => updateActionConfig(index, 'templateName', e.target.value)}
@@ -796,6 +809,7 @@ export function Workflows() {
                         <div className="form-group">
                           <label className="form-label">Delay Duration (Seconds)</label>
                           <input
+                            aria-label="Delay Duration (Seconds)"
                             type="number"
                             className="form-input"
                             min={1}
@@ -812,6 +826,7 @@ export function Workflows() {
                           <div className="form-group">
                             <label className="form-label">Webhook URL</label>
                             <input
+                              aria-label="Webhook URL"
                               type="url"
                               className="form-input"
                               placeholder="https://your-crm.com/api/lead-capture"
@@ -822,6 +837,7 @@ export function Workflows() {
                           <div className="form-group">
                             <label className="form-label">Method</label>
                             <select
+                              aria-label="Method"
                               className="form-select"
                               value={act.config.method || 'POST'}
                               onChange={e => updateActionConfig(index, 'method', e.target.value)}
@@ -836,7 +852,8 @@ export function Workflows() {
                       {act.type === 'handoff_to_human' && (
                         <div className="form-group">
                           <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                            Automatically changes conversation status to <strong>Open</strong> and notifies team agents in the inbox.
+                            Automatically changes conversation status to <strong>Open</strong> and notifies team agents
+                            in the inbox.
                           </p>
                         </div>
                       )}
@@ -845,6 +862,7 @@ export function Workflows() {
                         <div className="form-group">
                           <label className="form-label">Tag Name</label>
                           <input
+                            aria-label="Tag Name"
                             type="text"
                             className="form-input"
                             placeholder="e.g. VIP, lead, support"
@@ -882,12 +900,14 @@ export function Workflows() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-              Simulate an incoming message to execute this workflow immediately. You will see every step run and inspect the results.
+              Simulate an incoming message to execute this workflow immediately. You will see every step run and inspect
+              the results.
             </p>
 
             <div className="form-group">
               <label className="form-label">WhatsApp Session</label>
               <select
+                aria-label="WhatsApp Session"
                 className="form-select"
                 value={testSessionId}
                 onChange={e => setTestSessionId(e.target.value)}
@@ -903,6 +923,7 @@ export function Workflows() {
             <div className="form-group">
               <label className="form-label">Simulated Customer Phone</label>
               <input
+                aria-label="Simulated Customer Phone"
                 className="form-input"
                 type="text"
                 placeholder="919876543210"
@@ -914,6 +935,7 @@ export function Workflows() {
             <div className="form-group">
               <label className="form-label">Simulated Message Body</label>
               <input
+                aria-label="Simulated Message Body"
                 className="form-input"
                 type="text"
                 placeholder="Message that triggers this flow (e.g. price, help)"

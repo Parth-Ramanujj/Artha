@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, ShoppingBag, Unplug } from 'lucide-react';
 import type { ShopifyOverview } from '../../services/api';
 import { field, fmtMoney, label } from '../../utils/commerceFormat';
+import { buildShopifyConnectInput } from '../../utils/integrationsHelpers';
 
 const TOPIC_LABEL: Record<string, string> = {
   CHECKOUTS_CREATE: 'checkouts/create',
@@ -23,6 +24,7 @@ export function StoreTab({
     clientId: string;
     clientSecret?: string;
     accessToken?: string;
+    clearAccessToken?: boolean;
   }) => Promise<void>;
   onSync: () => Promise<void>;
   onDisconnect: () => Promise<void>;
@@ -33,6 +35,7 @@ export function StoreTab({
   const [clientId, setClientId] = useState(store?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
   const [accessToken, setAccessToken] = useState('');
+  const [clearAccessToken, setClearAccessToken] = useState(false);
 
   useEffect(() => setEditing(!store), [store]);
 
@@ -94,7 +97,7 @@ export function StoreTab({
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '1.5rem' }}>
         <div className="recovery-config-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
@@ -121,14 +124,18 @@ export function StoreTab({
               style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
               onSubmit={e => {
                 e.preventDefault();
-                void onConnect({
-                  shopDomain,
-                  clientId,
-                  clientSecret: clientSecret || undefined,
-                  accessToken: accessToken || undefined,
-                }).then(() => {
+                void onConnect(
+                  buildShopifyConnectInput({
+                    shopDomain,
+                    clientId,
+                    clientSecret,
+                    accessToken,
+                    clearAccessToken,
+                  }),
+                ).then(() => {
                   setClientSecret('');
                   setAccessToken('');
+                  setClearAccessToken(false);
                 });
               }}
             >
@@ -189,9 +196,32 @@ export function StoreTab({
                     style={field}
                     type="password"
                     autoComplete="off"
+                    disabled={clearAccessToken}
+                    placeholder={store ? 'Leave empty to keep any saved token' : ''}
                     value={accessToken}
                     onChange={e => setAccessToken(e.target.value)}
                   />
+                  {store && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        marginTop: 6,
+                        fontSize: '0.8125rem',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={clearAccessToken}
+                        onChange={e => {
+                          setClearAccessToken(e.target.checked);
+                          if (e.target.checked) setAccessToken('');
+                        }}
+                      />
+                      Remove saved Admin API token (switch to Client ID &amp; secret)
+                    </label>
+                  )}
                   <p className="sa-help">
                     Put that app&apos;s API key in Client ID and its API secret key in Client secret (it signs
                     webhooks).

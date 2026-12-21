@@ -843,7 +843,7 @@ export function Campaigns() {
               <textarea
                 className="form-textarea"
                 placeholder={mt(
-                  'One per line, optionally with a name for {{name}}:\n919227102108, Ravi\n919876543210, Priya',
+                  'One per line, optionally with a name for {{name}}:\n919876500000, Ravi\n919876543210, Priya',
                   { name: '{{name}}' },
                 )}
                 id="campaign-recipients"
@@ -947,7 +947,7 @@ export function Campaigns() {
                 className="form-input"
                 id="schedule-chat"
                 type="text"
-                placeholder={mt('e.g. 919227102108@c.us')}
+                placeholder={mt('e.g. 919876500000@c.us')}
                 value={scheduleChatId}
                 onChange={e => setScheduleChatId(e.target.value)}
               />
@@ -1186,7 +1186,7 @@ export function Campaigns() {
                       className="recipients-textarea"
                       aria-label={mt('WhatsApp phone numbers to add')}
                       placeholder={mt(
-                        'Enter phone numbers separated by comma, space or new line (e.g. 919227102108, 919876543210)',
+                        'Enter phone numbers separated by comma, space or new line (e.g. 919876500000, 919876543210)',
                       )}
                       value={newRecipientsInput}
                       onChange={e => setNewRecipientsInput(e.target.value)}

@@ -537,7 +537,16 @@
       "session.disconnected": "When a session disconnects",
       "session.qr": "When QR code is generated",
       "all": "All events"
-    }
+    },
+    "signingSecret": "સાઇનિંગ સિક્રેટ (વૈકલ્પિક, ફક્ત લખવા માટે)",
+    "signingSecretPlaceholder": "X-Artha-Signature HMAC-SHA256 માટે વપરાય છે",
+    "signingSecretKeep": "હાલનું સિક્રેટ જાળવી રાખવા ખાલી રાખો",
+    "clearSigningSecret": "હાલનું સાઇનિંગ સિક્રેટ દૂર કરો",
+    "customHeaders": "કસ્ટમ હેડર્સ (વૈકલ્પિક, દરેક લાઇનમાં એક \"Name: value\")",
+    "retryCount": "મહત્તમ ડિલિવરી પ્રયાસો (0–5)",
+    "retries": "Retries",
+    "failedDeliveries": "તાજેતરની નિષ્ફળ ડિલિવરી",
+    "noFailures": "કોઈ નિષ્ફળ વેબહૂક ડિલિવરી નોંધાયેલી નથી."
   },
   "templates": {
     "title": "ટેમ્પ્લેટ્સ",
@@ -674,6 +683,7 @@
       "library": "લાઇબ્રેરી",
       "growth": "ગ્રોથ",
       "socialAutomation": "સોશિયલ ઓટોમેશન",
+      "commerce": "Shopify કોમર્સ",
       "integrations": "ઇન્ટિગ્રેશન"
     }
   },
@@ -974,10 +984,11 @@
     },
     "installModal": {
       "title": "Install a plugin",
-      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). It runs sandboxed once enabled.",
+      "hint": "plugin ને .zip (manifest.json સાથે) તરીકે upload કરો. Plugin તમારા server પર ચાલે છે અને તેના બધા data અને settings જોઈ શકે છે: જેના પર ભરોસો હોય તે જ plugin install કરો.",
       "choose": "Choose a .zip file…",
       "tooLarge": "The file exceeds the 5 MB limit.",
-      "catalogHint": "कैटलॉग से प्लगइन चुनें",
+      "catalogHint": "Artha plugin catalog માંથી install કરો. દરેક package તેના sha256 checksum સાથે મળવું જોઈએ. Plugin તમારા server પર ચાલે છે અને તેના બધા data અને settings જોઈ શકે છે: જેના પર ભરોસો હોય તે જ plugin install કરો.",
+      "confirmTrust": "\"{{name}}\" install કરવું છે? તે તમારા server પર ચાલશે અને તમારા બધા data, numbers અને settings જોઈ શકશે. જેના પર ભરોસો હોય તે જ plugin install કરો.",
       "catalogTeaser": "प्लगइन कैटलॉग ब्राउज़ करें",
       "catalogTeaserSuffix": "अधिक जानें",
       "tabCatalog": "कैटलॉग",
@@ -1508,6 +1519,26 @@
       "called": "AI કૉલ લાઇનમાં છે",
       "skipped": "છોડી દીધો",
       "failed": "નિષ્ફળ"
+    }
+  },
+  "integrationsPage": {
+    "title": "ઈમેલ અને પ્લેટફોર્મ ઈન્ટિગ્રેશન",
+    "subtitle": "વોટ્સએપ ચેટ્સ અને કોન્ટેક્ટ્સને ઈમેલ અને Google Workspace સાથે જોડો",
+    "add": "Add Integration",
+    "searchPlaceholder": "ઈન્ટિગ્રેશન શોધો..."
+  },
+  "sync": {
+    "subtitle": "કોન્ટેક્ટ્સ અને ચેટ્સને URL અથવા Google Sheet માં મોકલો",
+    "newJob": "New Sync Job",
+    "searchPlaceholder": "Search sync jobs..."
+  },
+  "commercePage": {
+    "title": "Shopify કોમર્સ અને વોલ્યુમ ડિસ્કાઉન્ટ",
+    "subtitle": "તમારો Shopify સ્ટોર જોડો, પ્રોડક્ટ્સ લાવો અને અધૂરી કાર્ટ રિકવર કરો",
+    "tabs": {
+      "store": "Shopify Store",
+      "recovery": "અધૂરી કાર્ટ રિકવરી",
+      "discounts": "વોલ્યુમ ડિસ્કાઉન્ટ અને બિલિંગ"
     }
   }
 }

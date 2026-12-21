@@ -1,6 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsPort,
+  IsString,
+  Min,
+  ValidateBy,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 /**
@@ -15,6 +26,21 @@ import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-bo
  * URL-encoded would persist 'true' for every unchecked toggle. Only 'true'/'false'/real booleans
  * are accepted; any other spelling is rejected 400.
  */
+const SYSTEM_FOLDER =
+  /^(\/(etc|bin|sbin|usr|lib|lib64|proc|sys|dev|boot|root)(\/|$)|[a-z]:[\\/](windows|program files)([\\/]|$))/i;
+
+/** A folder for app data: no ".." step out, and not a system folder (API-02). Empty means the default. */
+function IsDataFolder() {
+  return ValidateBy({
+    name: 'isDataFolder',
+    validator: {
+      validate: (v: unknown) =>
+        typeof v === 'string' && !/(^|[\\/])\.\.([\\/]|$)/.test(v) && !SYSTEM_FOLDER.test(v.trim()),
+      defaultMessage: () => '$property must be a data folder, without ".." and not a system folder',
+    },
+  });
+}
+
 export class DatabaseConfigDto {
   @ApiProperty({ enum: ['sqlite', 'postgres'] })
   @IsIn(['sqlite', 'postgres'])
@@ -33,7 +59,8 @@ export class DatabaseConfigDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @ValidateIf((o: { port?: string }) => o.port !== '')
+  @IsPort()
   port?: string;
 
   @ApiPropertyOptional()
@@ -59,7 +86,8 @@ export class DatabaseConfigDto {
   @ApiPropertyOptional()
   @ToStrictNumber()
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   poolSize?: number;
 
   @ApiPropertyOptional()
@@ -95,7 +123,8 @@ export class RedisConfigDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @ValidateIf((o: { port?: string }) => o.port !== '')
+  @IsPort()
   port?: string;
 
   @ApiPropertyOptional()
@@ -126,6 +155,7 @@ export class StorageConfigDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @IsDataFolder()
   localPath?: string;
 
   @ApiPropertyOptional()
@@ -169,6 +199,7 @@ export class EngineConfigDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @IsDataFolder()
   sessionDataPath?: string;
 
   @ApiPropertyOptional()

@@ -107,3 +107,11 @@ export class PublicUrlDto {
 export class TestCallDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() agentId?: string;
 }
+
+/** Body of PUT /ai-calling/providers/secrets/:name; null (or empty) removes the saved key. */
+export class SaveProviderSecretDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  value?: string | null;
+}

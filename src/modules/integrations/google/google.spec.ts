@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { decryptSecret, encryptSecret } from './google-token-crypto';
 import { GoogleWorkspaceService } from './google-workspace.service';
-import { Integration, IntegrationType } from '../entities/integration.entity';
+import { Integration, IntegrationStatus, IntegrationType } from '../entities/integration.entity';
 
 const env = { ...process.env };
 
@@ -196,5 +196,98 @@ describe('Google sign-in on a public host with a localhost env', () => {
     expect(dashboardBaseFor(onRender())).toBe('https://artha.onrender.com');
     expect(returnOriginFor(onRender('https://artha.onrender.com'))).toBe('https://artha.onrender.com');
     expect(returnOriginFor(onRender('https://evil.example.net'))).toBe('https://artha.onrender.com');
+  });
+});
+
+describe('Google Workspace P2/P3 hardening (INT-01, INT-02, SEC-03, SEC-07)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { serverOriginFor } = require('./google.controller') as typeof import('./google.controller');
+
+  beforeEach(() => {
+    process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'test-key-for-unit-tests';
+    process.env.GOOGLE_OAUTH_CLIENT_ID = 'client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET = 'client-secret';
+    process.env.GOOGLE_OAUTH_REDIRECT_URI = 'https://example.test/api/google/oauth/callback';
+  });
+
+  afterEach(() => {
+    process.env = { ...env };
+  });
+
+  it('omits include_granted_scopes and binds state to the starter browser token (INT-02, SEC-03)', () => {
+    const svc = new GoogleWorkspaceService({} as never);
+    const { url, state, browserToken } = svc.startAuth('biz-1', { services: ['gmail'] });
+    expect(new URL(url).searchParams.get('include_granted_scopes')).toBeNull();
+    expect(() => svc.verifyCallbackBrowser(state, undefined)).toThrow('same browser');
+    // Failed verification invalidates the state so even a replay fails on subsequent attempts.
+    const second = svc.startAuth('biz-1', { services: ['gmail'] });
+    expect(() => svc.verifyCallbackBrowser(second.state, 'wrong-token')).toThrow('same browser');
+    const third = svc.startAuth('biz-1', { services: ['gmail'] });
+    expect(() => svc.verifyCallbackBrowser(third.state, third.browserToken)).not.toThrow();
+    expect(browserToken).toMatch(/^[\w-]{20,}$/);
+  });
+
+  it('rejects completeAuth when the granted scopes omit the required service scope (INT-01)', async () => {
+    const svc = new GoogleWorkspaceService({} as never);
+    const { state } = svc.startAuth('biz-1', { services: ['calendar'] });
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ refresh_token: '1//rt', access_token: 'ya29', scope: 'openid email' }),
+    } as Response);
+    try {
+      await expect(svc.completeAuth('auth-code', state)).rejects.toThrow(
+        'did not grant permission for Google Calendar',
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('persists ERROR status and lastError when verify refresh fails, and blocks paused integrations (INT-01, INT-02)', async () => {
+    const save = jest.fn((v: unknown) => Promise.resolve(v));
+    const svc = new GoogleWorkspaceService({ save } as never);
+    const intg = {
+      id: 'g1',
+      businessId: 'biz-1',
+      type: IntegrationType.GOOGLE_GMAIL,
+      enabled: true,
+      status: IntegrationStatus.CONNECTED,
+      lastError: null as string | null,
+      config: {
+        services: ['gmail'],
+        accountEmail: 'a@example.com',
+        grantedScopes: ['https://www.googleapis.com/auth/gmail.send'],
+        refreshToken: encryptSecret('1//bad'),
+      },
+    } as unknown as Integration;
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      json: () => Promise.resolve({ error_description: 'Token has been revoked.' }),
+    } as Response);
+    try {
+      const res = await svc.verify(intg);
+      expect(res).toEqual({ success: false, message: 'Google connection failed: Token has been revoked.' });
+      expect(intg.status).toBe(IntegrationStatus.ERROR);
+      expect(intg.lastError).toBe('Token has been revoked.');
+      expect(save).toHaveBeenCalledWith(intg);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    intg.enabled = false;
+    await expect(svc.gmailSend(intg, { to: 'u@example.com', subject: 'Hi', text: 'Test' })).rejects.toThrow('paused');
+  });
+
+  it('ignores untrusted X-Forwarded-Host headers when TRUSTED_PROXIES is unset (SEC-07)', () => {
+    delete process.env.TRUSTED_PROXIES;
+    const spoofed = {
+      headers: { host: 'api.example.com', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' },
+      protocol: 'https',
+    } as never;
+    expect(serverOriginFor(spoofed)).toBe('https://api.example.com');
+
+    process.env.TRUSTED_PROXIES = '127.0.0.1';
+    expect(serverOriginFor(spoofed)).toBe('https://evil.example');
   });
 });

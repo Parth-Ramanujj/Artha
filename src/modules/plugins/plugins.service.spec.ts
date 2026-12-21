@@ -256,7 +256,7 @@ describe('PluginsService — install / uninstall (real loader + disk)', () => {
   });
 });
 
-describe('PluginsService — download integrity (optional #sha256 pinning)', () => {
+describe('PluginsService — download integrity (required #sha256 pinning)', () => {
   let tmpDir: string;
   let pluginsDir: string;
   let loader: PluginLoaderService;
@@ -343,12 +343,12 @@ describe('PluginsService — download integrity (optional #sha256 pinning)', () 
     ).rejects.toThrow(/integrity check failed/i);
   });
 
-  it('installs without a marker (HTTPS + the SSRF guard remain the baseline)', async () => {
+  // SEC-07: a plugin runs with the server's full rights, so unpinned bytes are never installed.
+  it('refuses a URL without a #sha256 marker, and installs nothing', async () => {
     serveOnce(pkg());
 
-    const dto = await service.installFromUrl('https://plugins.example/svc-plg.zip');
-
-    expect(dto.id).toBe('svc-plg');
+    await expect(service.installFromUrl('https://plugins.example/svc-plg.zip')).rejects.toThrow(/#sha256=/);
+    expect(loader.getPlugin('svc-plg')).toBeUndefined();
   });
 
   it('updateFromUrl fails closed on a mismatch and leaves the old version intact', async () => {

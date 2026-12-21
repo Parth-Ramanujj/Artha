@@ -138,7 +138,8 @@ export class ProvisioningController {
   async listTenantKeys(@Param('businessId', ParseUUIDPipe) businessId: string) {
     await this.businessService.findOne(businessId);
     const allKeys = await this.authService.findAll();
-    return allKeys.filter(k => k.businessId === businessId);
+    // Never send the stored key hash (SEC-04).
+    return allKeys.filter(k => k.businessId === businessId).map(({ keyHash: _hash, ...key }) => key);
   }
 
   @Delete('tenants/:businessId/api-keys/:keyId')

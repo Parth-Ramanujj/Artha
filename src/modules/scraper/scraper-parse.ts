@@ -1,6 +1,9 @@
 import * as path from 'path';
 import { ChildProcess, fork, type ForkOptions } from 'child_process';
 import { parsers, ParserName } from './scraper-parsers';
+import { createLogger } from '../../common/services/logger.service';
+
+const logger = createLogger('PageParser');
 
 const PARSE_TIMEOUT_MS = 20_000;
 const IDLE_MS = 60_000;
@@ -46,8 +49,17 @@ export class PageParser {
       execArgv: [...this.execArgv, `--max-old-space-size=${MEMORY_MB}`],
       env: this.env,
       serialization: 'advanced',
+      // stderr is piped, not shared: V8's "heap out of memory" text from a child stopped at the limit would
+      // otherwise read as the parent running out of memory to a supervisor such as jest-worker.
+      stdio: ['ignore', 'inherit', 'pipe', 'ipc'],
     };
     const child = fork(this.entry, options);
+    child.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      if (text.includes('heap out of memory'))
+        logger.warn(`A page needed more than ${MEMORY_MB} MB to read and was stopped`);
+      else if (text.trim()) logger.warn(text.trim().slice(0, 500));
+    });
+    (child.stderr as { unref?: () => void } | null)?.unref?.();
     // Stays for the child's whole life, so one that dies between two pages is replaced too.
     const gone = () => {
       if (this.child === child) this.child = null;

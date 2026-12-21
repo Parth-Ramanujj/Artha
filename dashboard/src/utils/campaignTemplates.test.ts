@@ -14,8 +14,8 @@ import {
 } from './metaTemplate.ts';
 
 test('recipients: full numbers separated by spaces are separate, a grouped number stays one', () => {
-  assert.deepEqual(parseCampaignRecipients('919227102108 919876543210\n98765 43210').chatIds, [
-    '919227102108',
+  assert.deepEqual(parseCampaignRecipients('919876501000 919876543210\n98765 43210').chatIds, [
+    '919876501000',
     '919876543210',
     '98765 43210',
   ]);
@@ -23,9 +23,9 @@ test('recipients: full numbers separated by spaces are separate, a grouped numbe
 
 test('recipients: a number pasted twice counts once and keeps names in line', () => {
   assert.deepEqual(
-    parseCampaignRecipients('919227102108, Ravi\n+91 92271 02108, Ravi again\n919876543210@c.us, Priya\n919876543210'),
+    parseCampaignRecipients('919876501000, Ravi\n+91 98765 01000, Ravi again\n919876543210@c.us, Priya\n919876543210'),
     {
-      chatIds: ['919227102108', '919876543210@c.us'],
+      chatIds: ['919876501000', '919876543210@c.us'],
       names: ['Ravi', 'Priya'],
     },
   );
@@ -33,21 +33,21 @@ test('recipients: a number pasted twice counts once and keeps names in line', ()
 });
 
 test('recipients: plain comma list stays a list of numbers without names', () => {
-  assert.deepEqual(parseCampaignRecipients('919227102108, 919876543210'), {
-    chatIds: ['919227102108', '919876543210'],
+  assert.deepEqual(parseCampaignRecipients('919876501000, 919876543210'), {
+    chatIds: ['919876501000', '919876543210'],
     names: ['', ''],
   });
 });
 
 test('recipients: "number, name" lines attach the name to that number', () => {
-  assert.deepEqual(parseCampaignRecipients('919227102108, Ravi\n919876543210\n+91 98765 00000,Priya Shah'), {
-    chatIds: ['919227102108', '919876543210', '+91 98765 00000'],
+  assert.deepEqual(parseCampaignRecipients('919876501000, Ravi\n919876543210\n+91 98765 00000,Priya Shah'), {
+    chatIds: ['919876501000', '919876543210', '+91 98765 00000'],
     names: ['Ravi', '', 'Priya Shah'],
   });
 });
 
 test('recipients: a CSV header line is ignored', () => {
-  assert.deepEqual(parseCampaignRecipients('phone,name\n919227102108,Ravi').chatIds, ['919227102108']);
+  assert.deepEqual(parseCampaignRecipients('phone,name\n919876501000,Ravi').chatIds, ['919876501000']);
 });
 
 const draft = (patch: Partial<MetaTemplateDraft> = {}): MetaTemplateDraft => ({

@@ -401,6 +401,7 @@ export function ContactSegments() {
             style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}
           />
           <input
+            aria-label="Search segments"
             type="text"
             className="input"
             placeholder="Search segments..."
@@ -592,6 +593,7 @@ export function ContactSegments() {
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Segment Name *</label>
               <input
+                aria-label="Segment Name"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Term Insurance Policy Leads"
@@ -603,6 +605,7 @@ export function ContactSegments() {
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Description</label>
               <input
+                aria-label="Description"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Customers interested in term life insurance and financial protection"
@@ -614,6 +617,7 @@ export function ContactSegments() {
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Segment Type</label>
               <select
+                aria-label="Segment Type"
                 className="input"
                 style={{ width: '100%' }}
                 value={form.type}
@@ -633,6 +637,7 @@ export function ContactSegments() {
                   Filter Tags (comma-separated)
                 </label>
                 <input
+                  aria-label="Filter Tags (comma-separated)"
                   className="input"
                   style={{ width: '100%' }}
                   placeholder="e.g. insurance, term_plan, interested"

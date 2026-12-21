@@ -221,26 +221,29 @@ export class DealService {
     winRate: number;
     byStage: Record<string, { count: number; totalAmount: number }>;
   }> {
-    const deals = await this.dealRepo.find({
-      where: { businessId: In(await ownersOf(this.businessService, businessId)) },
-    });
+    // Counted in the database: one row per stage, not every deal loaded into memory (PERF-01).
+    const rows = await this.dealRepo
+      .createQueryBuilder('d')
+      .select('d.stage', 'stage')
+      .addSelect('COUNT(*)', 'count')
+      .addSelect('COALESCE(SUM(d.amount), 0)', 'total')
+      .where('d.businessId IN (:...owners)', { owners: await ownersOf(this.businessService, businessId) })
+      .groupBy('d.stage')
+      .getRawMany<{ stage: DealStage; count: string | number; total: string | number | null }>();
     let totalValue = 0;
     let wonCount = 0;
     let lostCount = 0;
     let activeCount = 0;
     const byStage: Record<string, { count: number; totalAmount: number }> = {};
 
-    for (const d of deals) {
-      totalValue += d.amount || 0;
-      if (d.stage === DealStage.WON) wonCount++;
-      else if (d.stage === DealStage.LOST) lostCount++;
-      else activeCount++;
-
-      if (!byStage[d.stage]) {
-        byStage[d.stage] = { count: 0, totalAmount: 0 };
-      }
-      byStage[d.stage].count++;
-      byStage[d.stage].totalAmount += d.amount || 0;
+    for (const r of rows) {
+      const count = Number(r.count);
+      const totalAmount = Number(r.total) || 0;
+      totalValue += totalAmount;
+      if (r.stage === DealStage.WON) wonCount += count;
+      else if (r.stage === DealStage.LOST) lostCount += count;
+      else activeCount += count;
+      byStage[r.stage] = { count, totalAmount };
     }
 
     const closed = wonCount + lostCount;

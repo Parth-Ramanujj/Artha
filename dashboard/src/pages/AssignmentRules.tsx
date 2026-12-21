@@ -290,6 +290,7 @@ export function AssignmentRules() {
             style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}
           />
           <input
+            aria-label="Search routing rules"
             type="text"
             className="input"
             placeholder="Search routing rules..."
@@ -466,6 +467,7 @@ export function AssignmentRules() {
                 Rule Name *
               </label>
               <input
+                aria-label="Rule Name"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Inbound Term Insurance Routing"
@@ -480,6 +482,7 @@ export function AssignmentRules() {
                   Distribution Algorithm
                 </label>
                 <select
+                  aria-label="Distribution Algorithm"
                   className="input"
                   style={{ width: '100%' }}
                   value={form.strategy}
@@ -496,6 +499,7 @@ export function AssignmentRules() {
                   Priority Order (1 = Highest)
                 </label>
                 <input
+                  aria-label="Priority Order (1 = Highest)"
                   type="number"
                   min={1}
                   max={99}
@@ -512,6 +516,7 @@ export function AssignmentRules() {
                 Agent Names / User IDs (comma-separated)
               </label>
               <input
+                aria-label="Agent Names / User IDs (comma-separated)"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Parth Ramanuj, Abhishek Chhag, Support Agent 1"

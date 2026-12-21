@@ -1,9 +1,14 @@
 import { DataSource } from 'typeorm';
 import { Business } from '../business/entities/business.entity';
+import { Contact } from '../conversation/entities/contact.entity';
+import { Conversation } from '../conversation/entities/conversation.entity';
 import { SECRET_MASK } from './config-secrets';
 import { Integration } from './entities/integration.entity';
+import { SyncConfig } from './entities/sync-config.entity';
 import { IntegrationController } from './integration.controller';
 import { IntegrationService } from './integration.service';
+import { SyncController } from './sync.controller';
+import { SyncService } from './sync.service';
 
 describe('saved passwords and keys of an integration', () => {
   const caller = { businessId: 'biz' };
@@ -12,8 +17,14 @@ describe('saved passwords and keys of an integration', () => {
   let ds: DataSource;
   let service: IntegrationService;
   let controller: IntegrationController;
+  let syncController: SyncController;
+  let syncService: SyncService;
   const stored = async (id: string) => {
     const rows: { config: string }[] = await ds.query('select config from integrations where id = ?', [id]);
+    return rows[0].config;
+  };
+  const storedSync = async (id: string) => {
+    const rows: { config: string }[] = await ds.query('select config from sync_configs where id = ?', [id]);
     return rows[0].config;
   };
 
@@ -22,12 +33,18 @@ describe('saved passwords and keys of an integration', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Integration, Business],
+      entities: [Integration, SyncConfig, Contact, Conversation, Business],
       synchronize: true,
     });
     await ds.initialize();
     service = new IntegrationService(ds.getRepository(Integration));
     controller = new IntegrationController(service);
+    syncService = new SyncService(
+      ds.getRepository(SyncConfig),
+      ds.getRepository(Contact),
+      ds.getRepository(Conversation),
+    );
+    syncController = new SyncController(syncService);
   });
   afterEach(async () => {
     await ds.destroy();
@@ -70,5 +87,35 @@ describe('saved passwords and keys of an integration', () => {
     const { id } = await service.create('biz', { type: 'email_smtp', name: 'Mail', config: smtp });
     await ds.query('update integrations set config = ? where id = ?', [JSON.stringify(smtp), id]);
     expect((await service.findOne(id, 'biz')).config?.password).toBe('pa55');
+  });
+
+  it('encrypts clientSecret and accessToken in DB without touching refreshToken', async () => {
+    const { id } = await service.create('biz', {
+      type: 'crm_hubspot',
+      name: 'Hub',
+      config: { clientSecret: 'sec-1', accessToken: 'tok-1', refreshToken: 'google-pre-encrypted' },
+    });
+    const raw = await stored(id);
+    expect(raw).not.toContain('sec-1');
+    expect(raw).not.toContain('tok-1');
+    expect(raw).toContain('google-pre-encrypted');
+  });
+
+  it('encrypts and masks sync apiKey on SyncController responses and preserves it on masked update', async () => {
+    const created = await syncController.create(caller, {
+      provider: 'google_sheets',
+      name: 'Sheet',
+      config: { webhookUrl: 'https://93.184.216.34/hook', apiKey: 'sync-secret-9' },
+    });
+    expect(created.config?.apiKey).toBe(SECRET_MASK);
+    expect(await storedSync(created.id)).not.toContain('sync-secret-9');
+    expect((await syncController.findAll(caller))[0].config?.apiKey).toBe(SECRET_MASK);
+    expect((await syncController.findOne(caller, created.id)).config?.apiKey).toBe(SECRET_MASK);
+
+    const updated = await syncController.update(caller, created.id, {
+      config: { webhookUrl: 'https://93.184.216.34/hook2', apiKey: SECRET_MASK },
+    });
+    expect(updated.config?.apiKey).toBe(SECRET_MASK);
+    expect((await syncService.findOne(created.id, 'biz')).config?.apiKey).toBe('sync-secret-9');
   });
 });

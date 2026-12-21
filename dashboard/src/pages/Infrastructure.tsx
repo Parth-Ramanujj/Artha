@@ -553,6 +553,22 @@ export function Infrastructure() {
     <div className="infrastructure-page">
       <PageHeader title={t('infrastructure.title')} subtitle={t('infrastructure.subtitle')} />
 
+      {savedConfig?.warnings?.map(w => (
+        <div
+          key={w}
+          role="alert"
+          style={{
+            margin: '0 0 16px',
+            padding: '12px 16px',
+            borderRadius: 10,
+            border: '1px solid #f59e0b',
+            background: 'rgba(245, 158, 11, 0.12)',
+          }}
+        >
+          {w}
+        </div>
+      ))}
+
       <div className="infra-sections">
         {/* Database */}
         <section className="infra-card">
@@ -614,17 +630,28 @@ export function Infrastructure() {
                   <div className="form-row">
                     <div className="form-group">
                       <label>{t('common.host')}</label>
-                      <input type="text" value={dbConfig.host} onChange={e => updateDbConfig('host', e.target.value)} />
+                      <input
+                        aria-label={t('common.host')}
+                        type="text"
+                        value={dbConfig.host}
+                        onChange={e => updateDbConfig('host', e.target.value)}
+                      />
                     </div>
                     <div className="form-group small">
                       <label>{t('common.port')}</label>
-                      <input type="text" value={dbConfig.port} onChange={e => updateDbConfig('port', e.target.value)} />
+                      <input
+                        aria-label={t('common.port')}
+                        type="text"
+                        value={dbConfig.port}
+                        onChange={e => updateDbConfig('port', e.target.value)}
+                      />
                     </div>
                   </div>
                   <div className="form-row">
                     <div className="form-group">
                       <label>{t('common.username')}</label>
                       <input
+                        aria-label={t('common.username')}
                         type="text"
                         value={dbConfig.username}
                         onChange={e => updateDbConfig('username', e.target.value)}
@@ -633,6 +660,7 @@ export function Infrastructure() {
                     <div className="form-group">
                       <label>{t('common.password')}</label>
                       <input
+                        aria-label={t('common.password')}
                         type="password"
                         value={dbConfig.password}
                         onChange={e => updateDbConfig('password', e.target.value)}
@@ -643,6 +671,7 @@ export function Infrastructure() {
                     <div className="form-group">
                       <label>{t('infrastructure.database.dbName')}</label>
                       <input
+                        aria-label={t('infrastructure.database.dbName')}
                         type="text"
                         value={dbConfig.database}
                         onChange={e => updateDbConfig('database', e.target.value)}
@@ -651,6 +680,7 @@ export function Infrastructure() {
                     <div className="form-group small">
                       <label>{t('infrastructure.database.poolSize')}</label>
                       <input
+                        aria-label={t('infrastructure.database.poolSize')}
                         type="number"
                         min="1"
                         max="50"
@@ -663,6 +693,7 @@ export function Infrastructure() {
                     <div className="form-group">
                       <label>{t('infrastructure.database.schema')}</label>
                       <input
+                        aria-label={t('infrastructure.database.schema')}
                         type="text"
                         value={dbConfig.schema}
                         onChange={e => updateDbConfig('schema', e.target.value)}
@@ -809,6 +840,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.sessionDataPath')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.sessionDataPath')}
                   type="text"
                   value={engineConfig.sessionDataPath}
                   onChange={e => updateEngineConfig('sessionDataPath', e.target.value)}
@@ -817,6 +849,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.browserArgs')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.browserArgs')}
                   type="text"
                   value={engineConfig.browserArgs}
                   onChange={e => updateEngineConfig('browserArgs', e.target.value)}
@@ -826,10 +859,13 @@ export function Infrastructure() {
             </div>
           ) : engineConfig.type === 'cloud-api' ? (
             <div className="config-form">
-              <p className="muted-hint" style={{ marginBottom: '1rem' }}>{t('infrastructure.engine.cloudApiDesc')}</p>
+              <p className="muted-hint" style={{ marginBottom: '1rem' }}>
+                {t('infrastructure.engine.cloudApiDesc')}
+              </p>
               <div className="form-group">
                 <label>{t('infrastructure.engine.cloudApiAccessToken')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.cloudApiAccessToken')}
                   type="password"
                   value={engineConfig.cloudApiAccessToken}
                   onChange={e => updateEngineConfig('cloudApiAccessToken', e.target.value)}
@@ -840,6 +876,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.cloudApiPhoneNumberId')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.cloudApiPhoneNumberId')}
                   type="text"
                   value={engineConfig.cloudApiPhoneNumberId}
                   onChange={e => updateEngineConfig('cloudApiPhoneNumberId', e.target.value)}
@@ -850,6 +887,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.cloudApiWabaId')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.cloudApiWabaId')}
                   type="text"
                   value={engineConfig.cloudApiWabaId}
                   onChange={e => updateEngineConfig('cloudApiWabaId', e.target.value)}
@@ -860,6 +898,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.cloudApiAppSecret')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.cloudApiAppSecret')}
                   type="password"
                   value={engineConfig.cloudApiAppSecret}
                   onChange={e => updateEngineConfig('cloudApiAppSecret', e.target.value)}
@@ -870,6 +909,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.cloudApiVerifyToken')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.cloudApiVerifyToken')}
                   type="text"
                   value={engineConfig.cloudApiVerifyToken}
                   onChange={e => updateEngineConfig('cloudApiVerifyToken', e.target.value)}
@@ -880,6 +920,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.engine.cloudApiGraphVersion')}</label>
                 <input
+                  aria-label={t('infrastructure.engine.cloudApiGraphVersion')}
                   type="text"
                   value={engineConfig.cloudApiGraphVersion}
                   onChange={e => updateEngineConfig('cloudApiGraphVersion', e.target.value)}
@@ -963,6 +1004,7 @@ export function Infrastructure() {
                     <div className="form-group">
                       <label>{t('common.host')}</label>
                       <input
+                        aria-label={t('common.host')}
                         type="text"
                         value={redisConfig.host}
                         onChange={e => updateRedisConfig('host', e.target.value)}
@@ -971,6 +1013,7 @@ export function Infrastructure() {
                     <div className="form-group small">
                       <label>{t('common.port')}</label>
                       <input
+                        aria-label={t('common.port')}
                         type="text"
                         value={redisConfig.port}
                         onChange={e => updateRedisConfig('port', e.target.value)}
@@ -979,6 +1022,7 @@ export function Infrastructure() {
                     <div className="form-group">
                       <label>{t('common.password')}</label>
                       <input
+                        aria-label={t('common.password')}
                         type="password"
                         value={redisConfig.password}
                         onChange={e => updateRedisConfig('password', e.target.value)}
@@ -1113,6 +1157,7 @@ export function Infrastructure() {
               <div className="form-group">
                 <label>{t('infrastructure.storage.storagePath')}</label>
                 <input
+                  aria-label={t('infrastructure.storage.storagePath')}
                   type="text"
                   value={storageConfig.localPath}
                   onChange={e => updateStorageConfig('localPath', e.target.value)}
@@ -1143,6 +1188,7 @@ export function Infrastructure() {
                       <div className="form-group">
                         <label>{t('infrastructure.storage.bucket')}</label>
                         <input
+                          aria-label={t('infrastructure.storage.bucket')}
                           type="text"
                           value={storageConfig.s3Bucket}
                           onChange={e => updateStorageConfig('s3Bucket', e.target.value)}
@@ -1151,6 +1197,7 @@ export function Infrastructure() {
                       <div className="form-group">
                         <label>{t('infrastructure.storage.region')}</label>
                         <input
+                          aria-label={t('infrastructure.storage.region')}
                           type="text"
                           value={storageConfig.s3Region}
                           onChange={e => updateStorageConfig('s3Region', e.target.value)}
@@ -1161,6 +1208,7 @@ export function Infrastructure() {
                       <div className="form-group">
                         <label>{t('infrastructure.storage.accessKey')}</label>
                         <input
+                          aria-label={t('infrastructure.storage.accessKey')}
                           type="text"
                           value={storageConfig.s3AccessKey}
                           onChange={e => updateStorageConfig('s3AccessKey', e.target.value)}
@@ -1169,6 +1217,7 @@ export function Infrastructure() {
                       <div className="form-group">
                         <label>{t('infrastructure.storage.secretKey')}</label>
                         <input
+                          aria-label={t('infrastructure.storage.secretKey')}
                           type="password"
                           value={storageConfig.s3SecretKey}
                           onChange={e => updateStorageConfig('s3SecretKey', e.target.value)}
@@ -1178,6 +1227,7 @@ export function Infrastructure() {
                     <div className="form-group">
                       <label>{t('infrastructure.storage.endpoint')}</label>
                       <input
+                        aria-label={t('infrastructure.storage.endpoint')}
                         type="text"
                         value={storageConfig.s3Endpoint}
                         onChange={e => updateStorageConfig('s3Endpoint', e.target.value)}

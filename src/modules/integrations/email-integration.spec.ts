@@ -1,7 +1,10 @@
 import { createServer } from 'net';
 import { BadRequestException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { IntegrationService, readBrevoConfig, readSmtpConfig } from './integration.service';
-import { IntegrationType } from './entities/integration.entity';
+import { CreateIntegrationDto } from './dto/integration.dto';
+import { IntegrationStatus, IntegrationType } from './entities/integration.entity';
 
 const service = new IntegrationService({} as never);
 
@@ -15,9 +18,42 @@ describe('email (SMTP) integration', () => {
     fromName: 'Sales',
   };
 
-  it('is offered as an integration type', () => {
+  it('is offered as an integration type and excludes unfinished placeholder types', () => {
     const types = service.getAvailableTypes();
     expect(types).toContainEqual(expect.objectContaining({ type: IntegrationType.EMAIL_SMTP, category: 'email' }));
+    const typeNames = types.map(t => t.type);
+    for (const stub of [
+      IntegrationType.CRM_ZOHO,
+      IntegrationType.CRM_HUBSPOT,
+      IntegrationType.CRM_SALESFORCE,
+      IntegrationType.ECOM_SHOPIFY,
+      IntegrationType.ECOM_WOOCOMMERCE,
+      IntegrationType.CALENDAR_GOOGLE,
+    ]) {
+      expect(typeNames).not.toContain(stub);
+    }
+  });
+
+  it('rejects internal/private URLs on create and testConnection (SSRF guard)', async () => {
+    const repo = {
+      create: jest.fn((v: unknown) => v),
+      save: jest.fn((v: unknown) => Promise.resolve(v)),
+      findOne: jest.fn(),
+      manager: { findOne: jest.fn().mockResolvedValue(null) },
+    };
+    const s = new IntegrationService(repo as never);
+    await expect(
+      s.create('biz', { type: 'email_smtp', name: 'Bad', config: { webhookUrl: 'http://127.0.0.1:2799/internal' } }),
+    ).rejects.toThrow('Destination address is not allowed');
+    repo.findOne.mockResolvedValue({
+      id: 'i1',
+      businessId: 'biz',
+      type: 'crm_hubspot',
+      name: 'Legacy',
+      config: { webhookUrl: 'http://169.254.169.254/latest' },
+    });
+    const res = await s.testConnection('i1', 'biz');
+    expect(res).toMatchObject({ success: false, message: 'Destination address is not allowed' });
   });
 
   it('reads the SMTP settings and turns port 465 into an implicit-TLS connection', () => {
@@ -90,5 +126,77 @@ describe('email (SMTP) integration', () => {
     } finally {
       await new Promise(done => inside.close(done));
     }
+  });
+
+  it('throws and persists error status when connect verification fails (FUNC-05)', async () => {
+    const row = {
+      id: 'i1',
+      businessId: 'biz',
+      type: IntegrationType.EMAIL_BREVO,
+      name: 'Brevo',
+      config: { fromAddress: 'sales@example.com' }, // missing apiKey triggers BadRequestException in readBrevoConfig
+      status: IntegrationStatus.DISCONNECTED,
+      enabled: true,
+      lastError: null as string | null,
+    };
+    const repo = {
+      findOne: jest.fn().mockResolvedValue(row),
+      save: jest.fn((v: unknown) => Promise.resolve(v)),
+      manager: { findOne: jest.fn().mockResolvedValue(null) },
+    };
+    const s = new IntegrationService(repo as never);
+    await expect(s.connect('i1', 'biz')).rejects.toThrow(BadRequestException);
+    expect(row.status).toBe(IntegrationStatus.ERROR);
+    expect(row.lastError).toMatch(/apiKey/i);
+  });
+
+  it('pauses on disconnect without revoking Google tokens and blocks sendEmail until reconnected (INT-02)', async () => {
+    const row = {
+      id: 'i1',
+      businessId: 'biz',
+      type: IntegrationType.EMAIL_SMTP,
+      name: 'SMTP',
+      config: good,
+      status: IntegrationStatus.CONNECTED,
+      enabled: true,
+      lastError: null as string | null,
+    };
+    const repo = {
+      findOne: jest.fn().mockResolvedValue(row),
+      save: jest.fn((v: unknown) => Promise.resolve(v)),
+      manager: { findOne: jest.fn().mockResolvedValue(null) },
+    };
+    const google = { revoke: jest.fn().mockResolvedValue(undefined) };
+    const s = new IntegrationService(repo as never, google as never);
+
+    await s.disconnect('i1', 'biz');
+    expect(row.enabled).toBe(false);
+    expect(row.status).toBe(IntegrationStatus.DISCONNECTED);
+    expect(google.revoke).not.toHaveBeenCalled();
+
+    await expect(s.sendEmail('i1', 'biz', { to: 'user@example.com', subject: 'Hi', text: 'Hello' })).rejects.toThrow(
+      'paused',
+    );
+
+    jest.spyOn(s, 'verifySmtp').mockResolvedValue({ success: true, message: 'OK' });
+    await s.connect('i1', 'biz');
+    expect(row.enabled).toBe(true);
+    expect(row.status).toBe(IntegrationStatus.CONNECTED);
+  });
+
+  it('validates CreateIntegrationDto fields at the boundary (API-01)', async () => {
+    const bad = plainToInstance(CreateIntegrationDto, {
+      name: ' ',
+      type: 'not_a_type',
+      config: 'not-an-object',
+    });
+    const errors = await validate(bad);
+    expect(errors.map(e => e.property)).toEqual(expect.arrayContaining(['name', 'type', 'config']));
+    const overlong = plainToInstance(CreateIntegrationDto, {
+      name: 'x'.repeat(120),
+      type: IntegrationType.EMAIL_SMTP,
+      config: {},
+    });
+    expect((await validate(overlong)).map(e => e.property)).toContain('name');
   });
 });

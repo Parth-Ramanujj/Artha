@@ -9,6 +9,8 @@ export interface EmailFormValues {
   smtpPassword: string;
   fromAddress: string;
   fromName: string;
+  brevoApiKey: string;
+  replyTo: string;
 }
 
 export const EMPTY_EMAIL_FORM: EmailFormValues = {
@@ -19,9 +21,12 @@ export const EMPTY_EMAIL_FORM: EmailFormValues = {
   smtpPassword: '',
   fromAddress: '',
   fromName: '',
+  brevoApiKey: '',
+  replyTo: '',
 };
 
 interface EmailIntegrationFieldsProps {
+  mode?: 'smtp' | 'brevo';
   values: EmailFormValues;
   onChange: (patch: Partial<EmailFormValues>) => void;
   /** Set only for a saved integration: a test email needs the saved settings. */
@@ -39,8 +44,14 @@ const label = {
 };
 const hint = { fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 400 };
 
-/** The SMTP settings and test-send for an email integration. */
-export function EmailIntegrationFields({ values, onChange, integrationId, onSendTest }: EmailIntegrationFieldsProps) {
+/** The SMTP or Brevo API settings and test-send for an email integration. */
+export function EmailIntegrationFields({
+  mode = 'smtp',
+  values,
+  onChange,
+  integrationId,
+  onSendTest,
+}: EmailIntegrationFieldsProps) {
   const [testTo, setTestTo] = useState('');
   const [sending, setSending] = useState(false);
   const port = Number(values.smtpPort);
@@ -48,77 +59,130 @@ export function EmailIntegrationFields({ values, onChange, integrationId, onSend
 
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-        <label style={label}>
-          SMTP host *
-          <input
-            className="input"
-            placeholder="smtp.gmail.com"
-            value={values.smtpHost}
-            onChange={e => onChange({ smtpHost: e.target.value })}
-          />
-        </label>
-        <label style={label}>
-          Port *
-          <input
-            className="input"
-            inputMode="numeric"
-            value={values.smtpPort}
-            aria-invalid={!portOk}
-            onChange={e => onChange({ smtpPort: e.target.value })}
-          />
-          <span style={hint}>587 (STARTTLS) or 465 (SSL)</span>
-        </label>
-      </div>
+      {mode === 'brevo' ? (
+        <>
+          <label style={label}>
+            Brevo API key *
+            <input
+              type="password"
+              className="input"
+              autoComplete="new-password"
+              placeholder="xkeysib-..."
+              value={values.brevoApiKey}
+              onChange={e => onChange({ brevoApiKey: e.target.value })}
+            />
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+            <label style={label}>
+              From address *
+              <input
+                className="input"
+                type="email"
+                placeholder="sales@yourcompany.com"
+                value={values.fromAddress}
+                onChange={e => onChange({ fromAddress: e.target.value })}
+              />
+            </label>
+            <label style={label}>
+              From name
+              <input
+                className="input"
+                placeholder="Your Company"
+                value={values.fromName}
+                onChange={e => onChange({ fromName: e.target.value })}
+              />
+            </label>
+          </div>
+          <label style={label}>
+            Reply-to address (optional)
+            <input
+              className="input"
+              type="email"
+              placeholder="replies@yourcompany.com"
+              value={values.replyTo}
+              onChange={e => onChange({ replyTo: e.target.value })}
+            />
+          </label>
+        </>
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+            <label style={label}>
+              SMTP host *
+              <input
+                className="input"
+                placeholder="smtp.gmail.com"
+                value={values.smtpHost}
+                onChange={e => onChange({ smtpHost: e.target.value })}
+              />
+            </label>
+            <label style={label}>
+              Port *
+              <input
+                className="input"
+                inputMode="numeric"
+                value={values.smtpPort}
+                aria-invalid={!portOk}
+                onChange={e => onChange({ smtpPort: e.target.value })}
+              />
+              <span style={hint}>587 (STARTTLS) or 465 (SSL)</span>
+            </label>
+          </div>
 
-      <label style={{ ...label, flexDirection: 'row', alignItems: 'center', gap: 8, fontWeight: 500 }}>
-        <input type="checkbox" checked={values.smtpSecure} onChange={e => onChange({ smtpSecure: e.target.checked })} />
-        Use SSL/TLS from the start (usually port 465)
-      </label>
+          <label style={{ ...label, flexDirection: 'row', alignItems: 'center', gap: 8, fontWeight: 500 }}>
+            <input
+              type="checkbox"
+              checked={values.smtpSecure}
+              onChange={e => onChange({ smtpSecure: e.target.checked })}
+            />
+            Use SSL/TLS from the start (usually port 465)
+          </label>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-        <label style={label}>
-          Username *
-          <input
-            className="input"
-            autoComplete="off"
-            value={values.smtpUser}
-            onChange={e => onChange({ smtpUser: e.target.value })}
-          />
-        </label>
-        <label style={label}>
-          Password / app password *
-          <input
-            type="password"
-            className="input"
-            autoComplete="new-password"
-            value={values.smtpPassword}
-            onChange={e => onChange({ smtpPassword: e.target.value })}
-          />
-          <span style={hint}>Stored on the server. For Gmail, use an App Password, not your login password.</span>
-        </label>
-      </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+            <label style={label}>
+              Username *
+              <input
+                className="input"
+                autoComplete="off"
+                value={values.smtpUser}
+                onChange={e => onChange({ smtpUser: e.target.value })}
+              />
+            </label>
+            <label style={label}>
+              Password / app password *
+              <input
+                type="password"
+                className="input"
+                autoComplete="new-password"
+                value={values.smtpPassword}
+                onChange={e => onChange({ smtpPassword: e.target.value })}
+              />
+              <span style={hint}>Stored on the server. For Gmail, use an App Password, not your login password.</span>
+            </label>
+          </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-        <label style={label}>
-          From address *
-          <input
-            className="input"
-            placeholder="sales@yourcompany.com"
-            value={values.fromAddress}
-            onChange={e => onChange({ fromAddress: e.target.value })}
-          />
-        </label>
-        <label style={label}>
-          From name
-          <input
-            className="input"
-            placeholder="Your Company"
-            value={values.fromName}
-            onChange={e => onChange({ fromName: e.target.value })}
-          />
-        </label>
-      </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+            <label style={label}>
+              From address *
+              <input
+                className="input"
+                placeholder="sales@yourcompany.com"
+                value={values.fromAddress}
+                onChange={e => onChange({ fromAddress: e.target.value })}
+              />
+            </label>
+            <label style={label}>
+              From name
+              <input
+                className="input"
+                placeholder="Your Company"
+                value={values.fromName}
+                onChange={e => onChange({ fromName: e.target.value })}
+              />
+            </label>
+          </div>
+        </>
+      )}
 
       {integrationId ? (
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>

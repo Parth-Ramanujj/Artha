@@ -3,7 +3,13 @@ import { GoogleOAuthCallbackController } from '../../modules/integrations/google
 import { NO_DASHBOARD, sendConnectResult } from './connect-result-page';
 
 const fakeRes = () => {
-  const res = { status: jest.fn(), type: jest.fn(), send: jest.fn((_html: string) => undefined), redirect: jest.fn() };
+  const res = {
+    status: jest.fn(),
+    type: jest.fn(),
+    send: jest.fn((_html: string) => undefined),
+    redirect: jest.fn(),
+    clearCookie: jest.fn(),
+  };
   res.status.mockReturnValue(res);
   res.type.mockReturnValue(res);
   return res;
@@ -21,8 +27,13 @@ describe('sendConnectResult', () => {
 });
 
 describe('Google sign-in callback for an API-only customer', () => {
-  const google = { returnToOf: jest.fn(), completeAuth: jest.fn() };
-  const ctrl = new GoogleOAuthCallbackController(google as never);
+  const google = {
+    returnToOf: jest.fn(),
+    completeAuth: jest.fn(),
+    verifyCallbackBrowser: jest.fn(),
+  };
+  const businesses = { nameOf: jest.fn() };
+  const ctrl = new GoogleOAuthCallbackController(google as never, businesses as never);
 
   it('shows the done page instead of sending them to the dashboard', async () => {
     google.returnToOf.mockReturnValue(NO_DASHBOARD);

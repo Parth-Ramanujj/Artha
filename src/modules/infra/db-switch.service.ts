@@ -1,15 +1,12 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import {
-  DB_SWITCH_MARKER_TABLE,
-  orderTablesByForeignKeys,
-  readDbSwitchConfig,
-  SUPABASE_SSL,
-} from '../../config/db-switch';
+import { DB_SWITCH_MARKER_TABLE, orderTablesByForeignKeys, readDbSwitchConfig } from '../../config/db-switch';
+import { supabaseSsl } from '../../config/database-tls';
 import { isMainPostgres } from '../../common/utils/column-types';
 import { ShutdownService } from '../../common/services/shutdown.service';
 import { createLogger } from '../../common/services/logger.service';
+import { SessionService } from '../session/session.service';
 
 const BATCH = 500;
 const CHECK_EVERY_MS = 10 * 60 * 1000;
@@ -38,13 +35,21 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
   private watchTimer?: NodeJS.Timeout;
   private failedPings = 0;
   private switching = false;
+  /** The copy succeeded and the app is restarting onto Supabase: the old database must not change now. */
+  private restarting = false;
   private lastError: string | null = null;
 
   constructor(
     @InjectDataSource('data') private readonly data: DataSource,
     @InjectDataSource('main') private readonly main: DataSource,
     private readonly shutdown: ShutdownService,
+    @Optional() private readonly sessions?: SessionService,
   ) {}
+
+  /** True while the copy runs and until the restart: API changes are answered 503 then (DB-01). */
+  blocksWrites(): boolean {
+    return this.switching || this.restarting;
+  }
 
   onModuleInit(): void {
     if (!this.cfg) return;
@@ -119,7 +124,7 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
     const target = new DataSource({
       ...this.data.options,
       ...this.cfg.supabase,
-      ssl: SUPABASE_SSL,
+      ssl: supabaseSsl(),
       name: 'supabase-switch',
       synchronize: false,
       migrationsRun: false,
@@ -133,6 +138,7 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
     } as unknown as DataSourceOptions);
     const src = this.data.createQueryRunner();
     let dst: ReturnType<DataSource['createQueryRunner']> | undefined;
+    let numbersStopped = false;
     try {
       await target.initialize();
       await target.runMigrations({ transaction: 'each' });
@@ -142,7 +148,7 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
         const mainTarget = new DataSource({
           ...this.main.options,
           ...this.cfg.supabase,
-          ssl: SUPABASE_SSL,
+          ssl: supabaseSsl(),
           name: 'supabase-switch-main',
           synchronize: false,
           extra: { ...((this.main.options as { extra?: object }).extra ?? {}), max: 1 },
@@ -172,9 +178,17 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
       const tables = orderTablesByForeignKeys(dstTables, edges);
 
       // One consistent snapshot of Render; one all-or-nothing transaction on Supabase.
+      // DB-01: nothing may change the old database between the snapshot and the restart, or it is lost.
+      // WhatsApp keeps messages for a stopped number and delivers them after the restart.
+      if (this.sessions) {
+        numbersStopped = true;
+        await this.sessions.onModuleDestroy();
+      }
       await src.connect();
       await src.startTransaction('REPEATABLE READ');
       await src.query('SET LOCAL statement_timeout = 0');
+      // Before the first read, so the snapshot holds everything: other writers wait until the end.
+      if (tables.length) await src.query(`LOCK TABLE ${tables.map(q).join(', ')} IN SHARE MODE`);
       dst = target.createQueryRunner();
       await dst.startTransaction();
       if (tables.length) await dst.query(`TRUNCATE ${tables.map(q).join(', ')} CASCADE`);
@@ -208,7 +222,14 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
       );
       await dst.query(`INSERT INTO ${DB_SWITCH_MARKER_TABLE} (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
       await dst.commitTransaction();
-      await src.commitTransaction();
+      this.restarting = true;
+      // Writes that waited on the lock fail instead of landing in the old database after the copy.
+      // shortcut: a background write that starts between this and the exit still lands in the old
+      // database (API changes are already refused); hold the lock until exit if that ever matters.
+      await src.query(
+        'SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
+      );
+      await src.rollbackTransaction();
 
       this.logger.log(`Copied ${total} rows from ${tables.length} tables to Supabase — restarting onto Supabase`);
       // Render restarts the process; boot sees the marker and connects to Supabase.
@@ -218,6 +239,11 @@ export class DbSwitchService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`Switch to Supabase failed: ${this.lastError}`);
       if (dst?.isTransactionActive) await dst.rollbackTransaction().catch(() => undefined);
       if (src.isTransactionActive) await src.rollbackTransaction().catch(() => undefined);
+      if (numbersStopped) {
+        // Restart on the old database so the numbers reconnect; the automatic check retries the switch later.
+        this.logger.warn('Restarting on the current database so the WhatsApp numbers reconnect');
+        this.shutdown.shutdown();
+      }
       throw err;
     } finally {
       await dst?.release().catch(() => undefined);

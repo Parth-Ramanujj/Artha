@@ -1,5 +1,8 @@
 import { createHmac } from 'crypto';
-import { DataSource } from 'typeorm';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { AdminWalletDto, AdjustDto } from './wallet.controller';
+import { DataSource, EntityManager } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
 import { Wallet } from './entities/wallet.entity';
@@ -117,6 +120,32 @@ describe('wallet ledger', () => {
     expect(await balance()).toBe(50_000);
   });
 
+  it('credits once when verify and the webhook arrive at the same time', async () => {
+    await ds.getRepository(WalletTransaction).insert({
+      businessId: 'b1',
+      type: 'recharge',
+      status: 'pending',
+      amountPaise: 30_000,
+      balanceAfterPaise: null,
+      description: 'Recharge',
+      reference: 'order_2',
+      razorpayPaymentId: null,
+    });
+    const verify = () => service.verifyRecharge('b1', 'order_2', 'pay_2', sign('order_2|pay_2'));
+    const stale = await ds.getRepository(WalletTransaction).findOneByOrFail({ reference: 'order_2' });
+    await expect(verify()).resolves.toMatchObject({ credited: true });
+    // The racing call read the row before the first one committed, so it still sees 'pending'.
+    const spy = jest
+      .spyOn(EntityManager.prototype, 'findOne')
+      .mockResolvedValueOnce(stale) // the ownership check in verifyRecharge
+      .mockResolvedValueOnce(stale); // the read inside creditRecharge
+    await expect(verify()).resolves.toMatchObject({ credited: false, balancePaise: 30_000 });
+    spy.mockRestore();
+    expect(await balance()).toBe(30_000);
+    const tx = await ds.getRepository(WalletTransaction).findOneByOrFail({ reference: 'order_2' });
+    expect(tx).toMatchObject({ status: 'success', balanceAfterPaise: 30_000, razorpayPaymentId: 'pay_2' });
+  });
+
   it('charges a delivered paid message once, only when billing is on', async () => {
     await service.chargeMessage('s1', 'wamid.1', 'marketing'); // billing off: nothing
     expect(await ds.getRepository(WalletTransaction).count()).toBe(0);
@@ -215,5 +244,17 @@ describe('wallet ledger', () => {
     expect(await balance()).toBe(40_000);
     expect(await service.hasEntry('hire:3')).toBe(false);
     expect(await service.hasEntry('hire:1')).toBe(true);
+  });
+});
+
+describe('wallet admin request bodies', () => {
+  const check = (dto: new () => object, body: object) =>
+    validate(plainToInstance(dto, body, { enableImplicitConversion: true }), { whitelist: true });
+
+  it('does not read "yes" as switching billing on, or a blank amount as zero', async () => {
+    expect(await check(AdminWalletDto, { enabled: 'yes' })).not.toHaveLength(0);
+    expect(await check(AdjustDto, { amountInr: '', note: 'x' })).not.toHaveLength(0);
+    expect(await check(AdminWalletDto, { enabled: true, blockWhenEmpty: false })).toHaveLength(0);
+    expect(await check(AdjustDto, { amountInr: 250, note: 'refund' })).toHaveLength(0);
   });
 });

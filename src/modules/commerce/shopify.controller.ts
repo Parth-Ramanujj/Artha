@@ -13,7 +13,13 @@ import {
 } from '@nestjs/common';
 import { ApiExcludeController, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { CurrentApiKey, Public, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
+import {
+  CurrentApiKey,
+  OwnBusinessAdmin,
+  Public,
+  RequireRole,
+  RequireUnscopedKey,
+} from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
@@ -44,6 +50,7 @@ export class ShopifyController {
 
   @Post('connect')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Connect (or update) the Shopify store and subscribe its webhooks' })
   async connect(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ConnectShopifyDto, @Req() req: Request) {
     return this.shopify.connect(await this.businessId(apiKey), dto, serverOriginFor(req));
@@ -51,6 +58,7 @@ export class ShopifyController {
 
   @Delete()
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Disconnect the Shopify store' })
   async disconnect(@CurrentApiKey() apiKey: ApiKey) {
     await this.shopify.disconnect(await this.businessId(apiKey));
@@ -59,6 +67,7 @@ export class ShopifyController {
 
   @Post('sync')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Copy Shopify products into the product catalog' })
   async sync(@CurrentApiKey() apiKey: ApiKey) {
     return this.shopify.syncCatalog(await this.businessId(apiKey));
@@ -66,6 +75,7 @@ export class ShopifyController {
 
   @Put('recovery')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Abandoned-cart WhatsApp reminder settings' })
   async recovery(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ShopifyRecoveryDto, @Req() req: Request) {
     return this.shopify.saveRecovery(await this.businessId(apiKey), dto, serverOriginFor(req));
@@ -73,6 +83,7 @@ export class ShopifyController {
 
   @Post('recovery/test')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Send the reminder with sample details to a phone number' })
   async test(@CurrentApiKey() apiKey: ApiKey, @Body() dto: ShopifyTestDto) {
     return this.shopify.sendTest(await this.businessId(apiKey), dto.phone);

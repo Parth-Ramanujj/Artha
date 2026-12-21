@@ -53,7 +53,6 @@ import {
   Sparkles,
   BriefcaseBusiness,
   ShoppingBag,
-  ShieldAlert,
   BadgeCheck,
   Wallet,
   CreditCard,
@@ -104,14 +103,14 @@ const allNavItems = [
   { to: '/contact-segments', icon: Users, key: 'contactSegments' as const, adminOnly: false },
   { to: '/assignment-rules', icon: UserCheck, key: 'assignmentRules' as const, adminOnly: false },
   { to: '/sla', icon: Timer, key: 'sla' as const, adminOnly: false },
-  { to: '/integrations', icon: Plug, key: 'integrations' as const, adminOnly: true },
+  { to: '/integrations', icon: Plug, key: 'integrations' as const, adminOnly: false },
   { to: '/chatbot-training', icon: Bot, key: 'chatbotTraining' as const, adminOnly: false },
   { to: '/campaign-analytics', icon: BarChart3, key: 'campaignAnalytics' as const, adminOnly: false },
   { to: '/message-costs', icon: Wallet, key: 'messageCosts' as const, adminOnly: false },
   { to: '/workflow-analytics', icon: Activity, key: 'workflowAnalytics' as const, adminOnly: false },
   { to: '/advisor-alerts', icon: BellRing, key: 'advisorAlerts' as const, adminOnly: false },
   { to: '/feedback', icon: Star, key: 'feedback' as const, adminOnly: false },
-  { to: '/sync', icon: RefreshCw, key: 'sync' as const, adminOnly: true },
+  { to: '/sync', icon: RefreshCw, key: 'sync' as const, adminOnly: false },
   { to: '/followup', icon: UserSearch, key: 'followup' as const, adminOnly: false },
   { to: '/sales-pipeline', icon: TrendingUp, key: 'salesPipeline' as const, adminOnly: false },
   { to: '/sales-agent', icon: Briefcase, key: 'salesAgent' as const, adminOnly: false },
@@ -127,7 +126,6 @@ const allNavItems = [
   { to: '/ai-agents', icon: Sparkles, key: 'aiAgents' as const, adminOnly: false },
   { to: '/ai-workforce', icon: BriefcaseBusiness, key: 'aiWorkforce' as const, adminOnly: true },
   { to: '/commerce', icon: ShoppingBag, key: 'commerce' as const, adminOnly: false },
-  { to: '/roles', icon: ShieldAlert, key: 'roles' as const, adminOnly: true },
   { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: false },
 ];
 
@@ -158,7 +156,6 @@ const NAV_HINTS: Record<string, string> = {
   '/followup': 'Re-engage chats that went quiet',
   '/sync': 'Sync contacts with Google Sheets and CRMs',
   '/commerce': 'Shopify store, abandoned-cart reminders and volume pricing',
-  '/roles': 'Preview — saved only in this browser and not enforced',
   '/workspaces': 'Your businesses, plans and members',
   '/logs': 'Who did what, and when',
 };
@@ -198,7 +195,7 @@ const navSections: { id: string; paths: string[] }[] = [
   { id: 'support', paths: ['/sla', '/advisor-alerts', '/feedback'] },
   { id: 'analytics', paths: ['/message-costs', '/campaign-analytics', '/workflow-analytics'] },
   { id: 'integrations', paths: ['/webhooks', '/integrations', '/commerce', '/sync'] },
-  { id: 'admin', paths: ['/workspaces', '/api-keys', '/roles', '/plugins', '/infrastructure', '/logs'] },
+  { id: 'admin', paths: ['/workspaces', '/api-keys', '/plugins', '/infrastructure', '/logs'] },
 ];
 
 const OPEN_SECTIONS_KEY = 'sidebar-open-sections';

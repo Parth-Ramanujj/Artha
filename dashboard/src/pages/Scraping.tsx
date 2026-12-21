@@ -37,7 +37,7 @@ export function Scraping() {
   const started = (t: TabId) => (id: string) => setJobIds(prev => ({ ...prev, [t]: id }));
 
   return (
-    <div className="sa-page">
+    <div className="sa-page sc-page">
       <PageHeader
         title="Web Scraping"
         subtitle="Turn any website into clean text, contacts and data: one page, a whole site, search results, or let AI browse for you"

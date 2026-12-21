@@ -1038,8 +1038,9 @@ export function renderWebhookInspectorHtml(
 
       container.innerHTML = filtered.map(req => {
         const isActive = activeRequest && activeRequest.id === req.id;
-        const method = req.method.toUpperCase();
-        const methodClass = 'method-' + method.toLowerCase();
+        // Everything a sender controls is escaped: this list is built with innerHTML (SEC-01).
+        const method = String(req.method || '').toUpperCase();
+        const methodClass = 'method-' + method.toLowerCase().replace(/[^a-z]/g, '');
         const timeStr = new Date(req.receivedAt).toLocaleTimeString();
         let preview = '';
         if (req.body) {
@@ -1049,13 +1050,13 @@ export function renderWebhookInspectorHtml(
         }
 
         return \`
-          <div class="request-item \${isActive ? 'active' : ''}" data-req-id="\${req.id}">
+          <div class="request-item \${isActive ? 'active' : ''}" data-req-id="\${escapeHtml(String(req.id))}">
             <div class="request-item-top">
-              <span class="method-badge \${methodClass}">\${method}</span>
-              <span class="request-path">\${req.path || req.url}</span>
-              <span class="request-time">\${timeStr}</span>
+              <span class="method-badge \${methodClass}">\${escapeHtml(method)}</span>
+              <span class="request-path">\${escapeHtml(String(req.path || req.url || ''))}</span>
+              <span class="request-time">\${escapeHtml(timeStr)}</span>
             </div>
-            \${preview ? \`<div class="request-item-preview">\${preview}</div>\` : ''}
+            \${preview ? \`<div class="request-item-preview">\${escapeHtml(preview)}</div>\` : ''}
           </div>
         \`;
       }).join('');

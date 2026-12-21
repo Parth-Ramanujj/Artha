@@ -8,8 +8,9 @@ type Config = Record<string, unknown> | null | undefined;
 export const SECRET_MASK = '••••••••';
 
 const SECRET_NAME = /(password|secret|token|api_?key)$/i;
-/** Encrypted here. The Google refresh token is not listed: its own service encrypts and decrypts it. */
-export const STORED_ENCRYPTED = ['password', 'apiKey'];
+/** Legacy list kept for callers that enumerate encrypted config keys; configTransformer encrypts all SECRET_NAME keys except refreshToken. */
+export const STORED_ENCRYPTED = ['password', 'apiKey', 'clientSecret', 'accessToken'];
+const isEncryptedField = (key: string): boolean => SECRET_NAME.test(key) && key !== 'refreshToken';
 
 const mapConfig = (config: unknown, change: (key: string, value: unknown) => unknown): unknown =>
   config && typeof config === 'object'
@@ -19,9 +20,9 @@ const mapConfig = (config: unknown, change: (key: string, value: unknown) => unk
 /** Encrypts the secrets of a config on the way into the database and decrypts them on the way out. */
 export const configTransformer: ValueTransformer = {
   to: (config: unknown) =>
-    mapConfig(config, (key, v) => (STORED_ENCRYPTED.includes(key) ? (secretTransformer.to(v) as unknown) : v)),
+    mapConfig(config, (key, v) => (isEncryptedField(key) ? (secretTransformer.to(v) as unknown) : v)),
   from: (config: unknown) =>
-    mapConfig(config, (key, v) => (STORED_ENCRYPTED.includes(key) ? (secretTransformer.from(v) as unknown) : v)),
+    mapConfig(config, (key, v) => (isEncryptedField(key) ? (secretTransformer.from(v) as unknown) : v)),
 };
 
 /** The same row with its secrets hidden, for any answer that leaves the server. */

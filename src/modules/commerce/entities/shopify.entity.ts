@@ -1,6 +1,8 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { dateColumnType, jsonColumnType } from '../../../common/utils/column-types';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
+import { secretTransformer } from '../../social-automation/entities/secret.transformer';
+import type { CampaignMetaTemplate } from '../../campaign/campaign-meta-template';
 
 export type CheckoutStatus = 'waiting' | 'sent' | 'recovered' | 'purchased' | 'skipped' | 'failed';
 
@@ -23,11 +25,11 @@ export class ShopifyStore {
   clientId: string;
 
   /** Also signs webhooks (HMAC). Never returned by the API. */
-  @Column({ type: 'text', select: false })
+  @Column({ type: 'text', select: false, transformer: secretTransformer })
   clientSecret: string;
 
   /** Older admin-created custom apps give a fixed Admin API token instead of client credentials. */
-  @Column({ type: 'text', nullable: true, select: false })
+  @Column({ type: 'text', nullable: true, select: false, transformer: secretTransformer })
   legacyToken: string | null;
 
   @Column({ type: 'varchar', length: 255, default: '' })
@@ -71,6 +73,27 @@ export class ShopifyStore {
   /** Country code added to local phone numbers (no + or 00), e.g. 91. */
   @Column({ type: 'varchar', length: 4, default: '91' })
   defaultCountryCode: string;
+
+  /** Minimum hours before the same phone number can receive another cart reminder (0 = unlimited). */
+  @Column({ type: 'integer', default: 24 })
+  recoveryCooldownHours: number;
+
+  /** When true, reminders are held during quiet hours and sent when they end. */
+  @Column({ type: 'boolean', default: true })
+  quietHoursEnabled: boolean;
+
+  @Column({ type: 'varchar', length: 5, default: '21:00' })
+  quietStart: string;
+
+  @Column({ type: 'varchar', length: 5, default: '09:00' })
+  quietEnd: string;
+
+  @Column({ type: 'varchar', length: 64, default: 'Asia/Kolkata' })
+  timezone: string;
+
+  /** Approved Meta template used when sending from an official WhatsApp Cloud API number. */
+  @Column({ type: jsonColumnType(), nullable: true })
+  metaTemplate: CampaignMetaTemplate | null;
 
   @CreateDateColumn()
   createdAt: Date;
@@ -126,6 +149,9 @@ export class ShopifyCheckout {
 
   @Column({ type: 'text', nullable: true })
   error: string | null;
+
+  @Column({ type: 'integer', default: 0 })
+  attempts: number;
 
   @CreateDateColumn()
   createdAt: Date;

@@ -23,10 +23,44 @@ import {
 } from '../../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../../auth/entities/api-key.entity';
 import { isCustomerKey } from '../../auth/features';
+import { BusinessService } from '../../business/business.service';
 import { NO_DASHBOARD, sendConnectResult } from '../../../common/utils/connect-result-page';
 import { Integration } from '../entities/integration.entity';
-import { GoogleServiceId, GoogleWorkspaceService, googleServiceForType, isLoopback } from './google-workspace.service';
+import {
+  GOOGLE_SERVICES,
+  GoogleServiceId,
+  GoogleWorkspaceService,
+  googleServiceForType,
+  isLoopback,
+} from './google-workspace.service';
 import { IntegrationService } from '../integration.service';
+import { GoogleTestDto, SheetLookupDto } from '../dto/integration.dto';
+
+export const GOOGLE_OAUTH_COOKIE = 'artha_google_oauth';
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
+function parseCookieValue(req: Request, name: string): string | undefined {
+  const raw = req.headers.cookie;
+  if (!raw) return undefined;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return undefined;
+}
+
+export function setOauthBrowserCookie(res: Response, token: string, origin: string) {
+  res.cookie(GOOGLE_OAUTH_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/api/google/oauth',
+    maxAge: 10 * 60 * 1000,
+    secure: origin.startsWith('https://'),
+  });
+}
 
 /**
  * Where to send the user after Google: the dashboard they started from, if it is localhost or the
@@ -45,13 +79,14 @@ export function returnOriginFor(req: Request): string {
   }
 }
 
-/** This server's public origin, from the proxy headers a host like Render sets. */
+/** This server's public origin, from the Host header (only honoring X-Forwarded-Host when TRUSTED_PROXIES is set). */
 export function serverOriginFor(req: Request): string {
   const first = (v: unknown) =>
     String(Array.isArray(v) ? v[0] : (v ?? ''))
       .split(',')[0]
       .trim();
-  const host = first(req.headers['x-forwarded-host']) || first(req.headers.host);
+  const trustForwarded = Boolean(process.env.TRUSTED_PROXIES?.trim());
+  const host = (trustForwarded ? first(req.headers['x-forwarded-host']) : '') || first(req.headers.host);
   const proto = first(req.headers['x-forwarded-proto']) || req.protocol || 'http';
   return host ? `${proto}://${host}` : '';
 }
@@ -97,7 +132,7 @@ export class GoogleController {
   async lookup(
     @CurrentApiKey() apiKey: { businessId?: string },
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { spreadsheetId?: string; sheetName?: string; keyColumn?: string; value?: string },
+    @Body() body: SheetLookupDto,
   ) {
     const integration: Integration = await this.integrations.findOne(id, apiKey.businessId ?? '');
     return this.google.lookupRow(integration, {
@@ -135,14 +170,21 @@ export class GoogleController {
     @CurrentApiKey() apiKey: ApiKey,
     @Body() body: { services?: unknown; integrationId?: string },
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.google.startAuth(
+    const serverOrigin = serverOriginFor(req);
+    const { url, state, browserToken } = this.google.startAuth(
       apiKey.businessId ?? '',
       { services: body?.services, integrationId: body?.integrationId ?? null },
       // An agent key has no Artha dashboard to land on: the callback shows a "done" page instead.
       isCustomerKey(apiKey) ? NO_DASHBOARD : returnOriginFor(req),
-      serverOriginFor(req),
+      serverOrigin,
     );
+    setOauthBrowserCookie(res, browserToken, serverOrigin);
+    if (isCustomerKey(apiKey) && serverOrigin) {
+      return { url: `${serverOrigin}/api/google/oauth/confirm?state=${encodeURIComponent(state)}` };
+    }
+    return { url };
   }
 
   @Post(':id/test')
@@ -153,19 +195,12 @@ export class GoogleController {
   async test(
     @CurrentApiKey() apiKey: { businessId?: string },
     @Param('id', ParseUUIDPipe) id: string,
-    @Body()
-    body: {
-      service?: GoogleServiceId;
-      to?: string;
-      spreadsheetId?: string;
-      range?: string;
-      subject?: string;
-      text?: string;
-    },
+    @Body() body: GoogleTestDto,
   ) {
     const businessId = apiKey.businessId ?? '';
     const integration: Integration = await this.integrations.findOne(id, businessId);
-    const service = body?.service ?? googleServiceForType(integration.type) ?? undefined;
+    const service =
+      (body?.service as GoogleServiceId | undefined) ?? googleServiceForType(integration.type) ?? undefined;
     if (!service) return this.google.verify(integration);
 
     switch (service) {
@@ -218,12 +253,52 @@ export class GoogleController {
 
 /**
  * Google sends the browser back here after the user approves. It is public because Google calls it
- * directly; the one-time state value in the link is what ties it to the business that started it.
+ * directly; a short-lived HttpOnly cookie plus the one-time state value tie it to the browser and
+ * business that started (or confirmed) the flow.
  */
 @ApiTags('google')
 @Controller('google/oauth')
 export class GoogleOAuthCallbackController {
-  constructor(private readonly google: GoogleWorkspaceService) {}
+  constructor(
+    private readonly google: GoogleWorkspaceService,
+    private readonly businesses: BusinessService,
+  ) {}
+
+  @Get('confirm')
+  @Public()
+  @ApiOperation({ summary: 'Confirm connecting Google for a business (cross-device partner flow)' })
+  async confirmPage(@Query('state') state: string | undefined, @Res() res: Response) {
+    const info = state ? this.google.pendingConfirmInfo(state) : null;
+    if (!info) {
+      return sendConnectResult(res, 'Google', 'This sign-in link has expired. Start the connection again.');
+    }
+    const bizName = (info.businessId ? await this.businesses.nameOf(info.businessId) : null) || 'Artha workspace';
+    const serviceLabel = GOOGLE_SERVICES[info.service].label;
+    return res
+      .status(200)
+      .type('html')
+      .send(
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+          `<title>Connect Google</title></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;text-align:center">` +
+          `<h1 style="font-size:1.35rem">Connect ${escapeHtml(serviceLabel)}</h1>` +
+          `<p><strong>${escapeHtml(bizName)}</strong> requested access to <strong>${escapeHtml(serviceLabel)}</strong>.</p>` +
+          `<form method="POST" action="/api/google/oauth/confirm?state=${encodeURIComponent(state ?? '')}">` +
+          `<button type="submit" style="padding:0.75rem 1.5rem;font-size:1rem;cursor:pointer">Continue to Google</button>` +
+          `</form></body></html>`,
+      );
+  }
+
+  @Post('confirm')
+  @Public()
+  @ApiOperation({ summary: 'Confirm and forward to Google consent (sets browser binding cookie)' })
+  confirmSubmit(@Query('state') state: string | undefined, @Req() req: Request, @Res() res: Response) {
+    const info = state ? this.google.pendingConfirmInfo(state) : null;
+    if (!info) {
+      return sendConnectResult(res, 'Google', 'This sign-in link has expired. Start the connection again.');
+    }
+    setOauthBrowserCookie(res, info.browserToken, serverOriginFor(req));
+    return res.redirect(info.authUrl);
+  }
 
   @Get('callback')
   @Public()
@@ -237,11 +312,18 @@ export class GoogleOAuthCallbackController {
   ) {
     const fallback = dashboardBaseFor(req);
     const noDashboard = !!state && this.google.returnToOf(state) === NO_DASHBOARD;
+    const cookieToken = parseCookieValue(req, GOOGLE_OAUTH_COOKIE);
+    res.clearCookie(GOOGLE_OAUTH_COOKIE, { path: '/api/google/oauth' });
     if (error || !code || !state) {
       if (noDashboard) return sendConnectResult(res, 'Google', error ?? 'Sign-in was cancelled');
       return res.redirect(
         `${fallback}/integrations?google=error&message=${encodeURIComponent(error ?? 'Sign-in was cancelled')}`,
       );
+    }
+    try {
+      this.google.verifyCallbackBrowser(state, cookieToken);
+    } catch (err) {
+      return sendConnectResult(res, 'Google', (err as Error).message);
     }
     try {
       const { returnTo } = await this.google.completeAuth(code, state);

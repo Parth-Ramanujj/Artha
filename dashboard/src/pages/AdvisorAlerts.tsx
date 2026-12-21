@@ -327,6 +327,7 @@ export function AdvisorAlerts() {
                 Advisor Name
               </label>
               <input
+                aria-label="Advisor Name"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Asha Patel"
@@ -340,6 +341,7 @@ export function AdvisorAlerts() {
                 Advisor WhatsApp Phone Number *
               </label>
               <input
+                aria-label="Advisor WhatsApp Phone Number"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. 919876543210"

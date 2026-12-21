@@ -1,6 +1,10 @@
-/* Scraping page; builds on the shared .sa-* styles in SalesAgent.css. */
+/* Scraping page; builds on the shared .sa-* styles in SalesAgent.css. Its own root, so nothing leaks to Sales Agent. */
 
-.sa-page .sc-pre {
+.sc-page {
+  min-width: 0;
+}
+
+.sc-page .sc-pre {
   margin: 0.35rem 0 0;
   padding: 0.75rem;
   max-height: 520px;
@@ -13,12 +17,12 @@
   line-height: 1.5;
 }
 
-.sa-page .sc-markdown {
+.sc-page .sc-markdown {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.sa-page .sc-urls {
+.sc-page .sc-urls {
   margin: 0;
   padding-left: 1.25rem;
   display: flex;
@@ -29,34 +33,34 @@
   overflow-wrap: anywhere;
 }
 
-.sa-page .sc-scroll {
+.sc-page .sc-scroll {
   max-height: 520px;
   overflow: auto;
 }
 
-.sa-page .sc-progress {
+.sc-page .sc-progress {
   width: 100%;
   accent-color: var(--primary, #25d366);
 }
 
-.sa-page .sc-wide {
+.sc-page .sc-wide {
   max-width: 420px;
 }
 
-.sa-page .sc-answer {
+.sc-page .sc-answer {
   white-space: pre-wrap;
   font-size: 0.95rem;
 }
 
-.sa-page .sc-field-row {
+.sc-page .sc-field-row {
   align-items: flex-end;
 }
 
-.sa-page td .sa-error {
+.sc-page td .sa-error {
   font-size: 0.8rem;
 }
 
-.sc-shot {
+.sc-page .sc-shot {
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;

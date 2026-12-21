@@ -157,6 +157,7 @@ export function BatchesTab({
           {t('aiCalling.batches.intro')}
         </div>
         <input
+          aria-label={t('aiCalling.batches.chooseFile')}
           ref={fileInput}
           type="file"
           accept=".xlsx,.csv,.txt"

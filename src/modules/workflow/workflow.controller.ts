@@ -25,7 +25,13 @@ import { WorkflowService } from './workflow.service';
 import { WorkflowExecutor, TriggerContext } from './workflow-executor.service';
 import { AgentService } from './agent.service';
 import { LeadService } from './lead.service';
-import { CreateWorkflowDto, UpdateWorkflowDto, TestWebhookDto } from './dto/workflow.dto';
+import {
+  CreateWorkflowDto,
+  UpdateWorkflowDto,
+  TestWebhookDto,
+  WorkflowTestRunDto,
+  SimulateReplyDto,
+} from './dto/workflow.dto';
 import { UpdateLeadClassificationDto, UpdateLeadStatusDto } from './dto/lead.dto';
 import { LeadStatus, LeadTemperature } from './entities/lead.entity';
 import { WorkflowStatus, TriggerType } from './entities/workflow-definition.entity';
@@ -34,7 +40,7 @@ import { RequireRole, CurrentApiKey, OwnBusinessAdmin, RequireUnscopedKey } from
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { INSURANCE_PRESET_NODES, INSURANCE_PRESET_EDGES } from './presets/insurance-workflow.preset';
-import { LIAFI_PRESET_NODES, LIAFI_PRESET_EDGES } from './presets/liafi-padosi-workflow.preset';
+import { LIAFI_PRESET_NODES, LIAFI_PRESET_EDGES, liafiPlaceholders } from './presets/liafi-padosi-workflow.preset';
 
 @ApiTags('workflows')
 @Controller('workflows')
@@ -212,6 +218,12 @@ export class WorkflowController {
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Create and publish the LIAFI × PadosiAgent agent-registration WhatsApp workflow' })
   async seedLiafiPreset(@CurrentApiKey() apiKey: ApiKey) {
+    const placeholders = liafiPlaceholders();
+    if (placeholders.length) {
+      throw new BadRequestException(
+        `The LIAFI preset still has placeholder ${placeholders.join(', ')}. Put the real links and numbers in liafi-padosi-workflow.preset.ts first.`,
+      );
+    }
     const businessId = this.getBusinessId(apiKey);
     const existing = await this.workflowService.findAll(businessId, { limit: 50 });
     const found = existing.find(w => w.name.includes('LIAFI'));
@@ -316,11 +328,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Trigger a test execution of a workflow' })
   @ApiParam({ name: 'id' })
-  async testRun(
-    @Param('id') id: string,
-    @Body() dto: { sessionId?: string; chatId?: string; messageBody?: string },
-    @CurrentApiKey() apiKey: ApiKey,
-  ) {
+  async testRun(@Param('id') id: string, @Body() dto: WorkflowTestRunDto, @CurrentApiKey() apiKey: ApiKey) {
     const wf = await this.workflowService.findOne(id, this.getBusinessId(apiKey));
     const sessionId = dto.sessionId;
     if (sessionId) await this.assertSessionUsable(sessionId, wf.businessId, apiKey);
@@ -343,11 +351,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Start a conversational simulation: runs until the first menu/question and pauses' })
   @ApiParam({ name: 'id' })
-  async simulateStart(
-    @Param('id') id: string,
-    @Body() dto: { sessionId?: string; chatId?: string; messageBody?: string },
-    @CurrentApiKey() apiKey: ApiKey,
-  ) {
+  async simulateStart(@Param('id') id: string, @Body() dto: WorkflowTestRunDto, @CurrentApiKey() apiKey: ApiKey) {
     const wf = await this.workflowService.findOne(id, this.getBusinessId(apiKey));
     if (dto.sessionId) await this.assertSessionUsable(dto.sessionId, wf.businessId, apiKey);
     // A real session is optional: in simulate mode nothing is sent, but actions want a session in context.
@@ -379,7 +383,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Continue a paused simulation with the customer reply' })
   @ApiParam({ name: 'runId' })
-  async simulateReply(@Param('runId') runId: string, @Body() dto: { reply?: string }, @CurrentApiKey() apiKey: ApiKey) {
+  async simulateReply(@Param('runId') runId: string, @Body() dto: SimulateReplyDto, @CurrentApiKey() apiKey: ApiKey) {
     const businessId = this.getBusinessId(apiKey);
     const run = await this.workflowService.findRun(runId, businessId);
     const wf = await this.workflowService.findOne(run.workflowId, businessId);

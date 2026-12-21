@@ -513,7 +513,16 @@
       "session.disconnected": "సెషన్ డిస్‌కనెక్ట్ అయినప్పుడు",
       "session.qr": "QR కోడ్ రూపొందించబడినప్పుడు",
       "all": "అన్ని ఈవెంట్స్"
-    }
+    },
+    "signingSecret": "సైనింగ్ సీక్రెట్ (ఐచ్ఛికం, రాయడానికి మాత్రమే)",
+    "signingSecretPlaceholder": "X-Artha-Signature HMAC-SHA256 కోసం ఉపయోగించబడుతుంది",
+    "signingSecretKeep": "ప్రస్తుత సీక్రెట్ ఉంచడానికి ఖాళీగా వదిలేయండి",
+    "clearSigningSecret": "ప్రస్తుత సైనింగ్ సీక్రెట్ తొలగించండి",
+    "customHeaders": "కస్టమ్ హెడర్లు (ఐచ్ఛికం, ప్రతి లైన్‌లో ఒక \"Name: value\")",
+    "retryCount": "గరిష్ట డెలివరీ ప్రయత్నాలు (0–5)",
+    "retries": "Retries",
+    "failedDeliveries": "ఇటీవలి విఫలమైన డెలివరీలు",
+    "noFailures": "విఫలమైన వెబ్‌హుక్ డెలివరీలు నమోదు కాలేదు."
   },
   "templates": {
     "title": "టెంప్లేట్‌లు",
@@ -585,7 +594,8 @@
       "role": "పాత్ర",
       "status": "స్థితి",
       "lastUsed": "చివరిగా ఉపయోగించినది",
-      "actions": "చర్యలు"
+      "actions": "చర్యలు",
+      "access": "యాక్సెస్"
     },
     "statuses": {
       "active": "యాక్టివ్",
@@ -607,6 +617,50 @@
       "copy": "కాపీ",
       "revoke": "రద్దు చేయి",
       "delete": "తొలగించు"
+    },
+    "access": {
+      "business": "కస్టమర్ బిజినెస్",
+      "platform": "ప్లాట్‌ఫామ్ (సూపర్ అడ్మిన్)",
+      "validity": "చెల్లుబాటు వ్యవధి",
+      "noExpiry": "గడువు లేదు",
+      "expires": "{{date}}న గడువు ముగుస్తుంది",
+      "expired": "{{date}}న గడువు ముగిసింది",
+      "features": "ఆమోదించిన ఫీచర్లు",
+      "featuresHint": "సెషన్లు మరియు మెసేజింగ్ ఎప్పుడూ చేర్చబడి ఉంటాయి. ఈ కస్టమర్ చెల్లించిన వాటిని మాత్రమే టిక్ చేయండి.",
+      "restrict": "ఈ కీని ఎంచుకున్న ఫీచర్లకు మాత్రమే పరిమితం చేయండి",
+      "allFeatures": "అన్ని ఫీచర్లు",
+      "featureCount_one": "{{count}} ఫీచర్",
+      "featureCount_other": "{{count}} ఫీచర్లు",
+      "validityUnit": "చెల్లుబాటు యూనిట్",
+      "validityInvalid": "1 లేదా అంతకంటే ఎక్కువ పూర్ణ సంఖ్యను నమోదు చేయండి",
+      "units": {
+        "minutes": "నిమిషాలు",
+        "hours": "గంటలు",
+        "days": "రోజులు",
+        "never": "గడువు లేదు"
+      }
+    },
+    "featureNames": {
+      "webhooks": "వెబ్‌హుక్స్",
+      "templates": "టెంప్లేట్లు",
+      "messageStudio": "మెసేజ్ స్టూడియో",
+      "whatsappForms": "WhatsApp ఫారమ్స్",
+      "conversations": "ఇన్‌బాక్స్ & CRM",
+      "support": "SLA, అలర్ట్‌లు & ఫీడ్‌బ్యాక్",
+      "followup": "ఫాలో-అప్ రికవరీ",
+      "workflows": "వర్క్‌ఫ్లోలు & A/B టెస్ట్‌లు",
+      "campaigns": "ప్రచారాలు",
+      "ai": "AI & AI ఏజెంట్లు",
+      "aiCalling": "AI కాలింగ్",
+      "customerCare": "కస్టమర్ కేర్",
+      "salesAgent": "సేల్స్ ఏజెంట్",
+      "scraping": "వెబ్ స్క్రాపింగ్",
+      "googleBusiness": "Google Business",
+      "library": "లైబ్రరీ",
+      "growth": "గ్రోత్",
+      "socialAutomation": "సోషల్ ఆటోమేషన్",
+      "commerce": "Shopify కామర్స్",
+      "integrations": "ఇంటిగ్రేషన్లు"
     }
   },
   "logs": {
@@ -906,10 +960,11 @@
     },
     "installModal": {
       "title": "ఒక ప్లగిన్‌ను ఇన్‌స్టాల్ చేయి",
-      "hint": "ఒక .zip గా ప్యాక్ చేయబడిన ప్లగిన్‌ను అప్‌లోడ్ చేయండి (manifest.json తో). ప్రారంభించిన తర్వాత ఇది శాండ్‌బాక్స్‌లో రన్ అవుతుంది.",
+      "hint": "Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
       "choose": "ఒక .zip ఫైల్‌ను ఎంచుకోండి…",
       "tooLarge": "ఫైల్ 5 MB పరిమితిని మించిపోయింది.",
-      "catalogHint": "Artha ప్లగిన్ కేటలాగ్ నుండి నేరుగా ఇన్‌స్టాల్ చేయండి. .zip సర్వర్‌లో SSRF గార్డ్ ద్వారా పొందబడి, ఆపై ధృవీకరించబడి శాండ్‌బాక్స్‌లో అమలవుతుంది.",
+      "catalogHint": "Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.",
+      "confirmTrust": "Install \"{{name}}\"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.",
       "catalogTeaser": "ప్లగిన్‌ల కోసం చూస్తున్నారా?",
       "catalogTeaserSuffix": "అధికారిక మార్కెట్‌ప్లేస్‌ను బ్రౌజ్ చేస్తుంది.",
       "tabCatalog": "కేటలాగ్",
@@ -1080,7 +1135,8 @@
       "verified": "Verified leads",
       "lists": "Call lists",
       "agent": "Agent settings",
-      "test": "Test call"
+      "test": "Test call",
+      "logs": "డయాగ్నోస్టిక్స్ & లాగ్‌లు"
     },
     "status": {
       "queued": "Queued",
@@ -1235,7 +1291,13 @@
       "message": "Message",
       "messageHint": "{name}, {persona} and {company} are filled in. Contacts who opted out (DND) never get it.",
       "saveChanges": "Save changes",
-      "savedState": "Saved"
+      "savedState": "Saved",
+      "setGlobally": "అన్ని ఏజెంట్లకు వాడుతున్నది: {{value}}. దీన్ని అడ్మినిస్ట్రేటర్ వాయిస్ & స్పీచ్ ఇంజిన్లలో సెట్ చేస్తారు.",
+      "choose": "ఏజెంట్",
+      "default": "డిఫాల్ట్",
+      "discard": "ఈ ఏజెంట్‌లో సేవ్ చేయని మార్పులు పోతాయి. కొనసాగించాలా?",
+      "callFrom": "కాల్స్ మొదలయ్యే సమయం",
+      "callUntil": "కాల్స్ ఆగే సమయం"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1244,7 +1306,9 @@
       "started_other": "Calling {{count}} numbers",
       "startedSkipped": "({{count}} skipped: DND or already queued)",
       "startFailed": "Could not start the list",
+      "consent": "వీరు మా నుండి కాల్స్ స్వీకరించడానికి అంగీకరించారు, వీరి నంబర్లు జాతీయ DND లిస్ట్‌లో లేవు.",
       "confirmCancel": "Cancel \"{{name}}\"? Numbers not called yet will not be called.",
+      "confirmEndLive": "ఇప్పుడు జరుగుతున్న కాల్స్ ({{count}}) కూడా ముగించాలా? OK నొక్కితే ముగుస్తాయి, Cancel నొక్కితే పూర్తయ్యే వరకు కొనసాగుతాయి.",
       "updateFailed": "Could not update the list",
       "title": "Call a list of numbers",
       "intro": "Upload an Excel (.xlsx) or CSV file with a phone column (and optionally a name column). Numbers that opted out (DND) are skipped automatically.",
@@ -1264,7 +1328,8 @@
       "whatsappFollowup": "WhatsApp follow-up",
       "pause": "Pause",
       "resume": "Resume",
-      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND"
+      "progress": "{{done}}/{{total}} done · {{talked}} talked · {{verified}} verified · {{unanswered}} unanswered · {{dnd}} DND",
+      "notRead": "మరో {{count}} వరుసలు వదిలివేయబడ్డాయి: ఒక లిస్ట్‌లో 10,000 వరకే ఉంటాయి. మిగిలినవాటిని రెండో ఫైల్‌గా అప్‌లోడ్ చేయండి."
     },
     "calls": {
       "loadFailed": "Could not load calls",
@@ -1299,6 +1364,8 @@
       "attempt": "Attempt {{count}}",
       "verified": "Verified",
       "cancelCall": "Cancel this call",
+      "endCall": "ఈ కాల్‌ని ఇప్పుడే ముగించండి",
+      "confirmEnd": "ఈ కాల్‌ని ఇప్పుడే ముగించాలా? అవతలి వ్యక్తి కాల్ కట్ అవుతుంది.",
       "loadMore": "Load more ({{count}} left)"
     },
     "drawer": {
@@ -1320,7 +1387,15 @@
       "noConversation": "No conversation recorded.",
       "agent": "AI agent",
       "customer": "Customer",
-      "interrupted": "interrupted"
+      "interrupted": "interrupted",
+      "loading": "సంభాషణ లోడ్ అవుతోంది",
+      "loadFailed": "సంభాషణను లోడ్ చేయలేకపోయాం",
+      "delete": "ఈ కాల్‌ని తొలగించండి",
+      "deleteNumber": "ఈ నంబర్‌తో ఉన్న అన్ని కాల్స్‌ను తొలగించండి",
+      "confirmDelete": "ఈ కాల్‌ని శాశ్వతంగా తొలగించాలా? నంబర్, పేరు, సంభాషణ మరియు సారాంశం తొలగించబడతాయి. దీన్ని రద్దు చేయలేరు.",
+      "confirmDeleteNumber": "{{phone}}తో ఉన్న ప్రతి కాల్‌ని శాశ్వతంగా తొలగించాలా? క్యూలో ఉన్న కాల్స్ రద్దవుతాయి. దీన్ని రద్దు చేయలేరు.",
+      "deleted": "తొలగించబడింది",
+      "deleteFailed": "తొలగించలేకపోయాం"
     },
     "test": {
       "startFailed": "Could not start the test call",
@@ -1335,6 +1410,79 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    }
+  },
+  "customerCare": {
+    "title": "మిస్డ్ కాల్స్ & అసిస్టెంట్",
+    "loadFailed": "సెట్టింగ్‌లను లోడ్ చేయలేకపోయాం",
+    "agentsFailed": "వాయిస్ ఏజెంట్లను లోడ్ చేయలేకపోయాం: {{reason}}",
+    "rowsFailed": "మిస్డ్ కాల్స్‌ను లోడ్ చేయలేకపోయాం: {{reason}}",
+    "save": "సేవ్ చేయండి",
+    "saving": "సేవ్ అవుతోంది…",
+    "saved": "సేవ్ అయింది",
+    "saveFailed": "సేవ్ చేయలేకపోయాం",
+    "you": "మీరు",
+    "ownerName": "మీ పేరు లేదా బిజినెస్ పేరు (AI మీ తరపున మాట్లాడుతుంది: {owner})",
+    "missedTitle": "మిస్డ్ కాల్ → WhatsApp → AI కాల్",
+    "missedEnabled": "నేను కాల్ మిస్ అయినప్పుడు WhatsApp మెసేజ్ పంపండి",
+    "whatsappCalls": "మిస్ అయిన WhatsApp కాల్స్‌కు కూడా",
+    "sendFrom": "ఈ నంబర్ నుండి పంపండి",
+    "anyNumber": "కనెక్ట్ అయిన ఏ నంబర్ అయినా",
+    "message": "WhatsApp మెసేజ్ ({name} మరియు {owner} ఆటోమేటిక్‌గా నింపబడతాయి)",
+    "callOnNoReply": "వారు WhatsAppలో రిప్లై ఇవ్వకపోతే, AI వారికి కాల్ చేస్తుంది",
+    "waitMinutes": "రిప్లై కోసం వేచి ఉండే సమయం (నిమిషాలు)",
+    "voiceAgent": "వాయిస్ ఏజెంట్",
+    "defaultAgent": "డిఫాల్ట్ ఏజెంట్",
+    "callGreeting": "కాల్‌లో AI మొదట చెప్పే మాట",
+    "callLogHelp": "ఫోన్ కాల్ లాగ్: మీ Android ఫోన్ (కాల్-లాగ్ యాప్, లేదా MacroDroid/Tasker \"Missed call\" ట్రిగ్గర్) <code>X-API-Key</code> హెడర్ మరియు <code>{{body}}</code> బాడీతో <code>POST {{url}}</code> పంపేలా సెట్ చేయండి. AI కాల్స్ AI కాలింగ్ సెటప్ (ఫోన్ కంపెనీ మరియు పబ్లిక్ URL)ను వాడతాయి.",
+    "assistantTitle": "WhatsApp → AI అసిస్టెంట్ లింక్",
+    "assistantEnabled": "ఎవరైనా WhatsAppలో మెసేజ్ చేసినప్పుడు, AI అసిస్టెంట్‌తో చాట్ చేయడానికి లింక్ అందించండి",
+    "onlyNumber": "ఈ నంబర్‌లో మాత్రమే",
+    "allNumbers": "అన్ని నంబర్లు",
+    "cooldown": "మళ్లీ అందించే వ్యవధి (గంటలు)",
+    "offerMessage": "ఆఫర్ మెసేజ్ (దీని కింద లింక్ జోడించబడుతుంది)",
+    "instructions": "అసిస్టెంట్ కోసం అదనపు సూచనలు",
+    "assistantHelp": "అసిస్టెంట్‌కు కస్టమర్ పేరు, వారి ఇటీవలి WhatsApp చాట్, వారి లీడ్ వివరాలు మరియు మీ AI నాలెడ్జ్ బేస్ తెలుసు. వారి నంబర్, ట్యాగ్‌లు లేదా గత కాల్స్ గురించి నోట్స్ దానికి చెప్పబడవు. ఒక లింక్ 24 గంటలు పనిచేస్తుంది మరియు AI కాలింగ్ సెటప్‌లోని పబ్లిక్ URLను వాడుతుంది.",
+    "recent": "ఇటీవలి మిస్డ్ కాల్స్",
+    "testPhone": "ఒక నంబర్‌తో టెస్ట్ చేయండి",
+    "test": "నిజమైన టెస్ట్ పంపండి",
+    "confirmTest": "ఇది {{phone}}కు నిజమైన WhatsApp మెసేజ్ పంపుతుంది. పంపాలా?",
+    "confirmTestCall": "ఇది {{phone}}కు నిజమైన WhatsApp మెసేజ్ పంపుతుంది, ఎవరూ రిప్లై ఇవ్వకపోతే AI ఆ నంబర్‌కు కాల్ చేస్తుంది. పంపాలా?",
+    "testResult": "టెస్ట్ మిస్డ్ కాల్: {{status}}",
+    "testFailed": "టెస్ట్ పంపలేకపోయాం",
+    "when": "ఎప్పుడు",
+    "number": "నంబర్",
+    "source": "మూలం",
+    "status": "స్టేటస్",
+    "phone": "ఫోన్",
+    "none": "ఇంకా మిస్డ్ కాల్స్ లేవు.",
+    "statuses": {
+      "new": "కొత్తది",
+      "messaged": "WhatsApp పంపబడింది, రిప్లై కోసం వేచి ఉంది",
+      "replied": "WhatsAppలో రిప్లై ఇచ్చారు",
+      "called": "AI కాల్ క్యూలో ఉంది",
+      "skipped": "స్కిప్ చేయబడింది",
+      "failed": "విఫలమైంది"
+    }
+  },
+  "integrationsPage": {
+    "title": "ఇమెయిల్ మరియు ప్లాట్‌ఫారమ్ ఇంటిగ్రేషన్లు",
+    "subtitle": "వాట్సాప్ సంభాషణలు మరియు కాంటాక్టులను ఇమెయిల్ మరియు Google Workspace తో కలపండి",
+    "add": "Add Integration",
+    "searchPlaceholder": "ఇంటిగ్రేషన్లు వెతకండి..."
+  },
+  "sync": {
+    "subtitle": "కాంటాక్టులు మరియు చాట్‌లను URL లేదా Google Sheet కు పంపండి",
+    "newJob": "New Sync Job",
+    "searchPlaceholder": "Search sync jobs..."
+  },
+  "commercePage": {
+    "title": "Shopify కామర్స్ మరియు వాల్యూమ్ డిస్కౌంట్లు",
+    "subtitle": "మీ Shopify స్టోర్‌ను కనెక్ట్ చేసి, ప్రోడక్టులను తెచ్చి, వదిలేసిన కార్ట్‌లను రికవర్ చేయండి",
+    "tabs": {
+      "store": "Shopify Store",
+      "recovery": "వదిలేసిన కార్ట్ రికవరీ",
+      "discounts": "వాల్యూమ్ డిస్కౌంట్లు మరియు బిల్లింగ్"
     }
   }
 }

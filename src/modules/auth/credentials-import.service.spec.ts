@@ -16,6 +16,18 @@ describe('CredentialsImportService', () => {
     process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'a'.repeat(64);
   });
 
+  // FUNC-07: an older file holds tokens encrypted with the old server's key; this server cannot open them.
+  it('skips, and says so, a social token encrypted with another key', async () => {
+    const other = 'v1.' + ['aaaa', 'bbbb', 'cccc'].join('.');
+    const r = await service.importAll({
+      exportedAt: 'now',
+      summary: {},
+      socialAccounts: [{ id: 's9', platform: 'telegram', accountId: 'b', accountName: 'Bot', accessToken: other }],
+    } as unknown as CredentialsExportResult);
+    expect(r.socialAccounts).toBe(0);
+    expect(r.skipped.join()).toMatch(/connect the account again/);
+  });
+
   it('rejects a file that is not an export', async () => {
     await expect(service.importAll({} as CredentialsExportResult)).rejects.toThrow('not an');
   });

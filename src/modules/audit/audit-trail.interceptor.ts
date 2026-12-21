@@ -1,5 +1,5 @@
 import { CallHandler, ExecutionContext, HttpException, Injectable, NestInterceptor } from '@nestjs/common';
-import { Observable, catchError, throwError } from 'rxjs';
+import { Observable, catchError, tap, throwError } from 'rxjs';
 import type { Request, Response } from 'express';
 import { AuditService } from './audit.service';
 import { AuditAction, AuditSeverity } from './entities/audit-log.entity';
@@ -23,6 +23,41 @@ export function auditRowFor(method: string, path: string, status: number): Audit
   return READS.has(method) ? null : AuditSeverity.INFO;
 }
 
+/** Administration routes keep safe values and the made item's name; elsewhere a name may be a customer's. */
+const ADMIN_PREFIXES = ['/api/businesses', '/api/auth/api-keys', '/api/plugins', '/api/infra', '/api/settings'];
+
+/** Body fields whose values are safe to keep in the audit log; every other field is kept by name only. */
+const SAFE_FIELDS = ['name', 'slug', 'plan', 'isActive', 'role', 'businessRole', 'apiKeyId', 'enabled', 'type', 'url'];
+
+/** What a change touched (API-03): field names, safe values, the made item's id and name, an uploaded file. */
+export function changeDetails(
+  body: unknown,
+  result?: unknown,
+  file?: string,
+): { fields: string[]; values?: Record<string, unknown>; result?: { id: unknown; name?: unknown }; file?: string } {
+  const obj = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  const out: ReturnType<typeof changeDetails> = { fields: Object.keys(obj).slice(0, 30) };
+  const values: Record<string, unknown> = {};
+  for (const k of SAFE_FIELDS) {
+    const v = obj[k];
+    if (v === undefined || (typeof v === 'object' && v !== null)) continue;
+    // A URL keeps host and path only: tokens travel in query strings and fragments.
+    values[k] =
+      k === 'url' && typeof v === 'string'
+        ? v.split(/[?#]/)[0].slice(0, 300)
+        : typeof v === 'string'
+          ? v.slice(0, 200)
+          : v;
+  }
+  if (Object.keys(values).length) out.values = values;
+  const r = result && typeof result === 'object' ? (result as Record<string, unknown>) : undefined;
+  if (r && (typeof r.id === 'string' || typeof r.id === 'number')) {
+    out.result = { id: r.id, ...(typeof r.name === 'string' ? { name: r.name.slice(0, 200) } : {}) };
+  }
+  if (file) out.file = file.slice(0, 200);
+  return out;
+}
+
 /**
  * Writes one Audit Log row for every API change (POST/PUT/PATCH/DELETE) and every failed call: who,
  * what, the status and how long it took. Requests refused by the API-key guard never reach here; the
@@ -43,6 +78,7 @@ export class AuditTrailInterceptor implements NestInterceptor {
     const params = (req.params ?? {}) as Record<string, string | undefined>;
     const start = Date.now();
     let error: string | undefined;
+    let result: unknown;
     let done = false;
 
     const write = () => {
@@ -63,7 +99,18 @@ export class AuditTrailInterceptor implements NestInterceptor {
           method,
           path: path.slice(0, 500),
           statusCode: status,
-          metadata: { durationMs: Date.now() - start },
+          metadata: {
+            durationMs: Date.now() - start,
+            ...(READS.has(method)
+              ? {}
+              : ADMIN_PREFIXES.some(p => path.startsWith(p))
+                ? changeDetails(
+                    req.body,
+                    result,
+                    (req as Request & { file?: { originalname?: string } }).file?.originalname,
+                  )
+                : { fields: changeDetails(req.body).fields }),
+          },
           ...(error ? { errorMessage: error.slice(0, 2000) } : {}),
         },
         severity,
@@ -73,6 +120,9 @@ export class AuditTrailInterceptor implements NestInterceptor {
     res.on('close', write);
 
     return next.handle().pipe(
+      tap(value => {
+        result = value;
+      }),
       catchError((err: unknown) => {
         error =
           err instanceof HttpException

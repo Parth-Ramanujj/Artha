@@ -450,7 +450,12 @@ describe('ApiKeyGuard', () => {
       };
       const agentKey = (extra: Partial<ApiKey> = {}) =>
         (authService.validateApiKey as jest.Mock).mockResolvedValue(
-          createMockApiKey({ role: ApiKeyRole.OPERATOR, businessId: 'biz-A', allowedFeatures: ['campaigns'], ...extra }),
+          createMockApiKey({
+            role: ApiKeyRole.OPERATOR,
+            businessId: 'biz-A',
+            allowedFeatures: ['campaigns'],
+            ...extra,
+          }),
         );
 
       it("lets a customer's agent key with the feature use them", async () => {
