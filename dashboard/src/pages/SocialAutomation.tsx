@@ -9,6 +9,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  Search,
   Send,
   Share2,
   ShieldCheck,
@@ -61,6 +62,9 @@ const InstagramAnalytics = lazy(() =>
 const ContentStudio = lazy(() =>
   import('../components/social-automation/ContentStudio').then(m => ({ default: m.ContentStudio })),
 );
+const InstagramPostFinder = lazy(() =>
+  import('../components/social-automation/InstagramPostFinder').then(m => ({ default: m.InstagramPostFinder })),
+);
 const CommentAgent = lazy(() =>
   import('../components/social-automation/CommentAgent').then(m => ({ default: m.CommentAgent })),
 );
@@ -74,6 +78,7 @@ const tabs = (mt: Mt) =>
     { id: 'activity', label: mt('Activity & Logs'), icon: Radio },
     { id: 'posts', label: mt('Scheduled Posts'), icon: Send },
     { id: 'analytics', label: mt('Instagram Analytics'), icon: BarChart3 },
+    { id: 'ig-posts', label: mt('Instagram Post Finder'), icon: Search },
     { id: 'content', label: mt('Content Studio'), icon: Wand2 },
     { id: 'approvals', label: mt('Approvals'), icon: ShieldCheck },
     { id: 'rules', label: mt('Auto-Reply Rules'), icon: Sparkles },
@@ -458,6 +463,8 @@ export function SocialAutomation() {
         );
       case 'analytics':
         return <InstagramAnalytics accounts={accounts} />;
+      case 'ig-posts':
+        return <InstagramPostFinder accounts={accounts} />;
       case 'content':
         return <ContentStudio accounts={accounts} />;
       case 'comment-agent':

@@ -66,6 +66,7 @@ import type {
   SocialDmThread,
   CompetitorRow,
   HashtagResult,
+  InstagramFoundAccount,
   HashtagUsage,
   TrendIdea,
   ContentPlan,
@@ -4137,6 +4138,12 @@ export const socialAutomationApi = {
     }),
   competitors: (accountId: string) =>
     request<{ competitors: CompetitorRow[] }>(socialId('growth', accountId, '/competitors')),
+  instagramPosts: (accountId: string, username: string, max: number) =>
+    request<InstagramFoundAccount>(
+      socialId('growth', accountId, `/instagram/${encodeURIComponent(username)}/posts?max=${max}`),
+    ),
+  instagramPostsZip: (accountId: string, username: string, max: number) =>
+    requestBlob(socialId('growth', accountId, `/instagram/${encodeURIComponent(username)}/export?max=${max}`)),
   hashtagUsage: (accountId: string) => request<HashtagUsage>(socialId('growth', accountId, '/hashtags')),
   searchHashtag: (accountId: string, hashtag: string) =>
     request<HashtagResult>(socialId('growth', accountId, '/hashtags'), {

@@ -87,6 +87,40 @@ export interface PublicAccount {
   posts: { likes: number | null; comments: number | null; timestamp: string; mediaType?: string; permalink?: string }[];
 }
 
+/** One public post of a Business/Creator account, as Business Discovery returns it. */
+export interface DiscoveredPost {
+  id: string;
+  caption: string | null;
+  mediaType: string | null;
+  mediaProductType: string | null;
+  /** Left out by Meta for some media (for example copyrighted music); then only the permalink works. */
+  mediaUrl: string | null;
+  permalink: string | null;
+  timestamp: string | null;
+  likeCount: number | null;
+  commentsCount: number | null;
+  /** The images or videos of a carousel post. */
+  children: { id: string; mediaType: string | null; mediaUrl: string | null }[];
+}
+
+export interface DiscoveredAccount {
+  username: string;
+  name: string | null;
+  biography: string | null;
+  website: string | null;
+  profilePictureUrl: string | null;
+  followersCount: number | null;
+  followsCount: number | null;
+  mediaCount: number | null;
+  posts: DiscoveredPost[];
+  /** False when the max was reached before the last post. */
+  complete: boolean;
+}
+
+/** Meta's page size on the media edge; also the hard cap on posts in one lookup (each page is one Graph call). */
+const DISCOVERY_PAGE = 50;
+export const DISCOVERY_MAX_POSTS = 1000;
+
 export interface HashtagPost {
   likes: number | null;
   comments: number | null;
@@ -534,6 +568,109 @@ export class MetaGraphService {
         mediaType: text(m.media_type) || undefined,
         permalink: text(m.permalink) || undefined,
       })),
+    };
+  }
+
+  /**
+   * Profile and every public post of another Business/Creator account (Business Discovery), page by page
+   * with the media edge's `after` cursor, up to `maxPosts`. Facebook Login only. Personal, private and
+   * age-gated accounts are not visible to Meta's API: they come back as an error, never as data.
+   */
+  async businessDiscoveryPosts(
+    igUserId: string,
+    username: string,
+    accessToken: string,
+    maxPosts = DISCOVERY_MAX_POSTS,
+  ): Promise<DiscoveredAccount> {
+    if (!/^[a-z0-9._]{1,30}$/.test(username)) throw new Error('Not a valid Instagram username');
+    if (isInstagramLoginToken(accessToken)) throw new Error(FACEBOOK_LOGIN_ONLY);
+    const max = Math.min(Math.max(1, Math.floor(maxPosts) || 1), DISCOVERY_MAX_POSTS);
+    if (this.isTestToken(accessToken)) {
+      const posts = Array.from({ length: Math.min(3, max) }, (_, i) => ({
+        id: `demo${i}`,
+        caption: `Demo post ${i + 1} #${username}`,
+        mediaType: 'IMAGE',
+        mediaProductType: 'FEED',
+        mediaUrl: null,
+        permalink: null,
+        timestamp: '2026-12-01T10:00:00+0000',
+        likeCount: 40,
+        commentsCount: 4,
+        children: [],
+      }));
+      return {
+        username,
+        name: `${username} (demo)`,
+        biography: null,
+        website: null,
+        profilePictureUrl: null,
+        followersCount: 1000,
+        followsCount: 100,
+        mediaCount: 3,
+        posts,
+        complete: true,
+      };
+    }
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    const str = (v: unknown) => text(v) || null;
+    const postFields =
+      'id,caption,media_type,media_product_type,media_url,permalink,timestamp,like_count,comments_count,children{id,media_type,media_url}';
+    const posts: DiscoveredPost[] = [];
+    let profile: Record<string, unknown> = {};
+    let after = '';
+    let complete = false;
+    for (;;) {
+      const limit = Math.min(DISCOVERY_PAGE, max - posts.length);
+      // The cursor is Meta's own base64 text; it goes back inside the field expression unchanged.
+      const edge = `media.limit(${limit})${after ? `.after(${after})` : ''}{${postFields}}`;
+      const data = await this.graph('GET', encodeURIComponent(igUserId), accessToken, {
+        fields: `business_discovery.username(${username}){username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,${edge}}`,
+      });
+      const bd = (data.business_discovery ?? {}) as Record<string, unknown>;
+      if (!after) profile = bd;
+      const media = (bd.media ?? {}) as {
+        data?: Record<string, unknown>[];
+        paging?: { cursors?: { after?: unknown } };
+      };
+      const items = media.data ?? [];
+      for (const m of items) {
+        posts.push({
+          id: text(m.id),
+          caption: str(m.caption),
+          mediaType: str(m.media_type),
+          mediaProductType: str(m.media_product_type),
+          mediaUrl: str(m.media_url),
+          permalink: str(m.permalink),
+          timestamp: str(m.timestamp),
+          // like_count is left out by Meta when the owner hides likes.
+          likeCount: num(m.like_count),
+          commentsCount: num(m.comments_count),
+          children: ((m.children as { data?: Record<string, unknown>[] } | undefined)?.data ?? []).map(c => ({
+            id: text(c.id),
+            mediaType: str(c.media_type),
+            mediaUrl: str(c.media_url),
+          })),
+        });
+      }
+      const next = text(media.paging?.cursors?.after);
+      if (!items.length || !next || next === after || items.length < limit) {
+        complete = true;
+        break;
+      }
+      if (posts.length >= max) break;
+      after = next;
+    }
+    return {
+      username: text(profile.username) || username,
+      name: str(profile.name),
+      biography: str(profile.biography),
+      website: str(profile.website),
+      profilePictureUrl: str(profile.profile_picture_url),
+      followersCount: num(profile.followers_count),
+      followsCount: num(profile.follows_count),
+      mediaCount: num(profile.media_count),
+      posts: posts.slice(0, max), // Meta can answer more than the limit asked for
+      complete,
     };
   }
 

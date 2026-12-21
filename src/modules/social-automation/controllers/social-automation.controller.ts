@@ -202,6 +202,43 @@ export class SocialAutomationController {
     return this.growth.competitors(await this.businessId(apiKey), accountId);
   }
 
+  @Get('growth/:accountId/instagram/:username/posts')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({
+    summary: 'Profile and public posts of an Instagram Business/Creator account (official Business Discovery API)',
+  })
+  async instagramPosts(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Param('username') username: string,
+    @Query('max') max?: string,
+  ) {
+    return this.growth.instagramPosts(await this.businessId(apiKey), accountId, username, Number(max) || undefined);
+  }
+
+  @Get('growth/:accountId/instagram/:username/export')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'The same posts as a ZIP: JSON, CSV and the photos and videos' })
+  async instagramPostsExport(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Param('username') username: string,
+    @Query('max') max: string | undefined,
+    @Res() res: Response,
+  ) {
+    // Looked up before any header goes out, so a failure is still a normal JSON error.
+    const found = await this.growth.instagramPosts(
+      await this.businessId(apiKey),
+      accountId,
+      username,
+      Number(max) || undefined,
+    );
+    res
+      .type('application/zip')
+      .setHeader('Content-Disposition', `attachment; filename="${found.username}_instagram_posts.zip"`);
+    await this.growth.writePostsZip(found, res);
+  }
+
   @Get('growth/:accountId/hashtags')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: "Hashtags searched in the last 7 days, out of Meta's 30" })

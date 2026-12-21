@@ -330,5 +330,20 @@
   "Report": "रिपोर्ट",
   "Summary": "सार",
   "Sent to": "किसे भेजी गई",
-  "View": "देखें"
+  "View": "देखें",
+  "Instagram Post Finder": "Instagram पोस्ट खोजक",
+  "Video post": "वीडियो पोस्ट",
+  "No preview: open it on Instagram": "प्रीव्यू नहीं: Instagram पर खोलें",
+  "Type the username of a public Business or Creator account to see all its posts. It uses Meta's official Business Discovery API through your connected account (Facebook Login). Personal and private accounts cannot be seen, and follower lists are not available.": "किसी पब्लिक Business या Creator अकाउंट का यूज़रनेम लिखें और उसकी सारी पोस्ट देखें. यह Meta की ऑफ़िशियल Business Discovery API इस्तेमाल करता है, आपके जुड़े अकाउंट (Facebook Login) से. पर्सनल और प्राइवेट अकाउंट नहीं दिखते, और फ़ॉलोअर्स की लिस्ट नहीं मिलती.",
+  "Instagram username": "Instagram यूज़रनेम",
+  "How many posts": "कितनी पोस्ट",
+  "Up to {{n}} posts": "ज़्यादा से ज़्यादा {{n}} पोस्ट",
+  "Download the posts as a ZIP: JSON, CSV and the photos and videos": "पोस्ट ZIP के रूप में डाउनलोड करें: JSON, CSV और फ़ोटो और वीडियो",
+  "Preparing the ZIP…": "ZIP तैयार हो रही है…",
+  "Extract (ZIP)": "Extract (ZIP)",
+  "Enter one Instagram username": "एक Instagram यूज़रनेम लिखें",
+  "Downloading every photo and video can take a few minutes for a large account.": "बड़े अकाउंट की सारी फ़ोटो और वीडियो डाउनलोड होने में कुछ मिनट लग सकते हैं.",
+  "{{followers}} followers · {{following}} following · {{posts}} posts": "{{followers}} फ़ॉलोअर्स · {{following}} फ़ॉलोइंग · {{posts}} पोस्ट",
+  "{{n}} posts fetched (all of them).": "{{n}} पोस्ट मिलीं (सारी).",
+  "{{n}} posts fetched. The account has more: choose a higher maximum to get them.": "{{n}} पोस्ट मिलीं. अकाउंट में और भी हैं: उन्हें पाने के लिए बड़ी सीमा चुनें."
 }

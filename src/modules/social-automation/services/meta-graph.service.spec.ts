@@ -319,6 +319,59 @@ describe('MetaGraphService growth reads', () => {
     );
   });
 
+  it('Business Discovery posts follow the after cursor page by page and stop at the max', async () => {
+    const fields: string[] = [];
+    global.fetch = jest.fn((url: string) => {
+      const f = new URL(url).searchParams.get('fields') ?? '';
+      fields.push(f);
+      const page = f.includes('.after(C2)') ? 3 : f.includes('.after(C1)') ? 2 : 1;
+      const media = {
+        data: Array.from({ length: 50 }, (_, i) => ({ id: `${page}-${i}`, like_count: 1, media_type: 'IMAGE' })),
+        paging: { cursors: { after: `C${page}` } },
+      };
+      return Promise.resolve(
+        new Response(JSON.stringify({ business_discovery: { username: 'rival', followers_count: 9, media } }), {
+          status: 200,
+        }),
+      );
+    }) as typeof fetch;
+    const res = await new MetaGraphService().businessDiscoveryPosts('1784', 'rival', 'EAAtoken', 120);
+    expect(fields).toHaveLength(3);
+    expect(fields[0]).toMatch(/media\.limit\(50\)\{id,caption/);
+    expect(fields[1]).toContain('media.limit(50).after(C1)');
+    expect(fields[2]).toContain('media.limit(20).after(C2)');
+    expect(res.posts).toHaveLength(120);
+    expect(res).toMatchObject({ username: 'rival', followersCount: 9, complete: false });
+  });
+
+  it('Business Discovery posts end when a page is short, and keep carousel children', async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            business_discovery: {
+              username: 'rival',
+              media: {
+                data: [
+                  { id: '1', children: { data: [{ id: 'c1', media_type: 'IMAGE', media_url: 'https://x/1.jpg' }] } },
+                ],
+                paging: { cursors: { after: 'C1' } },
+              },
+            },
+          }),
+          { status: 200 },
+        ),
+      ),
+    ) as typeof fetch;
+    const res = await new MetaGraphService().businessDiscoveryPosts('1784', 'rival', 'EAAtoken');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(res.complete).toBe(true);
+    expect(res.posts[0].children).toEqual([{ id: 'c1', mediaType: 'IMAGE', mediaUrl: 'https://x/1.jpg' }]);
+    await expect(new MetaGraphService().businessDiscoveryPosts('1784', 'rival', 'IGQWRtoken')).rejects.toThrow(
+      'Facebook Login',
+    );
+  });
+
   it('Hashtag Search finds the id once, then reads top_media with user_id', async () => {
     const urls: string[] = [];
     global.fetch = jest.fn((url: string) => {
