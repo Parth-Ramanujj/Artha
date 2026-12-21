@@ -181,6 +181,8 @@ describe('the Social page stays inside its own business', () => {
       captionPack: () => social.captionPack(me, a, { topic: 'cake' }),
       creative: () => social.creative(me, a, { photo: 'aGk=', headline: 'x' }, req),
       competitors: () => social.competitors(me, a),
+      instagramPosts: () => social.instagramPosts(me, a, 'rival'),
+      instagramPostsExport: () => social.instagramPostsExport(me, a, 'rival', undefined, {} as never),
       hashtagUsage: () => social.hashtagUsage(me, a),
       searchHashtag: () => social.searchHashtag(me, a, { hashtag: 'cake' }),
       reportSettings: () => social.reportSettings(me, a),

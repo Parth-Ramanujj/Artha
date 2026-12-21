@@ -43,7 +43,7 @@ const EXPECTED: Record<string, Partial<Record<'operator' | 'owner' | 'admin' | '
   },
   SocialAutomationController: {
     any: `analyticsReport contentProfile contentPlan listReports reportSettings reportHtml reportPdf safetyStatus`,
-    operator: `getOverview listAccounts makeContentPlan trendIdeas competitors hashtagUsage searchHashtag captionPack
+    operator: `getOverview listAccounts makeContentPlan trendIdeas competitors instagramPosts instagramPostsExport hashtagUsage searchHashtag captionPack
       creative testAccount aiCaption aiImage aiImageProviders aiVideo aiVideoStatus listPosts createPost dmWaiting
       commentQueue agentSettings approvalQueue updatePost publishPostNow resolvePost listRules toggleRule
       simulateComment listLogs listInbox broadcastAudience listInboxMessages sendInboxMessage sendInboxMedia`,

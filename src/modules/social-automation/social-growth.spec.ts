@@ -25,7 +25,19 @@ import {
 } from './entities/social-automation.entity';
 import { MetaGraphService } from './services/meta-graph.service';
 import { cleanUsernames } from './social-content.service';
-import { benchmark, cleanHashtag, relatedHashtags, SocialGrowthService } from './social-growth.service';
+import { benchmark, cleanHashtag, postsCsv, relatedHashtags, SocialGrowthService } from './social-growth.service';
+import AdmZip from 'adm-zip';
+import { PassThrough } from 'node:stream';
+import { loadRemoteMediaBuffer } from '../../common/media/load-remote-media';
+
+jest.mock('../../common/media/load-remote-media', () => ({ loadRemoteMediaBuffer: jest.fn() }));
+// Jest maps the ESM-only archiver 8 to a stub; exceljs's CommonJS archiver has the same streaming API.
+jest.mock('archiver', () => {
+  const archiver = jest.requireActual<(f: string, o: object) => object>(
+    '../../../node_modules/exceljs/node_modules/archiver',
+  );
+  return { ZipArchive: jest.fn((o: object) => archiver('zip', o)) };
+});
 
 jest.setTimeout(20_000); // a busy machine; a test normally takes milliseconds
 
@@ -153,6 +165,86 @@ describe('SocialGrowthService', () => {
     const later = new Date('2026-12-08T10:00:01Z');
     expect(await service.hashtag('b', account.id, 'new', later)).toMatchObject({ hashtag: 'new' });
     expect((await service.hashtagUsage('b', account.id, later)).used).toBe(1);
+  });
+
+  it('looks up any public username, and says why a personal or private one fails', async () => {
+    const found = await service.instagramPosts('b', account.id, '@Rival.Cakes', 2);
+    expect(found).toMatchObject({ username: 'rival.cakes', complete: true });
+    expect(found.posts).toHaveLength(2);
+    await expect(service.instagramPosts('b', account.id, 'bad name')).rejects.toThrow('Enter one Instagram username');
+    await expect(service.instagramPosts('other', account.id, 'rival')).rejects.toThrow('Account not found');
+    jest.spyOn(meta, 'businessDiscoveryPosts').mockRejectedValue(new Error('Invalid user id'));
+    await expect(service.instagramPosts('b', account.id, 'me.personal')).rejects.toThrow(
+      'personal, private or age-restricted',
+    );
+  });
+
+  it('writes posts as CSV with formula-safe captions', () => {
+    const post = {
+      id: '1',
+      caption: '=HYPERLINK("x")',
+      mediaType: 'IMAGE',
+      mediaProductType: 'FEED',
+      mediaUrl: null,
+      permalink: 'https://instagram.com/p/1',
+      timestamp: '2026-12-01T10:00:00+0000',
+      likeCount: null,
+      commentsCount: 3,
+      children: [],
+    };
+    expect(postsCsv('rival', [post]).split('\n')).toEqual([
+      'username,post_id,media_type,caption,like_count,comments_count,timestamp,permalink,media_url',
+      '"rival","1","IMAGE","\'=HYPERLINK(""x"")",,3,"2026-12-01T10:00:00+0000","https://instagram.com/p/1",',
+    ]);
+  });
+
+  it('zips JSON, CSV and every photo; a failed download is listed, not fatal', async () => {
+    (loadRemoteMediaBuffer as jest.Mock).mockImplementation((url: string) =>
+      url.includes('bad')
+        ? Promise.reject(new Error('HTTP 403'))
+        : Promise.resolve({ data: Buffer.from(url), mimetype: 'image/jpeg' }),
+    );
+    const base = { caption: null, mediaType: 'IMAGE', mediaProductType: 'FEED', likeCount: 1, commentsCount: 0 };
+    const found = {
+      ...(await service.instagramPosts('b', account.id, 'rival', 1)),
+      posts: [
+        {
+          ...base,
+          id: 'p1',
+          mediaUrl: 'https://cdn/p1.jpg',
+          permalink: 'L1',
+          timestamp: '2026-12-01T00:00:00Z',
+          children: [],
+        },
+        {
+          ...base,
+          id: 'p2',
+          mediaType: 'CAROUSEL_ALBUM',
+          mediaUrl: null,
+          permalink: 'L2',
+          timestamp: null,
+          children: [
+            { id: 'c1', mediaType: 'IMAGE', mediaUrl: 'https://cdn/c1.jpg' },
+            { id: 'c2', mediaType: 'IMAGE', mediaUrl: 'https://cdn/bad.jpg' },
+          ],
+        },
+      ],
+    };
+    const out = new PassThrough();
+    const chunks: Buffer[] = [];
+    out.on('data', (c: Buffer) => chunks.push(c));
+    const ended = new Promise(r => out.on('end', r));
+    await service.writePostsZip(found, out);
+    await ended;
+    const zip = new AdmZip(Buffer.concat(chunks));
+    expect(zip.getEntries().map(e => e.entryName)).toEqual([
+      'rival/rival_posts.json',
+      'rival/rival_posts.csv',
+      'rival/media/0001_2026-12-01_p1.jpg',
+      'rival/media/0002_undated_p2_1.jpg',
+      'rival/errors.txt',
+    ]);
+    expect(zip.readAsText('rival/errors.txt')).toBe('L2: HTTP 403');
   });
 
   it('says plainly that Instagram Login accounts cannot use these APIs', async () => {

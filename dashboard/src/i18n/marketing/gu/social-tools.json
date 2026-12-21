@@ -330,5 +330,20 @@
   "Report": "રિપોર્ટ",
   "Summary": "સાર",
   "Sent to": "કોને મોકલ્યો",
-  "View": "જુઓ"
+  "View": "જુઓ",
+  "Instagram Post Finder": "Instagram પોસ્ટ શોધક",
+  "Video post": "વિડિયો પોસ્ટ",
+  "No preview: open it on Instagram": "પ્રિવ્યૂ નથી: Instagram પર ખોલો",
+  "Type the username of a public Business or Creator account to see all its posts. It uses Meta's official Business Discovery API through your connected account (Facebook Login). Personal and private accounts cannot be seen, and follower lists are not available.": "કોઈ પબ્લિક Business કે Creator એકાઉન્ટનું યુઝરનેમ લખો અને તેની બધી પોસ્ટ જુઓ. આ Meta ની ઓફિશિયલ Business Discovery API વાપરે છે, તમારા જોડાયેલા એકાઉન્ટ (Facebook Login) દ્વારા. પર્સનલ અને પ્રાઇવેટ એકાઉન્ટ દેખાતા નથી, અને ફોલોઅર્સનું લિસ્ટ મળતું નથી.",
+  "Instagram username": "Instagram યુઝરનેમ",
+  "How many posts": "કેટલી પોસ્ટ",
+  "Up to {{n}} posts": "વધુમાં વધુ {{n}} પોસ્ટ",
+  "Download the posts as a ZIP: JSON, CSV and the photos and videos": "પોસ્ટ ZIP તરીકે ડાઉનલોડ કરો: JSON, CSV અને ફોટા અને વિડિયો",
+  "Preparing the ZIP…": "ZIP તૈયાર થાય છે…",
+  "Extract (ZIP)": "Extract (ZIP)",
+  "Enter one Instagram username": "એક Instagram યુઝરનેમ લખો",
+  "Downloading every photo and video can take a few minutes for a large account.": "મોટા એકાઉન્ટના બધા ફોટા અને વિડિયો ડાઉનલોડ થતાં થોડી મિનિટ લાગી શકે છે.",
+  "{{followers}} followers · {{following}} following · {{posts}} posts": "{{followers}} ફોલોઅર્સ · {{following}} ફોલોઇંગ · {{posts}} પોસ્ટ",
+  "{{n}} posts fetched (all of them).": "{{n}} પોસ્ટ મળી (બધી).",
+  "{{n}} posts fetched. The account has more: choose a higher maximum to get them.": "{{n}} પોસ્ટ મળી. એકાઉન્ટમાં હજી વધુ છે: તે મેળવવા મોટી મર્યાદા પસંદ કરો."
 }
