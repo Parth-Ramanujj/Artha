@@ -91,6 +91,7 @@ const OPERATOR_ROUTES = new Set([
   '/google-business',
   '/sync',
   '/commerce',
+  '/username-lookup',
 ]);
 
 /** Whether this key may open a page. The menu and the routes both use it, so they cannot disagree. */
@@ -98,5 +99,7 @@ export function canOpenPage(route: string, role: UserRole | null, allowedFeature
   if (!isRouteAllowed(route, allowedFeatures)) return false;
   // Meta Ads spends money: the API lets only the owner connect, create, start, pause or change a budget.
   if (route === '/meta-ads') return isOwnerKey(role, allowedFeatures);
+  // The lookup API takes only unscoped keys (@RequireUnscopedKey), so business-scoped keys never see it.
+  if (route === '/username-lookup' && allowedFeatures !== null) return false;
   return !OPERATOR_ROUTES.has(route) || role === 'admin' || role === 'operator';
 }

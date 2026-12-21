@@ -62,3 +62,10 @@ test('button rules follow the API guard', () => {
   assert.equal(canManageOwnBusiness('operator', null), false);
   assert.equal(canManageOwnBusiness('viewer', ['campaigns']), false);
 });
+
+test('username lookup: unscoped admin and operator keys only, like its API', () => {
+  assert.equal(canOpenPage('/username-lookup', 'admin', null), true);
+  assert.equal(canOpenPage('/username-lookup', 'operator', null), true);
+  assert.equal(canOpenPage('/username-lookup', 'viewer', null), false);
+  assert.equal(canOpenPage('/username-lookup', 'admin', ['socialAutomation']), false);
+});
