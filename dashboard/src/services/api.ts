@@ -4488,6 +4488,8 @@ export interface ChatArchive {
   lastAt: string | null;
   authors: string[];
   createdAt: string;
+  /** Set when one Excel file made several chats. */
+  importedChats?: number;
 }
 
 export interface ChatArchiveMessage {

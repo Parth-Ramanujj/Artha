@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import AdmZip from 'adm-zip';
+import ExcelJS from 'exceljs';
 import { DataSource } from 'typeorm';
 import { ChatArchiveService } from './chat-archive.service';
 import { ChatArchiveMessage } from './entities/chat-archive-message.entity';
@@ -94,7 +95,57 @@ describe('ChatArchiveService', () => {
 
     await expect(
       service.importFile('biz-a', { buffer: Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1, 2]), originalname: 'scan.pdf' }),
-    ).rejects.toThrow(new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat"'));
+    ).rejects.toThrow(
+      new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat", or the Excel from Artha'),
+    );
+  });
+
+  // The sheet Artha's "Export chats (Excel)" button makes (src/modules/message/message-export.ts).
+  const arthaExcel = async (rows: unknown[][]) => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('Messages');
+    sheet.addRow(['Date & time', 'Contact name', 'Number', 'Chat id', 'Direction', 'Type', 'Message', 'Status']);
+    rows.forEach(r => sheet.addRow(r));
+    return Buffer.from(await book.xlsx.writeBuffer());
+  };
+
+  it("imports Artha's Excel export as one chat per number, own messages on the right", async () => {
+    const t = (m: number) => new Date(Date.UTC(2026, 11, 1, 10, m));
+    const buffer = await arthaExcel([
+      [t(2), 'Asha', '+91 98765 43210', '919876543210@c.us', 'Sent', 'text', 'Fine, thanks', 'read'],
+      [t(1), 'Asha', '+91 98765 43210', '919876543210@c.us', 'Received', 'text', 'How are you?', 'read'],
+      [t(3), 'Ravi', '+91 91234 56789', '919123456789@c.us', 'Received', 'image', '', 'read'],
+      [t(4), 'Family', '120363000000@g.us', '120363000000@g.us', 'Received', 'text', 'Hi all', 'read'],
+    ]);
+    const first = await service.importFile('biz-a', { buffer, originalname: 'whatsapp-chats-demo.xlsx' });
+    expect(first.importedChats).toBe(3);
+
+    const { items } = await service.list('biz-a');
+    const asha = items.find(a => a.chatName === 'Asha')!;
+    expect(asha).toMatchObject({ phone: '919876543210', messageCount: 2, myName: 'Me' });
+    const { messages } = await service.messages('biz-a', asha.id);
+    expect(messages.map(m => [m.author, m.body])).toEqual([
+      ['Asha', 'How are you?'],
+      ['Me', 'Fine, thanks'],
+    ]);
+    const ravi = items.find(a => a.chatName === 'Ravi')!;
+    expect((await service.messages('biz-a', ravi.id)).messages[0].body).toBe('[image]');
+    expect(items.find(a => a.chatName === 'Family')?.phone).toBeNull();
+
+    await expect(service.importFile('biz-a', { buffer, originalname: 'again.xlsx' })).rejects.toThrow(
+      ConflictException,
+    );
+  });
+
+  it('says what is wrong with an Excel file it cannot read', async () => {
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('Sheet1').addRow(['Foo', 'Bar']);
+    const wrong = Buffer.from(await book.xlsx.writeBuffer());
+    await expect(service.importFile('biz-a', { buffer: wrong, originalname: 'other.xlsx' })).rejects.toThrow(/Message/);
+    const oldXls = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]);
+    await expect(service.importFile('biz-a', { buffer: oldXls, originalname: 'chats.xls' })).rejects.toThrow(
+      /save it as \.xlsx/,
+    );
   });
 
   it('isolates list by businessId and searches by chatName or phone', async () => {

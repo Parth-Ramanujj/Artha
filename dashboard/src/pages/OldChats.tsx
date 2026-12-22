@@ -110,7 +110,12 @@ export function OldChats() {
       setExtraItems([]);
       void qc.invalidateQueries({ queryKey: ['chat-archives', 'list'] });
       setSelectedId(created.id);
-      toast.success('Chat imported', `${created.chatName} (${created.messageCount} messages)`);
+      toast.success(
+        'Chat imported',
+        created.importedChats && created.importedChats > 1
+          ? `${created.importedChats} chats from the Excel file`
+          : `${created.chatName} (${created.messageCount} messages)`,
+      );
     },
     onError: err => {
       toast.error('Import failed', err instanceof Error ? err.message : 'Could not import chat');
@@ -194,14 +199,14 @@ export function OldChats() {
     <div className="old-chats-page">
       <PageHeader
         title="Old chats"
-        subtitle="Chats exported from the WhatsApp phone app"
+        subtitle="Chats exported from the WhatsApp phone app, or Artha's Excel export"
         icon={<History size={24} />}
         actions={
           <>
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.zip,text/plain,application/zip"
+              accept=".txt,.zip,.xlsx,text/plain,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="oc-file-input"
               aria-label="Import WhatsApp chat file"
               onChange={handleFileChange}
@@ -221,7 +226,8 @@ export function OldChats() {
 
       <p className="oc-help">
         On the phone: open a chat → ⋮ → More → Export chat → Without media. Then import the file here. One chat per
-        file.
+        file. You can also import the Excel file from Sessions → "Export chats (Excel)": each number becomes its own
+        chat.
       </p>
 
       <div className={`oc-layout${selected ? ' has-selection' : ''}`}>
@@ -255,9 +261,7 @@ export function OldChats() {
             ) : items.length === 0 ? (
               <div className="oc-empty">
                 <span>
-                  {search.trim()
-                    ? 'No matching old chats.'
-                    : 'No old chats yet. Import a chat exported from WhatsApp.'}
+                  {search.trim() ? 'No matching old chats.' : 'No old chats yet. Import a chat exported from WhatsApp.'}
                 </span>
               </div>
             ) : (

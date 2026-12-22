@@ -7,11 +7,30 @@ import { createLogger } from '../../common/services/logger.service';
 import { readEntryData } from '../plugins/plugin-installer';
 import { ChatArchiveMessage } from './entities/chat-archive-message.entity';
 import { ChatArchive } from './entities/chat-archive.entity';
-import { chatNameFromFile, parseWhatsAppExport, phoneFromName } from './whatsapp-export-parser';
+import { chatNameFromFile, parseWhatsAppExport, phoneFromName, type ParsedLine } from './whatsapp-export-parser';
+import { parseChatExcel } from './excel-import';
 
 const MAX_TEXT_BYTES = 50 * 1024 * 1024;
 const INSERT_CHUNK = 500;
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const OLD_XLS_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0]);
+/** Total unzipped size an Excel file may claim; ExcelJS inflates it all in memory. */
+const MAX_EXCEL_UNZIPPED = 200 * 1024 * 1024;
+
+/** An .xlsx is a zip holding xl/workbook.xml. Refuses one that would unzip to more than MAX_EXCEL_UNZIPPED. */
+function isExcel(buffer: Buffer): boolean {
+  let zip: AdmZip;
+  try {
+    zip = new AdmZip(buffer);
+  } catch {
+    return false;
+  }
+  if (!zip.getEntry('xl/workbook.xml')) return false;
+  // shortcut: sizes are the ones the zip declares; a forged header could still lie. Inflate with a cap if abused.
+  const total = zip.getEntries().reduce((n, e) => n + e.header.size, 0);
+  if (total > MAX_EXCEL_UNZIPPED) throw new BadRequestException('File too large');
+  return true;
+}
 
 export interface ChatArchiveView {
   id: string;
@@ -24,6 +43,8 @@ export interface ChatArchiveView {
   lastAt: Date | null;
   authors: string[];
   createdAt: Date;
+  /** Set when one Excel file made several chats: how many were imported. */
+  importedChats?: number;
 }
 
 export interface ChatArchiveMessageView {
@@ -104,15 +125,19 @@ export class ChatArchiveService {
   ) {}
 
   async importFile(businessId: string, file: { buffer: Buffer; originalname: string }): Promise<ChatArchiveView> {
+    const fileName = file.originalname.replace(/^.*[/\\]/, '').slice(0, 255) || 'chat.txt';
     // Phones often drop or change the name when sharing, so the content decides, not the extension.
     const isZip = file.buffer.subarray(0, 4).equals(ZIP_MAGIC) || file.originalname.toLowerCase().endsWith('.zip');
     let text: string;
 
     if (isZip) {
+      if (isExcel(file.buffer)) return this.importExcel(businessId, file.buffer, fileName);
       text = extractTextFromZip(file.buffer);
+    } else if (file.buffer.subarray(0, 4).equals(OLD_XLS_MAGIC)) {
+      throw new BadRequestException('This is an old .xls file: open it in Excel, save it as .xlsx, then import again');
     } else if (file.buffer.subarray(0, 8192).includes(0)) {
       // A NUL byte means a binary file (photo, PDF), not chat text.
-      throw new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat"');
+      throw new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat", or the Excel from Artha');
     } else {
       if (file.buffer.length > MAX_TEXT_BYTES) {
         throw new BadRequestException('File too large');
@@ -122,43 +147,75 @@ export class ChatArchiveService {
 
     const parsed = parseWhatsAppExport(text);
     const chatName = chatNameFromFile(file.originalname);
-    const phone = phoneFromName(chatName);
-    const dated = parsed.messages.map(m => m.sentAt).filter((d): d is Date => d !== null);
+    const saved = await this.saveArchive(businessId, {
+      chatName,
+      phone: phoneFromName(chatName),
+      myName: null,
+      fileName,
+      authors: parsed.authors,
+      messages: parsed.messages,
+    });
+    if (!saved) throw new ConflictException('This chat was already imported');
+    return saved;
+  }
+
+  /** Artha's own Excel export: one archive per contact. Chats already imported are skipped. */
+  private async importExcel(businessId: string, buffer: Buffer, fileName: string): Promise<ChatArchiveView> {
+    const saved: ChatArchiveView[] = [];
+    for (const chat of await parseChatExcel(buffer)) {
+      const view = await this.saveArchive(businessId, { ...chat, fileName });
+      if (view) saved.push(view);
+    }
+    if (!saved.length) throw new ConflictException('These chats were already imported');
+    const largest = saved.reduce((a, b) => (b.messageCount > a.messageCount ? b : a));
+    return { ...largest, importedChats: saved.length };
+  }
+
+  /** Saves one archive and its messages; null when the same chat was imported before. */
+  private async saveArchive(
+    businessId: string,
+    data: {
+      chatName: string;
+      phone: string | null;
+      myName: string | null;
+      fileName: string;
+      authors: string[];
+      messages: ParsedLine[];
+    },
+  ): Promise<ChatArchiveView | null> {
+    const dated = data.messages.map(m => m.sentAt).filter((d): d is Date => d !== null);
     const firstAt = dated.length > 0 ? dated.reduce((a, b) => (a <= b ? a : b)) : null;
     const lastAt = dated.length > 0 ? dated.reduce((a, b) => (a >= b ? a : b)) : null;
 
     const existing = await this.archives.findOne({
       where: {
         businessId,
-        chatName,
-        messageCount: parsed.messages.length,
+        chatName: data.chatName,
+        messageCount: data.messages.length,
         firstAt: firstAt === null ? IsNull() : firstAt,
       },
       select: { id: true },
     });
-    if (existing) {
-      throw new ConflictException('This chat was already imported');
-    }
+    if (existing) return null;
 
-    const fileName = file.originalname.replace(/^.*[/\\]/, '').slice(0, 255) || 'chat.txt';
     const saved = await this.dataSource.transaction(async manager => {
       const archive = await manager.save(
         ChatArchive,
         manager.create(ChatArchive, {
           businessId,
-          chatName,
-          phone,
-          myName: null,
-          fileName,
-          messageCount: parsed.messages.length,
+          chatName: data.chatName,
+          phone: data.phone,
+          myName: data.myName,
+          fileName: data.fileName,
+          messageCount: data.messages.length,
           firstAt,
           lastAt,
-          authors: parsed.authors,
+          authors: data.authors,
         }),
       );
 
-      for (let i = 0; i < parsed.messages.length; i += INSERT_CHUNK) {
-        const chunk = parsed.messages.slice(i, i + INSERT_CHUNK).map(m => ({
+      for (let i = 0; i < data.messages.length; i += INSERT_CHUNK) {
+        const chunk = data.messages.slice(i, i + INSERT_CHUNK).map(m => ({
           archiveId: archive.id,
           businessId,
           seq: m.seq,
