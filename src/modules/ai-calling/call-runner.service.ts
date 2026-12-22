@@ -152,16 +152,19 @@ export class CallRunnerService {
       deepgram: resolved?.secrets.DEEPGRAM_API_KEY,
       chariot: resolved?.secrets.CHARIOT_API_KEY,
     };
-    const needsSarvamStt = !resolved || !sttKey[resolved.config.stt];
+    // With Global OFF calls run on Sarvam whatever engines are saved (see `speech` below).
+    const isOverrideActive = Boolean(resolved?.config.overrideAgentSettings ?? true);
+    const needsSarvamStt = !resolved || !isOverrideActive || !sttKey[resolved.config.stt];
     const ttsReady = (p: string) =>
       p === 'elevenlabs'
         ? Boolean(resolved?.secrets.ELEVENLABS_API_KEY && resolved.config.elevenVoiceId)
         : p === 'chariot' && Boolean(resolved?.secrets.CHARIOT_API_KEY && resolved.config.chariotVoiceId);
-    const needsSarvamTts = !resolved || !ttsReady(resolved.config.ttsGujarati) || !ttsReady(resolved.config.ttsHindi);
+    const needsSarvamTts =
+      !resolved || !isOverrideActive || !ttsReady(resolved.config.ttsGujarati) || !ttsReady(resolved.config.ttsHindi);
     const missingSpeechKey =
       (needsSarvamStt || needsSarvamTts) && !sarvamApiKey
         ? 'SARVAM_API_KEY is not set (Sarvam is needed for Gujarati/Hindi voice or speech-to-text)'
-        : resolved?.config.stt === 'deepgram' && !resolved.secrets.DEEPGRAM_API_KEY && !sarvamApiKey
+        : isOverrideActive && resolved?.config.stt === 'deepgram' && !resolved.secrets.DEEPGRAM_API_KEY && !sarvamApiKey
           ? 'DEEPGRAM_API_KEY is not set'
           : null;
 
@@ -184,7 +187,6 @@ export class CallRunnerService {
 
     const ai = this.ai;
     const answeredAt = new Date();
-    const isOverrideActive = Boolean(resolved?.config.overrideAgentSettings ?? true);
 
     const effectiveModel =
       isOverrideActive && resolved

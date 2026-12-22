@@ -249,7 +249,18 @@ export class AiCallingLogService {
     const live = options?.live ?? !process.env.JEST_WORKER_ID;
     const items: AiDiagnosticItem[] = [];
     const resolved = this.providers ? await this.providers.resolve() : null;
-    const config = resolved?.config;
+    // With Global OFF calls run on Sarvam and Groq whatever is saved, so test those.
+    const config =
+      resolved && !(resolved.config.overrideAgentSettings ?? true)
+        ? {
+            ...resolved.config,
+            stt: 'sarvam' as const,
+            ttsGujarati: 'sarvam' as const,
+            ttsHindi: 'sarvam' as const,
+            ttsEnglish: 'sarvam' as const,
+            llm: 'groq' as const,
+          }
+        : resolved?.config;
     const secrets = resolved?.secrets ?? ({} as Record<string, string | null>);
 
     // 1. STT Diagnostic

@@ -36,7 +36,7 @@ import { serverOriginFor } from '../integrations/google/google.controller';
 import { ProviderSettingsService } from './provider-settings.service';
 import { AiCallingLogService, aiCallingLog } from './ai-calling-log.service';
 import { TwilioGatherService } from './twilio-gather.service';
-import { SECRET_NAMES, type SecretName } from './provider-settings';
+import { effectiveEngines, hasGroqEnvKey, SECRET_NAMES, type SecretName } from './provider-settings';
 import { parseContactsFile } from './contacts';
 import { isValidTwilioSignature } from './twilio.client';
 import { BROWSER_STREAM_PATH } from './media-gateway.service';
@@ -94,10 +94,20 @@ export class AiCallingController {
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Speech and language engines in use, and which keys are set (values never returned)' })
   async providers() {
-    return {
-      config: await this.providerSettings.config(),
-      secrets: await this.providerSettings.secretStatus(),
-    };
+    return this.providersState();
+  }
+
+  /** Saved choices, which keys are set, and what the next call really uses (no key values). */
+  private async providersState() {
+    const [config, secrets, creds] = await Promise.all([
+      this.providerSettings.config(),
+      this.providerSettings.secretStatus(),
+      this.providerSettings.telephony(),
+    ]);
+    // Only ask Twilio for its account type when Twilio is the line in use.
+    const gather = creds.active === 'twilio' && (await this.dialer.resolveTwilioMode()) === 'gather';
+    const has = Object.fromEntries(SECRET_NAMES.map(n => [n, secrets[n] !== 'missing'])) as Record<SecretName, boolean>;
+    return { config, secrets, effective: effectiveEngines(config, has, hasGroqEnvKey(), gather) };
   }
 
   @Get('elevenlabs/voices')
@@ -111,8 +121,8 @@ export class AiCallingController {
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Choose the speech and language engines; applies to the next call' })
   async saveProviders(@Body() body: Record<string, unknown>) {
-    const config = await this.providerSettings.saveConfig(body ?? {});
-    return { config, secrets: await this.providerSettings.secretStatus() };
+    await this.providerSettings.saveConfig(body ?? {});
+    return this.providersState();
   }
 
   @Put('providers/secrets/:name')
@@ -121,10 +131,7 @@ export class AiCallingController {
   async saveSecret(@Param('name') name: string, @Body() body: SaveProviderSecretDto) {
     if (!(SECRET_NAMES as readonly string[]).includes(name)) throw new BadRequestException('Unknown key name');
     await this.providerSettings.saveSecret(name as SecretName, body?.value ?? null);
-    return {
-      config: await this.providerSettings.config(),
-      secrets: await this.providerSettings.secretStatus(),
-    };
+    return this.providersState();
   }
 
   @Get('stats')

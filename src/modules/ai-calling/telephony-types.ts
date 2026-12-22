@@ -3,6 +3,12 @@ export const TELEPHONY_NAMES = ['twilio', 'plivo', 'exotel'] as const;
 export type TelephonyName = (typeof TELEPHONY_NAMES)[number];
 
 /**
+ * With the choice on "auto", the first company whose keys are all set places the calls. India-first:
+ * a Plivo or Exotel account added next to an old Twilio one takes over without another setting.
+ */
+export const TELEPHONY_PRIORITY: readonly TelephonyName[] = ['plivo', 'exotel', 'twilio'];
+
+/**
  * Where a provider sends a call's instructions, status updates and audio. Each provider uses the ones it
  * needs: Twilio and Plivo fetch `answerUrl` when the call is answered; Exotel opens `streamUrl` directly.
  */

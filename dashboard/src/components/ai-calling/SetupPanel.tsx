@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   aiCallingApi,
+  type AiCallingDiagnosticsResult,
   type AiCallingSetup,
   type AiProviderConfig,
   type AiTelephonyName,
@@ -31,6 +32,7 @@ import {
 import { useRole } from '../../hooks/useRole';
 import { useToast } from '../Toast';
 import { errorText, panel } from './callMeta';
+import { NextCallCard } from './NextCallCard';
 
 const POPULAR_ELEVEN_VOICES = [
   { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel (Calm)' },
@@ -174,6 +176,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   const [elevenVoices, setElevenVoices] = useState<Array<{ id: string; name: string; category?: string }>>([]);
   const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
   const [elevenVoiceError, setElevenVoiceError] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<AiCallingDiagnosticsResult | null>(null);
 
   // Public tunnel URL state
   const [url, setUrl] = useState(setup.publicUrl ?? setup.suggestedPublicUrl ?? '');
@@ -274,6 +277,32 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       setBusy(null);
     }
   };
+
+  // Diagnostics probes the saved engines, so it is only offered once the form is saved.
+  const runEngineTest = async () => {
+    setBusy('test');
+    try {
+      setTestResult(await aiCallingApi.diagnostics());
+    } catch (err) {
+      toast.error(errorText(err, 'Could not run the engine test'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openKey = (name: AiSecretName) => {
+    setActiveTab('keys');
+    requestAnimationFrame(() => document.getElementById(`key-${name}`)?.scrollIntoView({ block: 'center' }));
+  };
+
+  const dirty = Boolean(draft && providers && JSON.stringify(draft) !== JSON.stringify(providers.config));
+  /** " — key missing" after an engine whose key is not saved anywhere. */
+  const keyHint = (name: AiSecretName) => (providers?.secrets[name] === 'missing' ? ' — key missing' : '');
+  const showTwilioMode =
+    draft?.telephony === 'twilio' ||
+    (draft?.telephony !== 'plivo' &&
+      draft?.telephony !== 'exotel' &&
+      providers?.effective?.telephony.engine === 'Twilio');
 
   const savePublicUrl = async () => {
     setSavingUrl(true);
@@ -571,6 +600,93 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
       {/* ── TAB 1: Voice & Speech Engines ── */}
       {isAdmin && activeTab === 'engines' && draft && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {providers?.effective && <NextCallCard effective={providers.effective} onFix={openKey} />}
+
+          {/* Phone line: used whatever the override says */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13.5 }}>Phone line (always used)</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Used for every call, whether Global Engine Override is on or off.
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+              {/* Phone company */}
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <label style={labelStyle} htmlFor="telephony-choice">
+                  <Phone size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  Phone company
+                </label>
+                <select
+                  id="telephony-choice"
+                  style={inputStyle}
+                  value={draft.telephony || 'auto'}
+                  onChange={e => setDraft({ ...draft, telephony: e.target.value as AiProviderConfig['telephony'] })}
+                >
+                  <option value="auto">Auto — the first with all keys saved: Plivo, then Exotel, then Twilio</option>
+                  <option value="plivo">Plivo (Indian numbers)</option>
+                  <option value="exotel">Exotel (Indian numbers)</option>
+                  <option value="twilio">Twilio</option>
+                </select>
+                {(draft.telephony === 'exotel' || draft.telephony === 'auto') && (
+                  <select
+                    aria-label="Exotel region"
+                    style={{ ...inputStyle, marginTop: 8 }}
+                    value={draft.exotelApiHost || 'api.in.exotel.com'}
+                    onChange={e =>
+                      setDraft({ ...draft, exotelApiHost: e.target.value as AiProviderConfig['exotelApiHost'] })
+                    }
+                  >
+                    <option value="api.in.exotel.com">Exotel account in Mumbai (my.in.exotel.com)</option>
+                    <option value="api.exotel.com">Exotel account in Singapore (my.exotel.com)</option>
+                  </select>
+                )}
+                <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Save a company&apos;s keys below and the next call uses it. Calls already placed finish on their own
+                  company.
+                </p>
+              </div>
+
+              {/* Twilio Call Mode */}
+              {showTwilioMode && (
+                <div
+                  style={{
+                    background: 'var(--bg-primary)',
+                    padding: 12,
+                    borderRadius: 10,
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <label style={labelStyle}>
+                    <Phone size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                    Twilio Phone Call Mode
+                  </label>
+                  <select
+                    aria-label="Twilio Phone Call Mode"
+                    style={inputStyle}
+                    value={draft.twilioMode || 'auto'}
+                    onChange={e => setDraft({ ...draft, twilioMode: e.target.value as 'auto' | 'stream' | 'gather' })}
+                  >
+                    <option value="auto">Auto — Speech Gather on Free Trial / Stream on Paid (Recommended)</option>
+                    <option value="gather">Speech Gather + AI Voice (Twilio Free Trial Compatible)</option>
+                    <option value="stream">Realtime Media Stream WebSocket (Paid Twilio Only)</option>
+                  </select>
+                  <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                    Free Trial uses Twilio Speech Recognition + Sarvam AI voice (&lt;Gather&gt; + &lt;Play&gt;).
+                    Upgrading Twilio automatically switches Auto mode to ultra-fast WebSocket streaming.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Master Toggle: Global Engine Override vs Agent Defaults */}
           <div
             style={{
@@ -616,7 +732,10 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                   {draft.overrideAgentSettings
                     ? 'ON: Calls will strictly use the global speech & language engines chosen below (STT, Voices, ElevenLabs, Custom LLM) for all agents.'
-                    : "OFF: Calls will use each agent's individual settings from the Agent tab (voices like Pooja/Ritu, pace, model). Global engines below are bypassed."}
+                    : "OFF: each agent's Agent tab voice (Sarvam) and model are used. The phone line settings still apply."}
+                </p>
+                <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Switching this saves at once.
                 </p>
               </div>
 
@@ -662,674 +781,603 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                 </div>
               </label>
             </div>
-
-            {/* Active Override Badges Preview */}
-            {draft.overrideAgentSettings && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  flexWrap: 'wrap',
-                  paddingTop: 6,
-                  borderTop: '1px solid rgba(34, 197, 94, 0.2)',
-                  fontSize: 12,
-                }}
-              >
-                <span style={{ fontWeight: 700, color: '#16a34a', fontSize: 11.5 }}>Active on next calls:</span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: 'var(--bg-primary)',
-                    border: '1px solid #22c55e66',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  STT: {draft.stt === 'deepgram' ? 'Deepgram nova-3' : 'Sarvam'}
-                </span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: 'var(--bg-primary)',
-                    border: '1px solid #22c55e66',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  Gujarati:{' '}
-                  {draft.ttsGujarati === 'chariot'
-                    ? 'Chariot'
-                    : draft.ttsGujarati === 'elevenlabs'
-                      ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})`
-                      : draft.sarvamGujaratiVoice || 'pooja_gu_customer'}
-                </span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: 'var(--bg-primary)',
-                    border: '1px solid #22c55e66',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  Hindi:{' '}
-                  {draft.ttsHindi === 'chariot'
-                    ? 'Chariot'
-                    : draft.ttsHindi === 'elevenlabs'
-                      ? `ElevenLabs (${draft.elevenVoiceId ? draft.elevenVoiceId.slice(0, 8) + '...' : 'No ID'})`
-                      : draft.sarvamHindiVoice || 'ritu_hi_customer_warm'}
-                </span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: 'var(--bg-primary)',
-                    border: '1px solid #22c55e66',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  LLM:{' '}
-                  {draft.llm === 'openai-compatible'
-                    ? draft.llmModel || 'OpenAI Compatible'
-                    : draft.groqModel || 'llama-3.3-70b-versatile'}
-                </span>
-              </div>
-            )}
           </div>
 
-          <div
+          {!draft.overrideAgentSettings && (
+            <div
+              role="note"
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                fontSize: 12.5,
+                background: 'rgba(245, 158, 11, 0.08)',
+                border: '1px solid #f59e0b66',
+              }}
+            >
+              Global is OFF, so these choices are not used. Calls use Sarvam voices and the Groq model set on each agent
+              in the Agent tab. Deepgram, ElevenLabs, Chariot and Custom LLM work only when Global is ON.
+            </div>
+          )}
+
+          <fieldset
+            disabled={!draft.overrideAgentSettings}
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: 12,
-              opacity: draft.overrideAgentSettings ? 1 : 0.7,
-              transition: 'opacity 0.2s',
+              border: 'none',
+              padding: 0,
+              margin: 0,
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              opacity: draft.overrideAgentSettings ? 1 : 0.5,
             }}
           >
-            {/* STT Engine */}
             <div
               style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle}>
-                <Mic size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Speech-to-Text (Customer Audio)
-              </label>
-              <select
-                aria-label="Speech-to-Text (Customer Audio)"
-                style={inputStyle}
-                value={draft.stt}
-                onChange={e => setDraft({ ...draft, stt: e.target.value as 'sarvam' | 'deepgram' | 'chariot' })}
-              >
-                <option value="sarvam">Sarvam (Proven for Gujarati & Hindi)</option>
-                <option value="deepgram">Deepgram nova-3 (Multilingual)</option>
-                <option value="chariot">Chariot realtime (Gujarati, needs CHARIOT_API_KEY)</option>
-              </select>
-              <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Sarvam is proven for Indian accents. Deepgram requires DEEPGRAM_API_KEY.
-              </p>
-            </div>
-
-            {/* Gujarati Voice */}
-            <div
-              style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle}>
-                <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Voice for Gujarati
-              </label>
-              <select
-                aria-label="Voice for Gujarati"
-                style={inputStyle}
-                value={draft.ttsGujarati}
-                onChange={e => setDraft({ ...draft, ttsGujarati: e.target.value as AiTtsProvider })}
-              >
-                <option value="sarvam">Sarvam Bulbul (Proven natural Gujarati)</option>
-                <option value="elevenlabs">ElevenLabs (Custom cloned voice)</option>
-                <option value="chariot">Chariot (Gujarati voice)</option>
-              </select>
-              {draft.ttsGujarati === 'sarvam' && (
-                <div style={{ marginTop: 8 }}>
-                  <label
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      display: 'block',
-                      marginBottom: 3,
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Sarvam Voice:
-                  </label>
-                  <select
-                    aria-label="Sarvam voice for Gujarati"
-                    style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
-                    value={draft.sarvamGujaratiVoice || 'pooja_gu_customer'}
-                    onChange={e => setDraft({ ...draft, sarvamGujaratiVoice: e.target.value })}
-                  >
-                    <option value="pooja_gu_customer">Pooja — Customer Care (Female, Proven)</option>
-                    <option value="pooja_gu_conversational">Pooja — Conversational (Female)</option>
-                    <option value="bhavik_gu_conversation">Bhavik — Conversational (Male)</option>
-                  </select>
-                </div>
-              )}
-              {usesChariot && (
-                <div style={{ marginTop: 8 }}>
-                  <label
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      display: 'block',
-                      marginBottom: 3,
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Chariot Voice ID (all languages using Chariot):
-                  </label>
-                  <input
-                    aria-label="Chariot Voice ID"
-                    style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
-                    value={draft.chariotVoiceId ?? ''}
-                    placeholder="voice id from chariot.in"
-                    onChange={e => setDraft({ ...draft, chariotVoiceId: e.target.value })}
-                  />
-                </div>
-              )}
-              {draft.ttsGujarati === 'elevenlabs' && (
-                <div
-                  style={{
-                    marginTop: 8,
-                    padding: '6px 10px',
-                    borderRadius: 6,
-                    background: '#f59e0b15',
-                    border: '1px solid #f59e0b44',
-                    fontSize: 11.5,
-                    color: 'var(--text-secondary)',
-                    lineHeight: 1.4,
-                  }}
-                >
-                  <span style={{ color: '#d97706', fontWeight: 600 }}>⚠️ Gujarati Notice: </span>
-                  ElevenLabs models natively support Hindi and English, but not Gujarati.{' '}
-                  <strong>Sarvam Bulbul (Pooja)</strong> is recommended for Gujarati calls. If ElevenLabs is selected,
-                  Sarvam will automatically be used as a seamless fallback so calls never drop.
-                </div>
-              )}
-            </div>
-
-            {/* Hindi Voice */}
-            <div
-              style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle}>
-                <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Voice for Hindi
-              </label>
-              <select
-                aria-label="Voice for Hindi"
-                style={inputStyle}
-                value={draft.ttsHindi}
-                onChange={e => setDraft({ ...draft, ttsHindi: e.target.value as AiTtsProvider })}
-              >
-                <option value="sarvam">Sarvam Bulbul (Default)</option>
-                <option value="elevenlabs">ElevenLabs (Custom cloned voice)</option>
-                <option value="chariot">Chariot (Gujarati voice)</option>
-              </select>
-              {draft.ttsHindi === 'sarvam' && (
-                <div style={{ marginTop: 8 }}>
-                  <label
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      display: 'block',
-                      marginBottom: 3,
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Sarvam Voice:
-                  </label>
-                  <select
-                    aria-label="Sarvam voice for Hindi"
-                    style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
-                    value={draft.sarvamHindiVoice || 'ritu_hi_customer_warm'}
-                    onChange={e => setDraft({ ...draft, sarvamHindiVoice: e.target.value })}
-                  >
-                    <option value="ritu_hi_customer_warm">Ritu — Customer Warm (Female, Default)</option>
-                    <option value="ritu_hi_customer">Ritu — Customer Care (Female)</option>
-                    <option value="aparna_hi_customer">Aparna — Customer Care (Female)</option>
-                    <option value="aarti_hi_customer">Aarti — Customer Care (Female)</option>
-                    <option value="shubh_hi_customer">Shubh — Customer Care (Male)</option>
-                    <option value="amit_hi_conversational">Amit — Conversational (Male)</option>
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {/* English Voice */}
-            <div
-              style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle}>
-                <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Voice for English
-              </label>
-              <select
-                aria-label="Voice for English"
-                style={inputStyle}
-                value={draft.ttsEnglish}
-                onChange={e => setDraft({ ...draft, ttsEnglish: e.target.value as AiTtsProvider })}
-              >
-                <option value="sarvam">Sarvam Bulbul (Default)</option>
-                <option value="elevenlabs">ElevenLabs (Custom cloned voice)</option>
-                <option value="chariot">Chariot (Gujarati voice)</option>
-              </select>
-            </div>
-
-            {/* Language Model (LLM) */}
-            <div
-              style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle}>
-                <Sparkles size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Conversational Language Model (LLM)
-              </label>
-              <select
-                aria-label="Conversational Language Model (LLM)"
-                style={inputStyle}
-                value={draft.llm}
-                onChange={e => setDraft({ ...draft, llm: e.target.value as 'groq' | 'openai-compatible' })}
-              >
-                <option value="groq">Groq (Ultra-low latency streaming, Default)</option>
-                <option value="openai-compatible">Custom OpenAI-compatible Endpoint</option>
-              </select>
-              {draft.llm === 'groq' && (
-                <div style={{ marginTop: 8 }}>
-                  <label
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      display: 'block',
-                      marginBottom: 3,
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Groq Model:
-                  </label>
-                  <select
-                    aria-label="Groq Model"
-                    style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
-                    value={draft.groqModel || 'llama-3.3-70b-versatile'}
-                    onChange={e => setDraft({ ...draft, groqModel: e.target.value })}
-                  >
-                    <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (Recommended, Fast & Smart)</option>
-                    <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Agent Default)</option>
-                    <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Fastest Latency)</option>
-                    <option value="mixtral-8x7b-32768">mixtral-8x7b-32768 (High Context)</option>
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {/* Phone company */}
-            <div
-              style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle} htmlFor="telephony-choice">
-                <Phone size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Phone company
-              </label>
-              <select
-                id="telephony-choice"
-                style={inputStyle}
-                value={draft.telephony || 'auto'}
-                onChange={e => setDraft({ ...draft, telephony: e.target.value as AiProviderConfig['telephony'] })}
-              >
-                <option value="auto">Auto — the first with all keys saved: Plivo, then Exotel, then Twilio</option>
-                <option value="plivo">Plivo (Indian numbers)</option>
-                <option value="exotel">Exotel (Indian numbers)</option>
-                <option value="twilio">Twilio</option>
-              </select>
-              {(draft.telephony === 'exotel' || draft.telephony === 'auto') && (
-                <select
-                  aria-label="Exotel region"
-                  style={{ ...inputStyle, marginTop: 8 }}
-                  value={draft.exotelApiHost || 'api.in.exotel.com'}
-                  onChange={e =>
-                    setDraft({ ...draft, exotelApiHost: e.target.value as AiProviderConfig['exotelApiHost'] })
-                  }
-                >
-                  <option value="api.in.exotel.com">Exotel account in Mumbai (my.in.exotel.com)</option>
-                  <option value="api.exotel.com">Exotel account in Singapore (my.exotel.com)</option>
-                </select>
-              )}
-              <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Save a company&apos;s keys below and the next call uses it. Calls already placed finish on their own
-                company.
-              </p>
-            </div>
-
-            {/* Twilio Call Mode */}
-            <div
-              style={{
-                background: 'var(--bg-primary)',
-                padding: 12,
-                borderRadius: 10,
-                border: '1px solid var(--border)',
-              }}
-            >
-              <label style={labelStyle}>
-                <Phone size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Twilio Phone Call Mode
-              </label>
-              <select
-                aria-label="Twilio Phone Call Mode"
-                style={inputStyle}
-                value={draft.twilioMode || 'auto'}
-                onChange={e => setDraft({ ...draft, twilioMode: e.target.value as 'auto' | 'stream' | 'gather' })}
-              >
-                <option value="auto">Auto — Speech Gather on Free Trial / Stream on Paid (Recommended)</option>
-                <option value="gather">Speech Gather + AI Voice (Twilio Free Trial Compatible)</option>
-                <option value="stream">Realtime Media Stream WebSocket (Paid Twilio Only)</option>
-              </select>
-              <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Free Trial uses Twilio Speech Recognition + Sarvam AI voice (&lt;Gather&gt; + &lt;Play&gt;). Upgrading
-                Twilio automatically switches Auto mode to ultra-fast WebSocket streaming.
-              </p>
-            </div>
-          </div>
-
-          {/* Conditional ElevenLabs fields: ONLY shown if ElevenLabs is selected */}
-          {usesElevenLabs && (
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                background: 'var(--bg-primary)',
-                border: '1px dashed var(--primary)',
-                display: 'flex',
-                flexDirection: 'column',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
                 gap: 12,
               }}
             >
+              {/* STT Engine */}
               <div
                 style={{
+                  background: 'var(--bg-primary)',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <label style={labelStyle}>
+                  <Mic size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  Speech-to-Text (Customer Audio)
+                </label>
+                <select
+                  aria-label="Speech-to-Text (Customer Audio)"
+                  style={inputStyle}
+                  value={draft.stt}
+                  onChange={e => setDraft({ ...draft, stt: e.target.value as 'sarvam' | 'deepgram' | 'chariot' })}
+                >
+                  <option value="sarvam">Sarvam (Proven for Gujarati & Hindi){keyHint('SARVAM_API_KEY')}</option>
+                  <option value="deepgram">Deepgram nova-3 (Multilingual){keyHint('DEEPGRAM_API_KEY')}</option>
+                  <option value="chariot">Chariot realtime (Gujarati){keyHint('CHARIOT_API_KEY')}</option>
+                </select>
+                <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Sarvam is proven for Indian accents. Deepgram requires DEEPGRAM_API_KEY.
+                </p>
+              </div>
+
+              {/* Gujarati Voice */}
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <label style={labelStyle}>
+                  <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  Voice for Gujarati
+                </label>
+                <select
+                  aria-label="Voice for Gujarati"
+                  style={inputStyle}
+                  value={draft.ttsGujarati}
+                  onChange={e => setDraft({ ...draft, ttsGujarati: e.target.value as AiTtsProvider })}
+                >
+                  <option value="sarvam">Sarvam Bulbul (Proven natural Gujarati){keyHint('SARVAM_API_KEY')}</option>
+                  <option value="elevenlabs">ElevenLabs (Custom cloned voice){keyHint('ELEVENLABS_API_KEY')}</option>
+                  <option value="chariot">Chariot (Gujarati voice){keyHint('CHARIOT_API_KEY')}</option>
+                </select>
+                {draft.ttsGujarati === 'sarvam' && (
+                  <div style={{ marginTop: 8 }}>
+                    <label
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        display: 'block',
+                        marginBottom: 3,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Sarvam Voice:
+                    </label>
+                    <select
+                      aria-label="Sarvam voice for Gujarati"
+                      style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
+                      value={draft.sarvamGujaratiVoice || 'pooja_gu_customer'}
+                      onChange={e => setDraft({ ...draft, sarvamGujaratiVoice: e.target.value })}
+                    >
+                      <option value="pooja_gu_customer">Pooja — Customer Care (Female, Proven)</option>
+                      <option value="pooja_gu_conversational">Pooja — Conversational (Female)</option>
+                      <option value="bhavik_gu_conversation">Bhavik — Conversational (Male)</option>
+                    </select>
+                  </div>
+                )}
+                {usesChariot && (
+                  <div style={{ marginTop: 8 }}>
+                    <label
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        display: 'block',
+                        marginBottom: 3,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Chariot Voice ID (all languages using Chariot):
+                    </label>
+                    <input
+                      aria-label="Chariot Voice ID"
+                      style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
+                      value={draft.chariotVoiceId ?? ''}
+                      placeholder="voice id from chariot.in"
+                      onChange={e => setDraft({ ...draft, chariotVoiceId: e.target.value })}
+                    />
+                  </div>
+                )}
+                {draft.ttsGujarati === 'elevenlabs' && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: '6px 10px',
+                      borderRadius: 6,
+                      background: '#f59e0b15',
+                      border: '1px solid #f59e0b44',
+                      fontSize: 11.5,
+                      color: 'var(--text-secondary)',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    <span style={{ color: '#d97706', fontWeight: 600 }}>⚠️ Gujarati Notice: </span>
+                    ElevenLabs models natively support Hindi and English, but not Gujarati.{' '}
+                    <strong>Sarvam Bulbul (Pooja)</strong> is recommended for Gujarati calls. If ElevenLabs is selected,
+                    Sarvam will automatically be used as a seamless fallback so calls never drop.
+                  </div>
+                )}
+              </div>
+
+              {/* Hindi Voice */}
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <label style={labelStyle}>
+                  <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  Voice for Hindi
+                </label>
+                <select
+                  aria-label="Voice for Hindi"
+                  style={inputStyle}
+                  value={draft.ttsHindi}
+                  onChange={e => setDraft({ ...draft, ttsHindi: e.target.value as AiTtsProvider })}
+                >
+                  <option value="sarvam">Sarvam Bulbul (Default){keyHint('SARVAM_API_KEY')}</option>
+                  <option value="elevenlabs">ElevenLabs (Custom cloned voice){keyHint('ELEVENLABS_API_KEY')}</option>
+                  <option value="chariot">Chariot (Gujarati voice){keyHint('CHARIOT_API_KEY')}</option>
+                </select>
+                {draft.ttsHindi === 'sarvam' && (
+                  <div style={{ marginTop: 8 }}>
+                    <label
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        display: 'block',
+                        marginBottom: 3,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Sarvam Voice:
+                    </label>
+                    <select
+                      aria-label="Sarvam voice for Hindi"
+                      style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
+                      value={draft.sarvamHindiVoice || 'ritu_hi_customer_warm'}
+                      onChange={e => setDraft({ ...draft, sarvamHindiVoice: e.target.value })}
+                    >
+                      <option value="ritu_hi_customer_warm">Ritu — Customer Warm (Female, Default)</option>
+                      <option value="ritu_hi_customer">Ritu — Customer Care (Female)</option>
+                      <option value="aparna_hi_customer">Aparna — Customer Care (Female)</option>
+                      <option value="aarti_hi_customer">Aarti — Customer Care (Female)</option>
+                      <option value="shubh_hi_customer">Shubh — Customer Care (Male)</option>
+                      <option value="amit_hi_conversational">Amit — Conversational (Male)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* English Voice */}
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <label style={labelStyle}>
+                  <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  Voice for English
+                </label>
+                <select
+                  aria-label="Voice for English"
+                  style={inputStyle}
+                  value={draft.ttsEnglish}
+                  onChange={e => setDraft({ ...draft, ttsEnglish: e.target.value as AiTtsProvider })}
+                >
+                  <option value="sarvam">Sarvam Bulbul (Default){keyHint('SARVAM_API_KEY')}</option>
+                  <option value="elevenlabs">ElevenLabs (Custom cloned voice){keyHint('ELEVENLABS_API_KEY')}</option>
+                  <option value="chariot">Chariot (Gujarati voice){keyHint('CHARIOT_API_KEY')}</option>
+                </select>
+              </div>
+
+              {/* Language Model (LLM) */}
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <label style={labelStyle}>
+                  <Sparkles size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  Conversational Language Model (LLM)
+                </label>
+                <select
+                  aria-label="Conversational Language Model (LLM)"
+                  style={inputStyle}
+                  value={draft.llm}
+                  onChange={e => setDraft({ ...draft, llm: e.target.value as 'groq' | 'openai-compatible' })}
+                >
+                  <option value="groq">Groq (Ultra-low latency streaming, Default)</option>
+                  <option value="openai-compatible">Custom OpenAI-compatible Endpoint{keyHint('LLM_API_KEY')}</option>
+                </select>
+                {draft.llm === 'groq' && (
+                  <div style={{ marginTop: 8 }}>
+                    <label
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        display: 'block',
+                        marginBottom: 3,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Groq Model:
+                    </label>
+                    <select
+                      aria-label="Groq Model"
+                      style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
+                      value={draft.groqModel || 'llama-3.3-70b-versatile'}
+                      onChange={e => setDraft({ ...draft, groqModel: e.target.value })}
+                    >
+                      <option value="llama-3.3-70b-versatile">
+                        llama-3.3-70b-versatile (Recommended, Fast & Smart)
+                      </option>
+                      <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Agent Default)</option>
+                      <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Fastest Latency)</option>
+                      <option value="mixtral-8x7b-32768">mixtral-8x7b-32768 (High Context)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Conditional ElevenLabs fields: ONLY shown if ElevenLabs is selected */}
+            {usesElevenLabs && (
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 10,
+                  background: 'var(--bg-primary)',
+                  border: '1px dashed var(--primary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 4,
+                      }}
+                    >
+                      <label style={labelStyle}>ElevenLabs Voice ID</label>
+                      {providers?.secrets.ELEVENLABS_API_KEY !== 'missing' && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void loadElevenVoices()}
+                          disabled={loadingElevenVoices}
+                          style={{ fontSize: 11, padding: '2px 8px' }}
+                        >
+                          {loadingElevenVoices ? (
+                            <>
+                              <Loader2 size={11} className="animate-spin" /> Fetching...
+                            </>
+                          ) : (
+                            'Load My Account Voices'
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {elevenVoices.length > 0 && (
+                      <div style={{ marginBottom: 8 }}>
+                        <select
+                          aria-label="ElevenLabs voice from my account"
+                          style={inputStyle}
+                          value={draft.elevenVoiceId ?? ''}
+                          onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })}
+                        >
+                          <option value="">
+                            -- Choose from your ElevenLabs Account ({elevenVoices.length} voices) --
+                          </option>
+                          {elevenVoices.map(v => (
+                            <option key={v.id} value={v.id}>
+                              {v.name} ({v.category ?? 'voice'}) - {v.id.slice(0, 8)}...
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <input
+                      aria-label="ElevenLabs Voice ID"
+                      style={inputStyle}
+                      placeholder="e.g. 21m00Tcm4TlvDq8ikWAM or custom voice ID"
+                      value={draft.elevenVoiceId ?? ''}
+                      onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value.trim() })}
+                    />
+
+                    <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--text-secondary)' }}>
+                      💡 <strong>Voice Lab Rule:</strong> Community Library voice IDs (e.g.{' '}
+                      <em>wS22teQFfZZKTTTGs9e5</em>) must first be added to your account's Voice Lab on{' '}
+                      <em>elevenlabs.io</em>. Otherwise, select a popular preset below (Rachel, Adam) which work
+                      immediately.
+                    </p>
+
+                    {elevenVoiceError && (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: '#ef444415',
+                          border: '1px solid #ef444455',
+                          fontSize: 12,
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, color: '#ef4444', marginBottom: 3 }}>❌ {elevenVoiceError}</div>
+                        <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          Your ElevenLabs API key was rejected (401 Unauthorized). Please ensure you pasted your secret
+                          API key from <em>elevenlabs.io &gt; Profile + API key</em>, and not a Voice ID.
+                          <div style={{ marginTop: 6 }}>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => setActiveTab('keys')}
+                              style={{ fontSize: 11.5 }}
+                            >
+                              Open API Keys &amp; Credentials Tab →
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Popular Preset Chips */}
+                    <div style={{ marginTop: 6 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                        Popular Pre-made Voices (work immediately on all accounts):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {POPULAR_ELEVEN_VOICES.map(pv => {
+                          const isSelected = draft.elevenVoiceId === pv.id;
+                          return (
+                            <button
+                              key={pv.id}
+                              type="button"
+                              onClick={() => setDraft({ ...draft, elevenVoiceId: pv.id })}
+                              style={{
+                                fontSize: 11,
+                                padding: '2px 8px',
+                                borderRadius: 6,
+                                border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                                background: isSelected ? 'var(--primary)' : 'var(--bg-secondary)',
+                                color: isSelected ? '#fff' : 'var(--text-primary)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {pv.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>ElevenLabs Model</label>
+                    <input
+                      aria-label="ElevenLabs Model"
+                      style={inputStyle}
+                      placeholder="eleven_turbo_v2_5 or eleven_multilingual_v2"
+                      value={draft.elevenModel ?? ''}
+                      onChange={e => setDraft({ ...draft, elevenModel: e.target.value.trim() })}
+                    />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      {['eleven_turbo_v2_5', 'eleven_flash_v2_5', 'eleven_multilingual_v2'].map(m => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, elevenModel: m })}
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 8px',
+                            borderRadius: 6,
+                            border: `1px solid ${draft.elevenModel === m ? 'var(--primary)' : 'var(--border)'}`,
+                            background: draft.elevenModel === m ? 'var(--primary)' : 'var(--bg-secondary)',
+                            color: draft.elevenModel === m ? '#fff' : 'var(--text-primary)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                    <p style={{ margin: '6px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      Real-time WebSocket models: <code>eleven_turbo_v2_5</code> (Recommended, low latency &
+                      multilingual), <code>eleven_flash_v2_5</code>, or <code>eleven_multilingual_v2</code>.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Crucial Explanatory Callout on Community Voices & Automatic Sarvam Fallback */}
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: '#f59e0b12',
+                    border: '1px solid #f59e0b44',
+                    fontSize: 12,
+                    color: 'var(--text-primary)',
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <AlertTriangle size={16} color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div style={{ fontWeight: 600, color: '#f59e0b', marginBottom: 2 }}>
+                      How ElevenLabs Voice IDs work &amp; why &quot;voice_id_does_not_exist&quot; occurs:
+                    </div>
+                    <div style={{ lineHeight: 1.45, color: 'var(--text-secondary)' }}>
+                      If you copy a Voice ID from the <strong>ElevenLabs Community Library</strong> (e.g.{' '}
+                      <code>wS22teQFfZZKTTTGs9e5</code>), you <strong>MUST</strong> open{' '}
+                      <a
+                        href="https://elevenlabs.io"
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: 'var(--primary)', textDecoration: 'underline' }}
+                      >
+                        elevenlabs.io
+                      </a>
+                      , search the voice and click <strong>&quot;Add to Voice Lab&quot;</strong> in your account first.
+                      Without adding it to your account, ElevenLabs returns <code>voice_id_does_not_exist</code>.<br />
+                      <em>
+                        Pre-made voices above (Rachel, Adam, etc.) work immediately without adding to Voice Lab. If
+                        ElevenLabs ever fails, Artha now automatically falls back to Sarvam TTS so test and phone calls
+                        never crash.
+                      </em>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Conditional OpenAI-compatible fields: ONLY shown if chosen */}
+            {usesCustomLlm && (
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 10,
+                  background: 'var(--bg-primary)',
+                  border: '1px dashed var(--primary)',
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
                   gap: 12,
                 }}
               >
                 <div>
-                  <div
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}
-                  >
-                    <label style={labelStyle}>ElevenLabs Voice ID</label>
-                    {providers?.secrets.ELEVENLABS_API_KEY !== 'missing' && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => void loadElevenVoices()}
-                        disabled={loadingElevenVoices}
-                        style={{ fontSize: 11, padding: '2px 8px' }}
-                      >
-                        {loadingElevenVoices ? (
-                          <>
-                            <Loader2 size={11} className="animate-spin" /> Fetching...
-                          </>
-                        ) : (
-                          'Load My Account Voices'
-                        )}
-                      </button>
-                    )}
-                  </div>
-
-                  {elevenVoices.length > 0 && (
-                    <div style={{ marginBottom: 8 }}>
-                      <select
-                        aria-label="ElevenLabs voice from my account"
-                        style={inputStyle}
-                        value={draft.elevenVoiceId ?? ''}
-                        onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value })}
-                      >
-                        <option value="">
-                          -- Choose from your ElevenLabs Account ({elevenVoices.length} voices) --
-                        </option>
-                        {elevenVoices.map(v => (
-                          <option key={v.id} value={v.id}>
-                            {v.name} ({v.category ?? 'voice'}) - {v.id.slice(0, 8)}...
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
+                  <label style={labelStyle}>OpenAI-compatible Base URL</label>
                   <input
-                    aria-label="ElevenLabs Voice ID"
+                    aria-label="OpenAI-compatible Base URL"
                     style={inputStyle}
-                    placeholder="e.g. 21m00Tcm4TlvDq8ikWAM or custom voice ID"
-                    value={draft.elevenVoiceId ?? ''}
-                    onChange={e => setDraft({ ...draft, elevenVoiceId: e.target.value.trim() })}
+                    placeholder="https://api.openai.com/v1"
+                    value={draft.llmBaseUrl ?? ''}
+                    onChange={e => setDraft({ ...draft, llmBaseUrl: e.target.value })}
                   />
-
-                  <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--text-secondary)' }}>
-                    💡 <strong>Voice Lab Rule:</strong> Community Library voice IDs (e.g. <em>wS22teQFfZZKTTTGs9e5</em>)
-                    must first be added to your account's Voice Lab on <em>elevenlabs.io</em>. Otherwise, select a
-                    popular preset below (Rachel, Adam) which work immediately.
-                  </p>
-
-                  {elevenVoiceError && (
-                    <div
-                      style={{
-                        marginTop: 8,
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        background: '#ef444415',
-                        border: '1px solid #ef444455',
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ fontWeight: 600, color: '#ef4444', marginBottom: 3 }}>❌ {elevenVoiceError}</div>
-                      <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                        Your ElevenLabs API key was rejected (401 Unauthorized). Please ensure you pasted your secret
-                        API key from <em>elevenlabs.io &gt; Profile + API key</em>, and not a Voice ID.
-                        <div style={{ marginTop: 6 }}>
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            onClick={() => setActiveTab('keys')}
-                            style={{ fontSize: 11.5 }}
-                          >
-                            Open API Keys &amp; Credentials Tab →
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Popular Preset Chips */}
-                  <div style={{ marginTop: 6 }}>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                      Popular Pre-made Voices (work immediately on all accounts):
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {POPULAR_ELEVEN_VOICES.map(pv => {
-                        const isSelected = draft.elevenVoiceId === pv.id;
-                        return (
-                          <button
-                            key={pv.id}
-                            type="button"
-                            onClick={() => setDraft({ ...draft, elevenVoiceId: pv.id })}
-                            style={{
-                              fontSize: 11,
-                              padding: '2px 8px',
-                              borderRadius: 6,
-                              border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
-                              background: isSelected ? 'var(--primary)' : 'var(--bg-secondary)',
-                              color: isSelected ? '#fff' : 'var(--text-primary)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {pv.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
                 </div>
-
                 <div>
-                  <label style={labelStyle}>ElevenLabs Model</label>
+                  <label style={labelStyle}>Model Name</label>
                   <input
-                    aria-label="ElevenLabs Model"
+                    aria-label="Model Name"
                     style={inputStyle}
-                    placeholder="eleven_turbo_v2_5 or eleven_multilingual_v2"
-                    value={draft.elevenModel ?? ''}
-                    onChange={e => setDraft({ ...draft, elevenModel: e.target.value.trim() })}
+                    placeholder="e.g. gpt-4o-mini or llama-3.3-70b-versatile"
+                    value={draft.llmModel ?? ''}
+                    onChange={e => setDraft({ ...draft, llmModel: e.target.value })}
                   />
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                    {['eleven_turbo_v2_5', 'eleven_flash_v2_5', 'eleven_multilingual_v2'].map(m => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setDraft({ ...draft, elevenModel: m })}
-                        style={{
-                          fontSize: 11,
-                          padding: '2px 8px',
-                          borderRadius: 6,
-                          border: `1px solid ${draft.elevenModel === m ? 'var(--primary)' : 'var(--border)'}`,
-                          background: draft.elevenModel === m ? 'var(--primary)' : 'var(--bg-secondary)',
-                          color: draft.elevenModel === m ? '#fff' : 'var(--text-primary)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
-                  <p style={{ margin: '6px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                    Real-time WebSocket models: <code>eleven_turbo_v2_5</code> (Recommended, low latency &
-                    multilingual), <code>eleven_flash_v2_5</code>, or <code>eleven_multilingual_v2</code>.
-                  </p>
                 </div>
               </div>
+            )}
+          </fieldset>
 
-              {/* Crucial Explanatory Callout on Community Voices & Automatic Sarvam Fallback */}
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: '#f59e0b12',
-                  border: '1px solid #f59e0b44',
-                  fontSize: 12,
-                  color: 'var(--text-primary)',
-                  display: 'flex',
-                  gap: 8,
-                  alignItems: 'flex-start',
-                }}
-              >
-                <AlertTriangle size={16} color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  <div style={{ fontWeight: 600, color: '#f59e0b', marginBottom: 2 }}>
-                    How ElevenLabs Voice IDs work &amp; why &quot;voice_id_does_not_exist&quot; occurs:
-                  </div>
-                  <div style={{ lineHeight: 1.45, color: 'var(--text-secondary)' }}>
-                    If you copy a Voice ID from the <strong>ElevenLabs Community Library</strong> (e.g.{' '}
-                    <code>wS22teQFfZZKTTTGs9e5</code>), you <strong>MUST</strong> open{' '}
-                    <a
-                      href="https://elevenlabs.io"
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ color: 'var(--primary)', textDecoration: 'underline' }}
-                    >
-                      elevenlabs.io
-                    </a>
-                    , search the voice and click <strong>&quot;Add to Voice Lab&quot;</strong> in your account first.
-                    Without adding it to your account, ElevenLabs returns <code>voice_id_does_not_exist</code>.<br />
-                    <em>
-                      Pre-made voices above (Rachel, Adam, etc.) work immediately without adding to Voice Lab. If
-                      ElevenLabs ever fails, Artha now automatically falls back to Sarvam TTS so test and phone calls
-                      never crash.
-                    </em>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Conditional OpenAI-compatible fields: ONLY shown if chosen */}
-          {usesCustomLlm && (
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                background: 'var(--bg-primary)',
-                border: '1px dashed var(--primary)',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                gap: 12,
-              }}
-            >
-              <div>
-                <label style={labelStyle}>OpenAI-compatible Base URL</label>
-                <input
-                  aria-label="OpenAI-compatible Base URL"
-                  style={inputStyle}
-                  placeholder="https://api.openai.com/v1"
-                  value={draft.llmBaseUrl ?? ''}
-                  onChange={e => setDraft({ ...draft, llmBaseUrl: e.target.value })}
-                />
-              </div>
-              <div>
-                <label style={labelStyle}>Model Name</label>
-                <input
-                  aria-label="Model Name"
-                  style={inputStyle}
-                  placeholder="e.g. gpt-4o-mini or llama-3.3-70b-versatile"
-                  value={draft.llmModel ?? ''}
-                  onChange={e => setDraft({ ...draft, llmModel: e.target.value })}
-                />
-              </div>
-            </div>
-          )}
-
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-primary" onClick={() => void saveEngines()} disabled={busy === 'engines'}>
               {busy === 'engines' ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save Engine
               Choices
             </button>
+            <button
+              className="btn btn-secondary"
+              onClick={() => void runEngineTest()}
+              disabled={dirty || busy === 'test'}
+              title={dirty ? 'Save first' : undefined}
+            >
+              {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Test engines
+              now
+            </button>
+            {dirty && (
+              <span style={{ fontSize: 12, color: '#f59e0b', fontWeight: 600 }}>
+                Unsaved changes: the card above shows the saved settings.
+              </span>
+            )}
           </div>
+
+          {testResult && (
+            <div style={{ display: 'grid', gap: 6 }}>
+              {testResult.items.map(item => (
+                <div key={item.key} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12.5 }}>
+                  <span
+                    role="img"
+                    aria-label={item.status}
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: '50%',
+                      flexShrink: 0,
+                      background:
+                        item.status === 'ok'
+                          ? '#22c55e'
+                          : item.status === 'warning'
+                            ? '#f59e0b'
+                            : item.status === 'skipped'
+                              ? '#9ca3af'
+                              : '#ef4444',
+                    }}
+                  />
+                  <strong style={{ minWidth: 200 }}>{item.name}</strong>
+                  <span style={{ color: 'var(--text-secondary)' }}>{item.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1371,6 +1419,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               return (
                 <div
                   key={k.name}
+                  id={`key-${k.name}`}
                   style={{
                     padding: '10px 14px',
                     borderRadius: 10,

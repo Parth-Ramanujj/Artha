@@ -512,7 +512,8 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     await this.callRepo.update({ id: call.id, status: AiCallStatus.QUEUED }, { error: reason });
   }
 
-  private async resolveTwilioMode(): Promise<'stream' | 'gather'> {
+  /** Gather on Twilio Trial accounts (or when chosen), Stream otherwise. Cached; never throws. */
+  async resolveTwilioMode(): Promise<'stream' | 'gather'> {
     if (!this.gather) return 'stream';
     const cfg = this.providers ? await this.providers.config().catch(() => null) : null;
     if (cfg?.twilioMode === 'gather') return 'gather';

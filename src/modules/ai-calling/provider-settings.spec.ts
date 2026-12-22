@@ -29,7 +29,17 @@ jest.mock('ws', () => {
 import WebSocket from 'ws';
 import { DeepgramStt } from './deepgram-stt';
 import { ElevenTts } from './elevenlabs-tts';
-import { agentOverrides, DEFAULT_PROVIDERS, sanitizeProviders, ttsProviderFor } from './provider-settings';
+import {
+  agentOverrides,
+  DEFAULT_PROVIDERS,
+  effectiveEngines,
+  hasGroqEnvKey,
+  sanitizeProviders,
+  SECRET_NAMES,
+  ttsProviderFor,
+  type ProviderConfig,
+  type SecretName,
+} from './provider-settings';
 import { openAiCompatibleStream, ResilientTtsStream, speechFactoryFor } from './speech-router';
 import type { TtsStream } from './sarvam';
 
@@ -395,5 +405,109 @@ describe('ResilientTtsStream fallback', () => {
     primary.emit('audio', Buffer.from([1]));
     primary.emit('error', new Error('closed'));
     await expect(spoken).resolves.toBeUndefined();
+  });
+});
+
+describe('what the next call really uses', () => {
+  const all = (on = true, except: SecretName[] = []) =>
+    Object.fromEntries(SECRET_NAMES.map(n => [n, on && !except.includes(n)])) as Record<SecretName, boolean>;
+  const cfg = (patch: Partial<ProviderConfig> = {}): ProviderConfig => ({
+    ...DEFAULT_PROVIDERS,
+    elevenVoiceId: 'v1',
+    chariotVoiceId: 'c1',
+    ...patch,
+  });
+
+  it('is all ready with defaults and every key, the phone company picked by priority', () => {
+    const e = effectiveEngines(cfg(), all(), true, false);
+    for (const row of [e.telephony, e.stt, e.ttsGujarati, e.ttsHindi, e.ttsEnglish, e.llm]) {
+      expect(row.status).toBe('ready');
+    }
+    expect(e.stt.source).toBe('global');
+    expect(e.telephony).toMatchObject({ engine: 'Plivo', detail: 'chosen automatically', source: 'line' });
+    expect(e.ttsGujarati.detail).toBe('pooja_gu_customer');
+  });
+
+  it('with Global OFF uses Sarvam and says the chosen engine is not used', () => {
+    const e = effectiveEngines(cfg({ overrideAgentSettings: false, ttsGujarati: 'elevenlabs' }), all(), true, false);
+    expect(e.ttsGujarati).toMatchObject({
+      engine: 'Sarvam',
+      source: 'agent',
+      status: 'ready',
+      detail: "agent's voice",
+    });
+    expect(e.ttsGujarati.note).toContain('not used while Global is OFF');
+    expect(e.llm).toMatchObject({ engine: 'Groq', detail: "agent's model", source: 'agent' });
+  });
+
+  it('falls back to Sarvam when the chosen speech-to-text has no key', () => {
+    const e = effectiveEngines(cfg({ stt: 'deepgram' }), all(true, ['DEEPGRAM_API_KEY']), true, false);
+    expect(e.stt).toMatchObject({ engine: 'Sarvam', status: 'fallback', fixKey: 'DEEPGRAM_API_KEY' });
+  });
+
+  it('is missing when neither the chosen engine nor Sarvam has a key', () => {
+    const e = effectiveEngines(
+      cfg({ stt: 'deepgram' }),
+      all(true, ['DEEPGRAM_API_KEY', 'SARVAM_API_KEY']),
+      true,
+      false,
+    );
+    expect(e.stt.status).toBe('missing');
+  });
+
+  it('falls back without a key to add when the ElevenLabs voice id is empty', () => {
+    const e = effectiveEngines(cfg({ ttsHindi: 'elevenlabs', elevenVoiceId: '' }), all(), true, false);
+    expect(e.ttsHindi.status).toBe('fallback');
+    expect(e.ttsHindi.fixKey).toBeUndefined();
+    expect(e.ttsHindi.note).toContain('voice id empty');
+  });
+
+  it('falls back to Groq when the custom LLM key is missing', () => {
+    const e = effectiveEngines(
+      cfg({ llm: 'openai-compatible', llmBaseUrl: 'https://x.test/v1' }),
+      all(true, ['LLM_API_KEY']),
+      true,
+      false,
+    );
+    expect(e.llm).toMatchObject({ engine: 'Groq', status: 'fallback', fixKey: 'LLM_API_KEY' });
+  });
+
+  it('names the missing key of a chosen phone company', () => {
+    const e = effectiveEngines(cfg({ telephony: 'plivo' }), all(true, ['PLIVO_PHONE_NUMBER']), true, false);
+    expect(e.telephony).toMatchObject({ engine: 'None', status: 'missing', fixKey: 'PLIVO_PHONE_NUMBER' });
+  });
+
+  it('picks the only company with all keys on auto', () => {
+    const has = all(false);
+    for (const k of [
+      'EXOTEL_ACCOUNT_SID',
+      'EXOTEL_API_KEY',
+      'EXOTEL_API_TOKEN',
+      'EXOTEL_CALLER_ID',
+      'SARVAM_API_KEY',
+    ] as const)
+      has[k] = true;
+    expect(effectiveEngines(cfg(), has, true, false).telephony).toMatchObject({
+      engine: 'Exotel',
+      detail: 'chosen automatically',
+    });
+  });
+
+  it('uses Twilio speech recognition in Gather mode', () => {
+    const e = effectiveEngines(cfg({ telephony: 'twilio' }), all(), true, true);
+    expect(e.telephony.detail).toBe('Gather mode');
+    expect(e.stt).toMatchObject({ engine: 'Twilio speech recognition', source: 'line' });
+  });
+
+  it('has no key to add for a missing Groq key, which lives only in the environment', () => {
+    const e = effectiveEngines(cfg({ overrideAgentSettings: false }), all(), false, false);
+    expect(e.llm.status).toBe('missing');
+    expect(e.llm.fixKey).toBeUndefined();
+  });
+
+  it('finds Groq keys in the environment, numbered or not', () => {
+    expect(hasGroqEnvKey({ GROQ_API_KEY_2: 'x' })).toBe(true);
+    expect(hasGroqEnvKey({ GROQ_API_KEY: '  ' })).toBe(false);
+    expect(hasGroqEnvKey({})).toBe(false);
   });
 });

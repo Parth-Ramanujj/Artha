@@ -2,17 +2,11 @@ import { TwilioClient, type TwilioConfig } from './twilio.client';
 import { PlivoClient, type PlivoConfig } from './plivo.client';
 import { ExotelClient, type ExotelConfig } from './exotel.client';
 import type { ProviderConfig, SecretName } from './provider-settings';
-import type { CallLinks, TelephonyName, TelephonyProvider } from './telephony-types';
+import { TELEPHONY_PRIORITY, type CallLinks, type TelephonyName, type TelephonyProvider } from './telephony-types';
 import type { CallTokens } from './transports';
 
-export { TelephonyApiError } from './telephony-types';
+export { TelephonyApiError, TELEPHONY_PRIORITY } from './telephony-types';
 export type { TelephonyName, TelephonyProvider } from './telephony-types';
-
-/**
- * With the choice on "auto", the first company whose keys are all set places the calls. India-first:
- * a Plivo or Exotel account added next to an old Twilio one takes over without another setting.
- */
-export const TELEPHONY_PRIORITY: readonly TelephonyName[] = ['plivo', 'exotel', 'twilio'];
 
 export interface TelephonyCredentials {
   twilio: TwilioConfig | null;

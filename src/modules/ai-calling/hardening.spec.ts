@@ -4,6 +4,7 @@ import { telephonyClient, telephonyCredentials } from './telephony';
 import { TelephonyApiError } from './telephony-types';
 import { TwilioApiError, TwilioClient, twilioConfigFromEnv } from './twilio.client';
 import type { SpeechFactory } from './sarvam';
+import { DEFAULT_PROVIDERS } from './provider-settings';
 
 describe('stream keys survive restarts when a shared secret is set', () => {
   it("two API instances with the same secret accept each other's call keys", () => {
@@ -94,5 +95,53 @@ describe('default voices', () => {
     const { DEFAULT_AGENT } = jest.requireActual<typeof import('./call-brain')>('./call-brain');
     expect(DEFAULT_AGENT.gujaratiVoice).toBe('new_gu_voice');
     expect(DEFAULT_AGENT.hindiVoice).toBe('new_hi_voice');
+  });
+});
+
+describe('call start check with Global Engine Override OFF', () => {
+  it('fails at start when Sarvam has no key, even with Deepgram and ElevenLabs keys saved', async () => {
+    const saved = process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_KEY;
+    const callId = '00000000-0000-4000-8000-000000000001';
+    const update = jest.fn(() => Promise.resolve({}));
+    const callRepo = {
+      findOne: jest.fn(() => Promise.resolve({ id: callId, channel: 'phone', status: 'dialing' })),
+      update,
+    };
+    const agentRepo = { findOne: jest.fn(() => Promise.resolve({ id: 'a1' })) };
+    const providers = {
+      resolve: () =>
+        Promise.resolve({
+          config: {
+            ...DEFAULT_PROVIDERS,
+            overrideAgentSettings: false,
+            stt: 'deepgram',
+            ttsGujarati: 'elevenlabs',
+            ttsHindi: 'elevenlabs',
+            elevenVoiceId: 'v1',
+          },
+          secrets: { SARVAM_API_KEY: null, DEEPGRAM_API_KEY: 'dg', ELEVENLABS_API_KEY: 'el' },
+        }),
+    };
+    const runner = new CallRunnerService(
+      callRepo as never,
+      agentRepo as never,
+      {} as never,
+      {} as never,
+      undefined,
+      providers as never,
+    );
+    const hangup = jest.fn();
+    const ok = await runner.attach(runner.tokens.issue(callId), { hangup } as never, 'phone');
+    if (saved !== undefined) process.env.SARVAM_API_KEY = saved;
+    expect(ok).toBe(false);
+    expect(update).toHaveBeenCalledWith(
+      callId,
+      expect.objectContaining({
+        status: 'failed',
+        error: 'SARVAM_API_KEY is not set (Sarvam is needed for Gujarati/Hindi voice or speech-to-text)',
+      }),
+    );
+    expect(hangup).toHaveBeenCalledWith(1011, 'calling is not set up');
   });
 });

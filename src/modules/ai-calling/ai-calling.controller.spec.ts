@@ -13,6 +13,7 @@ import { AiCallingService } from './ai-calling.service';
 import { CallOutcomeService } from './call-outcome.service';
 import { CallRunnerService } from './call-runner.service';
 import { DialerService } from './dialer.service';
+import { DEFAULT_PROVIDERS, SECRET_NAMES } from './provider-settings';
 import { ProviderSettingsService } from './provider-settings.service';
 import { CallTokens } from './transports';
 import { twilioSignature } from './twilio.client';
@@ -52,6 +53,12 @@ describe('AI calling API', () => {
     onProviderStatus: fake(),
     endCall: fake(),
     stopBatch: fake(),
+    resolveTwilioMode: jest.fn(() => Promise.resolve('gather')),
+  };
+  const providerSettings = {
+    config: jest.fn(() => Promise.resolve({ ...DEFAULT_PROVIDERS, telephony: 'twilio' })),
+    secretStatus: jest.fn(() => Promise.resolve(Object.fromEntries(SECRET_NAMES.map(n => [n, 'saved'])))),
+    telephony: jest.fn(() => Promise.resolve({ twilio: { authToken: 'sk_test_secret_value' }, active: 'twilio' })),
   };
   const gather = { handleTurn: fake(), getAudioClip: jest.fn() };
 
@@ -65,7 +72,7 @@ describe('AI calling API', () => {
         use(TwilioGatherService, gather),
         use(CallRunnerService, { tokens }),
         use(CallOutcomeService, {}),
-        use(ProviderSettingsService, {}),
+        use(ProviderSettingsService, providerSettings),
         use(AiCallingLogService, {}),
         use(BusinessService, { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) }),
       ],
@@ -182,6 +189,17 @@ describe('AI calling API', () => {
     await list('').expect(200);
     await list('?limit=20&offset=40').expect(200);
     expect(calling.listCalls).toHaveBeenLastCalledWith('b1', expect.objectContaining({ limit: 20, offset: 40 }));
+  });
+
+  it('says what the next call really uses, without any key value', async () => {
+    const res = await http().get('/api/ai-calling/providers').expect(200);
+    const body = res.body as {
+      effective: { overrideOn: boolean; telephony: { engine: string }; stt: { engine: string } };
+    };
+    expect(body.effective.overrideOn).toBe(true);
+    expect(body.effective.telephony.engine).toBe('Twilio');
+    expect(body.effective.stt.engine).toBe('Twilio speech recognition');
+    expect(JSON.stringify(res.body)).not.toContain('sk_test_secret_value');
   });
 
   it('asks for at least the operator role on everything that changes something, and admin on server settings', () => {

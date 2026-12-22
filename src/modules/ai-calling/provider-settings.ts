@@ -1,4 +1,4 @@
-import { TELEPHONY_NAMES, type TelephonyName } from './telephony-types';
+import { TELEPHONY_NAMES, TELEPHONY_PRIORITY, type TelephonyName } from './telephony-types';
 
 /** Which engine handles each part of an AI call. Stored in the database, changed from the dashboard. */
 export type SttProvider = 'sarvam' | 'deepgram' | 'chariot';
@@ -155,4 +155,235 @@ export function ttsProviderFor(config: ProviderConfig, languageCode: string): Tt
   if (languageCode === 'hi-IN') return config.ttsHindi;
   if (languageCode.startsWith('en')) return config.ttsEnglish;
   return 'sarvam';
+}
+
+/** Whether the server environment holds a Groq key (GROQ_API_KEY or GROQ_API_KEY_<n>). Groq keys are env-only. */
+export function hasGroqEnvKey(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Object.keys(env).some(k => /^GROQ_API_KEY(_\d+)?$/.test(k) && env[k]?.trim());
+}
+
+export type EngineStatus = 'ready' | 'fallback' | 'missing';
+
+export interface EngineRow {
+  /** The engine that will really run, e.g. 'Sarvam', 'Deepgram', 'Groq', 'Twilio speech recognition'. */
+  engine: string;
+  /** Extra detail shown after the engine (a voice id or model name); '' when none. */
+  detail: string;
+  /** global: the Engines tab decides; agent: each agent's Agent tab decides; line: the phone line setting. */
+  source: 'global' | 'agent' | 'line';
+  status: EngineStatus;
+  /** One plain sentence when something is off, else ''. */
+  note: string;
+  /** The key the admin must add to fix it, when adding it would fix it. */
+  fixKey?: SecretName;
+}
+
+export interface EffectiveEngines {
+  overrideOn: boolean;
+  telephony: EngineRow;
+  stt: EngineRow;
+  ttsGujarati: EngineRow;
+  ttsHindi: EngineRow;
+  ttsEnglish: EngineRow;
+  llm: EngineRow;
+}
+
+const TELEPHONY_KEYS: Record<TelephonyName, SecretName[]> = {
+  twilio: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_PHONE_NUMBER'],
+  plivo: ['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN', 'PLIVO_PHONE_NUMBER'],
+  exotel: ['EXOTEL_ACCOUNT_SID', 'EXOTEL_API_KEY', 'EXOTEL_API_TOKEN', 'EXOTEL_CALLER_ID'],
+};
+const COMPANY: Record<TelephonyName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel' };
+const ENGINE: Record<string, string> = {
+  sarvam: 'Sarvam',
+  deepgram: 'Deepgram',
+  elevenlabs: 'ElevenLabs',
+  chariot: 'Chariot',
+  groq: 'Groq',
+  'openai-compatible': 'Custom LLM',
+};
+const ENGINE_KEY: Record<string, SecretName> = {
+  deepgram: 'DEEPGRAM_API_KEY',
+  elevenlabs: 'ELEVENLABS_API_KEY',
+  chariot: 'CHARIOT_API_KEY',
+};
+
+/**
+ * What the next call really uses, for the dashboard. Keep in step with speechFactoryFor, llmEndpointOf
+ * (speech-router.ts), telephonyCredentials (telephony.ts) and call-runner's start check.
+ */
+export function effectiveEngines(
+  config: ProviderConfig,
+  has: Record<SecretName, boolean>,
+  groqEnv: boolean,
+  twilioGather: boolean,
+): EffectiveEngines {
+  const overrideOn = config.overrideAgentSettings ?? true;
+  const sarvam = has.SARVAM_API_KEY;
+  const keysOf = (name: TelephonyName) => TELEPHONY_KEYS[name].every(k => has[k]);
+  const active =
+    config.telephony === 'auto'
+      ? (TELEPHONY_PRIORITY.find(keysOf) ?? null)
+      : keysOf(config.telephony)
+        ? config.telephony
+        : null;
+  const telephony: EngineRow = active
+    ? {
+        engine: COMPANY[active],
+        detail: [
+          config.telephony === 'auto' ? 'chosen automatically' : '',
+          active === 'twilio' ? (twilioGather ? 'Gather mode' : 'Stream mode') : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        source: 'line',
+        status: 'ready',
+        note: '',
+      }
+    : {
+        engine: 'None',
+        detail: '',
+        source: 'line',
+        status: 'missing',
+        note:
+          config.telephony === 'auto'
+            ? 'No phone company has all its keys saved.'
+            : `${COMPANY[config.telephony]} is chosen but some of its keys are missing.`,
+        ...(config.telephony !== 'auto' && { fixKey: TELEPHONY_KEYS[config.telephony].find(k => !has[k]) }),
+      };
+
+  const sarvamRow = (source: EngineRow['source'], detail: string, note = ''): EngineRow =>
+    sarvam
+      ? { engine: 'Sarvam', detail, source, status: 'ready', note }
+      : {
+          engine: 'Sarvam',
+          detail,
+          source,
+          status: 'missing',
+          note: [note, 'Sarvam key missing: calls will fail to start.'].filter(Boolean).join(' '),
+          fixKey: 'SARVAM_API_KEY',
+        };
+  const unusedNote = (chosen: string) =>
+    chosen !== 'sarvam' && chosen !== 'groq' ? `${ENGINE[chosen]} is chosen but not used while Global is OFF.` : '';
+  /** A chosen engine that cannot run: Sarvam steps in, or nothing does. */
+  const fallback = (chosen: string, why: 'key' | 'voice', detail: string): EngineRow => {
+    const name = ENGINE[chosen];
+    if (!sarvam) {
+      return {
+        engine: 'Sarvam',
+        detail,
+        source: 'global',
+        status: 'missing',
+        note:
+          why === 'key'
+            ? `${name} key and Sarvam key both missing: calls will fail to start.`
+            : `${name} voice id empty and Sarvam key missing: calls will fail to start.`,
+        fixKey: why === 'key' ? ENGINE_KEY[chosen] : 'SARVAM_API_KEY',
+      };
+    }
+    return {
+      engine: 'Sarvam',
+      detail,
+      source: 'global',
+      status: 'fallback',
+      note:
+        why === 'key'
+          ? `${name} chosen, key missing: falls back to Sarvam.`
+          : `${name} chosen, voice id empty: falls back to Sarvam.`,
+      ...(why === 'key' && { fixKey: ENGINE_KEY[chosen] }),
+    };
+  };
+
+  let stt: EngineRow;
+  let tts: Record<'gu-IN' | 'hi-IN' | 'en-IN', EngineRow>;
+  let llm: EngineRow;
+  const sarvamVoice = { 'gu-IN': config.sarvamGujaratiVoice, 'hi-IN': config.sarvamHindiVoice, 'en-IN': '' };
+  const langs = ['gu-IN', 'hi-IN', 'en-IN'] as const;
+
+  if (!overrideOn) {
+    stt = sarvamRow('agent', '', unusedNote(config.stt));
+    tts = Object.fromEntries(
+      langs.map(l => [
+        l,
+        sarvamRow('agent', l === 'en-IN' ? '' : "agent's voice", unusedNote(ttsProviderFor(config, l))),
+      ]),
+    ) as typeof tts;
+    const note = unusedNote(config.llm);
+    llm = groqEnv
+      ? { engine: 'Groq', detail: "agent's model", source: 'agent', status: 'ready', note }
+      : {
+          engine: 'Groq',
+          detail: "agent's model",
+          source: 'agent',
+          status: 'missing',
+          note: [note, 'No GROQ_API_KEY in the server environment.'].filter(Boolean).join(' '),
+        };
+  } else {
+    if (config.stt === 'sarvam') stt = sarvamRow('global', '');
+    else if (has[ENGINE_KEY[config.stt]])
+      stt = { engine: ENGINE[config.stt], detail: '', source: 'global', status: 'ready', note: '' };
+    else stt = fallback(config.stt, 'key', '');
+
+    tts = Object.fromEntries(
+      langs.map(l => {
+        const chosen = ttsProviderFor(config, l);
+        if (chosen === 'sarvam') return [l, sarvamRow('global', sarvamVoice[l])];
+        const voiceId = chosen === 'elevenlabs' ? config.elevenVoiceId : config.chariotVoiceId;
+        if (!has[ENGINE_KEY[chosen]]) return [l, fallback(chosen, 'key', sarvamVoice[l])];
+        if (!voiceId) return [l, fallback(chosen, 'voice', sarvamVoice[l])];
+        return [l, { engine: ENGINE[chosen], detail: voiceId, source: 'global', status: 'ready', note: '' }];
+      }),
+    ) as typeof tts;
+
+    if (config.llm === 'openai-compatible' && config.llmBaseUrl && has.LLM_API_KEY) {
+      llm = {
+        engine: 'Custom LLM',
+        detail: config.llmModel || "agent's model",
+        source: 'global',
+        status: 'ready',
+        note: '',
+      };
+    } else if (config.llm === 'openai-compatible') {
+      llm = {
+        engine: 'Groq',
+        detail: config.groqModel,
+        source: 'global',
+        status: groqEnv ? 'fallback' : 'missing',
+        note: groqEnv
+          ? 'Custom LLM address or key missing: falls back to Groq.'
+          : 'Custom LLM address or key missing, and no GROQ_API_KEY in the server environment.',
+        ...(!has.LLM_API_KEY && { fixKey: 'LLM_API_KEY' }),
+      };
+    } else {
+      llm = groqEnv
+        ? { engine: 'Groq', detail: config.groqModel, source: 'global', status: 'ready', note: '' }
+        : {
+            engine: 'Groq',
+            detail: config.groqModel,
+            source: 'global',
+            status: 'missing',
+            note: 'No GROQ_API_KEY in the server environment.',
+          };
+    }
+  }
+
+  if (active === 'twilio' && twilioGather) {
+    stt = {
+      engine: 'Twilio speech recognition',
+      detail: '',
+      source: 'line',
+      status: 'ready',
+      note: 'Twilio Gather mode uses Twilio’s own speech recognition.',
+    };
+  }
+
+  return {
+    overrideOn,
+    telephony,
+    stt,
+    ttsGujarati: tts['gu-IN'],
+    ttsHindi: tts['hi-IN'],
+    ttsEnglish: tts['en-IN'],
+    llm,
+  };
 }
