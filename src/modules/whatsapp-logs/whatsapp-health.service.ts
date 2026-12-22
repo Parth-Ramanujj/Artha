@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EngineRegistry } from '../../engine/engine-registry.service';
-import { CloudApiAdapter, MetaError } from '../../engine/adapters/cloud-api.adapter';
+import { CloudApiAdapter, GraphApiError, MetaError } from '../../engine/adapters/cloud-api.adapter';
 import { WhatsAppLogsService } from './whatsapp-logs.service';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -41,6 +41,10 @@ const ago = (d: Date | null) => {
         ? `${Math.round(min / 60)} h ago`
         : `${Math.round(min / 1440)} days ago`;
 };
+/** What to do when a number used in the WhatsApp Business app (coexistence) is cut off from the Cloud API. */
+const BIZ_APP_FIX =
+  'This number is also used in the WhatsApp Business app, so Meta does not let it be registered here. Open the WhatsApp Business app on that phone and update it: Meta disconnects the number when the app is not opened for about 14 days. Then check Settings → Account → Business Platform in the app; if it shows disconnected, connect the number again the way it was first connected.';
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -106,6 +110,7 @@ export class WhatsAppHealthService {
         const p = await cloud.getPhoneNumberStatus();
         const status = scalarToString(p.status, '');
         const mode = scalarToString(p.account_mode, '');
+        const bizApp = status && status !== 'CONNECTED' ? await cloud.isOnBizApp() : null;
         checks.push({
           id: 'phone',
           ok: status ? status === 'CONNECTED' : null,
@@ -121,14 +126,16 @@ export class WhatsAppHealthService {
           ]
             .filter(Boolean)
             .join(' · '),
-          ...(status && status !== 'CONNECTED'
-            ? {
-                fix: 'If sends fail with “not registered” (error 133010), press “Register number” and enter the number’s 6-digit two-step PIN (a new number: choose one, it becomes the PIN). Otherwise finish the display name approval in WhatsApp Manager → Phone numbers.',
-                action: 'register_number' as const,
-              }
-            : mode === 'SANDBOX'
-              ? { fix: 'The account is in sandbox mode: messages only reach test numbers.' }
-              : {}),
+          ...(status && status !== 'CONNECTED' && bizApp
+            ? { fix: BIZ_APP_FIX }
+            : status && status !== 'CONNECTED'
+              ? {
+                  fix: 'If sends fail with “not registered” (error 133010), press “Register number” and enter the number’s 6-digit two-step PIN (a new number: choose one, it becomes the PIN). Otherwise finish the display name approval in WhatsApp Manager → Phone numbers.',
+                  action: 'register_number' as const,
+                }
+              : mode === 'SANDBOX'
+                ? { fix: 'The account is in sandbox mode: messages only reach test numbers.' }
+                : {}),
         });
       } catch (e) {
         checks.push({
@@ -361,6 +368,7 @@ export class WhatsAppHealthService {
         message: ok ? 'Registered. Send a test message now.' : 'Meta did not confirm it. Check again in a minute.',
       };
     } catch (e) {
+      if (e instanceof GraphApiError && /SMB/i.test(e.message)) return { ok: false, message: BIZ_APP_FIX };
       return { ok: false, message: e instanceof MetaError ? e.plain : errText(e) };
     }
   }

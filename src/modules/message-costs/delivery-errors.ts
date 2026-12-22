@@ -58,7 +58,7 @@ const KNOWN: Record<number, { why: string; fix: string }> = {
   131031: { why: 'Your WhatsApp Business account is locked.', fix: 'Check WhatsApp Manager for a policy notice.' },
   133010: {
     why: 'This phone number is not registered with the WhatsApp Cloud API yet, so Meta refuses every message from it.',
-    fix: 'Open WhatsApp Logs, pick this number and press “Register number” with its 6-digit two-step PIN.',
+    fix: 'Open WhatsApp Logs and pick this number: it says whether to press “Register number” or, for a number also used in the WhatsApp Business app, to open that app on the phone.',
   },
   133005: {
     why: 'The two-step verification PIN is wrong.',

@@ -1784,6 +1784,22 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     return res.success === true;
   }
 
+  /**
+   * Whether the number is also used in the WhatsApp Business app (coexistence). Meta refuses /register for
+   * those. Asked on its own because older API versions may reject the field; null when Meta does not say.
+   */
+  async isOnBizApp(): Promise<boolean | null> {
+    try {
+      const r = await this.graphRequestOnce<{ is_on_biz_app?: unknown }>(
+        'GET',
+        `/${this.phoneNumberId}?fields=is_on_biz_app`,
+      );
+      return typeof r.is_on_biz_app === 'boolean' ? r.is_on_biz_app : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The phone number as Meta sees it: name, quality, whether it is connected and live. */
   async getPhoneNumberStatus(): Promise<Record<string, unknown>> {
     const full =
