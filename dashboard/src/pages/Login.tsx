@@ -13,6 +13,10 @@ interface LoginProps {
 
 export function Login({ onLogin }: LoginProps) {
   const { t, i18n } = useTranslation();
+  // Accounts made by the administrator log in with an ID and password; an API key still works.
+  const [mode, setMode] = useState<'password' | 'apiKey'>('password');
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -23,8 +27,45 @@ export function Login({ onLogin }: LoginProps) {
     void i18n.changeLanguage(language);
   };
 
+  const switchMode = () => {
+    setMode(mode === 'password' ? 'apiKey' : 'password');
+    setError('');
+    setShowKey(false);
+  };
+
+  const handlePasswordLogin = async () => {
+    if (!loginId.trim() || !password) {
+      setError(t('login.loginIdRequired'));
+      return;
+    }
+    setIsLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/accounts/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ loginId: loginId.trim(), password }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { apiKey: string };
+        setPassword('');
+        onLogin(data.apiKey);
+      } else if (response.status === 429) {
+        setError(t('login.tooManyTries'));
+      } else {
+        const errorData = await response.json().catch(() => ({}));
+        setError(typeof errorData.message === 'string' ? errorData.message : t('login.wrongLogin'));
+      }
+    } catch {
+      setError(t('login.connectionError'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'password') return handlePasswordLogin();
     if (!apiKey.trim()) {
       setError(t('login.apiKeyRequired'));
       return;
@@ -80,31 +121,86 @@ export function Login({ onLogin }: LoginProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
-          <div className="input-group">
-            <label htmlFor="apiKey">{t('login.apiKey')}</label>
-            <div className="input-wrapper">
-              <input
-                id="apiKey"
-                type={showKey ? 'text' : 'password'}
-                value={apiKey}
-                onChange={e => setApiKey(e.target.value)}
-                placeholder={t('login.apiKeyPlaceholder')}
-                className={error ? 'error' : ''}
-              />
-              <button
-                type="button"
-                className="toggle-visibility"
-                onClick={() => setShowKey(!showKey)}
-                aria-label={showKey ? t('common.hideApiKey') : t('common.showApiKey')}
-              >
-                {showKey ? <EyeOff size={20} /> : <Eye size={20} />}
-              </button>
+          {mode === 'password' ? (
+            <>
+              <div className="input-group">
+                <label htmlFor="loginId">{t('login.loginId')}</label>
+                <div className="input-wrapper">
+                  <input
+                    id="loginId"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={loginId}
+                    onChange={e => setLoginId(e.target.value)}
+                    placeholder={t('login.loginIdPlaceholder')}
+                    className={error ? 'error' : ''}
+                  />
+                </div>
+              </div>
+              <div className="input-group">
+                <label htmlFor="password">{t('login.password')}</label>
+                <div className="input-wrapper">
+                  <input
+                    id="password"
+                    type={showKey ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder={t('login.passwordPlaceholder')}
+                    className={error ? 'error' : ''}
+                  />
+                  <button
+                    type="button"
+                    className="toggle-visibility"
+                    onClick={() => setShowKey(!showKey)}
+                    aria-label={showKey ? t('login.hidePassword') : t('login.showPassword')}
+                  >
+                    {showKey ? <EyeOff size={20} /> : <Eye size={20} />}
+                  </button>
+                </div>
+                {error && (
+                  <span className="error-message" role="alert">
+                    {error}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="input-group">
+              <label htmlFor="apiKey">{t('login.apiKey')}</label>
+              <div className="input-wrapper">
+                <input
+                  id="apiKey"
+                  type={showKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={e => setApiKey(e.target.value)}
+                  placeholder={t('login.apiKeyPlaceholder')}
+                  className={error ? 'error' : ''}
+                />
+                <button
+                  type="button"
+                  className="toggle-visibility"
+                  onClick={() => setShowKey(!showKey)}
+                  aria-label={showKey ? t('common.hideApiKey') : t('common.showApiKey')}
+                >
+                  {showKey ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
+              {error && (
+                <span className="error-message" role="alert">
+                  {error}
+                </span>
+              )}
             </div>
-            {error && <span className="error-message">{error}</span>}
-          </div>
+          )}
 
           <button type="submit" className="connect-btn" disabled={isLoading}>
-            {isLoading ? t('login.connecting') : t('login.connect')}
+            {isLoading ? t('login.connecting') : mode === 'password' ? t('login.signIn') : t('login.connect')}
+          </button>
+          <button type="button" className="login-mode-switch" onClick={switchMode}>
+            {mode === 'password' ? t('login.useApiKey') : t('login.usePassword')}
           </button>
         </form>
 

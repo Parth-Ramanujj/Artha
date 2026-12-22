@@ -92,6 +92,8 @@ function AppContent() {
   const { setRole, role, setAllowedFeatures, allowedFeatures } = useRole();
   // The key whose role the server has confirmed (or could not be asked about). The saved role may be another tab's.
   const [checkedKey, setCheckedKey] = useState<string | null>(null);
+  // Logged in with an ID and password (the key came from a login), so the sidebar offers a password change.
+  const [isAccount, setIsAccount] = useState(false);
 
   const handleLogin = async (key: string) => {
     setApiKey(key);
@@ -107,6 +109,7 @@ function AppContent() {
         const data = await response.json();
         setRole(data.role as UserRole);
         setAllowedFeatures(data.allowedFeatures ?? null);
+        setIsAccount(!!data.accountId);
       }
     } catch {
       // Default to viewer (and core features only) if we can't fetch the key's access
@@ -118,10 +121,20 @@ function AppContent() {
   };
 
   const handleLogout = useCallback(() => {
+    // A login session (ID + password) is ended on the server too; for an ordinary API key this does nothing.
+    const key = sessionStorage.getItem('artha_api_key');
+    if (key) {
+      void fetch(`${API_BASE_URL}/accounts/logout`, {
+        method: 'POST',
+        headers: { 'X-API-Key': key },
+        keepalive: true,
+      }).catch(() => undefined);
+    }
     setApiKey('');
     setIsAuthenticated(false);
     setRole(null);
     setAllowedFeatures(null);
+    setIsAccount(false);
     sessionStorage.removeItem('artha_api_key');
     // Wipe the React Query cache too: it is keyed by resource, not actor, so without a full
     // clear a logout → login in the same tab with a different key/scope shows the previous
@@ -145,6 +158,7 @@ function AppContent() {
         } else if (decision.action === 'role') {
           setRole(decision.role);
           setAllowedFeatures((body as { allowedFeatures?: string[] | null } | null)?.allowedFeatures ?? null);
+          setIsAccount(!!(body as { accountId?: string | null } | null)?.accountId);
         }
       })
       .catch(() => {
@@ -185,7 +199,14 @@ function AppContent() {
           <Routes>
             <Route
               path="/"
-              element={<Layout onLogout={handleLogout} userRole={role} allowedFeatures={allowedFeatures} />}
+              element={
+                <Layout
+                  onLogout={handleLogout}
+                  userRole={role}
+                  allowedFeatures={allowedFeatures}
+                  isAccount={isAccount}
+                />
+              }
             >
               <Route index element={<Dashboard />} />
               <Route path="sessions" element={<Sessions />} />

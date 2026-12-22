@@ -82,6 +82,8 @@ export const ERASED_TABLES = [
   'workflow_runs',
   'workforce_customers',
   'workforce_usage',
+  // Its staff's login IDs. Main connection: BusinessService.remove deletes them there.
+  'user_accounts',
 ];
 
 /** Money, legal and security records: kept. How long is for the accountant or lawyer; nothing purges them. */

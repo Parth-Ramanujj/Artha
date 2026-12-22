@@ -69,6 +69,7 @@ import { languageOptions, resolveSupportedLanguage, rtlLanguages, type Supported
 import { healthApi } from '../services/api';
 import { TopConnectionBar } from './TopConnectionBar';
 import { DbSwitchBanner } from './DbSwitchBanner';
+import { ChangePassword } from './ChangePassword';
 import { canOpenPage } from '../utils/features';
 import './Layout.css';
 
@@ -76,6 +77,8 @@ interface LayoutProps {
   onLogout: () => void;
   userRole: UserRole | null;
   allowedFeatures: string[] | null;
+  /** True when the user logged in with an ID and password, so they can change it. */
+  isAccount?: boolean;
 }
 
 const allNavItems = [
@@ -208,7 +211,7 @@ const OPEN_SECTIONS_KEY = 'sidebar-open-sections';
 
 const themeIcons = { light: Sun, dark: Moon, system: Monitor };
 
-export function Layout({ onLogout, userRole, allowedFeatures }: LayoutProps) {
+export function Layout({ onLogout, userRole, allowedFeatures, isAccount = false }: LayoutProps) {
   const { t, i18n } = useTranslation();
   const { theme, setTheme, resolvedTheme } = useTheme();
   const ThemeIcon = themeIcons[theme];
@@ -520,6 +523,7 @@ export function Layout({ onLogout, userRole, allowedFeatures }: LayoutProps) {
               {!isCollapsed && <span>{themeLabel}</span>}
             </button>
           </div>
+          {isAccount && <ChangePassword collapsed={isCollapsed} />}
           <button className="logout-btn" onClick={onLogout} title={isCollapsed ? t('common.logout') : undefined}>
             <LogOut size={20} />
             {!isCollapsed && <span>{t('common.logout')}</span>}

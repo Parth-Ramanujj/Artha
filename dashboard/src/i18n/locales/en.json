@@ -239,7 +239,19 @@
     "help": "Need help?",
     "viewDocs": "View Documentation",
     "footer": "Made with ❤️ by Yudhi Armyndharis and the Artha Community",
-    "version": "v{{version}} · {{date}}"
+    "version": "v{{version}} · {{date}}",
+    "loginId": "Login ID",
+    "loginIdPlaceholder": "Enter the login ID you were given",
+    "password": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "loginIdRequired": "Enter your login ID and password",
+    "wrongLogin": "Wrong login ID or password",
+    "tooManyTries": "Too many tries. Wait a minute and try again.",
+    "signIn": "Log in",
+    "useApiKey": "Use an API key instead",
+    "usePassword": "Log in with ID and password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -1488,5 +1500,20 @@
       "recovery": "Abandoned Cart Recovery",
       "discounts": "Volume Discounts & Billing"
     }
+  },
+  "account": {
+    "changePassword": "Change password",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "New password again",
+    "hint": "At least {{count}} characters. Other devices will be logged out.",
+    "tooShort": "The new password needs at least {{count}} characters",
+    "mismatch": "The two new passwords are not the same",
+    "samePassword": "The new password must be different from the current one",
+    "save": "Change password",
+    "saving": "Saving...",
+    "changed": "Password changed",
+    "changedHint": "Other devices have been logged out.",
+    "failed": "Could not change the password"
   }
 }

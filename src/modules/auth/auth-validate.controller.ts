@@ -18,6 +18,7 @@ export class AuthValidateController {
     businessId?: string | null;
     allowedFeatures?: string[] | null;
     expiresAt?: Date | null;
+    accountId?: string | null;
   } {
     // This route is behind the global API-key guard, so only a validated key reaches this handler
     // (a missing/invalid key 401s first). The guard has already verified the key — including its
@@ -36,6 +37,8 @@ export class AuthValidateController {
       businessId: apiKey.businessId ?? null,
       allowedFeatures: apiKey.allowedFeatures ?? null,
       expiresAt: apiKey.expiresAt ?? null,
+      // Set when the key came from a login; the dashboard then offers logout and password change.
+      accountId: apiKey.accountId ?? null,
     };
   }
 }

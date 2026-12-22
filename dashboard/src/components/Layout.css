@@ -492,6 +492,37 @@
   color: var(--error);
 }
 
+/* Change password (ChangePassword.tsx): a neutral hover, unlike the red logout. */
+.logout-btn.change-password-btn:hover {
+  background: var(--bg-hover, rgba(148, 163, 184, 0.12));
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.change-password-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.change-password-form label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-top: 0.25rem;
+}
+
+.change-password-form .change-password-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.change-password-form .change-password-error {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--error);
+}
+
 /* ==================== Main Content ==================== */
 .main-content {
   flex: 1;

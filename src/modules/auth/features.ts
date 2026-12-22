@@ -45,6 +45,8 @@ export const FEATURE_IDS = Object.keys(FEATURE_CONTROLLER_PATHS) as FeatureId[];
 export const CORE_CONTROLLER_PATHS = [
   'auth',
   'auth/api-keys',
+  // Login accounts: login is public; managing accounts is super admin only.
+  'accounts',
   'businesses',
   'sessions',
   'sessions/:sessionId',

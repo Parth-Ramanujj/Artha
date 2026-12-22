@@ -20,6 +20,7 @@ function createMockApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
     allowedIps: null,
     allowedSessions: null,
     businessId: null,
+    accountId: null,
     allowedFeatures: null,
     isActive: true,
     expiresAt: null,
