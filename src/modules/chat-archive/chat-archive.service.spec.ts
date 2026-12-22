@@ -128,6 +128,7 @@ describe('ChatArchiveService', () => {
       ['Asha', 'How are you?'],
       ['Me', 'Fine, thanks'],
     ]);
+    expect(messages.map(m => new Date(m.sentAt!).getTime())).toEqual([t(1).getTime(), t(2).getTime()]);
     const ravi = items.find(a => a.chatName === 'Ravi')!;
     expect((await service.messages('biz-a', ravi.id)).messages[0].body).toBe('[image]');
     expect(items.find(a => a.chatName === 'Family')?.phone).toBeNull();

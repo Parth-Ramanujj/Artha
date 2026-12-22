@@ -904,6 +904,47 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return response.json();
 }
 
+/**
+ * Like {@link request} for a FormData POST, but reports upload progress (0-100) through `onProgress`;
+ * fetch cannot. Same headers, error shape and logout-on-dead-key as {@link request}.
+ */
+function uploadWithProgress<T>(endpoint: string, form: FormData, onProgress?: (percent: number) => void): Promise<T> {
+  const apiKey = sessionStorage.getItem('artha_api_key');
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE_URL}${endpoint}`);
+    if (apiKey) xhr.setRequestHeader('X-API-Key', apiKey);
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onerror = () => reject(new Error('Network error while uploading'));
+    xhr.onload = () => {
+      void (async () => {
+        let body: { message?: string | string[]; error?: string } = {};
+        try {
+          body = JSON.parse(xhr.responseText || '{}') as typeof body;
+        } catch {
+          // Not JSON (e.g. a proxy error page): fall through to HTTP <status>.
+        }
+        if (xhr.status === 401 && (await apiKeyRejected(apiKey))) {
+          sessionStorage.removeItem('artha_api_key');
+          window.location.assign('/');
+          return;
+        }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          const msg = Array.isArray(body.message) ? body.message.join(', ') : body.message || body.error;
+          const err = new Error(msg || `HTTP ${xhr.status}`) as Error & { status?: number };
+          err.status = xhr.status;
+          reject(err);
+          return;
+        }
+        resolve(body as T);
+      })();
+    };
+    xhr.send(form);
+  });
+}
+
 /** Like {@link request} but returns the raw response text — e.g. a plugin's HTML config-UI bundle. */
 async function requestText(endpoint: string): Promise<string> {
   const apiKey = sessionStorage.getItem('artha_api_key');
@@ -4502,10 +4543,10 @@ export interface ChatArchiveMessage {
 }
 
 export const chatArchiveApi = {
-  upload: (file: File) => {
+  upload: (file: File, onProgress?: (percent: number) => void) => {
     const form = new FormData();
     form.append('file', file);
-    return request<ChatArchive>('/chat-archives', { method: 'POST', body: form });
+    return uploadWithProgress<ChatArchive>('/chat-archives', form, onProgress);
   },
   list: (search = '', offset = 0) => {
     const params = new URLSearchParams();

@@ -44,6 +44,7 @@ export function OldChats() {
   const [search, setSearch] = useState('');
   const [extraItems, setExtraItems] = useState<ChatArchive[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [uploadPct, setUploadPct] = useState(0);
   const [editingPhone, setEditingPhone] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState('');
   const [olderMessages, setOlderMessages] = useState<ChatArchiveMessage[]>([]);
@@ -105,7 +106,10 @@ export function OldChats() {
   }, [selectedId, messagesQuery.isSuccess, allMessages.length]);
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => chatArchiveApi.upload(file),
+    mutationFn: (file: File) => {
+      setUploadPct(0);
+      return chatArchiveApi.upload(file, setUploadPct);
+    },
     onSuccess: created => {
       setExtraItems([]);
       void qc.invalidateQueries({ queryKey: ['chat-archives', 'list'] });
@@ -223,6 +227,24 @@ export function OldChats() {
           </>
         }
       />
+
+      {uploadMutation.isPending && (
+        <div className="oc-progress" role="status" aria-live="polite">
+          <div className="oc-progress-label">
+            {uploadPct < 100 ? `Uploading… ${uploadPct}%` : 'Reading and saving chats… large files can take a minute'}
+          </div>
+          <div
+            className={`oc-progress-track${uploadPct >= 100 ? ' is-working' : ''}`}
+            role="progressbar"
+            aria-label="Import progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={uploadPct < 100 ? uploadPct : undefined}
+          >
+            <div className="oc-progress-fill" style={uploadPct < 100 ? { width: `${uploadPct}%` } : undefined} />
+          </div>
+        </div>
+      )}
 
       <p className="oc-help">
         On the phone: open a chat → ⋮ → More → Export chat → Without media. Then import the file here. One chat per

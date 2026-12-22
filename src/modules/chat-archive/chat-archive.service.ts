@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import AdmZip from 'adm-zip';
 import * as path from 'path';
-import { DataSource, IsNull, LessThan, Repository } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { DataSource, In, LessThan, Repository } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
 import { readEntryData } from '../plugins/plugin-installer';
 import { ChatArchiveMessage } from './entities/chat-archive-message.entity';
@@ -11,7 +12,10 @@ import { chatNameFromFile, parseWhatsAppExport, phoneFromName, type ParsedLine }
 import { parseChatExcel } from './excel-import';
 
 const MAX_TEXT_BYTES = 50 * 1024 * 1024;
-const INSERT_CHUNK = 500;
+// 1,000 rows x 9 columns stays under the bind-parameter limits of SQLite (32,766) and PostgreSQL (65,535).
+const INSERT_CHUNK = 1000;
+const ARCHIVE_CHUNK = 500;
+const LOOKUP_CHUNK = 500;
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const OLD_XLS_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0]);
 /** Total unzipped size an Excel file may claim; ExcelJS inflates it all in memory. */
@@ -45,6 +49,15 @@ export interface ChatArchiveView {
   createdAt: Date;
   /** Set when one Excel file made several chats: how many were imported. */
   importedChats?: number;
+}
+
+interface NewArchive {
+  chatName: string;
+  phone: string | null;
+  myName: string | null;
+  fileName: string;
+  authors: string[];
+  messages: ParsedLine[];
 }
 
 export interface ChatArchiveMessageView {
@@ -147,75 +160,89 @@ export class ChatArchiveService {
 
     const parsed = parseWhatsAppExport(text);
     const chatName = chatNameFromFile(file.originalname);
-    const saved = await this.saveArchive(businessId, {
-      chatName,
-      phone: phoneFromName(chatName),
-      myName: null,
-      fileName,
-      authors: parsed.authors,
-      messages: parsed.messages,
-    });
+    const [saved] = await this.saveArchives(businessId, [
+      {
+        chatName,
+        phone: phoneFromName(chatName),
+        myName: null,
+        fileName,
+        authors: parsed.authors,
+        messages: parsed.messages,
+      },
+    ]);
     if (!saved) throw new ConflictException('This chat was already imported');
     return saved;
   }
 
   /** Artha's own Excel export: one archive per contact. Chats already imported are skipped. */
   private async importExcel(businessId: string, buffer: Buffer, fileName: string): Promise<ChatArchiveView> {
-    const saved: ChatArchiveView[] = [];
-    for (const chat of await parseChatExcel(buffer)) {
-      const view = await this.saveArchive(businessId, { ...chat, fileName });
-      if (view) saved.push(view);
-    }
+    const chats = await parseChatExcel(buffer);
+    const saved = await this.saveArchives(
+      businessId,
+      chats.map(c => ({ ...c, fileName })),
+    );
     if (!saved.length) throw new ConflictException('These chats were already imported');
-    const largest = saved.reduce((a, b) => (b.messageCount > a.messageCount ? b : a));
+    const largest = saved.reduce((x, y) => (y.messageCount > x.messageCount ? y : x));
     return { ...largest, importedChats: saved.length };
   }
 
-  /** Saves one archive and its messages; null when the same chat was imported before. */
-  private async saveArchive(
-    businessId: string,
-    data: {
-      chatName: string;
-      phone: string | null;
-      myName: string | null;
-      fileName: string;
-      authors: string[];
-      messages: ParsedLine[];
-    },
-  ): Promise<ChatArchiveView | null> {
-    const dated = data.messages.map(m => m.sentAt).filter((d): d is Date => d !== null);
-    const firstAt = dated.length > 0 ? dated.reduce((a, b) => (a <= b ? a : b)) : null;
-    const lastAt = dated.length > 0 ? dated.reduce((a, b) => (a >= b ? a : b)) : null;
+  /**
+   * Saves archives and their messages in one transaction, with one look-up for duplicates and multi-row
+   * inserts, so the number of database round trips does not grow with the number of chats (a remote
+   * PostgreSQL pays each round trip). A chat imported before (same name, message count and first time)
+   * is skipped.
+   */
+  private async saveArchives(businessId: string, chats: NewArchive[]): Promise<ChatArchiveView[]> {
+    const stamp = (c: NewArchive) => {
+      // A loop, not Math.min(...all): spreading 200,000 values overflows the call stack.
+      let min = Infinity;
+      let max = -Infinity;
+      for (const m of c.messages) {
+        const t = m.sentAt?.getTime();
+        if (t === undefined) continue;
+        if (t < min) min = t;
+        if (t > max) max = t;
+      }
+      return { firstAt: min === Infinity ? null : new Date(min), lastAt: max === -Infinity ? null : new Date(max) };
+    };
+    const keyOf = (name: string, count: number, firstAt: Date | null) =>
+      `${name}\u0000${count}\u0000${firstAt?.getTime() ?? ''}`;
 
-    const existing = await this.archives.findOne({
-      where: {
+    const names = [...new Set(chats.map(c => c.chatName))];
+    const seen = new Set<string>();
+    for (let i = 0; i < names.length; i += LOOKUP_CHUNK) {
+      const rows = await this.archives.find({
+        where: { businessId, chatName: In(names.slice(i, i + LOOKUP_CHUNK)) },
+        select: { id: true, chatName: true, messageCount: true, firstAt: true },
+      });
+      for (const r of rows) seen.add(keyOf(r.chatName, r.messageCount, r.firstAt));
+    }
+
+    const now = new Date();
+    const fresh: ChatArchive[] = [];
+    const messages: Partial<ChatArchiveMessage>[] = [];
+    for (const c of chats) {
+      const { firstAt, lastAt } = stamp(c);
+      const key = keyOf(c.chatName, c.messages.length, firstAt);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const archive = this.archives.create({
+        id: randomUUID(),
         businessId,
-        chatName: data.chatName,
-        messageCount: data.messages.length,
-        firstAt: firstAt === null ? IsNull() : firstAt,
-      },
-      select: { id: true },
-    });
-    if (existing) return null;
-
-    const saved = await this.dataSource.transaction(async manager => {
-      const archive = await manager.save(
-        ChatArchive,
-        manager.create(ChatArchive, {
-          businessId,
-          chatName: data.chatName,
-          phone: data.phone,
-          myName: data.myName,
-          fileName: data.fileName,
-          messageCount: data.messages.length,
-          firstAt,
-          lastAt,
-          authors: data.authors,
-        }),
-      );
-
-      for (let i = 0; i < data.messages.length; i += INSERT_CHUNK) {
-        const chunk = data.messages.slice(i, i + INSERT_CHUNK).map(m => ({
+        chatName: c.chatName,
+        phone: c.phone,
+        myName: c.myName,
+        fileName: c.fileName,
+        messageCount: c.messages.length,
+        firstAt,
+        lastAt,
+        authors: c.authors,
+        createdAt: now,
+      });
+      fresh.push(archive);
+      for (const m of c.messages) {
+        messages.push({
+          id: randomUUID(),
           archiveId: archive.id,
           businessId,
           seq: m.seq,
@@ -224,15 +251,36 @@ export class ChatArchiveService {
           body: m.body,
           mediaName: m.mediaName,
           isSystem: m.isSystem,
-        }));
-        await manager.insert(ChatArchiveMessage, chunk);
+        });
       }
+    }
+    if (!fresh.length) return [];
 
-      return archive;
+    await this.dataSource.transaction(async manager => {
+      for (let i = 0; i < fresh.length; i += ARCHIVE_CHUNK) {
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(ChatArchive)
+          .values(fresh.slice(i, i + ARCHIVE_CHUNK))
+          .updateEntity(false)
+          .execute();
+      }
+      for (let i = 0; i < messages.length; i += INSERT_CHUNK) {
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(ChatArchiveMessage)
+          .values(messages.slice(i, i + INSERT_CHUNK))
+          .updateEntity(false)
+          .execute();
+      }
     });
 
-    this.logger.log(`Imported chat archive ${saved.id} for business ${businessId} (${saved.messageCount} messages)`);
-    return toArchiveView(saved);
+    this.logger.log(
+      `Imported ${fresh.length} chat archive(s) for business ${businessId} (${messages.length} messages)`,
+    );
+    return fresh.map(toArchiveView);
   }
 
   async list(

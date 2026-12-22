@@ -457,3 +457,44 @@
     display: inline-flex;
   }
 }
+
+/* Import progress: a real bar while uploading, then a moving stripe while the server reads and saves. */
+.old-chats-page .oc-progress {
+  margin: 0 0 12px;
+}
+.old-chats-page .oc-progress-label {
+  font-size: 13px;
+  color: var(--text-secondary, #667085);
+  margin-bottom: 6px;
+}
+.old-chats-page .oc-progress-track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.25);
+}
+.old-chats-page .oc-progress-fill {
+  height: 100%;
+  background: #25d366;
+  transition: width 0.2s ease;
+}
+.old-chats-page .oc-progress-track.is-working .oc-progress-fill {
+  width: 35%;
+  animation: oc-progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes oc-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .old-chats-page .oc-progress-track.is-working .oc-progress-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
