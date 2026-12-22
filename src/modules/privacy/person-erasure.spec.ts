@@ -10,6 +10,8 @@ import { applyGlobalValidation } from '../../config/app-validation';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
 import { LidMapping } from '../../engine/identity/lid-mapping.entity';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
+import { ChatArchiveMessage } from '../chat-archive/entities/chat-archive-message.entity';
+import { ChatArchive } from '../chat-archive/entities/chat-archive.entity';
 import { AiCall, AiCallOutcome, AiCallStatus } from '../ai-calling/entities/ai-call.entity';
 import { OWN_BUSINESS_KEY, REQUIRED_ROLE_KEY, UNSCOPED_KEY } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -303,6 +305,7 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
           workflowRuns: 1,
           calls: 1,
           deals: 1,
+          chatArchives: 0,
           other: expect.any(Number) as number,
         },
       });
@@ -604,5 +607,49 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
     expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, handler)).toBe(ApiKeyRole.ADMIN);
     expect(Reflect.getMetadata(OWN_BUSINESS_KEY, handler)).toBe(true);
     expect(Reflect.getMetadata(UNSCOPED_KEY, handler)).toBe(true);
+  });
+
+  it('deletes imported chat archives matching the person phone, leaving other numbers and businesses', async () => {
+    const mine = await business('biz');
+    const { contactId } = await fill(mine, RAVI);
+
+    const addArchive = async (businessId: string, chatName: string, phone: string | null) => {
+      const a = await add(ChatArchive, {
+        businessId,
+        chatName,
+        phone,
+        myName: null,
+        fileName: `${chatName}.txt`,
+        messageCount: 1,
+        firstAt: new Date(),
+        lastAt: new Date(),
+        authors: [chatName],
+      });
+      await add(ChatArchiveMessage, {
+        archiveId: a.id,
+        businessId,
+        seq: 1,
+        sentAt: new Date(),
+        author: chatName,
+        body: 'hi',
+        mediaName: null,
+        isSystem: false,
+      });
+      return a.id;
+    };
+
+    const targetId = await addArchive('biz', RAVI.name, RAVI.phone);
+    const otherPhoneId = await addArchive('biz', MEERA.name, MEERA.phone);
+    const noPhoneId = await addArchive('biz', RAVI.name, null);
+    const otherBizId = await addArchive('other', RAVI.name, RAVI.phone);
+
+    const { status, body } = await erase({ contactId });
+    expect(status).toBe(200);
+    expect(body.erased).toMatchObject({ chatArchives: 1 });
+
+    const leftArchives = await ds.getRepository(ChatArchive).find();
+    expect(leftArchives.map(a => a.id).sort()).toEqual([otherPhoneId, noPhoneId, otherBizId].sort());
+    expect(await ds.getRepository(ChatArchiveMessage).count({ where: { archiveId: targetId } })).toBe(0);
+    expect(await ds.getRepository(ChatArchiveMessage).count()).toBe(3);
   });
 });

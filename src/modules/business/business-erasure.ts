@@ -17,6 +17,8 @@ export const ERASED_TABLES = [
   'business_memberships',
   'campaigns',
   'canned_responses',
+  'chat_archive_messages',
+  'chat_archives',
   'contact_consents',
   'contact_segments',
   'contacts',

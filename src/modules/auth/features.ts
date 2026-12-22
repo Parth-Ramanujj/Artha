@@ -73,6 +73,8 @@ export const CORE_CONTROLLER_PATHS = [
   'wallet',
   // Customers must be able to see why their own messages were not delivered.
   'whatsapp-logs',
+  // Old phone chats a business imported; not tied to a number
+  'chat-archives',
   // Ad leads, WhatsApp calling, quality alerts and invoices for the customer's own numbers.
   'wa-business',
   'provisioning',

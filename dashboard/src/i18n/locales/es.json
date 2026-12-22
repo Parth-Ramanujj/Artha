@@ -78,6 +78,7 @@
     "sessions": "Sesiones",
     "wallet": "Wallet",
     "chats": "Chats",
+    "oldChats": "Chats antiguos",
     "webhooks": "Webhooks",
     "apiKeys": "Claves API",
     "messageTester": "Probador de mensajes",

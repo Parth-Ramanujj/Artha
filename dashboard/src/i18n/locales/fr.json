@@ -78,6 +78,7 @@
     "sessions": "Sessions",
     "wallet": "Wallet",
     "chats": "Discussions",
+    "oldChats": "Anciennes discussions",
     "webhooks": "Webhooks",
     "templates": "Templates",
     "apiKeys": "Clés API",

@@ -60,6 +60,7 @@
     "sessions": "Sessions",
     "wallet": "Wallet",
     "chats": "Chats",
+    "oldChats": "Old chats",
     "webhooks": "Webhooks",
     "templates": "Saved Messages",
     "apiKeys": "API Keys",

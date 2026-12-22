@@ -78,6 +78,7 @@
     "sessions": "会话",
     "wallet": "Wallet",
     "chats": "聊天",
+    "oldChats": "旧聊天",
     "webhooks": "Webhooks",
     "templates": "Templates",
     "apiKeys": "API 密钥",

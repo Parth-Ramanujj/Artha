@@ -67,6 +67,7 @@ import { AiWorkforceModule } from './modules/ai-workforce/ai-workforce.module';
 import { MessageCostsModule } from './modules/message-costs/message-costs.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { WhatsAppLogsModule } from './modules/whatsapp-logs/whatsapp-logs.module';
+import { ChatArchiveModule } from './modules/chat-archive/chat-archive.module';
 import { WaBusinessModule } from './modules/wa-business/wa-business.module';
 import { ProvisioningModule } from './modules/provisioning/provisioning.module';
 import { PlatformsModule } from './modules/platforms/platforms.module';
@@ -272,6 +273,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             __dirname + '/modules/message-costs/**/*.entity{.ts,.js}',
             __dirname + '/modules/wallet/**/*.entity{.ts,.js}',
             __dirname + '/modules/whatsapp-logs/**/*.entity{.ts,.js}',
+            __dirname + '/modules/chat-archive/**/*.entity{.ts,.js}',
             __dirname + '/modules/wa-business/**/*.entity{.ts,.js}',
           ],
           migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
@@ -435,6 +437,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     PrivacyModule, // Erases everything stored about one person
     GrowthModule, // Growth: QR/widget links, greetings, owner summary, compliance, voice-note actions
     WhatsAppLogsModule, // message logs: every Cloud API send and webhook, plus the delivery health check
+    ChatArchiveModule, // imported old WhatsApp phone-app chat exports
     WaBusinessModule, // Click-to-WhatsApp ad leads, WhatsApp calling, quality alerts, invoices
     WalletModule, // customer prepaid wallets: Razorpay recharge, per-message charges
     MessageCostsModule, // WhatsApp message costs from Meta pricing on status webhooks

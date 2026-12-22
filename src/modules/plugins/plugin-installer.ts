@@ -25,7 +25,7 @@ export const DEFAULT_PACKAGE_LIMITS: PackageLimits = { maxEntries: 200, maxTotal
  * corrupt/CRC mismatch or a lying-small header throws `BAD_CRC` / `ERR_BUFFER_TOO_LARGE`, which the
  * caller catches and maps to a clean 400).
  */
-function readEntryData(entry: AdmZip.IZipEntry, maxBytes: number): Buffer {
+export function readEntryData(entry: AdmZip.IZipEntry, maxBytes: number): Buffer {
   if (entry.header.size === 0 && entry.header.compressedSize > 0) {
     const compressed = entry.getCompressedData();
     if (compressed.length === 0) return Buffer.alloc(0);

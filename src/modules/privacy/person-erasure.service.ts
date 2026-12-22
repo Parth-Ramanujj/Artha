@@ -6,6 +6,8 @@ import { StorageService } from '../../common/storage/storage.service';
 import { chatKind, parseWaId } from '../../engine/identity/wa-id';
 import { LidMapping } from '../../engine/identity/lid-mapping.entity';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
+import { ChatArchiveMessage } from '../chat-archive/entities/chat-archive-message.entity';
+import { ChatArchive } from '../chat-archive/entities/chat-archive.entity';
 import { AiCall, AiCallOutcome } from '../ai-calling/entities/ai-call.entity';
 import { CampaignRecipient } from '../campaign/entities/campaign-recipient.entity';
 import { Campaign } from '../campaign/entities/campaign.entity';
@@ -82,7 +84,8 @@ export type ErasedCounts = Record<
   | 'workflowRuns'
   | 'calls'
   | 'other'
-  | 'deals',
+  | 'deals'
+  | 'chatArchives',
   number
 >;
 
@@ -248,6 +251,15 @@ export class PersonErasureService {
     other += await del(GrowthGreetingLog, { businessId, chatId });
     other += await this.eraseFromLists(m, owners, sessionIds, person, contacts);
 
+    let chatArchives = 0;
+    if (phone) {
+      const archives = await m.find(ChatArchive, { where: { businessId, phone }, select: { id: true } });
+      if (archives.length > 0) {
+        await del(ChatArchiveMessage, { archiveId: In(archives.map(a => a.id)) });
+        chatArchives = await del(ChatArchive, { id: In(archives.map(a => a.id)) });
+      }
+    }
+
     // What a message cost and what a shop order was worth stay, without the person.
     await m.update(MessageCharge, { sessionId, chatId }, { chatId: null });
     await m.update(ShopifyCheckout, { businessId, phone: anyPhone, status: 'waiting' }, { status: 'skipped' });
@@ -273,6 +285,7 @@ export class PersonErasureService {
       calls: erasedCalls,
       other,
       deals: deals.length,
+      chatArchives,
     };
     await this.keepOptOut(m, owners, person, optedOut);
     return { erased, optOutKept: optedOut || refusals.length > 0, files };

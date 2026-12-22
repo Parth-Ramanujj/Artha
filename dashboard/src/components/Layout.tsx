@@ -60,6 +60,7 @@ import {
   Wrench,
   Search,
   Globe,
+  History,
   ScanSearch,
 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
@@ -82,6 +83,7 @@ const allNavItems = [
   { to: '/sessions', icon: Smartphone, key: 'sessions' as const, adminOnly: false },
   { to: '/wallet', icon: CreditCard, key: 'wallet' as const, adminOnly: false },
   { to: '/chats', icon: MessageSquare, key: 'chats' as const, adminOnly: false },
+  { to: '/old-chats', icon: History, key: 'oldChats' as const, adminOnly: false },
   { to: '/webhooks', icon: Webhook, key: 'webhooks' as const, adminOnly: false },
   { to: '/templates', icon: ClipboardList, key: 'templates' as const, adminOnly: false },
   { to: '/message-studio', icon: Palette, key: 'messageStudio' as const, adminOnly: false },
@@ -136,6 +138,7 @@ type NavItemDef = (typeof allNavItems)[number];
 /** Hover help for the look-alike items, so people pick the right one. */
 const NAV_HINTS: Record<string, string> = {
   '/chats': 'Live WhatsApp chats — read and reply',
+  '/old-chats': 'Old chats exported from the WhatsApp phone app',
   '/conversations': 'Team inbox — assign chats and track their status',
   '/message-tester': 'Send any message to any number, or send in bulk',
   '/whatsapp-templates': 'Meta-approved messages — the only way to message people who have not written to you',
@@ -167,7 +170,7 @@ const navSections: { id: string; paths: string[] }[] = [
   // Talking to people right now.
   {
     id: 'messaging',
-    paths: ['/chats', '/conversations', '/message-tester', '/whatsapp-logs', '/wa-tools', '/notifications'],
+    paths: ['/chats', '/old-chats', '/conversations', '/message-tester', '/whatsapp-logs', '/wa-tools', '/notifications'],
   },
   // What you send: approved templates first (the only way to reach new people), then reusable content.
   {
