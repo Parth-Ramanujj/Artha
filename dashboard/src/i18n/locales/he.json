@@ -381,7 +381,8 @@
       "reconnect": "התחברות מחדש",
       "unlink": "ביטול קישור",
       "delete": "מחיקה",
-      "killStuck": "סגור תקוע"
+      "killStuck": "סגור תקוע",
+      "exportChats": "ייצוא צ׳אטים (Excel)"
     },
     "toasts": {
       "readyTitle": "ה-Session מוכן",

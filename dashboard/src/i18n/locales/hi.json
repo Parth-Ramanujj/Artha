@@ -389,7 +389,8 @@
       "reconnect": "Reconnect",
       "unlink": "Unlink",
       "delete": "Delete",
-      "killStuck": "Kill Stuck"
+      "killStuck": "Kill Stuck",
+      "exportChats": "चैट एक्सपोर्ट (Excel)"
     },
     "toasts": {
       "readyTitle": "Session Ready",

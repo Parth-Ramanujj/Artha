@@ -4646,6 +4646,40 @@
         ]
       }
     },
+    "/api/sessions/{sessionId}/messages/export": {
+      "get": {
+        "operationId": "MessageController_exportMessages",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional idempotency key to prevent duplicate sends. Cached for 24 hours per API key.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "Session ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Download every stored message of this number as one Excel (.xlsx) file",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
     "/api/sessions/{sessionId}/messages/{messageId}/media": {
       "get": {
         "operationId": "MessageController_getMessageMedia",

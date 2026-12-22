@@ -374,7 +374,8 @@
       "reconnect": "Riconnetti",
       "unlink": "Scollega",
       "delete": "Elimina",
-      "killStuck": "Termina sessione bloccata"
+      "killStuck": "Termina sessione bloccata",
+      "exportChats": "Esporta chat (Excel)"
     },
     "toasts": {
       "readyTitle": "Sessione Pronta",

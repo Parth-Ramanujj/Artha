@@ -374,7 +374,8 @@
       "reconnect": "재연결",
       "unlink": "연결 해제",
       "delete": "삭제",
-      "killStuck": "강제 종료"
+      "killStuck": "강제 종료",
+      "exportChats": "채팅 내보내기 (Excel)"
     },
     "toasts": {
       "readyTitle": "세션 준비 완료",

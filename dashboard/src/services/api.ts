@@ -1013,6 +1013,8 @@ export const sessionApi = {
     request<{ messages: ChatMessage[]; total: number }>(
       `/sessions/${id}/messages?chatId=${encodeURIComponent(chatId)}&limit=${limit}&omitMedia=true`,
     ),
+  /** Every stored message of this number as one .xlsx. */
+  exportMessages: (id: string) => requestBlob(`/sessions/${id}/messages/export`),
   getMessageMediaBlob: (id: string, messageId: string) =>
     requestBlob(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/media`),
   // Live history straight from WhatsApp (bypasses the DB) — backfills a thread the gateway never

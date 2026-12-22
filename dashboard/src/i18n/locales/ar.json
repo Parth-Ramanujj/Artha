@@ -385,7 +385,8 @@
       "reconnect": "إعادة الاتصال",
       "unlink": "إلغاء الربط",
       "delete": "حذف",
-      "killStuck": "إنهاء العالقة"
+      "killStuck": "إنهاء العالقة",
+      "exportChats": "تصدير المحادثات (Excel)"
     },
     "toasts": {
       "readyTitle": "الجلسة جاهزة",

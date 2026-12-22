@@ -29,6 +29,8 @@ import { resolveFeatureFlags } from '../../config/feature-flags';
 import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.service';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { templateVariableNames } from '../message-studio/meta-template-payload';
+import { writeMessagesXlsx } from './message-export';
+import type { Writable } from 'stream';
 
 export interface GetMessagesOptions {
   chatId?: string;
@@ -138,6 +140,11 @@ export class MessageService {
     @Optional()
     private readonly configService?: ConfigService,
   ) {}
+
+  /** Every stored message of this number as one .xlsx, streamed to `out`. */
+  exportMessagesXlsx(sessionId: string, out: Writable): Promise<void> {
+    return writeMessagesXlsx(this.messageRepository, sessionId, out);
+  }
 
   async sendText(sessionId: string, dto: SendTextMessageDto): Promise<MessageResponseDto> {
     dto.chatId = ensureNeutralJid(dto.chatId);
