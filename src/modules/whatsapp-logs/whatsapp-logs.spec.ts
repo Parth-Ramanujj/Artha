@@ -2,7 +2,7 @@ import { createHmac } from 'crypto';
 import { DataSource } from 'typeorm';
 import { describeWebhook, WhatsAppLogsService } from './whatsapp-logs.service';
 import { throughputLevel, WhatsAppHealthService } from './whatsapp-health.service';
-import { CloudApiAdapter } from '../../engine/adapters/cloud-api.adapter';
+import { CloudApiAdapter, GraphApiError } from '../../engine/adapters/cloud-api.adapter';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { AddWhatsAppEvents1789100000000 } from '../../database/migrations/1789100000000-AddWhatsAppEvents';
 import { WhatsAppEvent } from './entities/whatsapp-event.entity';
@@ -207,6 +207,38 @@ describe('register number from the health check', () => {
     );
     const checks = await health.check('s1', { visible: ['s1'], platformAdmin: false });
     expect(checks.find(c => c.id === 'phone')?.action).toBe('register_number');
+  });
+
+  it('does not offer Register for a WhatsApp Business app number, and says what to do instead', async () => {
+    const engine = new CloudApiAdapter({ sessionId: 's1', accessToken: 't', phoneNumberId: '111', wabaId: 'W' });
+    jest.spyOn(engine, 'getPhoneNumberStatus').mockResolvedValue({ status: 'DISCONNECTED' });
+    jest.spyOn(engine, 'isOnBizApp').mockResolvedValue(true);
+    jest.spyOn(engine, 'getSubscribedApps').mockResolvedValue([]);
+    const engines = new EngineRegistry();
+    engines.set('s1', engine);
+    const health = new WhatsAppHealthService(
+      engines,
+      { lastSeen: () => Promise.resolve({}) } as never,
+      { get: () => 'x' } as never,
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'A' }) } as never,
+      { findOne: () => Promise.resolve(null) } as never,
+      { findOne: () => Promise.resolve(null) } as never,
+    );
+    const phone = (await health.check('s1', { visible: ['s1'], platformAdmin: false })).find(c => c.id === 'phone');
+    expect(phone?.action).toBeUndefined();
+    expect(phone?.fix).toContain('WhatsApp Business app');
+  });
+
+  it('explains Meta’s refusal to register a WhatsApp Business app number', async () => {
+    const engine = new CloudApiAdapter({ sessionId: 's1', accessToken: 't', phoneNumberId: '111', wabaId: 'W' });
+    jest
+      .spyOn(engine, 'registerNumber')
+      .mockRejectedValue(
+        new GraphApiError('Graph API error 100: Register endpoint is not available for SMB businesses', 100),
+      );
+    const r = await healthWith(engine).registerNumber('s1', '654321');
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('WhatsApp Business app');
   });
 
   it('registers with the PIN and keeps the PIN out of the log', async () => {
