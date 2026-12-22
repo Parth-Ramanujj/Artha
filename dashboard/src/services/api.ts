@@ -2280,9 +2280,31 @@ export type AiSecretName =
   | 'EXOTEL_API_TOKEN'
   | 'EXOTEL_CALLER_ID';
 
+/** One part of a call and the engine that will really run it (see effectiveEngines on the server). */
+export interface AiEngineRow {
+  engine: string;
+  detail: string;
+  source: 'global' | 'agent' | 'line';
+  status: 'ready' | 'fallback' | 'missing';
+  note: string;
+  fixKey?: AiSecretName;
+}
+
+export interface AiEffectiveEngines {
+  overrideOn: boolean;
+  telephony: AiEngineRow;
+  stt: AiEngineRow;
+  ttsGujarati: AiEngineRow;
+  ttsHindi: AiEngineRow;
+  ttsEnglish: AiEngineRow;
+  llm: AiEngineRow;
+}
+
 export interface AiProvidersState {
   config: AiProviderConfig;
   secrets: Record<AiSecretName, 'saved' | 'environment' | 'missing'>;
+  /** What the next call really uses, from the saved settings. */
+  effective: AiEffectiveEngines;
 }
 
 export const aiCallingApi = {

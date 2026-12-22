@@ -15,7 +15,7 @@ import { TwilioClient, type TwilioConfig } from './twilio.client';
 import { telephonyClient, type TelephonyCredentials } from './telephony';
 import type { TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
-import { agentOverrides, PUBLIC_URL_SETTING } from './provider-settings';
+import { agentOverrides, hasGroqEnvKey, PUBLIC_URL_SETTING } from './provider-settings';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 import { isUniqueViolation } from '../../common/utils/db-errors';
@@ -137,7 +137,7 @@ export class AiCallingService {
     const elevenKey = Boolean(
       (resolved.secrets.ELEVENLABS_API_KEY || process.env.ELEVENLABS_API_KEY?.trim()) && resolved.config.elevenVoiceId,
     );
-    const hasGroqEnv = Object.keys(process.env).some(k => /^GROQ_API_KEY(_\d+)?$/.test(k) && process.env[k]?.trim());
+    const hasGroqEnv = hasGroqEnvKey();
     const groqKey =
       hasGroqEnv ||
       Boolean(
