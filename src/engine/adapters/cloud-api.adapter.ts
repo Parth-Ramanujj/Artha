@@ -1772,6 +1772,18 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     return res.success === true;
   }
 
+  /**
+   * Registers the number with the Cloud API (fixes error 133010). `pin` is the number's two-step PIN, or
+   * becomes it when none is set. Sent once, never retried: Meta allows 10 attempts in 72 hours.
+   */
+  async registerNumber(pin: string): Promise<boolean> {
+    const res = await this.graphRequestOnce<{ success?: boolean }>('POST', `/${this.phoneNumberId}/register`, {
+      messaging_product: 'whatsapp',
+      pin,
+    });
+    return res.success === true;
+  }
+
   /** The phone number as Meta sees it: name, quality, whether it is connected and live. */
   async getPhoneNumberStatus(): Promise<Record<string, unknown>> {
     const full =

@@ -3003,7 +3003,7 @@ export interface HealthCheck {
   title: string;
   detail: string;
   fix?: string;
-  action?: 'subscribe_app' | 'enable_ai';
+  action?: 'subscribe_app' | 'enable_ai' | 'register_number';
 }
 
 /** Message logs of official numbers: every send and webhook, and the delivery health check. */
@@ -3041,6 +3041,12 @@ export const whatsappLogsApi = {
     request<{ ok: boolean; message: string }>('/whatsapp-logs/health/subscribe', {
       method: 'POST',
       body: JSON.stringify({ sessionId }),
+    }),
+  /** Registers the number with Meta (error 133010). `pin`: the number's 6-digit two-step PIN. */
+  registerNumber: (sessionId: string, pin: string) =>
+    request<{ ok: boolean; message: string }>('/whatsapp-logs/health/register', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, pin }),
     }),
   enableAi: (sessionId: string) =>
     request<{ ok: boolean; message: string }>('/whatsapp-logs/health/enable-ai', {

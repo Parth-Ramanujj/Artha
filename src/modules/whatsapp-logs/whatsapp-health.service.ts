@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EngineRegistry } from '../../engine/engine-registry.service';
-import { CloudApiAdapter } from '../../engine/adapters/cloud-api.adapter';
+import { CloudApiAdapter, MetaError } from '../../engine/adapters/cloud-api.adapter';
 import { WhatsAppLogsService } from './whatsapp-logs.service';
 import { scalarToString } from '../../common/utils/scalar-string';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -27,7 +27,7 @@ export interface HealthCheck {
   detail: string;
   fix?: string;
   /** A button the dashboard can offer to fix it. */
-  action?: 'subscribe_app' | 'enable_ai';
+  action?: 'subscribe_app' | 'enable_ai' | 'register_number';
 }
 
 const ago = (d: Date | null) => {
@@ -123,7 +123,8 @@ export class WhatsAppHealthService {
             .join(' · '),
           ...(status && status !== 'CONNECTED'
             ? {
-                fix: 'Open WhatsApp Manager → Phone numbers and finish the number’s registration / display name approval.',
+                fix: 'If sends fail with “not registered” (error 133010), press “Register number” and enter the number’s 6-digit two-step PIN (a new number: choose one, it becomes the PIN). Otherwise finish the display name approval in WhatsApp Manager → Phone numbers.',
+                action: 'register_number' as const,
               }
             : mode === 'SANDBOX'
               ? { fix: 'The account is in sandbox mode: messages only reach test numbers.' }
@@ -340,6 +341,28 @@ export class WhatsAppHealthService {
           ? 'AI is on. Send a message from another phone to test it.'
           : 'AI is on, but GROQ_API_KEY is not set on the server yet — set it so AI can answer.',
     };
+  }
+
+  /** Registers the number with Meta. The PIN is passed through only: never logged, stored or returned. */
+  async registerNumber(sessionId: string, pin: string): Promise<{ ok: boolean; message: string }> {
+    const engine = this.engines.get(sessionId);
+    if (!(engine instanceof CloudApiAdapter))
+      return { ok: false, message: 'This number is not a running official (Cloud API) number.' };
+    try {
+      const ok = await engine.registerNumber(pin);
+      this.logs.record({
+        sessionId,
+        kind: 'health.registered',
+        level: ok ? 'success' : 'warning',
+        summary: ok ? 'Registered the number with the WhatsApp Cloud API' : 'Meta did not confirm the registration',
+      });
+      return {
+        ok,
+        message: ok ? 'Registered. Send a test message now.' : 'Meta did not confirm it. Check again in a minute.',
+      };
+    } catch (e) {
+      return { ok: false, message: e instanceof MetaError ? e.plain : errText(e) };
+    }
   }
 
   async subscribeApp(sessionId: string): Promise<{ ok: boolean; message: string }> {

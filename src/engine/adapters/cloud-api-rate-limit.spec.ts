@@ -132,6 +132,7 @@ describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
     [131047, 400, 'More than 24 hours passed'],
     [132001, 400, 'This template does not exist in that language'],
     [100, 400, '(#100) Invalid parameter. Look up error 100'],
+    [133010, 400, 'not registered with the WhatsApp Cloud API'],
     [130429, 429, 'Meta is limiting this WhatsApp account'],
     [131000, 503, 'temporary problem at Meta'],
   ])('answers refusal %i with HTTP %i in plain words, and keeps Meta’s text for the logs', (code, status, text) => {
@@ -156,5 +157,17 @@ describe('CloudApiAdapter under Meta rate limits (error 80008)', () => {
     await expect(adapter.probeLiveness()).resolves.toBe(true);
     graph.mockRejectedValueOnce(new GraphApiError('Graph API error 100: bad id', 100));
     await expect(adapter.probeLiveness()).resolves.toBe(false);
+  });
+
+  it('registers the number once with the PIN, never retrying (Meta allows 10 tries in 72 hours)', async () => {
+    const busy = new GraphApiError('Graph API error 133004: server unavailable', 133004);
+    const graph = jest.fn().mockRejectedValueOnce(busy).mockResolvedValue({ success: true });
+    const adapter = setup(graph);
+    await expect(adapter.registerNumber('123456')).rejects.toBe(busy);
+    expect(graph).toHaveBeenCalledTimes(1);
+    await expect(adapter.registerNumber('123456')).resolves.toBe(true);
+    const [method, path, , body] = graph.mock.calls[1] as [string, string, unknown, string];
+    expect([method, path]).toEqual(['POST', '/PN1/register']);
+    expect(JSON.parse(body)).toEqual({ messaging_product: 'whatsapp', pin: '123456' });
   });
 });

@@ -4517,6 +4517,31 @@
         ]
       }
     },
+    "/api/whatsapp-logs/health/register": {
+      "post": {
+        "operationId": "WhatsAppLogsController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterNumberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Register the number with the WhatsApp Cloud API (fixes error 133010)",
+        "tags": [
+          "whatsapp-logs"
+        ]
+      }
+    },
     "/api/whatsapp-logs/health/enable-ai": {
       "post": {
         "operationId": "WhatsAppLogsController_enableAi",
@@ -22225,6 +22250,10 @@
         "properties": {}
       },
       "SessionDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RegisterNumberDto": {
         "type": "object",
         "properties": {}
       },
