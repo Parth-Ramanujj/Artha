@@ -467,3 +467,41 @@
 .workspaces-page .btn-icon-danger:hover {
   background: rgba(239, 68, 68, 0.1);
 }
+
+/* Logins modal (WorkspaceLogins) */
+.workspaces-page .logins-handout {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--success, #16a34a);
+  border-radius: var(--radius, 8px);
+  background: var(--bg-secondary, transparent);
+}
+.workspaces-page .logins-handout code { user-select: all; }
+.workspaces-page .logins-handout .btn-action { justify-self: start; }
+.workspaces-page .logins-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+  align-items: end;
+}
+.workspaces-page .logins-password { display: flex; gap: 0.5rem; }
+.workspaces-page .logins-password input { flex: 1; min-width: 0; }
+.workspaces-page .logins-features {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.35rem 1rem;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: var(--radius, 8px);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+.workspaces-page .logins-features label { display: flex; gap: 0.4rem; align-items: center; }
+.workspaces-page .logins-form .primary-button { justify-self: start; }
+.workspaces-page .logins-actions { display: flex; gap: 0.35rem; }
+.workspaces-page .modal.logins-modal {
+  max-width: 760px;
+}

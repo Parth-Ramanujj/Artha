@@ -7,6 +7,7 @@ import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.e
 import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { Session } from '../session/entities/session.entity';
+import { UserAccount } from '../auth/entities/user-account.entity';
 import { Integration, IntegrationStatus, IntegrationType } from '../integrations/entities/integration.entity';
 import { SyncConfig } from '../integrations/entities/sync-config.entity';
 import { ShopifyCheckout, ShopifyStore } from '../commerce/entities/shopify.entity';
@@ -18,6 +19,7 @@ describe('AI data of a business', () => {
   let ds: DataSource;
   let businesses: BusinessService;
   const updateKeys = jest.fn(() => Promise.resolve({ affected: 1 }));
+  const deleteAccounts = jest.fn(() => Promise.resolve({ affected: 1 }));
   const savedKey = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
   const stored = async () =>
     (await ds.query<Array<{ t: string }>>('SELECT "externalAuthToken" AS t FROM ai_agents')).map(r => r.t);
@@ -47,7 +49,7 @@ describe('AI data of a business', () => {
     businesses = new BusinessService(
       ds.getRepository(Business),
       {} as never,
-      { update: updateKeys, find: () => Promise.resolve([]) } as never,
+      { update: updateKeys, find: () => Promise.resolve([]), manager: { delete: deleteAccounts } } as never,
       ds.getRepository(Session),
     );
   });
@@ -101,6 +103,7 @@ describe('AI data of a business', () => {
       ['hire-Stays', false],
     ]);
     expect(updateKeys).toHaveBeenCalledWith({ businessId: ids[0] }, { isActive: false });
+    expect(deleteAccounts).toHaveBeenCalledWith(UserAccount, { businessId: ids[0] });
   });
 
   it('removes integrations, sync configs, and Shopify store/checkouts only for that business and revokes Google tokens (COMP-02)', async () => {

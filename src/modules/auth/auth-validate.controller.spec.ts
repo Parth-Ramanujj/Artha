@@ -14,6 +14,7 @@ describe('AuthValidateController', () => {
       businessId: null,
       allowedFeatures: null,
       expiresAt: null,
+      accountId: null,
     });
   });
 

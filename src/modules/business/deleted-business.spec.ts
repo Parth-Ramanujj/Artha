@@ -7,6 +7,7 @@ import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.e
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
+import { UserAccount } from '../auth/entities/user-account.entity';
 import { Integration } from '../integrations/entities/integration.entity';
 import { SyncConfig } from '../integrations/entities/sync-config.entity';
 import { ShopifyCheckout, ShopifyStore } from '../commerce/entities/shopify.entity';
@@ -32,6 +33,7 @@ describe('A deleted business', () => {
         Business,
         BusinessMembership,
         ApiKey,
+        UserAccount,
         Session,
         AiConfig,
         AiAgent,

@@ -21,6 +21,8 @@ export const PUBLIC_PATHS = [
   '/api/health',
   '/api/health/live',
   '/api/health/ready',
+  // Login with an ID and password: throttled per address, and the account locks after 5 wrong passwords.
+  '/api/accounts/login',
   '/api/infra/health',
   '/api/ingress/{pluginId}/{instanceId}/{path}',
   // Google redirects the browser here after sign-in; the one-time state value is the check.

@@ -47,6 +47,11 @@ export class ApiKey {
   @Column({ type: 'simple-array', nullable: true })
   allowedFeatures: string[] | null;
 
+  /** Set on the short-lived key a login issues (UserAccount.id); null for ordinary API keys. */
+  @Index('IDX_api_keys_accountId')
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  accountId: string | null;
+
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 

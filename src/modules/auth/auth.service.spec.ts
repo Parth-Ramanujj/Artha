@@ -4,7 +4,7 @@ jest.mock('fs', () => ({ __esModule: true, ...jest.requireActual<typeof import('
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { FindOperator, Repository } from 'typeorm';
+import { FindOperator, IsNull, Repository } from 'typeorm';
 import { BadRequestException, UnauthorizedException, NotFoundException, ConflictException } from '@nestjs/common';
 import { createHash, createHmac } from 'crypto';
 import * as fs from 'fs';
@@ -30,6 +30,7 @@ function createMockApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
     allowedIps: null,
     allowedSessions: null,
     businessId: null,
+    accountId: null,
     allowedFeatures: null,
     isActive: true,
     expiresAt: null,
@@ -251,7 +252,8 @@ describe('AuthService', () => {
       const result = await service.findAll();
 
       expect(result).toHaveLength(2);
-      expect(repository.find).toHaveBeenCalledWith({ order: { createdAt: 'DESC' } });
+      // Login sessions are listed per account, never as API keys.
+      expect(repository.find).toHaveBeenCalledWith({ where: { accountId: IsNull() }, order: { createdAt: 'DESC' } });
     });
   });
 

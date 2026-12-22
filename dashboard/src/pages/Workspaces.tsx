@@ -12,11 +12,13 @@ import {
   Loader2,
   Pause,
   Play,
+  KeyRound,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { WorkspaceLogins } from '../components/WorkspaceLogins';
 import { businessApi, apiKeyApi, type Business, type BusinessMembership, type ApiKey } from '../services/api';
 import './Workspaces.css';
 
@@ -49,6 +51,7 @@ export function Workspaces() {
   const [addingMember, setAddingMember] = useState(false);
 
   // Delete: the exact name must be typed, because the workspace's data is erased (FUNC-02).
+  const [loginsFor, setLoginsFor] = useState<Business | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Business | null>(null);
   const [deleteName, setDeleteName] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -351,6 +354,15 @@ export function Workspaces() {
                 </button>
                 <button
                   className="btn-action"
+                  onClick={() => setLoginsFor(b)}
+                  disabled={b.slug === 'default'}
+                  title={b.slug === 'default' ? 'The Default workspace is your own; customers get their own workspace' : 'Login IDs and passwords'}
+                >
+                  <KeyRound size={16} />
+                  <span>Logins</span>
+                </button>
+                <button
+                  className="btn-action"
                   onClick={() => handleOpenEdit(b)}
                   title="Edit Workspace"
                 >
@@ -380,6 +392,8 @@ export function Workspaces() {
           ))}
         </div>
       )}
+
+      <WorkspaceLogins business={loginsFor} onClose={() => setLoginsFor(null)} />
 
       {/* Create Modal */}
       <Modal

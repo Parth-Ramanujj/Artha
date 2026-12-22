@@ -15,6 +15,7 @@ import { randomBytes } from 'crypto';
 import { ipMatches } from '../../common/utils/ip';
 import { hashApiKey } from './api-key-hash';
 import { ApiKey, ApiKeyRole } from './entities/api-key.entity';
+import type { UserAccount } from './entities/user-account.entity';
 import { Business } from '../business/entities/business.entity';
 import { Session } from '../session/entities/session.entity';
 import { isCustomerKey } from './features';
@@ -75,6 +76,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
    */
   private readonly adminCapabilityLock = new KeyedAsyncLock();
   private static readonly ADMIN_CAPABILITY_LOCK_KEY = 'admin-capability';
+  /** Login sessions one account may hold at the same time (devices); the oldest is ended first. */
+  private static readonly MAX_SESSIONS = 10;
 
   constructor(
     @InjectRepository(ApiKey, 'main')
@@ -232,10 +235,63 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return { apiKey: saved, rawKey };
   }
 
+  /** API keys, without the short-lived keys that logins issue (those are managed per account). */
   async findAll(): Promise<ApiKey[]> {
     return this.apiKeyRepository.find({
+      where: { accountId: IsNull() },
       order: { createdAt: 'DESC' },
     });
+  }
+
+  /**
+   * The key a login hands out: the account's role, business and features, valid for `ttlMs`. Expired
+   * sessions of the account are removed, and at most MAX_SESSIONS stay, so the table cannot grow.
+   */
+  async issueSessionKey(
+    account: Pick<UserAccount, 'id' | 'loginId' | 'role' | 'businessId' | 'allowedFeatures'>,
+    ttlMs: number,
+  ): Promise<{ apiKey: ApiKey; rawKey: string }> {
+    if (account.businessId) await this.assertBusinessKeyAllowed(account.businessId, account.role);
+    const old = await this.apiKeyRepository.find({
+      where: { accountId: account.id },
+      select: { id: true, expiresAt: true },
+      // Every session gets the same TTL, so expiry (millisecond precision) is the login order.
+      order: { expiresAt: 'DESC' },
+    });
+    const now = new Date();
+    const stale = old.filter((k, i) => i >= AuthService.MAX_SESSIONS - 1 || (k.expiresAt && k.expiresAt <= now));
+    if (stale.length) await this.dropKeys(stale.map(k => k.id));
+
+    const rawKey = `owa_k1_${randomBytes(32).toString('hex')}`;
+    const apiKey = await this.apiKeyRepository.save(
+      this.apiKeyRepository.create({
+        name: `Login: ${account.loginId}`,
+        keyHash: this.hashKey(rawKey),
+        keyPrefix: rawKey.substring(0, 12),
+        role: account.role,
+        businessId: account.businessId,
+        allowedFeatures: account.allowedFeatures,
+        accountId: account.id,
+        expiresAt: new Date(now.getTime() + ttlMs),
+      }),
+    );
+    return { apiKey, rawKey };
+  }
+
+  /** Ends login sessions of an account: all, all but one (`except`), or just one (`only`). */
+  async removeSessionKeys(accountId: string, opts: { except?: string; only?: string } = {}): Promise<void> {
+    const keys = await this.apiKeyRepository.find({ where: { accountId }, select: { id: true } });
+    const ids = keys.map(k => k.id).filter(id => id !== opts.except && (!opts.only || id === opts.only));
+    await this.dropKeys(ids);
+  }
+
+  private async dropKeys(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    await this.apiKeyRepository.delete({ id: In(ids) });
+    for (const id of ids) {
+      this.usageTracker.forget(id);
+      this.evictActiveSockets(id, 'deleted');
+    }
   }
 
   /** Keys issued to these businesses (e.g. a reseller's own partner keys). */
@@ -409,7 +465,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       key.isActive &&
       (!key.expiresAt || key.expiresAt > now) &&
       (!key.allowedSessions || key.allowedSessions.length === 0) &&
-      !key.businessId
+      !key.businessId &&
+      // A login session expires within hours, so it never counts as the admin that keeps management open.
+      !key.accountId
     );
   }
 
@@ -427,6 +485,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
           role: ApiKeyRole.ADMIN,
           isActive: true,
           businessId: IsNull(),
+          accountId: IsNull(),
           expiresAt: IsNull(),
           allowedSessions: IsNull(),
         },
@@ -435,6 +494,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
           role: ApiKeyRole.ADMIN,
           isActive: true,
           businessId: IsNull(),
+          accountId: IsNull(),
           expiresAt: IsNull(),
           allowedSessions: Equal(''),
         },
@@ -443,6 +503,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
           role: ApiKeyRole.ADMIN,
           isActive: true,
           businessId: IsNull(),
+          accountId: IsNull(),
           expiresAt: MoreThan(now),
           allowedSessions: IsNull(),
         },
@@ -451,6 +512,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
           role: ApiKeyRole.ADMIN,
           isActive: true,
           businessId: IsNull(),
+          accountId: IsNull(),
           expiresAt: MoreThan(now),
           allowedSessions: Equal(''),
         },

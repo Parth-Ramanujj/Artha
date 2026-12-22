@@ -11,6 +11,7 @@ describe('Login', () => {
   });
 
   const typeKeyAndConnect = (key: string) => {
+    fireEvent.click(screen.getByRole('button', { name: en.login.useApiKey }));
     fireEvent.change(screen.getByLabelText(en.login.apiKey), { target: { value: key } });
     fireEvent.click(screen.getByRole('button', { name: en.login.connect }));
   };
@@ -55,5 +56,47 @@ describe('Login', () => {
     render(<Login onLogin={vi.fn()} />);
     typeKeyAndConnect('owa_x');
     expect(await screen.findByText(en.login.connectionError)).toBeTruthy();
+  });
+
+  const logIn = (loginId: string, password: string) => {
+    fireEvent.change(screen.getByLabelText(en.login.loginId), { target: { value: loginId } });
+    fireEvent.change(screen.getByLabelText(en.login.password), { target: { value: password } });
+    fireEvent.click(screen.getByRole('button', { name: en.login.signIn }));
+  };
+
+  it('logs in with an ID and password by default, and signs in with the session key it returns', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ apiKey: 'owa_session' }) });
+    vi.stubGlobal('fetch', fetch);
+    const onLogin = vi.fn();
+    render(<Login onLogin={onLogin} />);
+    logIn('  ramesh.patel ', 'long enough password');
+    await vi.waitFor(() => expect(onLogin).toHaveBeenCalledWith('owa_session'));
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/accounts\/login$/);
+    expect(JSON.parse(init.body as string)).toEqual({ loginId: 'ramesh.patel', password: 'long enough password' });
+  });
+
+  it('asks for both fields, and shows a refused login without signing in', async () => {
+    const fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ message: 'Wrong login ID or password' }),
+    });
+    vi.stubGlobal('fetch', fetch);
+    const onLogin = vi.fn();
+    render(<Login onLogin={onLogin} />);
+    logIn('ramesh', '');
+    expect(screen.getByText(en.login.loginIdRequired)).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+    logIn('ramesh', 'wrong');
+    expect(await screen.findByText('Wrong login ID or password')).toBeTruthy();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it('says to wait when the server rate-limits the login', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429, json: () => Promise.resolve({}) }));
+    render(<Login onLogin={vi.fn()} />);
+    logIn('ramesh', 'whatever123');
+    expect(await screen.findByText(en.login.tooManyTries)).toBeTruthy();
   });
 });

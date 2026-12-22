@@ -18,6 +18,7 @@ import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto'
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
+import { UserAccount } from '../auth/entities/user-account.entity';
 import { Session } from '../session/entities/session.entity';
 import { sessionScopeVisible } from '../../common/security/session-scope';
 import { Integration } from '../integrations/entities/integration.entity';
@@ -157,6 +158,8 @@ export class BusinessService implements OnModuleInit {
     const keys = await this.apiKeyRepo.find({ where: { businessId: id }, select: { id: true } });
     await this.apiKeyRepo.update({ businessId: id }, { isActive: false });
     this.evictKeys(keys.map(k => k.id));
+    // Login accounts live on the main connection, which the erase loop below does not reach.
+    await this.apiKeyRepo.manager.delete(UserAccount, { businessId: id });
     if (business.isActive) await this.businessRepo.update({ id }, { isActive: false });
 
     // Revoke Google tokens best-effort before deleting integration rows.

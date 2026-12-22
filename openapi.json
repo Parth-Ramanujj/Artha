@@ -17,6 +17,12 @@
                 "api_key_revoked",
                 "api_key_deleted",
                 "api_key_auth_failed",
+                "account_login",
+                "account_login_failed",
+                "account_created",
+                "account_updated",
+                "account_deleted",
+                "account_password_changed",
                 "rate_limit_exceeded",
                 "queue_board_mutated",
                 "session_created",
@@ -389,6 +395,224 @@
         "summary": "Validate an API key",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/accounts/login": {
+      "post": {
+        "operationId": "AccountsController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Log in with a login ID and password; returns a session API key (12 hours)",
+        "tags": [
+          "accounts"
+        ],
+        "security": []
+      }
+    },
+    "/api/accounts/logout": {
+      "post": {
+        "operationId": "AccountsController_logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "End the current login session",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/me": {
+      "get": {
+        "operationId": "AccountsController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The account of the current login session",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/me/password": {
+      "post": {
+        "operationId": "AccountsController_changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Change your own password; other sessions are logged out",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts": {
+      "get": {
+        "operationId": "AccountsController_list",
+        "parameters": [
+          {
+            "name": "businessId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List login accounts, optionally of one business (super admin)",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "operationId": "AccountsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a login account (super admin)",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{id}": {
+      "patch": {
+        "operationId": "AccountsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Rename, change role or features, or disable an account (super admin)",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "delete": {
+        "operationId": "AccountsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete an account and end its sessions (super admin)",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{id}/password": {
+      "post": {
+        "operationId": "AccountsController_setPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Set a new password and unlock the account (super admin)",
+        "tags": [
+          "accounts"
         ]
       }
     },
@@ -21315,6 +21539,163 @@
             }
           }
         }
+      },
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "loginId": {
+            "type": "string",
+            "example": "ramesh.patel"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "loginId",
+          "password"
+        ]
+      },
+      "ChangePasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ]
+      },
+      "CreateAccountDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 10
+          },
+          "loginId": {
+            "type": "string",
+            "description": "3–64 characters: a-z, 0-9, dot, underscore, @ or dash",
+            "example": "ramesh.patel"
+          },
+          "name": {
+            "type": "string",
+            "example": "Ramesh Patel"
+          },
+          "businessId": {
+            "type": "string",
+            "description": "Customer business; omit for a platform (super admin side) account"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "operator",
+              "viewer"
+            ],
+            "default": "operator",
+            "description": "admin only without businessId"
+          },
+          "allowedFeatures": {
+            "type": "array",
+            "description": "Business accounts: omit for every feature",
+            "items": {
+              "type": "string",
+              "enum": [
+                "webhooks",
+                "templates",
+                "messageStudio",
+                "whatsappForms",
+                "conversations",
+                "support",
+                "followup",
+                "workflows",
+                "campaigns",
+                "ai",
+                "aiCalling",
+                "customerCare",
+                "salesAgent",
+                "googleBusiness",
+                "library",
+                "growth",
+                "socialAutomation",
+                "commerce",
+                "scraping",
+                "integrations"
+              ]
+            }
+          }
+        },
+        "required": [
+          "password",
+          "loginId",
+          "name"
+        ]
+      },
+      "UpdateAccountDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "operator",
+              "viewer"
+            ]
+          },
+          "allowedFeatures": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "webhooks",
+                "templates",
+                "messageStudio",
+                "whatsappForms",
+                "conversations",
+                "support",
+                "followup",
+                "workflows",
+                "campaigns",
+                "ai",
+                "aiCalling",
+                "customerCare",
+                "salesAgent",
+                "googleBusiness",
+                "library",
+                "growth",
+                "socialAutomation",
+                "commerce",
+                "scraping",
+                "integrations"
+              ]
+            }
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SetPasswordDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "password"
+        ]
       },
       "CloudApiConfigDto": {
         "type": "object",

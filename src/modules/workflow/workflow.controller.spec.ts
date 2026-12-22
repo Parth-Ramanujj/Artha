@@ -26,6 +26,7 @@ describe('WorkflowController', () => {
     allowedIps: null,
     allowedSessions: null,
     allowedFeatures: null,
+    accountId: null,
     isActive: true,
     lastUsedAt: null,
     expiresAt: null,
