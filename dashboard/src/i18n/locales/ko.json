@@ -78,6 +78,7 @@
     "sessions": "세션",
     "wallet": "Wallet",
     "chats": "채팅",
+    "oldChats": "오래된 채팅",
     "webhooks": "웹훅",
     "templates": "템플릿",
     "apiKeys": "API 키",

@@ -13901,6 +13901,40 @@
         ]
       }
     },
+    "/api/username-lookup": {
+      "post": {
+        "operationId": "UsernameLookupController_lookup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsernameLookupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One row per platform, Tier 1 first"
+          },
+          "409": {
+            "description": "Another lookup is already running"
+          },
+          "503": {
+            "description": "The checker (Python) is not installed on this server"
+          },
+          "504": {
+            "description": "The lookup took too long and was stopped"
+          }
+        },
+        "summary": "Check whether a username exists on the priority platforms (and optionally all other sites)",
+        "tags": [
+          "Username Lookup"
+        ]
+      }
+    },
     "/api/cloud-api/webhook": {
       "get": {
         "operationId": "CloudApiWebhookController_verify",
@@ -16224,6 +16258,162 @@
           "growth"
         ],
         "security": []
+      }
+    },
+    "/api/chat-archives": {
+      "post": {
+        "operationId": "ChatArchiveController_importFile",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Import an exported WhatsApp chat (.txt or .zip)",
+        "tags": [
+          "chat-archives"
+        ]
+      },
+      "get": {
+        "operationId": "ChatArchiveController_list",
+        "parameters": [
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List imported old chats",
+        "tags": [
+          "chat-archives"
+        ]
+      }
+    },
+    "/api/chat-archives/{id}/messages": {
+      "get": {
+        "operationId": "ChatArchiveController_messages",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "beforeSeq",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read messages of an imported old chat (paged)",
+        "tags": [
+          "chat-archives"
+        ]
+      }
+    },
+    "/api/chat-archives/{id}": {
+      "patch": {
+        "operationId": "ChatArchiveController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChatArchiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Set who you are (\"I am\") or the contact phone number on an old chat",
+        "tags": [
+          "chat-archives"
+        ]
+      },
+      "delete": {
+        "operationId": "ChatArchiveController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete an imported old chat and all its messages",
+        "tags": [
+          "chat-archives"
+        ]
       }
     },
     "/api/social-automation/overview": {
@@ -24656,6 +24846,30 @@
           }
         }
       },
+      "UsernameLookupDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Username to look up",
+            "example": "blue",
+            "maxLength": 64
+          },
+          "scope": {
+            "type": "string",
+            "description": "priority = Tier 1 only (default), all = Tier 1 then Tier 2, secondary = Tier 2 only",
+            "enum": [
+              "priority",
+              "all",
+              "secondary"
+            ],
+            "default": "priority"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
       "CallingSettingsDto": {
         "type": "object",
         "properties": {}
@@ -25301,6 +25515,21 @@
       "SaveGrowthLinkDto": {
         "type": "object",
         "properties": {}
+      },
+      "UpdateChatArchiveDto": {
+        "type": "object",
+        "properties": {
+          "myName": {
+            "type": "object",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "phone": {
+            "type": "object",
+            "nullable": true,
+            "pattern": "^\\d{8,15}$"
+          }
+        }
       },
       "CreateSocialAccountDto": {
         "type": "object",

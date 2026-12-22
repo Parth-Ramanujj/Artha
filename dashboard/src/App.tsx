@@ -32,6 +32,7 @@ const Notifications = lazy(() => import('./pages/Notifications').then(m => ({ de
 const ContactSegments = lazy(() => import('./pages/ContactSegments').then(m => ({ default: m.ContactSegments })));
 const AssignmentRules = lazy(() => import('./pages/AssignmentRules').then(m => ({ default: m.AssignmentRules })));
 const SlaTracking = lazy(() => import('./pages/SlaTracking').then(m => ({ default: m.SlaTracking })));
+const OldChats = lazy(() => import('./pages/OldChats').then(m => ({ default: m.OldChats })));
 const AbTesting = lazy(() => import('./pages/AbTesting').then(m => ({ default: m.AbTesting })));
 const IntegrationsPage = lazy(() => import('./pages/Integrations').then(m => ({ default: m.Integrations })));
 const ChatbotTraining = lazy(() => import('./pages/ChatbotTraining').then(m => ({ default: m.ChatbotTraining })));
@@ -206,6 +207,7 @@ function AppContent() {
               <Route path="contact-segments" element={<ContactSegments />} />
               {canOpen('/assignment-rules') && <Route path="assignment-rules" element={<AssignmentRules />} />}
               <Route path="sla" element={<SlaTracking />} />
+              <Route path="old-chats" element={<OldChats />} />
               <Route path="ab-testing" element={<AbTesting />} />
               {canOpen('/integrations') && <Route path="integrations" element={<IntegrationsPage />} />}
               <Route path="chatbot-training" element={<ChatbotTraining />} />

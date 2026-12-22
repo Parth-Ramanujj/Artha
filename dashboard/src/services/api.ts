@@ -4474,3 +4474,54 @@ export const usernameLookupApi = {
   lookup: (username: string, scope: UsernameLookupScope) =>
     request<UsernameLookupResult>('/username-lookup', { method: 'POST', body: JSON.stringify({ username, scope }) }),
 };
+
+// ── Old chats (imported WhatsApp phone-app exports) ───────────────────────────
+
+export interface ChatArchive {
+  id: string;
+  chatName: string;
+  phone: string | null;
+  myName: string | null;
+  fileName: string;
+  messageCount: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  authors: string[];
+  createdAt: string;
+}
+
+export interface ChatArchiveMessage {
+  seq: number;
+  sentAt: string | null;
+  author: string | null;
+  body: string;
+  mediaName: string | null;
+  isSystem: boolean;
+}
+
+export const chatArchiveApi = {
+  upload: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<ChatArchive>('/chat-archives', { method: 'POST', body: form });
+  },
+  list: (search = '', offset = 0) => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    if (offset > 0) params.set('offset', String(offset));
+    const qs = params.toString();
+    return request<{ items: ChatArchive[]; total: number }>(`/chat-archives${qs ? `?${qs}` : ''}`);
+  },
+  messages: (id: string, beforeSeq?: number) => {
+    const qs = beforeSeq !== undefined ? `?beforeSeq=${beforeSeq}` : '';
+    return request<{ messages: ChatArchiveMessage[]; olderFrom: number | null }>(
+      `/chat-archives/${encodeURIComponent(id)}/messages${qs}`,
+    );
+  },
+  update: (id: string, body: { myName?: string | null; phone?: string | null }) =>
+    request<ChatArchive>(`/chat-archives/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (id: string) => request<void>(`/chat-archives/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
