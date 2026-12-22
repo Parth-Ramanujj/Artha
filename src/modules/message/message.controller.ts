@@ -96,6 +96,17 @@ export class MessageController {
     });
   }
 
+  @Get('export')
+  @ApiOperation({ summary: 'Download every stored message of this number as one Excel (.xlsx) file' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  async exportMessages(@Param('sessionId') sessionId: string, @Res() res: Response) {
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="whatsapp-chats-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    });
+    await this.messageService.exportMessagesXlsx(sessionId, res);
+  }
+
   // Two segments with a literal tail: never collides with `:chatId/history` or `batch/:batchId`.
   @Get(':messageId/media')
   @ApiOperation({ summary: 'Download a stored message attachment' })

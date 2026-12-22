@@ -372,7 +372,8 @@
       "reconnect": "重新連線",
       "unlink": "解除連結",
       "delete": "刪除",
-      "killStuck": "強制終止"
+      "killStuck": "強制終止",
+      "exportChats": "匯出聊天 (Excel)"
     },
     "toasts": {
       "readyTitle": "工作階段就緒",

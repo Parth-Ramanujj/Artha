@@ -14,6 +14,7 @@ import {
   Filter,
   Skull,
   Unlink,
+  Download,
 } from 'lucide-react';
 import { sessionApi, type Session } from '../services/api';
 import { queryKeys, useEnginesQuery } from '../hooks/queries';
@@ -476,6 +477,24 @@ export function Sessions() {
       // The error response carries no Session body, so re-fetch the authoritative state — phone:null
       // and the real status come from the list endpoint, not the error envelope.
       await fetchSessions();
+    }
+  };
+
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  /** Downloads every stored message of this number as one Excel file. */
+  const handleExport = async (session: Session) => {
+    setExportingId(session.id);
+    try {
+      const url = URL.createObjectURL(await sessionApi.exportMessages(session.id));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `whatsapp-chats-${session.name}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(t('sessions.actions.exportChats'), (err as Error).message);
+    } finally {
+      setExportingId(null);
     }
   };
 
@@ -1102,6 +1121,14 @@ export function Sessions() {
                     {t('sessions.actions.reconnect')}
                   </button>
                 ) : null}
+                <button
+                  className="btn-action"
+                  onClick={() => void handleExport(session)}
+                  disabled={exportingId === session.id}
+                >
+                  {exportingId === session.id ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                  {t('sessions.actions.exportChats')}
+                </button>
                 {canUnlinkSession(session, canWrite) && (
                   <button className="btn-action danger" onClick={() => setUnlinkConfirmId(session.id)}>
                     <Unlink size={16} />
