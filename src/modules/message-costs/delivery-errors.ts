@@ -56,6 +56,22 @@ const KNOWN: Record<number, { why: string; fix: string }> = {
     fix: 'Nothing to fix on your side; try a different person.',
   },
   131031: { why: 'Your WhatsApp Business account is locked.', fix: 'Check WhatsApp Manager for a policy notice.' },
+  133010: {
+    why: 'This phone number is not registered with the WhatsApp Cloud API yet, so Meta refuses every message from it.',
+    fix: 'Open WhatsApp Logs, pick this number and press “Register number” with its 6-digit two-step PIN.',
+  },
+  133005: {
+    why: 'The two-step verification PIN is wrong.',
+    fix: 'Use the PIN set for this number, or reset it in WhatsApp Manager → Phone numbers → Two-step verification.',
+  },
+  133006: {
+    why: 'Meta has not verified this phone number yet.',
+    fix: 'Verify the number in WhatsApp Manager → Phone numbers first, then register it.',
+  },
+  133016: {
+    why: 'Too many register attempts for this number (Meta allows 10 in 72 hours).',
+    fix: 'Wait 72 hours from the first attempt, then try once with the right PIN.',
+  },
   368: {
     why: 'Your account is temporarily blocked for a policy violation.',
     fix: 'Check WhatsApp Manager for details.',

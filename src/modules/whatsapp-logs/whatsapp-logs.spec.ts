@@ -184,6 +184,42 @@ describe('health check and other accounts', () => {
   });
 });
 
+describe('register number from the health check', () => {
+  const healthWith = (engine: CloudApiAdapter, record = jest.fn()) => {
+    const engines = new EngineRegistry();
+    engines.set('s1', engine);
+    return new WhatsAppHealthService(engines, { record } as never, {} as never, {} as never, {} as never, {} as never);
+  };
+
+  it('offers “Register number” when Meta says the number is not connected', async () => {
+    const engine = new CloudApiAdapter({ sessionId: 's1', accessToken: 't', phoneNumberId: '111', wabaId: 'W' });
+    jest.spyOn(engine, 'getPhoneNumberStatus').mockResolvedValue({ status: 'PENDING' });
+    jest.spyOn(engine, 'getSubscribedApps').mockResolvedValue([]);
+    const engines = new EngineRegistry();
+    engines.set('s1', engine);
+    const health = new WhatsAppHealthService(
+      engines,
+      { lastSeen: () => Promise.resolve({}) } as never,
+      { get: () => 'x' } as never,
+      { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'A' }) } as never,
+      { findOne: () => Promise.resolve(null) } as never,
+      { findOne: () => Promise.resolve(null) } as never,
+    );
+    const checks = await health.check('s1', { visible: ['s1'], platformAdmin: false });
+    expect(checks.find(c => c.id === 'phone')?.action).toBe('register_number');
+  });
+
+  it('registers with the PIN and keeps the PIN out of the log', async () => {
+    const engine = new CloudApiAdapter({ sessionId: 's1', accessToken: 't', phoneNumberId: '111', wabaId: 'W' });
+    const register = jest.spyOn(engine, 'registerNumber').mockResolvedValue(true);
+    const record = jest.fn();
+    const r = await healthWith(engine, record).registerNumber('s1', '654321');
+    expect(register).toHaveBeenCalledWith('654321');
+    expect(r.ok).toBe(true);
+    expect(JSON.stringify(record.mock.calls)).not.toContain('654321');
+  });
+});
+
 describe('throughputLevel', () => {
   it("reads Meta's throughput level and ignores anything else", () => {
     expect(throughputLevel({ level: 'STANDARD' })).toBe('STANDARD');

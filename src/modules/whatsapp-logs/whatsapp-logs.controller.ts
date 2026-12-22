@@ -2,7 +2,7 @@ import { Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Post, 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { Repository } from 'typeorm';
 import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -29,6 +29,10 @@ class StatsQueryDto {
 
 class SessionDto {
   @IsString() @MaxLength(64) sessionId: string;
+}
+
+class RegisterNumberDto extends SessionDto {
+  @Matches(/^\d{6}$/, { message: 'The PIN is 6 digits' }) pin: string;
 }
 
 /**
@@ -102,6 +106,16 @@ export class WhatsAppLogsController {
   async subscribe(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SessionDto) {
     await this.assertSession(apiKey, dto.sessionId);
     return this.health.subscribeApp(dto.sessionId);
+  }
+
+  @Post('health/register')
+  @HttpCode(HttpStatus.OK)
+  // It sets the number's two-step PIN, so only an admin may do it.
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Register the number with the WhatsApp Cloud API (fixes error 133010)' })
+  async register(@CurrentApiKey() apiKey: ApiKey, @Body() dto: RegisterNumberDto) {
+    await this.assertSession(apiKey, dto.sessionId);
+    return this.health.registerNumber(dto.sessionId, dto.pin);
   }
 
   @Post('health/enable-ai')

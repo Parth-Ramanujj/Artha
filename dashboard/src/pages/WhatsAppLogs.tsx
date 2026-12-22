@@ -366,8 +366,12 @@ function HealthPanel({ sessionId }: { sessionId: string }) {
   const [expanded, setExpanded] = useState(false);
   const health = useQuery({ queryKey: ['whatsapp-logs', 'health', sessionId], queryFn: () => whatsappLogsApi.health(sessionId) });
   const fix = useMutation({
-    mutationFn: (action: NonNullable<HealthCheck['action']>) =>
-      action === 'enable_ai' ? whatsappLogsApi.enableAi(sessionId) : whatsappLogsApi.subscribe(sessionId),
+    mutationFn: ({ action, pin }: { action: NonNullable<HealthCheck['action']>; pin?: string }) =>
+      action === 'enable_ai'
+        ? whatsappLogsApi.enableAi(sessionId)
+        : action === 'register_number'
+          ? whatsappLogsApi.registerNumber(sessionId, pin ?? '')
+          : whatsappLogsApi.subscribe(sessionId),
     onSuccess: r => {
       void health.refetch();
       if (r.ok) toast.success('Fixed', r.message);
@@ -418,7 +422,7 @@ function HealthPanel({ sessionId }: { sessionId: string }) {
         <>
           <ul className="wl2-checks">
             {checks.map(c => (
-              <Check key={c.id} check={c} onFix={a => fix.mutate(a)} busy={fix.isPending} />
+              <Check key={c.id} check={c} onFix={(action, pin) => fix.mutate({ action, pin })} busy={fix.isPending} />
             ))}
           </ul>
           <div className="wl2-callback">
@@ -434,7 +438,11 @@ function HealthPanel({ sessionId }: { sessionId: string }) {
   );
 }
 
-const FIX_LABEL = { subscribe_app: ['Subscribe app', 'Subscribing…'], enable_ai: ['Turn on AI', 'Turning on…'] } as const;
+const FIX_LABEL = {
+  subscribe_app: ['Subscribe app', 'Subscribing…'],
+  enable_ai: ['Turn on AI', 'Turning on…'],
+  register_number: ['Register number', 'Registering…'],
+} as const;
 
 function Check({
   check: c,
@@ -442,9 +450,10 @@ function Check({
   busy,
 }: {
   check: HealthCheck;
-  onFix: (action: NonNullable<HealthCheck['action']>) => void;
+  onFix: (action: NonNullable<HealthCheck['action']>, pin?: string) => void;
   busy: boolean;
 }) {
+  const [pin, setPin] = useState('');
   const Icon = c.ok === true ? CheckCircle2 : c.ok === false ? XCircle : CircleHelp;
   return (
     <li className={`wl2-check ${c.ok === true ? 'is-ok' : c.ok === false ? 'is-bad' : 'is-unknown'}`}>
@@ -453,8 +462,25 @@ function Check({
         <strong>{c.title}</strong>
         {c.detail && <span className="wl2-muted">{c.detail}</span>}
         {c.fix && c.ok !== true && <span className="wl2-fix">👉 {c.fix}</span>}
+        {c.action === 'register_number' && (
+          <input
+            className="input"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={6}
+            aria-label="6-digit two-step verification PIN"
+            placeholder="6-digit PIN"
+            value={pin}
+            onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
+          />
+        )}
         {c.action && (
-          <button className="btn btn-primary" onClick={() => onFix(c.action!)} disabled={busy}>
+          <button
+            className="btn btn-primary"
+            onClick={() => onFix(c.action!, pin)}
+            disabled={busy || (c.action === 'register_number' && pin.length !== 6)}
+          >
             {FIX_LABEL[c.action][busy ? 1 : 0]}
           </button>
         )}
