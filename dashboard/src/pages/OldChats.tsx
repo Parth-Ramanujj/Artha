@@ -201,7 +201,7 @@ export function OldChats() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.zip"
+              accept=".txt,.zip,text/plain,application/zip"
               className="oc-file-input"
               aria-label="Import WhatsApp chat file"
               onChange={handleFileChange}

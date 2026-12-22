@@ -11,6 +11,7 @@ import { chatNameFromFile, parseWhatsAppExport, phoneFromName } from './whatsapp
 
 const MAX_TEXT_BYTES = 50 * 1024 * 1024;
 const INSERT_CHUNK = 500;
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 export interface ChatArchiveView {
   id: string;
@@ -103,18 +104,20 @@ export class ChatArchiveService {
   ) {}
 
   async importFile(businessId: string, file: { buffer: Buffer; originalname: string }): Promise<ChatArchiveView> {
-    const lowerName = file.originalname.toLowerCase();
+    // Phones often drop or change the name when sharing, so the content decides, not the extension.
+    const isZip = file.buffer.subarray(0, 4).equals(ZIP_MAGIC) || file.originalname.toLowerCase().endsWith('.zip');
     let text: string;
 
-    if (lowerName.endsWith('.zip')) {
+    if (isZip) {
       text = extractTextFromZip(file.buffer);
-    } else if (lowerName.endsWith('.txt')) {
+    } else if (file.buffer.subarray(0, 8192).includes(0)) {
+      // A NUL byte means a binary file (photo, PDF), not chat text.
+      throw new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat"');
+    } else {
       if (file.buffer.length > MAX_TEXT_BYTES) {
         throw new BadRequestException('File too large');
       }
       text = file.buffer.toString('utf8');
-    } else {
-      throw new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat"');
     }
 
     const parsed = parseWhatsAppExport(text);

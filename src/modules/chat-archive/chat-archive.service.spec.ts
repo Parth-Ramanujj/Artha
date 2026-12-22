@@ -80,6 +80,23 @@ describe('ChatArchiveService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('reads the file by its content when the phone dropped or changed the name', async () => {
+    const noExt = await service.importFile('biz-a', {
+      buffer: Buffer.from(sampleText, 'utf8'),
+      originalname: 'WhatsApp Chat with Ravi',
+    });
+    expect(noExt.messageCount).toBe(3);
+
+    const zip = new AdmZip();
+    zip.addFile('_chat.txt', Buffer.from(sampleText, 'utf8'));
+    const renamedZip = await service.importFile('biz-a', { buffer: zip.toBuffer(), originalname: 'document' });
+    expect(renamedZip.messageCount).toBe(3);
+
+    await expect(
+      service.importFile('biz-a', { buffer: Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1, 2]), originalname: 'scan.pdf' }),
+    ).rejects.toThrow(new BadRequestException('Upload the .txt or .zip from WhatsApp "Export chat"'));
+  });
+
   it('isolates list by businessId and searches by chatName or phone', async () => {
     await service.importFile('biz-a', {
       buffer: Buffer.from('30/12/2024, 09:15 - Asha: Hello', 'utf8'),
