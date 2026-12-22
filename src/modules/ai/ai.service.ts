@@ -99,6 +99,19 @@ export function aiErrorForUser(err: unknown): string {
 class NonRetryableAiError extends Error {}
 
 /** Only Groq's gpt-oss models take reasoning_effort low/medium/high; others (llama, qwen3) reject or misread it. */
+/** Groq models Groq has taken down (it answers 404 model_not_found); saved settings may still name them. */
+const RETIRED_GROQ_MODELS = new Set(['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768']);
+
+/** The model to send to Groq: the one asked for, unless Groq has retired it. */
+export function groqModelFor(model?: string): string {
+  const fallback = process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b';
+  return model && !RETIRED_GROQ_MODELS.has(model)
+    ? model
+    : RETIRED_GROQ_MODELS.has(fallback)
+      ? 'openai/gpt-oss-120b'
+      : fallback;
+}
+
 export function acceptsReasoningEffort(model: string): boolean {
   return /gpt-oss/i.test(model);
 }
@@ -845,7 +858,7 @@ export class AiService implements OnModuleInit {
       throw new Error('No Groq API keys configured. Set GROQ_API_KEY in .env or settings.');
     }
 
-    const payloadModel = options.model || process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b';
+    const payloadModel = groqModelFor(options.model);
     const payload = {
       model: payloadModel,
       messages,
@@ -970,7 +983,7 @@ export class AiService implements OnModuleInit {
     if (keys.length === 0) {
       throw new Error('No Groq API keys configured. Set GROQ_API_KEY in .env or settings.');
     }
-    const payloadModel = options.model || process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-120b';
+    const payloadModel = groqModelFor(options.model);
     const payload = {
       model: payloadModel,
       messages,

@@ -52,7 +52,7 @@ describe('what the global settings decide for every agent', () => {
     expect(agentOverrides(DEFAULT_PROVIDERS)).toEqual({
       gujaratiVoice: 'pooja_gu_customer',
       hindiVoice: 'ritu_hi_customer_warm',
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
     });
     expect(
       agentOverrides({ ...DEFAULT_PROVIDERS, ttsHindi: 'elevenlabs', llm: 'openai-compatible', llmModel: 'm1' }),
@@ -70,14 +70,16 @@ describe('provider settings', () => {
       elevenVoiceId: '  abc  ',
       sarvamGujaratiVoice: 'pooja_gu_conversational',
       sarvamHindiVoice: 'aparna_hi_customer',
-      groqModel: 'llama-3.1-8b-instant',
+      groqModel: 'openai/gpt-oss-20b',
     });
     expect(out.stt).toBe('deepgram');
     expect(out.ttsHindi).toBe(DEFAULT_PROVIDERS.ttsHindi);
     expect(out.elevenVoiceId).toBe('abc');
     expect(out.sarvamGujaratiVoice).toBe('pooja_gu_conversational');
     expect(out.sarvamHindiVoice).toBe('aparna_hi_customer');
-    expect(out.groqModel).toBe('llama-3.1-8b-instant');
+    expect(out.groqModel).toBe('openai/gpt-oss-20b');
+    // Groq took this model down; a saved setting naming it moves to the default.
+    expect(sanitizeProviders({ groqModel: 'llama-3.3-70b-versatile' }).groqModel).toBe('openai/gpt-oss-120b');
     expect(out.overrideAgentSettings).toBe(DEFAULT_PROVIDERS.overrideAgentSettings);
 
     const outOff = sanitizeProviders({ overrideAgentSettings: false });

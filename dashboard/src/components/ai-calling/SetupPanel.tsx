@@ -1054,15 +1054,12 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                     <select
                       aria-label="Groq Model"
                       style={{ ...inputStyle, fontSize: 12.5, padding: '5px 8px' }}
-                      value={draft.groqModel || 'llama-3.3-70b-versatile'}
+                      value={draft.groqModel || 'openai/gpt-oss-120b'}
                       onChange={e => setDraft({ ...draft, groqModel: e.target.value })}
                     >
-                      <option value="llama-3.3-70b-versatile">
-                        llama-3.3-70b-versatile (Recommended, Fast & Smart)
-                      </option>
-                      <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Agent Default)</option>
-                      <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Fastest Latency)</option>
-                      <option value="mixtral-8x7b-32768">mixtral-8x7b-32768 (High Context)</option>
+                      <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Recommended, Smart)</option>
+                      <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Faster)</option>
+                      <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b</option>
                     </select>
                   </div>
                 )}
@@ -1320,7 +1317,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
                   <input
                     aria-label="Model Name"
                     style={inputStyle}
-                    placeholder="e.g. gpt-4o-mini or llama-3.3-70b-versatile"
+                    placeholder="e.g. gpt-4o-mini"
                     value={draft.llmModel ?? ''}
                     onChange={e => setDraft({ ...draft, llmModel: e.target.value })}
                   />
