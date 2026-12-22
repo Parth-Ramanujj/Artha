@@ -507,8 +507,7 @@ export class CredentialsExportService {
           customApiKey: llmKey.value,
           customBaseUrl: typeof providerConfig.llmBaseUrl === 'string' ? providerConfig.llmBaseUrl : null,
           customModel: typeof providerConfig.llmModel === 'string' ? providerConfig.llmModel : null,
-          groqModel:
-            typeof providerConfig.groqModel === 'string' ? providerConfig.groqModel : 'llama-3.3-70b-versatile',
+          groqModel: typeof providerConfig.groqModel === 'string' ? providerConfig.groqModel : 'openai/gpt-oss-120b',
           primaryGroqKey: process.env.GROQ_API_KEY?.trim() || null,
           groqKeyPool: groqPool,
           geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,

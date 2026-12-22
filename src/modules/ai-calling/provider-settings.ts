@@ -34,7 +34,7 @@ export interface ProviderConfig {
   /** Chariot voice id, used wherever Chariot is chosen for text-to-speech. */
   chariotVoiceId: string;
   llm: LlmProvider;
-  /** Groq model name when Groq is used (e.g. llama-3.3-70b-versatile or openai/gpt-oss-120b). */
+  /** Groq model name when Groq is used (e.g. openai/gpt-oss-120b or openai/gpt-oss-20b). */
   groqModel: string;
   /** OpenAI-compatible chat endpoint base, e.g. https://api.openai.com/v1 */
   llmBaseUrl: string;
@@ -73,10 +73,12 @@ export const DEFAULT_PROVIDERS: ProviderConfig = {
   elevenOutputFormat: 'ulaw_8000',
   chariotVoiceId: '',
   llm: 'groq',
-  groqModel: 'llama-3.3-70b-versatile',
+  groqModel: 'openai/gpt-oss-120b',
   llmBaseUrl: '',
   llmModel: '',
 };
+
+const RETIRED_GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'];
 
 /** Secrets are encrypted at rest and never returned by the API. */
 export const SECRET_NAMES = [
@@ -145,7 +147,8 @@ export function sanitizeProviders(input: Partial<Record<keyof ProviderConfig, un
   }
   if (!out.sarvamGujaratiVoice) out.sarvamGujaratiVoice = DEFAULT_PROVIDERS.sarvamGujaratiVoice;
   if (!out.sarvamHindiVoice) out.sarvamHindiVoice = DEFAULT_PROVIDERS.sarvamHindiVoice;
-  if (!out.groqModel) out.groqModel = DEFAULT_PROVIDERS.groqModel;
+  // Groq took these down (404 model_not_found); a setting saved before that must not break every call.
+  if (!out.groqModel || RETIRED_GROQ_MODELS.includes(out.groqModel)) out.groqModel = DEFAULT_PROVIDERS.groqModel;
   return out;
 }
 
