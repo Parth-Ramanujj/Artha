@@ -62,6 +62,12 @@ export class CallTokens {
   }
 }
 
+/** Closes with a code and reason (a bare close() reads as 1005 on both sides); 'closing' tells the gateway it was us. */
+function closeSocket(transport: EventEmitter, ws: WebSocket, code: number, reason: string): void {
+  if (ws.readyState === WebSocket.OPEN) transport.emit('closing', { code, reason });
+  ws.close(code, reason);
+}
+
 /** What a phone company's audio stream says, after its own message format is read. */
 type StreamStart = { callSid?: string; streamId?: string; token?: string; callId?: string };
 
@@ -149,7 +155,7 @@ export abstract class PhoneStreamTransport<Message extends object = object>
     if (!this.closed && this.streamId && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload));
   }
 
-  hangup(): void {
+  hangup(code = 1000, reason = 'call ended'): void {
     if (this.closed) return;
     this.closed = true;
     if (this.callSid && this.endCall) {
@@ -160,7 +166,7 @@ export abstract class PhoneStreamTransport<Message extends object = object>
         wsClosed = true;
         clearTimeout(timer);
         try {
-          this.ws.close();
+          closeSocket(this, this.ws, code, reason);
         } catch {
           // ignore
         }
@@ -174,7 +180,7 @@ export abstract class PhoneStreamTransport<Message extends object = object>
       return;
     }
     try {
-      this.ws.close();
+      closeSocket(this, this.ws, code, reason);
     } catch {
       // ignore
     }
@@ -466,11 +472,11 @@ export class BrowserTransport extends EventEmitter implements CallTransport {
     this.notify({ type: 'mark', name });
   }
 
-  hangup(): void {
+  hangup(code = 1000, reason = 'call ended'): void {
     if (this.closed) return;
     this.notify({ type: 'hangup' });
     this.closed = true;
-    this.ws.close();
+    closeSocket(this, this.ws, code, reason);
   }
 
   private onClose(): void {

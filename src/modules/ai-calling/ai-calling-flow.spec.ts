@@ -18,6 +18,7 @@ import { AiCallingService } from './ai-calling.service';
 import { CallOutcomeService } from './call-outcome.service';
 import { CallRunnerService } from './call-runner.service';
 import { DialerService } from './dialer.service';
+import { aiCallingLog } from './ai-calling-log.service';
 import { MediaGatewayService, BROWSER_STREAM_PATH } from './media-gateway.service';
 import { SpeechFactory, SttStream, TtsStream, wsText } from './sarvam';
 import { twilioSignature } from './twilio.client';
@@ -229,7 +230,9 @@ describe('AI calling flow (SQLite)', () => {
 
     // Answered: Plivo names the real call id; the XML streams mu-law to the Plivo audio path with a call token.
     const xml = await dialer.answerXml('plivo', call.id, 'CALL-UUID-1');
-    expect(xml).toContain('<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-mulaw;rate=8000">');
+    expect(xml).toContain(
+      '<Stream bidirectional="true" keepCallAlive="true" audioTrack="inbound" contentType="audio/x-mulaw;rate=8000">',
+    );
     const stream = new URL(/>(wss:[^<]+)</.exec(xml)![1].replace(/&amp;/g, '&'));
     expect(`${stream.host}${stream.pathname}`).toBe('abc.trycloudflare.com/api/ai-calling/stream/plivo');
     expect(runner.tokens.verify(stream.searchParams.get('token') ?? undefined)).toBe(call.id);
@@ -1097,6 +1100,67 @@ describe('AI calling flow (SQLite)', () => {
 
     ws.close();
     gateway.onModuleDestroy();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  it('keeps a Plivo call whose start message comes right after connecting, and says who closed the socket', async () => {
+    process.env.PLIVO_AUTH_ID = 'MA1';
+    process.env.PLIVO_AUTH_TOKEN = 'plivo-secret';
+    process.env.PLIVO_PHONE_NUMBER = '+918069000000';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ request_uuid: 'REQ1' }), { status: 201 })),
+    );
+    const server: Server = createServer();
+    const gateway = new MediaGatewayService({ httpAdapter: { getHttpServer: () => server } } as never, runner, calling);
+    gateway.onApplicationBootstrap();
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const record = jest.spyOn(aiCallingLog, 'record');
+    const closeLog = () => record.mock.calls.filter(([, , message]) => message.includes('websocket closed')).pop();
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    };
+
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await dialer.tick(NOON_IST);
+    const [call] = await calls();
+    const xml = await dialer.answerXml('plivo', call.id, 'CU1');
+    const { pathname, search } = new URL(/>(wss:[^<]+)</.exec(xml)![1]);
+
+    // The failed call: the socket opens, then the other side closes it without a code or a start message.
+    const cut = new WebSocket(`${base}${pathname}${search}`);
+    cut.on('open', () => cut.close());
+    await until(() => Boolean(closeLog()));
+    expect(closeLog()).toEqual([
+      'warn',
+      'media',
+      'Plivo audio websocket closed before it started (code 1005) by Plivo',
+      expect.objectContaining({ callId: call.id, details: expect.objectContaining({ closedByUs: false }) as unknown }),
+    ]);
+
+    // Start in the same moment the socket opens, before any database work is done.
+    const ws = new WebSocket(`${base}${pathname}${search}`);
+    const events: string[] = [];
+    ws.on('message', raw => events.push((JSON.parse(wsText(raw)) as { event: string }).event));
+    ws.on('open', () => ws.send(JSON.stringify({ event: 'start', start: { callId: 'CU1', streamId: 'S1' } })));
+    const closed = new Promise<[number, string]>(resolve => ws.on('close', (c, r) => resolve([c, r.toString()])));
+    await until(() => events.includes('playAudio'));
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    expect(events).toContain('playAudio');
+    expect((await calls())[0].status).toBe(AiCallStatus.IN_PROGRESS);
+
+    // Ending the talk hangs up through Plivo's API, then closes with a code and reason.
+    runner.end(call.id, 'test over');
+    expect(await closed).toEqual([1000, 'call ended']);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.plivo.com/v1/Account/MA1/Call/CU1/',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    await until(() => closeLog()?.[0] === 'info');
+    expect(closeLog()?.[2]).toBe('Plivo audio websocket closed (code 1000) by us: call ended');
+
+    record.mockRestore();
+    await gateway.onModuleDestroy();
     await new Promise(resolve => server.close(resolve));
   });
 

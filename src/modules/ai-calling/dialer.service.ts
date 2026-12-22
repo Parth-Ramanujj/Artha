@@ -637,6 +637,19 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     if (!call || call.telephonyProvider !== name) return;
     const update = name === 'plivo' ? parsePlivoStatus(body) : parseExotelStatus(body);
     if (!update.status) return;
+    if (name === 'plivo' && typeof body.HangupCauseName === 'string') {
+      // The only place that says who ended the call: a completed call keeps no error of its own.
+      aiCallingLog.info('dialer', `Plivo ended the call: ${body.HangupCauseName}`, {
+        callId: call.id,
+        channel: 'phone',
+        details: {
+          status: update.status,
+          code: body.HangupCauseCode,
+          source: body.HangupSource,
+          seconds: update.duration,
+        },
+      });
+    }
     if (update.sid && update.sid !== call.providerCallSid && ACTIVE_CALL_STATUSES.includes(call.status)) {
       await this.callRepo.update(call.id, { providerCallSid: update.sid });
       call.providerCallSid = update.sid;
