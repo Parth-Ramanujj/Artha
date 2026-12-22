@@ -95,7 +95,7 @@ export class CallRunnerService {
       ) {
         await this.callRepo.update({ id: targetCallId }, { error: reason }).catch(() => undefined);
       }
-      transport.hangup();
+      transport.hangup(1008, reason);
       return false;
     }
     this.attaching.add(callId);
@@ -114,7 +114,7 @@ export class CallRunnerService {
           .update({ id: callId }, { status: AiCallStatus.FAILED, error: msg, endedAt: new Date() })
           .catch(() => undefined);
       }
-      transport.hangup();
+      transport.hangup(1011, 'could not start the call');
       return false;
     } finally {
       this.attaching.delete(callId);
@@ -140,7 +140,7 @@ export class CallRunnerService {
       if (call && typeof this.callRepo?.update === 'function') {
         await this.callRepo.update({ id: call.id }, { error: reason }).catch(() => undefined);
       }
-      transport.hangup();
+      transport.hangup(1008, 'call cannot start');
       return false;
     }
     const agent = await this.agentRepo.findOne({ where: { id: call.agentId } });
@@ -178,7 +178,7 @@ export class CallRunnerService {
         error: errReason,
         endedAt: new Date(),
       });
-      transport.hangup();
+      transport.hangup(1011, 'calling is not set up');
       return false;
     }
 

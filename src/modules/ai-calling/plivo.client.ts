@@ -39,12 +39,13 @@ function escapeXml(value: string): string {
 }
 
 /**
- * Answer XML that streams the call both ways as 8 kHz mu-law, the format the call session speaks. When the
- * stream ends there is no more XML, so Plivo ends the call. The call token is in the stream URL's query:
- * Plivo's extraHeaders only allow letters and digits.
+ * Answer XML that streams the call both ways as 8 kHz mu-law, the format the call session speaks.
+ * keepCallAlive makes Plivo wait for the stream to end; without it Plivo runs on past <Stream>, finds no more
+ * XML and hangs up a second after the answer. When the stream ends there is no more XML, so the call ends.
+ * The call token is in the stream URL's query: Plivo's extraHeaders only allow letters and digits.
  */
 export function plivoStreamXml(streamUrl: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-mulaw;rate=8000">${escapeXml(streamUrl)}</Stream></Response>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Stream bidirectional="true" keepCallAlive="true" audioTrack="inbound" contentType="audio/x-mulaw;rate=8000">${escapeXml(streamUrl)}</Stream></Response>`;
 }
 
 /** Plivo's ring/answer/hangup callback in the dialer's vocabulary. */

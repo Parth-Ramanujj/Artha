@@ -4,6 +4,7 @@ import type { IncomingMessage, Server } from 'http';
 import type { Duplex } from 'stream';
 import WebSocket, { WebSocketServer } from 'ws';
 import { CallRunnerService } from './call-runner.service';
+import { wsText } from './sarvam';
 import { BrowserTransport, ExotelTransport, PhoneStreamTransport, PlivoTransport, TwilioTransport } from './transports';
 import { AiCallingService } from './ai-calling.service';
 import { STREAM_PATHS } from './telephony';
@@ -18,6 +19,17 @@ const PHONE_PATHS = new Map<string, TelephonyName>(TELEPHONY_NAMES.map(name => [
 // The first message (Twilio "start" / browser "start") must carry the call token within this time.
 const START_TIMEOUT_MS = 10_000;
 const MAX_PAYLOAD = 256 * 1024;
+
+/** The event name of a stream's first message, for the log; never its content. */
+function eventName(raw: WebSocket.RawData): string {
+  try {
+    const msg = JSON.parse(wsText(raw)) as { event?: unknown; type?: unknown } | null;
+    const name = msg?.event ?? msg?.type;
+    return typeof name === 'string' ? name.slice(0, 40) : 'unnamed';
+  } catch {
+    return 'not JSON';
+  }
+}
 
 /** Accepts the audio websockets for AI calls on the API's own HTTP server. */
 @Injectable()
@@ -80,32 +92,55 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
       const transport = phone ? this.phoneTransport(phone, ws) : new BrowserTransport(ws);
       const label = phone ? phone[0].toUpperCase() + phone.slice(1) : 'Browser';
       this.logger.log(`${label} audio websocket opened`);
+      const channel = browser ? 'browser' : 'phone';
+      const openedAt = Date.now();
+      const urlCallId = this.runner.tokens.verify(urlToken);
       aiCallingLog.info('media', `${label} audio websocket opened`, {
-        channel: browser ? 'browser' : 'phone',
+        callId: urlCallId,
+        channel,
+        details: { userAgent: req.headers['user-agent'] ?? null },
       });
       let started = false;
+      let closing: { code: number; reason: string } | undefined;
+      transport.once('closing', (ours: { code: number; reason: string }) => (closing = ours));
+      ws.once('message', raw => {
+        aiCallingLog.info('media', `${label} stream first message: ${eventName(raw)}`, {
+          callId: urlCallId,
+          channel,
+          details: { msSinceOpen: Date.now() - openedAt },
+        });
+      });
       ws.on('error', err => {
         this.logger.warn(`${label} audio websocket error: ${err instanceof Error ? err.message : String(err)}`);
       });
-      ws.once('close', code => {
-        if (!started) {
-          this.logger.warn(`${label} audio websocket closed before it started (code ${code})`);
-          aiCallingLog.warn('media', `${label} audio websocket closed before it started (code ${code})`, {
-            channel: browser ? 'browser' : 'phone',
-            details: { code },
-          });
-        }
+      ws.once('close', (code, reason) => {
+        clearTimeout(timeout);
+        const by = closing ? `us: ${closing.reason}` : `${browser ? 'the browser' : label}`;
+        const message = `${label} audio websocket closed${started ? '' : ' before it started'} (code ${code}) by ${by}`;
+        this.logger[started ? 'log' : 'warn'](message);
+        aiCallingLog.record(started ? 'info' : 'warn', 'media', message, {
+          callId: urlCallId,
+          channel,
+          details: {
+            code,
+            reason: closing?.reason ?? (reason.toString() || null),
+            closedByUs: Boolean(closing),
+            msSinceOpen: Date.now() - openedAt,
+          },
+        });
       });
-      const timeout = setTimeout(() => {
-        try {
-          ws.close();
-        } catch {
-          // ignore
-        }
-      }, START_TIMEOUT_MS);
+      const timeout = setTimeout(
+        () => transport.hangup(1008, `no start message within ${START_TIMEOUT_MS / 1000} s`),
+        START_TIMEOUT_MS,
+      );
       transport.once('start', ({ token, callId }: { token?: string; callId?: string }) => {
         started = true;
         clearTimeout(timeout);
+        aiCallingLog.info('media', `${label} stream start received`, {
+          callId: urlCallId,
+          channel,
+          details: { msSinceOpen: Date.now() - openedAt },
+        });
         void this.runner
           .attach(token ?? urlToken, transport, browser ? 'browser' : 'phone', callId)
           .then(ok => {
@@ -128,11 +163,7 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
                 details: { error: err instanceof Error ? err.message : String(err) },
               },
             );
-            try {
-              ws.close();
-            } catch {
-              // ignore
-            }
+            transport.hangup(1011, 'could not start the call');
           });
       });
     });

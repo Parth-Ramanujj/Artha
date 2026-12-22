@@ -27,7 +27,8 @@ export interface CallTransport extends EventEmitter {
   /** Stops whatever is still queued for playback (barge-in). */
   clearAudio(): void;
   mark(name: string): void;
-  hangup(): void;
+  /** Ends the call; `code` and `reason` go into the websocket close, so the other side and our log can tell why. */
+  hangup(code?: number, reason?: string): void;
   /** Optional live updates for a watching dashboard. */
   notify?(event: Record<string, unknown>): void;
 }
