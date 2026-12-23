@@ -191,7 +191,7 @@ export interface EffectiveEngines {
   llm: EngineRow;
 }
 
-const TELEPHONY_KEYS: Record<TelephonyName, SecretName[]> = {
+export const TELEPHONY_KEYS: Record<TelephonyName, SecretName[]> = {
   twilio: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_PHONE_NUMBER'],
   plivo: ['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN', 'PLIVO_PHONE_NUMBER'],
   exotel: ['EXOTEL_ACCOUNT_SID', 'EXOTEL_API_KEY', 'EXOTEL_API_TOKEN', 'EXOTEL_CALLER_ID'],

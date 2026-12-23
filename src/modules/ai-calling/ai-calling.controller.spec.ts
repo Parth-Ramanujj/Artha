@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, INestApplication, RequestMethod } from '@nestjs/common';
+import { CanActivate, ExecutionContext, INestApplication, NotFoundException, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -37,6 +37,7 @@ describe('AI calling API', () => {
   const tokens = new CallTokens();
   const fake = () => jest.fn(() => Promise.resolve<unknown>({}));
   const calling = {
+    dashboard: fake(),
     twilioConfig: fake(),
     getPublicUrl: fake(),
     queueCall: fake(),
@@ -59,6 +60,11 @@ describe('AI calling API', () => {
     config: jest.fn(() => Promise.resolve({ ...DEFAULT_PROVIDERS, telephony: 'twilio' })),
     secretStatus: jest.fn(() => Promise.resolve(Object.fromEntries(SECRET_NAMES.map(n => [n, 'saved'])))),
     telephony: jest.fn(() => Promise.resolve({ twilio: { authToken: 'sk_test_secret_value' }, active: 'twilio' })),
+    // The platform token follows calling.twilioConfig, so the existing signature cases keep their meaning.
+    twilioSignatureTokens: jest.fn(async (): Promise<Array<{ businessId: string | null; authToken: string }>> => {
+      const twilio = (await calling.twilioConfig()) as { authToken: string } | null;
+      return twilio ? [{ businessId: null, authToken: twilio.authToken }] : [];
+    }),
   };
   const gather = { handleTurn: fake(), getAudioClip: jest.fn() };
 
@@ -74,7 +80,11 @@ describe('AI calling API', () => {
         use(CallOutcomeService, {}),
         use(ProviderSettingsService, providerSettings),
         use(AiCallingLogService, {}),
-        use(BusinessService, { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) }),
+        use(BusinessService, {
+          getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }),
+          findOne: (id: string) =>
+            id === ID ? Promise.resolve({ id }) : Promise.reject(new NotFoundException('Business not found')),
+        }),
       ],
     }).compile();
     app = mod.createNestApplication();
@@ -108,7 +118,7 @@ describe('AI calling API', () => {
 
     it('takes a status only with the signature of exactly that request', async () => {
       await twilio('status', body).expect(204);
-      expect(dialer.onTwilioStatus).toHaveBeenCalledWith(body);
+      expect(dialer.onTwilioStatus).toHaveBeenCalledWith(body, null);
       dialer.onTwilioStatus.mockClear();
       await twilio('status', body, 'forged').expect(403);
       const forOther = twilioSignature(TOKEN, `${PUBLIC_URL}/api/ai-calling/twilio/status`, { CallSid: 'CA2' });
@@ -181,6 +191,16 @@ describe('AI calling API', () => {
     expect(dialer.endCall).toHaveBeenCalledWith('default', ID);
   });
 
+  it("sums up only the key's own business, for 1, 7 or 30 days", async () => {
+    const get = (query: string) => http().get(`/api/ai-calling/dashboard${query}`).set('x-biz', 'b1');
+    for (const bad of ['?days=2', '?days=abc', '?days=7.5', '?days=']) await get(bad).expect(400);
+    expect(calling.dashboard).not.toHaveBeenCalled();
+    await get('').expect(200);
+    expect(calling.dashboard).toHaveBeenLastCalledWith('b1', 7);
+    await get('?days=30').expect(200);
+    expect(calling.dashboard).toHaveBeenLastCalledWith('b1', 30);
+  });
+
   it('refuses a page size or start that is not a whole number', async () => {
     const list = (query: string) => http().get(`/api/ai-calling/calls${query}`).set('x-biz', 'b1');
     for (const bad of ['?limit=1.5', '?limit=abc', '?offset=0.5']) await list(bad).expect(400);
@@ -189,6 +209,28 @@ describe('AI calling API', () => {
     await list('').expect(200);
     await list('?limit=20&offset=40').expect(200);
     expect(calling.listCalls).toHaveBeenLastCalledWith('b1', expect.objectContaining({ limit: 20, offset: 40 }));
+  });
+
+  it("accepts a status signed with a business's own Twilio token, and says whose it was", async () => {
+    providerSettings.twilioSignatureTokens.mockResolvedValueOnce([
+      { businessId: null, authToken: TOKEN },
+      { businessId: ID, authToken: 'business-token' },
+    ]);
+    const body = { CallSid: 'CA9', CallStatus: 'completed', AccountSid: 'AC9' };
+    const signed = twilioSignature('business-token', `${PUBLIC_URL}/api/ai-calling/twilio/status`, body);
+    await twilio('status', body, signed).expect(204);
+    expect(providerSettings.twilioSignatureTokens).toHaveBeenCalledWith('AC9');
+    expect(dialer.onTwilioStatus).toHaveBeenCalledWith(body, ID);
+  });
+
+  it('reads and saves one business setup with ?businessId, refuses an unknown or malformed one', async () => {
+    await http().get(`/api/ai-calling/providers?businessId=${ID}`).expect(200);
+    expect(providerSettings.secretStatus).toHaveBeenLastCalledWith(ID);
+    expect(dialer.resolveTwilioMode).toHaveBeenLastCalledWith(ID);
+    await http().get('/api/ai-calling/providers').expect(200);
+    expect(providerSettings.secretStatus).toHaveBeenLastCalledWith(null);
+    await http().get('/api/ai-calling/providers?businessId=4a1b8a52-6f0f-4a44-9c39-0f3c5f3f7a10').expect(404);
+    await http().get('/api/ai-calling/providers?businessId=nope').expect(400);
   });
 
   it('says what the next call really uses, without any key value', async () => {

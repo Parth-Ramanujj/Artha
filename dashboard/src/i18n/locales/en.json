@@ -1147,6 +1147,7 @@
       "unanswered": "Unanswered"
     },
     "tabs": {
+      "dashboard": "Dashboard",
       "calls": "Call log",
       "verified": "Verified leads",
       "lists": "Call lists",
@@ -1250,7 +1251,13 @@
       "urlLabel": "Public address",
       "askAdmin": "Ask an admin to save the address.",
       "restartHint": "After editing .env, restart the server, then press Re-check.",
-      "recheck": "Re-check"
+      "recheck": "Re-check",
+      "scope": {
+        "label": "Setup for",
+        "platform": "Platform (all businesses)",
+        "usingPlatform": "Using platform key",
+        "hint": "Keys you save here are only for this business. Keys it does not have come from the platform."
+      }
     },
     "agent": {
       "timeError": "Calling hours must be between 09:00 and 21:00.",
@@ -1426,6 +1433,37 @@
       "analysing": "Analysing the call…",
       "transcript": "Live transcript",
       "transcriptEmpty": "The conversation appears here as you talk."
+    },
+    "dashboard": {
+      "period": "Period",
+      "days": {
+        "1": "Today",
+        "7": "Last 7 days",
+        "30": "Last 30 days"
+      },
+      "live": "{{count}} queued or on a call now",
+      "notReady": "Finish the setup above before real phone calls",
+      "loadFailed": "Could not load the dashboard",
+      "calls": "Calls",
+      "connected": "Connected",
+      "verified": "Verified leads",
+      "hot": "Hot leads",
+      "avgTalk": "Average talk time",
+      "ofCalls": "{{rate}} of calls",
+      "ofConnected": "{{rate}} of connected",
+      "totalTalk": "{{time}} in all",
+      "empty": "No phone calls in this period yet. Start a call list to begin.",
+      "perDay": "Calls per day",
+      "asTable": "Show as a table",
+      "day": "Day",
+      "outcomes": "How the calls ended",
+      "go": {
+        "lists": "Start a call list",
+        "test": "Try a test call",
+        "verified": "See verified leads",
+        "calls": "Open the call log",
+        "agent": "Agent settings"
+      }
     }
   },
   "customerCare": {

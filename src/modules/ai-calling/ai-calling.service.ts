@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, LessThan, MoreThan, Not, Repository } from 'typeorm';
+import { EntityManager, In, LessThan, MoreThan, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { dashboardStart, summarizeCalls, type CallDashboard, type DashboardDays } from './call-dashboard';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES, DELETED_CHANNEL } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
@@ -80,7 +81,8 @@ const LOOKUP_CHUNK = 500;
 @Injectable()
 export class AiCallingService {
   private readonly logger = createLogger('AiCallingService');
-  private lineCheck?: { key: string; at: number; result: Promise<LineCheck> };
+  /** Per business ('platform' for null): each can have its own phone company account. */
+  private readonly lineChecks = new Map<string, { key: string; at: number; result: Promise<LineCheck> }>();
 
   constructor(
     @InjectRepository(VoiceAgent, 'data') private readonly agentRepo: Repository<VoiceAgent>,
@@ -94,18 +96,20 @@ export class AiCallingService {
   ) {}
 
   /** Twilio credentials from the saved settings (environment as fallback). */
-  async twilioConfig(): Promise<TwilioConfig | null> {
-    return this.providers.twilio();
+  async twilioConfig(businessId: string | null = null): Promise<TwilioConfig | null> {
+    return this.providers.twilio(businessId);
   }
 
   /** Every phone company's credentials and which one places new calls. */
-  async telephonyCredentials(): Promise<TelephonyCredentials> {
-    return this.providers.telephony();
+  async telephonyCredentials(businessId: string | null = null): Promise<TelephonyCredentials> {
+    return this.providers.telephony(businessId);
   }
 
   /** Hangs up a call through the company that placed it. */
   async hangup(name: TelephonyName, callSid: string): Promise<void> {
-    await telephonyClient(await this.telephonyCredentials(), name)?.hangup(callSid);
+    // The call says whose phone company account placed it.
+    const call = await this.callRepo.findOne({ where: { providerCallSid: callSid }, select: { businessId: true } });
+    await telephonyClient(await this.telephonyCredentials(call?.businessId ?? null), name)?.hangup(callSid);
   }
 
   // ── settings ──
@@ -128,10 +132,10 @@ export class AiCallingService {
   }
 
   /** The phone company and the public address are asked once a minute, or right away with `fresh`. */
-  async setupStatus(fresh = false): Promise<SetupStatus> {
-    const creds = await this.telephonyCredentials();
+  async setupStatus(fresh = false, businessId: string | null = null): Promise<SetupStatus> {
+    const creds = await this.telephonyCredentials(businessId);
     const publicUrl = await this.getPublicUrl();
-    const resolved = await this.providers.resolve();
+    const resolved = await this.providers.resolve(businessId);
     const sarvamKey = Boolean(resolved.secrets.SARVAM_API_KEY || process.env.SARVAM_API_KEY?.trim());
     const deepgramKey = Boolean(resolved.secrets.DEEPGRAM_API_KEY || process.env.DEEPGRAM_API_KEY?.trim());
     const elevenKey = Boolean(
@@ -157,8 +161,11 @@ export class AiCallingService {
 
     // Part of the key: new credentials or a new address are checked at once.
     const key = JSON.stringify([creds, publicUrl]);
-    if (fresh || this.lineCheck?.key !== key || Date.now() - this.lineCheck.at > LINE_CHECK_MS) {
-      this.lineCheck = { key, at: Date.now(), result: this.checkLine(creds, publicUrl) };
+    const slot = businessId ?? 'platform';
+    let lineCheck = this.lineChecks.get(slot);
+    if (fresh || lineCheck?.key !== key || Date.now() - lineCheck.at > LINE_CHECK_MS) {
+      lineCheck = { key, at: Date.now(), result: this.checkLine(creds, publicUrl) };
+      this.lineChecks.set(slot, lineCheck);
     }
     const status: SetupStatus = {
       sarvamKey: Boolean(sarvamKey || speechReady),
@@ -166,7 +173,7 @@ export class AiCallingService {
       telephonyProvider: creds.active,
       twilioConfigured: Boolean(creds.twilio),
       publicUrl,
-      ...(await this.lineCheck.result),
+      ...(await lineCheck.result),
       readyForPhoneCalls: false,
       agentOverrides: agentOverrides(resolved.config),
       serverPort: Number(process.env.PORT) || 2785,
@@ -650,6 +657,23 @@ export class AiCallingService {
       .getRawMany<{ status: string; count: string }>();
     const verified = await this.callRepo.count({ where: { businessId, channel: 'phone', isVerifiedLead: true } });
     return { ...Object.fromEntries(rows.map(r => [r.status, Number(r.count)])), verified };
+  }
+
+  /** Phone calls placed for this business since midnight (Indian time) `days - 1` days ago, summed up. */
+  async dashboard(businessId: string, days: DashboardDays, now = new Date()): Promise<CallDashboard> {
+    // shortcut: reads the period's rows (six small columns) and sums in memory; move the sums to SQL past ~100k calls a month
+    const rows = await this.callRepo.find({
+      where: { businessId, channel: 'phone', createdAt: MoreThanOrEqual(dashboardStart(days, now)) },
+      select: {
+        createdAt: true,
+        answeredAt: true,
+        durationSeconds: true,
+        isVerifiedLead: true,
+        leadTemperature: true,
+        outcome: true,
+      },
+    });
+    return summarizeCalls(rows, days, now);
   }
 
   /** A browser test call: logged like a call but never dialled, never a lead, never messaged. */

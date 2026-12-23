@@ -10,6 +10,7 @@ export const ERASED_TABLES = [
   'advisor_alert_configs',
   'ai_agents',
   'ai_call_batches',
+  'ai_calling_business_settings',
   'ai_calls',
   'ai_configs',
   'assignment_rules',

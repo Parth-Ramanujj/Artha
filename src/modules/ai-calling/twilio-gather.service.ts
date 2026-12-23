@@ -36,6 +36,8 @@ const TONE_TAG = /^\[\[TONE:([A-Za-z]+)\]\]\s*/;
 
 interface GatherSessionState {
   callId: string;
+  /** Whose AI calling setup this call uses. */
+  businessId: string;
   agent: VoiceAgent;
   contactName: string | null;
   greeting: string | null;
@@ -145,7 +147,7 @@ export class TwilioGatherService implements OnModuleDestroy {
       return '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
     }
     const now = new Date();
-    const resolved = this.providers ? await this.providers.resolve() : null;
+    const resolved = this.providers ? await this.providers.resolve(call.businessId) : null;
     const activeAgent = this.applyOverrides(agent, resolved);
     const language: CallLanguage = activeAgent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN';
     const greetingText = fillTemplate(withNotice(call.greeting || activeAgent.greeting, language), {
@@ -156,6 +158,7 @@ export class TwilioGatherService implements OnModuleDestroy {
 
     const state: GatherSessionState = {
       callId: call.id,
+      businessId: call.businessId,
       agent: activeAgent,
       contactName: call.contactName,
       greeting: call.greeting,
@@ -199,7 +202,7 @@ export class TwilioGatherService implements OnModuleDestroy {
     const state = await this.getOrHydrateSession(callId);
     if (!state || state.finalized) return hangup;
 
-    const resolved = this.providers ? await this.providers.resolve() : null;
+    const resolved = this.providers ? await this.providers.resolve(state.businessId) : null;
     state.agent = this.applyOverrides(state.agent, resolved);
 
     const elapsedSec = Math.round((Date.now() - state.startedAt.getTime()) / 1000);
@@ -280,11 +283,12 @@ export class TwilioGatherService implements OnModuleDestroy {
     if (!call || !ACTIVE_CALL_STATUSES.includes(call.status)) return null;
     const agent = await this.agentRepo.findOne({ where: { id: call.agentId } });
     if (!agent) return null;
-    const resolved = this.providers ? await this.providers.resolve() : null;
+    const resolved = this.providers ? await this.providers.resolve(call.businessId) : null;
     const activeAgent = this.applyOverrides(agent, resolved);
     const transcript = Array.isArray(call.transcript) ? [...call.transcript] : [];
     const hydrated: GatherSessionState = {
       callId: call.id,
+      businessId: call.businessId,
       agent: activeAgent,
       contactName: call.contactName,
       greeting: call.greeting,

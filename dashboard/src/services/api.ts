@@ -2233,6 +2233,32 @@ export interface AiCallingSetup {
   serverPort: number;
 }
 
+export type AiCallOutcomeName =
+  | 'interested'
+  | 'callback'
+  | 'not_interested'
+  | 'wrong_number'
+  | 'do_not_call'
+  | 'no_conversation';
+
+/** GET /ai-calling/dashboard: this business's phone calls for today, 7 or 30 days (days counted in Indian time). */
+export interface AiCallDashboard {
+  days: 1 | 7 | 30;
+  from: string;
+  totals: {
+    calls: number;
+    connected: number;
+    verified: number;
+    hot: number;
+    talkSeconds: number;
+    avgTalkSeconds: number;
+    connectRate: number;
+    verifyRate: number;
+  };
+  outcomes: Record<AiCallOutcomeName, number>;
+  daily: Array<{ date: string; calls: number; connected: number; verified: number }>;
+}
+
 export interface CallContact {
   phone: string;
   name: string | null;
@@ -2262,6 +2288,11 @@ export interface AiProviderConfig {
   llmBaseUrl: string;
   llmModel: string;
 }
+
+export type AiSecretState = 'saved' | 'environment' | 'platform' | 'missing';
+
+/** `?businessId=` for the super admin's per-business AI calling setup; '' for the platform setup. */
+const forBusiness = (businessId?: string) => (businessId ? `?businessId=${encodeURIComponent(businessId)}` : '');
 
 export type AiSecretName =
   | 'SARVAM_API_KEY'
@@ -2302,30 +2333,35 @@ export interface AiEffectiveEngines {
 
 export interface AiProvidersState {
   config: AiProviderConfig;
-  secrets: Record<AiSecretName, 'saved' | 'environment' | 'missing'>;
+  /** 'platform': a business without its own key uses the platform's (only with a businessId). */
+  secrets: Record<AiSecretName, AiSecretState>;
   /** What the next call really uses, from the saved settings. */
   effective: AiEffectiveEngines;
 }
 
 export const aiCallingApi = {
   setup: (fresh = false) => request<AiCallingSetup>(`/ai-calling/setup${fresh ? '?fresh=true' : ''}`),
-  providers: () => request<AiProvidersState>('/ai-calling/providers'),
-  saveProviders: (config: Partial<AiProviderConfig>) =>
-    request<AiProvidersState>('/ai-calling/providers', { method: 'PUT', body: JSON.stringify(config) }),
-  elevenLabsVoices: () =>
+  providers: (businessId?: string) => request<AiProvidersState>(`/ai-calling/providers${forBusiness(businessId)}`),
+  saveProviders: (config: Partial<AiProviderConfig>, businessId?: string) =>
+    request<AiProvidersState>(`/ai-calling/providers${forBusiness(businessId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    }),
+  elevenLabsVoices: (businessId?: string) =>
     request<{
       configured: boolean;
       voices: Array<{ id: string; name: string; category?: string; description?: string }>;
       error?: string;
-    }>('/ai-calling/elevenlabs/voices'),
-  saveSecret: (name: AiSecretName, value: string | null) =>
-    request<AiProvidersState>(`/ai-calling/providers/secrets/${name}`, {
+    }>(`/ai-calling/elevenlabs/voices${forBusiness(businessId)}`),
+  saveSecret: (name: AiSecretName, value: string | null, businessId?: string) =>
+    request<AiProvidersState>(`/ai-calling/providers/secrets/${name}${forBusiness(businessId)}`, {
       method: 'PUT',
       body: JSON.stringify({ value }),
     }),
   setPublicUrl: (url: string) =>
     request<{ publicUrl: string | null }>('/ai-calling/public-url', { method: 'PUT', body: JSON.stringify({ url }) }),
   stats: () => request<Partial<Record<AiCallStatus | 'verified', number>>>('/ai-calling/stats'),
+  dashboard: (days: 1 | 7 | 30) => request<AiCallDashboard>(`/ai-calling/dashboard?days=${days}`),
   agents: () => request<VoiceAgent[]>('/ai-calling/agents'),
   updateAgent: (id: string, change: Partial<VoiceAgent>) =>
     request<VoiceAgent>(`/ai-calling/agents/${encodeURIComponent(id)}`, {
@@ -2352,17 +2388,23 @@ export const aiCallingApi = {
     request<AiCall>('/ai-calling/calls', { method: 'POST', body: JSON.stringify(input) }),
   deleteCall: (id: string) => request<void>(`/ai-calling/calls/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleteCallsOfNumber: (phone: string) =>
-    request<{ deleted: number }>('/ai-calling/calls/delete-number', { method: 'POST', body: JSON.stringify({ phone }) }),
+    request<{ deleted: number }>('/ai-calling/calls/delete-number', {
+      method: 'POST',
+      body: JSON.stringify({ phone }),
+    }),
   cancelCall: (id: string) => request<AiCall>(`/ai-calling/calls/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   sendWhatsapp: (id: string) =>
     request<AiCall>(`/ai-calling/calls/${encodeURIComponent(id)}/whatsapp`, { method: 'POST' }),
   previewUpload: (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return request<{ contacts: CallContact[]; invalid: number; duplicates: number; notRead: number }>('/ai-calling/uploads/preview', {
-      method: 'POST',
-      body: form,
-    });
+    return request<{ contacts: CallContact[]; invalid: number; duplicates: number; notRead: number }>(
+      '/ai-calling/uploads/preview',
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
   },
   createBatch: (input: {
     name: string;
@@ -2404,7 +2446,8 @@ export const aiCallingApi = {
     return request<AiCallingLogsResponse>(`/ai-calling/logs${query ? `?${query}` : ''}`);
   },
   clearLogs: () => request<{ cleared: boolean }>('/ai-calling/logs/clear', { method: 'POST' }),
-  diagnostics: () => request<AiCallingDiagnosticsResult>('/ai-calling/diagnostics'),
+  diagnostics: (businessId?: string) =>
+    request<AiCallingDiagnosticsResult>(`/ai-calling/diagnostics${forBusiness(businessId)}`),
 };
 
 export type AiLogSubsystem = 'stt' | 'tts' | 'llm' | 'media' | 'dialer' | 'call' | 'config';

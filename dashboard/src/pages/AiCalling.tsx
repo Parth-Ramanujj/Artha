@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
+  LayoutDashboard,
   BadgeCheck,
   Bot,
   CircleAlert,
@@ -21,10 +22,12 @@ import { BatchesTab } from '../components/ai-calling/BatchesTab';
 import { AgentTab } from '../components/ai-calling/AgentTab';
 import { TestCallTab } from '../components/ai-calling/TestCallTab';
 import { LogsTab } from '../components/ai-calling/LogsTab';
+import { DashboardTab } from '../components/ai-calling/DashboardTab';
 
-type Tab = 'calls' | 'verified' | 'lists' | 'agent' | 'test' | 'logs';
+type Tab = 'dashboard' | 'calls' | 'verified' | 'lists' | 'agent' | 'test' | 'logs';
 
 const TABS: { id: Tab; icon: ReactNode }[] = [
+  { id: 'dashboard', icon: <LayoutDashboard size={15} /> },
   { id: 'calls', icon: <PhoneCall size={15} /> },
   { id: 'verified', icon: <BadgeCheck size={15} /> },
   { id: 'lists', icon: <ListChecks size={15} /> },
@@ -78,7 +81,7 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry: () => void }
 
 export function AiCalling() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<Tab>('calls');
+  const [tab, setTab] = useState<Tab>('dashboard');
   const [setup, setSetup] = useState<AiCallingSetup | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [agents, setAgents] = useState<VoiceAgent[]>([]);
@@ -200,6 +203,14 @@ export function AiCalling() {
       </div>
 
       <div role="tabpanel" id="ai-calling-panel" aria-labelledby={`ai-calling-tab-${tab}`}>
+        {tab === 'dashboard' && (
+          <DashboardTab
+            refreshKey={refreshKey}
+            live={pending}
+            ready={setup ? setup.readyForPhoneCalls : null}
+            onJump={setTab}
+          />
+        )}
         {tab === 'calls' && <CallsTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
         {tab === 'verified' && <CallsTab verifiedOnly setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
         {tab === 'lists' && <BatchesTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}

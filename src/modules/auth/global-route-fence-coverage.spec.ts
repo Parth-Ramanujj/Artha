@@ -225,6 +225,7 @@ const ALLOWLIST = new Map<string, string>([
   ['ai-calling.controller.ts :: elevenLabsVoices', 'lists voices from configured ElevenLabs account; ADMIN role only'],
   ['ai-calling.controller.ts :: saveProviders', 'server-wide speech/language providers config; ADMIN role only'],
   ['ai-calling.controller.ts :: saveSecret', 'server-wide speech/language provider secret; ADMIN role only'],
+  ['ai-calling.controller.ts :: dashboard', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: stats', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: listAgents', 'business-scoped via businessId(apiKey) — AiCallingController'],
   ['ai-calling.controller.ts :: createAgent', 'business-scoped via businessId(apiKey) — AiCallingController'],

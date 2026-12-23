@@ -38,6 +38,7 @@ import { AiCallingLogService, aiCallingLog } from './ai-calling-log.service';
 import { TwilioGatherService } from './twilio-gather.service';
 import { effectiveEngines, hasGroqEnvKey, SECRET_NAMES, type SecretName } from './provider-settings';
 import { parseContactsFile } from './contacts';
+import { DASHBOARD_DAYS, type DashboardDays } from './call-dashboard';
 import { isValidTwilioSignature } from './twilio.client';
 import { BROWSER_STREAM_PATH } from './media-gateway.service';
 import {
@@ -76,8 +77,9 @@ export class AiCallingController {
 
   @Get('setup')
   @ApiOperation({ summary: 'Which keys, Twilio and public address settings are ready for AI calls' })
-  async setup(@Req() req: express.Request, @Query('fresh') fresh?: string) {
-    const status = await this.calling.setupStatus(fresh === 'true');
+  async setup(@Req() req: express.Request, @CurrentApiKey() apiKey: ApiKey, @Query('fresh') fresh?: string) {
+    // The caller's own business: its own keys where it has them, the platform's for the rest.
+    const status = await this.calling.setupStatus(fresh === 'true', await this.businessId(apiKey));
     // This server is usually already public (e.g. on Render): offer its own https address as the default.
     const origin = serverOriginFor(req);
     return { ...status, suggestedPublicUrl: /^https:\/\//.test(origin) ? origin : null };
@@ -92,20 +94,30 @@ export class AiCallingController {
 
   @Get('providers')
   @RequireRole(ApiKeyRole.ADMIN)
-  @ApiOperation({ summary: 'Speech and language engines in use, and which keys are set (values never returned)' })
-  async providers() {
-    return this.providersState();
+  @ApiOperation({
+    summary: 'Speech and language engines in use, and which keys are set (values never returned)',
+    description: "Without businessId: the platform setup. With it: that business (its own keys, else the platform's).",
+  })
+  async providers(@Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string) {
+    return this.providersState(await this.scope(businessId));
+  }
+
+  /** A business the super admin picked (404 if unknown), or null for the platform setup. */
+  private async scope(businessId?: string): Promise<string | null> {
+    if (!businessId) return null;
+    await this.businessService.findOne(businessId);
+    return businessId;
   }
 
   /** Saved choices, which keys are set, and what the next call really uses (no key values). */
-  private async providersState() {
+  private async providersState(businessId: string | null) {
     const [config, secrets, creds] = await Promise.all([
-      this.providerSettings.config(),
-      this.providerSettings.secretStatus(),
-      this.providerSettings.telephony(),
+      this.providerSettings.config(businessId),
+      this.providerSettings.secretStatus(businessId),
+      this.providerSettings.telephony(businessId),
     ]);
     // Only ask Twilio for its account type when Twilio is the line in use.
-    const gather = creds.active === 'twilio' && (await this.dialer.resolveTwilioMode()) === 'gather';
+    const gather = creds.active === 'twilio' && (await this.dialer.resolveTwilioMode(businessId)) === 'gather';
     const has = Object.fromEntries(SECRET_NAMES.map(n => [n, secrets[n] !== 'missing'])) as Record<SecretName, boolean>;
     return { config, secrets, effective: effectiveEngines(config, has, hasGroqEnvKey(), gather) };
   }
@@ -113,25 +125,44 @@ export class AiCallingController {
   @Get('elevenlabs/voices')
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'List voices available in the configured ElevenLabs account' })
-  async elevenLabsVoices() {
-    return this.providerSettings.listElevenLabsVoices();
+  async elevenLabsVoices(@Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string) {
+    return this.providerSettings.listElevenLabsVoices(await this.scope(businessId));
   }
 
   @Put('providers')
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Choose the speech and language engines; applies to the next call' })
-  async saveProviders(@Body() body: Record<string, unknown>) {
-    await this.providerSettings.saveConfig(body ?? {});
-    return this.providersState();
+  async saveProviders(
+    @Body() body: Record<string, unknown>,
+    @Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string,
+  ) {
+    const scope = await this.scope(businessId);
+    await this.providerSettings.saveConfig(body ?? {}, scope);
+    return this.providersState(scope);
   }
 
   @Put('providers/secrets/:name')
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Save an API key (encrypted). Send value null to remove the saved key.' })
-  async saveSecret(@Param('name') name: string, @Body() body: SaveProviderSecretDto) {
+  async saveSecret(
+    @Param('name') name: string,
+    @Body() body: SaveProviderSecretDto,
+    @Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string,
+  ) {
     if (!(SECRET_NAMES as readonly string[]).includes(name)) throw new BadRequestException('Unknown key name');
-    await this.providerSettings.saveSecret(name as SecretName, body?.value ?? null);
-    return this.providersState();
+    const scope = await this.scope(businessId);
+    await this.providerSettings.saveSecret(name as SecretName, body?.value ?? null, scope);
+    return this.providersState(scope);
+  }
+
+  @Get('dashboard')
+  @ApiOperation({ summary: "This business's calls for today, 7 or 30 days: totals, outcomes and one row per day" })
+  async dashboard(@CurrentApiKey() apiKey: ApiKey, @Query('days') days?: string) {
+    const span = days === undefined ? 7 : Number(days);
+    if (!(DASHBOARD_DAYS as readonly number[]).includes(span)) {
+      throw new BadRequestException('days must be 1, 7 or 30');
+    }
+    return this.calling.dashboard(await this.businessId(apiKey), span as DashboardDays);
   }
 
   @Get('stats')
@@ -332,8 +363,8 @@ export class AiCallingController {
   @Get('diagnostics')
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Run full system reachability & engine health check' })
-  async diagnostics() {
-    return this.logService.runDiagnostics();
+  async diagnostics(@Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string) {
+    return this.logService.runDiagnostics({ businessId: await this.scope(businessId) });
   }
 }
 
@@ -347,28 +378,35 @@ export class AiCallingTwilioController {
     private readonly calling: AiCallingService,
     private readonly dialer: DialerService,
     private readonly runner: CallRunnerService,
+    private readonly providerSettings: ProviderSettingsService,
     @Optional() private readonly gather?: TwilioGatherService,
   ) {}
 
-  /** Every Twilio request carries an HMAC of the exact URL it called; reject anything else. */
-  private async assertFromTwilio(body: Record<string, string>, req: express.Request, what: string): Promise<void> {
-    const twilio = await this.calling.twilioConfig();
+  /**
+   * Every Twilio request carries an HMAC of the exact URL it called; reject anything else. The platform and
+   * each business with its own Twilio account have their own token: returns whose matched (null = platform).
+   */
+  private async assertFromTwilio(
+    body: Record<string, string>,
+    req: express.Request,
+    what: string,
+  ): Promise<string | null> {
     const publicUrl = await this.calling.getPublicUrl();
     const signature = req.headers['x-twilio-signature'];
     if (!publicUrl) {
       this.logger.warn(`Rejected a Twilio ${what} request: no public address is set`);
       throw new ForbiddenException('Set the public https address in AI Calling setup first');
     }
-    if (
-      !twilio ||
-      !publicUrl ||
-      !isValidTwilioSignature(
-        twilio.authToken,
+    const tokens = await this.providerSettings.twilioSignatureTokens(body?.AccountSid);
+    const match = tokens.find(t =>
+      isValidTwilioSignature(
+        t.authToken,
         `${publicUrl}${req.originalUrl}`,
         body ?? {},
         typeof signature === 'string' ? signature : undefined,
-      )
-    ) {
+      ),
+    );
+    if (!match) {
       this.logger.warn(`Rejected a Twilio ${what} request with a bad signature`, {
         signedUrl: publicUrl ? `${publicUrl}${req.originalUrl.replace(/key=[^&]+/, 'key=…')}` : null,
         params: Object.keys(body ?? {})
@@ -379,6 +417,7 @@ export class AiCallingTwilioController {
         'Invalid Twilio signature. The public address in AI Calling setup must be the exact address Twilio calls (same host, no trailing slash).',
       );
     }
+    return match.businessId;
   }
 
   @Public()
@@ -458,8 +497,8 @@ export class AiCallingTwilioController {
   @Post('status')
   @HttpCode(HttpStatus.NO_CONTENT)
   async status(@Body() body: Record<string, string>, @Req() req: express.Request): Promise<void> {
-    await this.assertFromTwilio(body, req, 'status callback');
-    await this.dialer.onTwilioStatus(body);
+    const businessId = await this.assertFromTwilio(body, req, 'status callback');
+    await this.dialer.onTwilioStatus(body, businessId);
   }
 }
 

@@ -116,9 +116,11 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   private readonly connecting = new Set<string>();
   /** When each quiet call was last checked with Twilio, so it is asked at most every 90 s. */
   private readonly reconciled = new Map<string, number>();
-  private accountTypeCache: { sid: string; type: string; checkedAt: number } | null = null;
+  /** Twilio account type (Trial or not) per account SID: each business may bring its own account. */
+  private readonly accountTypes = new Map<string, { type: string; checkedAt: number }>();
   /** The phone company refused the account, not one number: nothing is dialled until then, and queued calls say why. */
-  private accountBlocked: { until: number; reason: string } | null = null;
+  /** Per business: its phone company account refused calls; its queue waits, other businesses carry on. */
+  private readonly accountBlocks = new Map<string, { until: number; reason: string }>();
   /** Per agent: the latest refusal, how often it came in a row, and until when its list waits because of it. */
   private readonly refusals = new Map<string, { message: string; count: number; until: number }>();
 
@@ -247,16 +249,27 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       await this.completeFinishedBatches();
       return 0;
     }
-    const creds = await this.calling.telephonyCredentials();
-    const telephony = telephonyClient(creds, creds.active);
     const publicUrl = await this.calling.getPublicUrl();
-    const missing = !telephony
-      ? 'Waiting: no phone company is set up. Save the Plivo, Exotel or Twilio keys in AI Calling setup'
-      : !publicUrl
-        ? 'Waiting: save the public https address of this server in AI Calling setup, then queued calls start'
-        : this.accountBlocked && this.accountBlocked.until > now.getTime()
-          ? this.accountBlocked.reason
-          : this.runner.engineWait(); // real time: `now` may be a planned moment
+    // Each business may have its own phone company account: one lookup per business per tick.
+    const lines = new Map<string, { client: TelephonyProvider | null; missing: string | null }>();
+    const lineFor = async (businessId: string) => {
+      let line = lines.get(businessId);
+      if (!line) {
+        const creds = await this.calling.telephonyCredentials(businessId);
+        const client = telephonyClient(creds, creds.active);
+        const blocked = this.accountBlocks.get(businessId);
+        const missing = !client
+          ? 'Waiting: no phone company is set up. Save the Plivo, Exotel or Twilio keys in AI Calling setup'
+          : !publicUrl
+            ? 'Waiting: save the public https address of this server in AI Calling setup, then queued calls start'
+            : blocked && blocked.until > now.getTime()
+              ? blocked.reason
+              : this.runner.engineWait(); // real time: `now` may be a planned moment
+        line = { client, missing };
+        lines.set(businessId, line);
+      }
+      return line;
+    };
 
     const active = new Map<string, number>();
     // Only phone calls use a line; browser tests must never hold up real calls.
@@ -270,13 +283,13 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     // The customer with the fewest calls going on is served first, so one long list cannot take every line.
     agentIds.sort((a, b) => (active.get(a) ?? 0) - (active.get(b) ?? 0));
 
-    const client = telephony;
     let dialled = 0;
     for (const agentId of agentIds) {
       // Soonest first: retries scheduled for later sort last, so due calls are always in the window.
       const rows = await this.queued(agentId).orderBy('c.nextAttemptAt', 'ASC').limit(QUEUE_SCAN).getMany();
       const due = rows.filter(c => !c.nextAttemptAt || c.nextAttemptAt.getTime() <= now.getTime());
       if (due.length === 0) continue;
+      const { client, missing } = await lineFor(due[0].businessId);
       if (missing || !client || !publicUrl) {
         for (const call of due) await this.noteWaiting(call, missing ?? 'Waiting');
         continue;
@@ -318,11 +331,12 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   ): Promise<number> {
     let dialled = 0;
     // A backstop a minute after our own limit. Trial accounts refuse extra dial settings, so they go without.
-    const trial = client.name === 'twilio' && (await this.resolveTwilioMode()) === 'gather';
+    const trial = client.name === 'twilio' && (await this.resolveTwilioMode(agent.businessId)) === 'gather';
     const maxSeconds = trial ? undefined : agent.maxCallSeconds + 60;
     for (const call of due) {
-      if (this.accountBlocked && this.accountBlocked.until > now.getTime()) {
-        await this.noteWaiting(call, this.accountBlocked.reason);
+      const blocked = this.accountBlocks.get(agent.businessId);
+      if (blocked && blocked.until > now.getTime()) {
+        await this.noteWaiting(call, blocked.reason);
         continue;
       }
       if (!permittedCallTime(call.phone, agent.callingTimezone, now)) {
@@ -399,7 +413,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         if (isAccountRefusal(err)) {
           // The account, not this number, was refused: failing every queued call would empty the whole list.
           const reason = `Waiting: ${label} refused the account (${message}). Fix the keys, the phone number or the account in ${label}; queued calls then start by themselves`;
-          this.accountBlocked = { until: now.getTime() + ACCOUNT_RETRY_MS, reason };
+          this.accountBlocks.set(agent.businessId, { until: now.getTime() + ACCOUNT_RETRY_MS, reason });
           await this.callRepo.update(call.id, { status: AiCallStatus.QUEUED, attempts: call.attempts, error: reason });
         } else if (transient) {
           await this.callRepo.update(call.id, {
@@ -462,8 +476,13 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       return now.getTime() - (this.reconciled.get(call.id) ?? 0) >= RECONCILE_AFTER_MS;
     });
     if (!quiet.length) return;
-    const creds = await this.calling.telephonyCredentials();
+    const credsByBusiness = new Map<string, Awaited<ReturnType<AiCallingService['telephonyCredentials']>>>();
     for (const call of quiet) {
+      let creds = credsByBusiness.get(call.businessId);
+      if (!creds) {
+        creds = await this.calling.telephonyCredentials(call.businessId);
+        credsByBusiness.set(call.businessId, creds);
+      }
       // Calls from before Plivo and Exotel have no provider stored; they were all Twilio.
       const client = telephonyClient(creds, call.telephonyProvider ?? 'twilio');
       if (!client) continue;
@@ -513,31 +532,26 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Gather on Twilio Trial accounts (or when chosen), Stream otherwise. Cached; never throws. */
-  async resolveTwilioMode(): Promise<'stream' | 'gather'> {
+  async resolveTwilioMode(businessId: string | null = null): Promise<'stream' | 'gather'> {
     if (!this.gather) return 'stream';
-    const cfg = this.providers ? await this.providers.config().catch(() => null) : null;
+    const cfg = this.providers ? await this.providers.config(businessId).catch(() => null) : null;
     if (cfg?.twilioMode === 'gather') return 'gather';
     if (cfg?.twilioMode === 'stream') return 'stream';
-    const twilio = await this.calling.twilioConfig().catch(() => null);
+    const twilio = await this.calling.twilioConfig(businessId).catch(() => null);
     if (!twilio) return 'stream';
     const now = Date.now();
-    if (
-      this.accountTypeCache &&
-      this.accountTypeCache.sid === twilio.accountSid &&
-      now - this.accountTypeCache.checkedAt < 5 * 60 * 1000
-    ) {
-      return this.accountTypeCache.type === 'Trial' ? 'gather' : 'stream';
+    const cached = this.accountTypes.get(twilio.accountSid);
+    if (cached && now - cached.checkedAt < 5 * 60 * 1000) {
+      return cached.type === 'Trial' ? 'gather' : 'stream';
     }
     try {
       // One quick lookup: Twilio is waiting for the TwiML and gives up after 15 s.
       const type = await new TwilioClient(twilio).accountType();
-      this.accountTypeCache = { sid: twilio.accountSid, type, checkedAt: now };
+      this.accountTypes.set(twilio.accountSid, { type, checkedAt: now });
       return type === 'Trial' ? 'gather' : 'stream';
     } catch {
       // Twilio's API did not answer: what the account was a while ago beats a guess.
-      return this.accountTypeCache?.sid === twilio.accountSid && this.accountTypeCache.type === 'Trial'
-        ? 'gather'
-        : 'stream';
+      return cached?.type === 'Trial' ? 'gather' : 'stream';
     }
   }
 
@@ -571,7 +585,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     if (providerCallSid && providerCallSid !== call.providerCallSid) {
       await this.callRepo.update(call.id, { providerCallSid });
     }
-    if (name === 'twilio' && (await this.resolveTwilioMode()) === 'gather' && this.gather) {
+    if (name === 'twilio' && (await this.resolveTwilioMode(call.businessId)) === 'gather' && this.gather) {
       return this.gather.startCall(call, publicUrl);
     }
     this.connecting.add(call.id);
@@ -608,7 +622,8 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Twilio status callback (already signature-checked); Twilio's callback only names the call by its CallSid. */
-  async onTwilioStatus(params: Record<string, string>): Promise<void> {
+  /** `businessId`: whose Twilio token signed the callback (null = the platform's); limits the number fallback. */
+  async onTwilioStatus(params: Record<string, string>, businessId?: string | null): Promise<void> {
     const update = parseTwilioStatus(params);
     if (!update.sid) return;
     let call = await this.callRepo.findOne({ where: { providerCallSid: update.sid } });
@@ -620,6 +635,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
           status: AiCallStatus.DIALING,
           providerCallSid: IsNull(),
           telephonyProvider: 'twilio',
+          ...(businessId ? { businessId } : {}),
         },
         order: { startedAt: 'DESC' },
       });
@@ -750,7 +766,7 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
 
   /** Twilio's Debugger note for a call that ended without reaching the AI, if it recorded one. */
   private async twilioNotice(call: AiCall): Promise<string | null> {
-    const twilio = await this.calling.twilioConfig();
+    const twilio = await this.calling.twilioConfig(call.businessId);
     if (!twilio || !call.providerCallSid) return null;
     const notes = await new TwilioClient(twilio).getCallNotifications(call.providerCallSid);
     if (!notes.length) return null;

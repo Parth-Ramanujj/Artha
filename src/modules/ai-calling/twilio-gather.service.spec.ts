@@ -3,6 +3,7 @@ import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall, AiCallStatus } from './entities/ai-call.entity';
 import { AiCallBatch } from './entities/ai-call-batch.entity';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
+import { AiCallingBusinessSetting } from './entities/ai-calling-business-setting.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { ContactConsent } from '../campaign/entities/contact-consent.entity';
 import { Session } from '../session/entities/session.entity';
@@ -105,6 +106,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
           AiCall,
           AiCallBatch,
           AiCallingSetting,
+          AiCallingBusinessSetting,
           Conversation,
           ContactConsent,
           Session,
@@ -116,7 +118,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
       await ds.initialize();
       const repo = <T extends object>(e: new () => T) => ds.getRepository(e);
 
-      providers = new ProviderSettingsService(repo(AiCallingSetting));
+      providers = new ProviderSettingsService(repo(AiCallingSetting), repo(AiCallingBusinessSetting));
       calling = new AiCallingService(
         repo(VoiceAgent),
         repo(AiCall),
@@ -281,7 +283,7 @@ describe('TwilioGatherService & Gather TwiML', () => {
         );
       });
       await providers.saveConfig({ twilioMode: 'auto' });
-      (dialer as unknown as { accountTypeCache: unknown }).accountTypeCache = null;
+      (dialer as unknown as { accountTypes: Map<string, unknown> }).accountTypes.clear();
       const fullCall = await calling.queueCall('biz-1', { agentId: agent.id, phone: '+919898555439' });
       await callRepo.update(fullCall.id, { status: AiCallStatus.DIALING });
       const fullXml = await dialer.answerXml('twilio', fullCall.id);

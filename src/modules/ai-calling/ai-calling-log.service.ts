@@ -245,10 +245,11 @@ export class AiCallingLogService {
     }
   }
 
-  async runDiagnostics(options?: { live?: boolean }): Promise<AiDiagnosticsReport> {
+  async runDiagnostics(options?: { live?: boolean; businessId?: string | null }): Promise<AiDiagnosticsReport> {
+    const businessId = options?.businessId ?? null;
     const live = options?.live ?? !process.env.JEST_WORKER_ID;
     const items: AiDiagnosticItem[] = [];
-    const resolved = this.providers ? await this.providers.resolve() : null;
+    const resolved = this.providers ? await this.providers.resolve(businessId) : null;
     // With Global OFF calls run on Sarvam and Groq whatever is saved, so test those.
     const config =
       resolved && !(resolved.config.overrideAgentSettings ?? true)
@@ -499,7 +500,7 @@ export class AiCallingLogService {
     }
 
     // 4. Media & Telephony Gateway
-    const creds = this.providers ? await this.providers.telephony() : null;
+    const creds = this.providers ? await this.providers.telephony(businessId) : null;
     const india = creds?.active === 'plivo' || creds?.active === 'exotel' ? creds.active : null;
     const twilio = india ? null : (creds?.twilio ?? null);
     if (india && creds) {

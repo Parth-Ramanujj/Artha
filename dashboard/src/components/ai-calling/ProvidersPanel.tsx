@@ -18,7 +18,8 @@ const field: CSSProperties = { width: '100%', padding: '8px 10px', borderRadius:
 const label: CSSProperties = { fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 };
 const help: CSSProperties = { fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 0' };
 
-const STATE_TEXT: Record<'saved' | 'environment' | 'missing', string> = {
+const STATE_TEXT: Record<'saved' | 'environment' | 'platform' | 'missing', string> = {
+  platform: 'Using platform key',
   saved: 'saved (encrypted)',
   environment: 'set on the server environment',
   missing: 'not set',

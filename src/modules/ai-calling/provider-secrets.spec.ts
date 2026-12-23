@@ -35,7 +35,7 @@ describe('Twilio credentials in the database', () => {
 
   it('returns null until all three values are set', async () => {
     const repo = fakeRepo();
-    const svc = new ProviderSettingsService(repo as never);
+    const svc = new ProviderSettingsService(repo as never, fakeRepo() as never);
     expect(await svc.twilio()).toBeNull();
     await svc.saveSecret('TWILIO_ACCOUNT_SID', 'AC' + 'a'.repeat(32));
     await svc.saveSecret('TWILIO_AUTH_TOKEN', 'token-value');
@@ -50,13 +50,13 @@ describe('Twilio credentials in the database', () => {
 
   it('stores the token encrypted, never in plain text', async () => {
     const repo = fakeRepo();
-    const svc = new ProviderSettingsService(repo as never);
+    const svc = new ProviderSettingsService(repo as never, fakeRepo() as never);
     await svc.saveSecret('TWILIO_AUTH_TOKEN', 'plain-token-123');
     expect([...repo.rows.values()].join(' ')).not.toContain('plain-token-123');
   });
 
   it('rejects a malformed Account SID and a number without country code', async () => {
-    const svc = new ProviderSettingsService(fakeRepo() as never);
+    const svc = new ProviderSettingsService(fakeRepo() as never, fakeRepo() as never);
     await expect(svc.saveSecret('TWILIO_ACCOUNT_SID', 'XX123')).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.saveSecret('TWILIO_PHONE_NUMBER', '5551234567')).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.saveSecret('ELEVENLABS_API_KEY', 'wS22teQFfZZKTTTGs9e5')).rejects.toBeInstanceOf(
@@ -68,7 +68,7 @@ describe('Twilio credentials in the database', () => {
     process.env.TWILIO_ACCOUNT_SID = 'AC' + 'b'.repeat(32);
     process.env.TWILIO_AUTH_TOKEN = 'env-token';
     process.env.TWILIO_PHONE_NUMBER = '+15550001111';
-    const svc = new ProviderSettingsService(fakeRepo() as never);
+    const svc = new ProviderSettingsService(fakeRepo() as never, fakeRepo() as never);
     expect((await svc.twilio())?.authToken).toBe('env-token');
     expect((await svc.secretStatus()).TWILIO_AUTH_TOKEN).toBe('environment');
   });

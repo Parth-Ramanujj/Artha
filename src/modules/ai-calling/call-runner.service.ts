@@ -144,7 +144,7 @@ export class CallRunnerService {
       return false;
     }
     const agent = await this.agentRepo.findOne({ where: { id: call.agentId } });
-    const resolved = this.providers ? await this.providers.resolve() : null;
+    const resolved = this.providers ? await this.providers.resolve(call.businessId) : null;
     const sarvamApiKey = resolved ? resolved.secrets.SARVAM_API_KEY : (process.env.SARVAM_API_KEY?.trim() ?? null);
 
     const sttKey = {

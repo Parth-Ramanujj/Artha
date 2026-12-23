@@ -4,6 +4,7 @@ import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall } from './entities/ai-call.entity';
 import { AiCallBatch } from './entities/ai-call-batch.entity';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
+import { AiCallingBusinessSetting } from './entities/ai-calling-business-setting.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
 import { ContactConsent } from '../campaign/entities/contact-consent.entity';
 import { Session } from '../session/entities/session.entity';
@@ -27,7 +28,16 @@ import { AiCallingController, AiCallingTwilioController, AiCallingVoiceControlle
 @Module({
   imports: [
     TypeOrmModule.forFeature(
-      [VoiceAgent, AiCall, AiCallBatch, AiCallingSetting, Conversation, ContactConsent, Session],
+      [
+        VoiceAgent,
+        AiCall,
+        AiCallBatch,
+        AiCallingSetting,
+        AiCallingBusinessSetting,
+        Conversation,
+        ContactConsent,
+        Session,
+      ],
       'data',
     ),
     AiModule,

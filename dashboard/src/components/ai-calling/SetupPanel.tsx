@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import {
   aiCallingApi,
+  businessApi,
+  type AiSecretState,
+  type Business,
   type AiCallingDiagnosticsResult,
   type AiCallingSetup,
   type AiProviderConfig,
@@ -130,11 +133,20 @@ const KEYS_META: {
 
 const TELEPHONY_LABEL: Record<AiTelephonyName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel' };
 
-const STATE_BADGE: Record<'saved' | 'environment' | 'missing', { label: string; color: string; bg: string }> = {
+const STATE_BADGE: Record<AiSecretState, { label: string; color: string; bg: string }> = {
   saved: { label: 'Configured (Encrypted in DB)', color: '#22c55e', bg: '#22c55e1a' },
   environment: { label: 'Set in Environment (.env)', color: '#3b82f6', bg: '#3b82f61a' },
+  platform: { label: 'Using platform key', color: '#3b82f6', bg: '#3b82f61a' },
   missing: { label: 'Missing', color: '#ef4444', bg: '#ef44441a' },
 };
+
+/** For a business, only the choices that differ from what it has now, so the rest keeps following the platform. */
+function changedFields(draft: AiProviderConfig, current: AiProviderConfig | undefined): Partial<AiProviderConfig> {
+  if (!current) return draft;
+  return Object.fromEntries(
+    Object.entries(draft).filter(([field, value]) => current[field as keyof AiProviderConfig] !== value),
+  ) as Partial<AiProviderConfig>;
+}
 
 const inputStyle: CSSProperties = {
   width: '100%',
@@ -177,6 +189,10 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
   const [elevenVoiceError, setElevenVoiceError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<AiCallingDiagnosticsResult | null>(null);
+  // Super admin: whose setup the engines and keys tabs show ('' = the platform, used by every business without its own).
+  const [businessId, setBusinessId] = useState('');
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const scope = businessId || undefined;
 
   // Public tunnel URL state
   const [url, setUrl] = useState(setup.publicUrl ?? setup.suggestedPublicUrl ?? '');
@@ -192,7 +208,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
 
   const loadProviders = async () => {
     try {
-      const res = await aiCallingApi.providers();
+      const res = await aiCallingApi.providers(scope);
       setProviders(res);
       setDraft(res.config);
     } catch {
@@ -204,7 +220,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
     setLoadingElevenVoices(true);
     setElevenVoiceError(null);
     try {
-      const res = await aiCallingApi.elevenLabsVoices();
+      const res = await aiCallingApi.elevenLabsVoices(scope);
       if (res.error) {
         setElevenVoiceError(res.error);
       } else {
@@ -221,13 +237,26 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   useEffect(() => {
     if (isAdmin) void loadProviders();
     else setActiveTab('tunnel');
+    setElevenVoices([]);
+    setTestResult(null);
+    setKeyDrafts({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadProviders reads `scope`, which follows businessId
+  }, [isAdmin, businessId]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    businessApi
+      .list()
+      // The Default workspace is the platform owner's own: it uses the platform setup.
+      .then(list => setBusinesses(list.filter(b => b.slug !== 'default')))
+      .catch(() => setBusinesses([]));
   }, [isAdmin]);
 
   const saveEngines = async () => {
     if (!draft) return;
     setBusy('engines');
     try {
-      const next = await aiCallingApi.saveProviders(draft);
+      const next = await aiCallingApi.saveProviders(scope ? changedFields(draft, providers?.config) : draft, scope);
       setProviders(next);
       setDraft(next.config);
       toast.success('AI engine choices saved for next calls');
@@ -245,7 +274,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
     setDraft(nextDraft);
     setBusy('override');
     try {
-      const saved = await aiCallingApi.saveProviders(nextDraft);
+      const saved = await aiCallingApi.saveProviders(scope ? { overrideAgentSettings: checked } : nextDraft, scope);
       setProviders(saved);
       setDraft(saved.config);
       toast.success(
@@ -265,7 +294,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   const saveKey = async (name: AiSecretName, value: string | null) => {
     setBusy(name);
     try {
-      const next = await aiCallingApi.saveSecret(name, value);
+      const next = await aiCallingApi.saveSecret(name, value, scope);
       setProviders(prev => (prev ? { ...prev, ...next } : next));
       setKeyDrafts(d => ({ ...d, [name]: '' }));
       toast.success(value ? 'API key saved securely' : 'API key removed');
@@ -282,7 +311,7 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
   const runEngineTest = async () => {
     setBusy('test');
     try {
-      setTestResult(await aiCallingApi.diagnostics());
+      setTestResult(await aiCallingApi.diagnostics(scope));
     } catch (err) {
       toast.error(errorText(err, 'Could not run the engine test'));
     } finally {
@@ -522,6 +551,30 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
               ? `${setup.telephonyProvider ? TELEPHONY_LABEL[setup.telephonyProvider] : 'The phone company'} says: ${setup.telephonyError}`
               : 'Ensure Sarvam API key is configured, Twilio credentials are saved, and the public webhook URL is reachable.'}
           </div>
+        </div>
+      )}
+
+      {isAdmin && businesses.length > 0 && (
+        <div style={{ display: 'grid', gap: 4 }}>
+          <label htmlFor="ai-setup-scope" style={{ fontSize: 13, fontWeight: 600 }}>
+            {t('aiCalling.setup.scope.label')}
+          </label>
+          <select
+            id="ai-setup-scope"
+            value={businessId}
+            onChange={e => setBusinessId(e.target.value)}
+            style={{ ...inputStyle, maxWidth: 360 }}
+          >
+            <option value="">{t('aiCalling.setup.scope.platform')}</option>
+            {businesses.map(b => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          {businessId && (
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{t('aiCalling.setup.scope.hint')}</span>
+          )}
         </div>
       )}
 
@@ -1410,7 +1463,10 @@ export function SetupPanel({ setup, onChanged }: { setup: AiCallingSetup; onChan
           <div style={{ display: 'grid', gap: 10 }}>
             {KEYS_META.map(k => {
               const status = providers.secrets[k.name] ?? 'missing';
-              const badge = STATE_BADGE[status];
+              const badge =
+                status === 'platform'
+                  ? { ...STATE_BADGE.platform, label: t('aiCalling.setup.scope.usingPlatform') }
+                  : STATE_BADGE[status];
               const isBusy = busy === k.name;
 
               return (

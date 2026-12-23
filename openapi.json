@@ -13413,8 +13413,18 @@
     },
     "/api/ai-calling/providers": {
       "get": {
+        "description": "Without businessId: the platform setup. With it: that business (its own keys, else the platform's).",
         "operationId": "AiCallingController_providers",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "businessId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -13427,7 +13437,16 @@
       },
       "put": {
         "operationId": "AiCallingController_saveProviders",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "businessId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -13442,7 +13461,16 @@
     "/api/ai-calling/elevenlabs/voices": {
       "get": {
         "operationId": "AiCallingController_elevenLabsVoices",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "businessId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -13465,6 +13493,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "businessId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13483,6 +13519,30 @@
           }
         },
         "summary": "Save an API key (encrypted). Send value null to remove the saved key.",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/dashboard": {
+      "get": {
+        "operationId": "AiCallingController_dashboard",
+        "parameters": [
+          {
+            "name": "days",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "This business's calls for today, 7 or 30 days: totals, outcomes and one row per day",
         "tags": [
           "ai-calling"
         ]
@@ -13994,7 +14054,16 @@
     "/api/ai-calling/diagnostics": {
       "get": {
         "operationId": "AiCallingController_diagnostics",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "businessId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""

@@ -8,6 +8,7 @@ import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall, AiCallOutcome, AiCallStatus } from './entities/ai-call.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
+import { AiCallingBusinessSetting } from './entities/ai-calling-business-setting.entity';
 import { Conversation, ConversationStatus } from '../conversation/entities/conversation.entity';
 import { ContactConsent, ConsentStatus } from '../campaign/entities/contact-consent.entity';
 import { Session, SessionStatus } from '../session/entities/session.entity';
@@ -69,7 +70,18 @@ describe('AI calling flow (SQLite)', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [VoiceAgent, AiCall, AiCallBatch, AiCallingSetting, Conversation, ContactConsent, Session, Lead, Agent],
+      entities: [
+        VoiceAgent,
+        AiCall,
+        AiCallBatch,
+        AiCallingSetting,
+        AiCallingBusinessSetting,
+        Conversation,
+        ContactConsent,
+        Session,
+        Lead,
+        Agent,
+      ],
       synchronize: true,
     });
     await ds.initialize();
@@ -81,7 +93,7 @@ describe('AI calling flow (SQLite)', () => {
       repo(AiCallingSetting),
       repo(Conversation),
       repo(ContactConsent),
-      new ProviderSettingsService(repo(AiCallingSetting)),
+      new ProviderSettingsService(repo(AiCallingSetting), repo(AiCallingBusinessSetting)),
     );
     ai = {
       complete: jest.fn().mockResolvedValue({
@@ -253,7 +265,10 @@ describe('AI calling flow (SQLite)', () => {
     process.env.EXOTEL_API_KEY = 'key';
     process.env.EXOTEL_API_TOKEN = 'token';
     process.env.EXOTEL_CALLER_ID = '08047000000';
-    await new ProviderSettingsService(ds.getRepository(AiCallingSetting)).saveConfig({ telephony: 'exotel' });
+    await new ProviderSettingsService(
+      ds.getRepository(AiCallingSetting),
+      ds.getRepository(AiCallingBusinessSetting),
+    ).saveConfig({ telephony: 'exotel' });
     fetchMock.mockImplementation(() =>
       Promise.resolve(new Response(JSON.stringify({ Call: { Sid: 'EXO1', Status: 'in-progress' } }), { status: 200 })),
     );
@@ -278,6 +293,36 @@ describe('AI calling flow (SQLite)', () => {
     await dialer.onProviderStatus('exotel', call.id, { CallSid: 'EXO1', EventType: 'terminal', Status: 'failed' });
     [call] = await calls();
     expect(call).toMatchObject({ status: AiCallStatus.FAILED, error: 'Exotel could not connect the call' });
+  });
+
+  it("sums up the dashboard from this business's phone calls in the period only", async () => {
+    const repo = ds.getRepository(AiCall);
+    const agent = await calling.getAgent(BIZ);
+    const at = (iso: string, extra: Partial<AiCall> = {}) =>
+      repo.save(
+        repo.create({
+          businessId: BIZ,
+          agentId: agent.id,
+          phone: `+9198${Math.floor(Math.random() * 1e8)}`,
+          channel: 'phone',
+          status: AiCallStatus.COMPLETED,
+          ...extra,
+          createdAt: new Date(iso),
+        }),
+      );
+    await at('2026-12-23T03:00:00Z', {
+      answeredAt: new Date('2026-12-23T03:00:05Z'),
+      durationSeconds: 90,
+      isVerifiedLead: true,
+      outcome: AiCallOutcome.INTERESTED,
+    });
+    await at('2026-12-16T18:00:00Z'); // 23:30 on the 16th in India: one day too early for 7 days
+    await at('2026-12-22T10:00:00Z', { channel: 'browser' });
+    await at('2026-12-22T10:00:00Z', { businessId: 'other-biz' });
+    const summary = await calling.dashboard(BIZ, 7, new Date('2026-12-23T04:30:00Z'));
+    expect(summary.totals).toMatchObject({ calls: 1, connected: 1, verified: 1, talkSeconds: 90 });
+    expect(summary.outcomes.interested).toBe(1);
+    expect((await calling.dashboard(BIZ, 30, new Date('2026-12-23T04:30:00Z'))).totals.calls).toBe(2);
   });
 
   it('does not dial a paused list, and cancelling it cancels its queue', async () => {
@@ -648,6 +693,52 @@ describe('AI calling flow (SQLite)', () => {
     expect((await calls())[0]).toMatchObject({ status: AiCallStatus.DIALING, attempts: 1, error: null });
   });
 
+  it("dials each business through its own phone account, and one account's refusal holds only that business", async () => {
+    const OWN = '9a1b8a52-6f0f-4a44-9c39-0f3c5f3f7a10';
+    const OWN_SID = `AC${'b'.repeat(32)}`;
+    process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'test-encryption-key';
+    const settings = new ProviderSettingsService(
+      ds.getRepository(AiCallingSetting),
+      ds.getRepository(AiCallingBusinessSetting),
+    );
+    await settings.saveSecret('TWILIO_ACCOUNT_SID', OWN_SID, OWN);
+    await settings.saveSecret('TWILIO_AUTH_TOKEN', 'own-token', OWN);
+    await settings.saveSecret('TWILIO_PHONE_NUMBER', '+15550002222', OWN);
+    await calling.queueCall(BIZ, { phone: '9876543210' });
+    await calling.queueCall(OWN, { phone: '9876543211' });
+
+    expect(await dialer.tick(NOON_IST)).toBe(2);
+    const sent = fetchMock.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      from: (init as { body: URLSearchParams }).body.get('From'),
+    }));
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        { url: expect.stringContaining('/Accounts/AC1/') as string, from: '+15550001111' },
+        { url: expect.stringContaining(`/Accounts/${OWN_SID}/`) as string, from: '+15550002222' },
+      ]),
+    );
+
+    // The business's own account refuses: its next call waits, the platform's business still dials.
+    fetchMock.mockImplementation((input: string | URL) =>
+      Promise.resolve(
+        String(input).includes(OWN_SID)
+          ? new Response(JSON.stringify({ message: 'Your Trial account has expired.', code: 20003 }), { status: 401 })
+          : new Response(JSON.stringify({ sid: `CA${Math.random()}`, status: 'queued' }), { status: 201 }),
+      ),
+    );
+    await ds.getRepository(AiCall).update({ status: AiCallStatus.DIALING }, { status: AiCallStatus.COMPLETED });
+    await calling.queueCall(BIZ, { phone: '9876543212' });
+    await calling.queueCall(OWN, { phone: '9876543213' });
+    await dialer.tick(new Date(NOON_IST.getTime() + 60_000));
+    const waiting = await ds.getRepository(AiCall).findOneByOrFail({ phone: '+919876543213' });
+    expect(waiting.status).toBe(AiCallStatus.QUEUED);
+    expect(waiting.error).toMatch(/refused the account/);
+    expect((await ds.getRepository(AiCall).findOneByOrFail({ phone: '+919876543212' })).status).toBe(
+      AiCallStatus.DIALING,
+    );
+  });
+
   const refuse = (status: number, code: number | undefined, message: string) => () =>
     Promise.resolve(new Response(JSON.stringify({ message, code }), { status }));
 
@@ -762,7 +853,7 @@ describe('AI calling flow (SQLite)', () => {
       repo(AiCallingSetting),
       repo(Conversation),
       repo(ContactConsent),
-      new ProviderSettingsService(repo(AiCallingSetting)),
+      new ProviderSettingsService(repo(AiCallingSetting), repo(AiCallingBusinessSetting)),
       limits as never,
     );
     await expect(limited.createTestCall(BIZ)).rejects.toThrow(/minutes used up/);
