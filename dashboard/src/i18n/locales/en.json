@@ -1320,7 +1320,8 @@
       "default": "default",
       "discard": "Your unsaved changes to this agent will be lost. Continue?",
       "callFrom": "Calls start at",
-      "callUntil": "Calls stop at"
+      "callUntil": "Calls stop at",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

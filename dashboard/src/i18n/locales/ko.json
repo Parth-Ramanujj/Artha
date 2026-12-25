@@ -1320,7 +1320,8 @@
       "default": "기본값",
       "discard": "이 에이전트에 대한 저장되지 않은 변경 사항이 사라집니다. 계속하시겠습니까?",
       "callFrom": "통화 시작 시각",
-      "callUntil": "통화 종료 시각"
+      "callUntil": "통화 종료 시각",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

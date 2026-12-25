@@ -1320,7 +1320,8 @@
       "default": "డిఫాల్ట్",
       "discard": "ఈ ఏజెంట్‌లో సేవ్ చేయని మార్పులు పోతాయి. కొనసాగించాలా?",
       "callFrom": "కాల్స్ మొదలయ్యే సమయం",
-      "callUntil": "కాల్స్ ఆగే సమయం"
+      "callUntil": "కాల్స్ ఆగే సమయం",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

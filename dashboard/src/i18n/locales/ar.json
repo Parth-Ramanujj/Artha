@@ -1335,7 +1335,8 @@
       "default": "افتراضي",
       "discard": "ستفقد تغييراتك غير المحفوظة على هذا الوكيل. هل تريد المتابعة؟",
       "callFrom": "تبدأ المكالمات في",
-      "callUntil": "تتوقف المكالمات في"
+      "callUntil": "تتوقف المكالمات في",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

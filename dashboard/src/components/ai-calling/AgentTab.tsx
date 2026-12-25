@@ -81,6 +81,21 @@ const EDITABLE: (keyof VoiceAgent)[] = [
   'whatsappSessionId',
 ];
 
+// The server refuses text longer than this (VoiceAgentDto), so the form stops there too.
+const MAX_LENGTH = {
+  name: 100,
+  personaName: 60,
+  companyName: 120,
+  greeting: 1000,
+  script: 8000,
+  verifiedLeadCriteria: 2000,
+  model: 80,
+  whatsappMessage: 1000,
+} as const;
+const REQUIRED = ['name', 'personaName', 'companyName', 'greeting', 'script', 'verifiedLeadCriteria', 'model'] as const;
+/** Whole numbers only: the server refuses 1.5 calls at a time. */
+const whole = (value: string) => Math.round(Number(value));
+
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 } as const;
 const full = { width: '100%' } as const;
 
@@ -120,11 +135,13 @@ export function AgentTab({
       ? t('aiCalling.agent.timeError')
       : null;
 
+  const missing = REQUIRED.some(key => !String(form[key] ?? '').trim());
+
   const setGlobally = (value?: string) =>
     value && t('aiCalling.agent.setGlobally', { value: t(`aiCalling.agent.voices.${value}`, value) });
 
   const save = async () => {
-    if (timeError) return;
+    if (timeError || missing) return;
     setSaving(true);
     try {
       const change = Object.fromEntries(EDITABLE.map(key => [key, form[key]])) as Partial<VoiceAgent>;
@@ -152,13 +169,20 @@ export function AgentTab({
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.who')}</div>
         <div style={grid}>
           <Field title={t('aiCalling.agent.name')} hint={t('aiCalling.agent.nameHint')}>
-            <input className="input" style={full} value={form.name} onChange={e => set('name', e.target.value)} />
+            <input
+              className="input"
+              style={full}
+              value={form.name}
+              maxLength={MAX_LENGTH.name}
+              onChange={e => set('name', e.target.value)}
+            />
           </Field>
           <Field title={t('aiCalling.agent.persona')} hint={t('aiCalling.agent.personaHint')}>
             <input
               className="input"
               style={full}
               value={form.personaName}
+              maxLength={MAX_LENGTH.personaName}
               onChange={e => set('personaName', e.target.value)}
             />
           </Field>
@@ -167,6 +191,7 @@ export function AgentTab({
               className="input"
               style={full}
               value={form.companyName}
+              maxLength={MAX_LENGTH.companyName}
               onChange={e => set('companyName', e.target.value)}
             />
           </Field>
@@ -189,6 +214,7 @@ export function AgentTab({
               rows={3}
               style={full}
               value={form.greeting}
+              maxLength={MAX_LENGTH.greeting}
               onChange={e => set('greeting', e.target.value)}
             />
           </Field>
@@ -203,6 +229,7 @@ export function AgentTab({
             rows={10}
             style={full}
             value={form.script}
+            maxLength={MAX_LENGTH.script}
             onChange={e => set('script', e.target.value)}
           />
         </Field>
@@ -213,6 +240,7 @@ export function AgentTab({
               rows={3}
               style={full}
               value={form.verifiedLeadCriteria}
+              maxLength={MAX_LENGTH.verifiedLeadCriteria}
               onChange={e => set('verifiedLeadCriteria', e.target.value)}
             />
           </Field>
@@ -263,6 +291,7 @@ export function AgentTab({
               className="input"
               style={full}
               value={form.model}
+              maxLength={MAX_LENGTH.model}
               disabled={Boolean(overrides.model)}
               placeholder="openai/gpt-oss-120b"
               onChange={e => set('model', e.target.value)}
@@ -321,7 +350,7 @@ export function AgentTab({
               className="input"
               style={full}
               value={form.concurrency}
-              onChange={e => set('concurrency', Number(e.target.value))}
+              onChange={e => set('concurrency', whole(e.target.value))}
             />
           </Field>
           <Field
@@ -335,7 +364,7 @@ export function AgentTab({
               className="input"
               style={full}
               value={form.maxAttempts}
-              onChange={e => set('maxAttempts', Number(e.target.value))}
+              onChange={e => set('maxAttempts', whole(e.target.value))}
             />
           </Field>
           <Field title={t('aiCalling.agent.retryAfter')} hint={t('aiCalling.agent.retryAfterHint')}>
@@ -346,7 +375,7 @@ export function AgentTab({
               className="input"
               style={full}
               value={form.retryAfterMinutes}
-              onChange={e => set('retryAfterMinutes', Number(e.target.value))}
+              onChange={e => set('retryAfterMinutes', whole(e.target.value))}
             />
           </Field>
           <Field title={t('aiCalling.agent.maxCall')}>
@@ -357,7 +386,7 @@ export function AgentTab({
               className="input"
               style={full}
               value={Math.round(form.maxCallSeconds / 60)}
-              onChange={e => set('maxCallSeconds', Number(e.target.value) * 60)}
+              onChange={e => set('maxCallSeconds', Math.round(Number(e.target.value) * 60))}
             />
           </Field>
         </div>
@@ -403,13 +432,23 @@ export function AgentTab({
             rows={3}
             style={full}
             value={form.whatsappMessage ?? ''}
+            maxLength={MAX_LENGTH.whatsappMessage}
             onChange={e => set('whatsappMessage', e.target.value)}
           />
         </Field>
       </div>
 
       <div style={{ position: 'sticky', bottom: 0, padding: '10px 0', background: 'var(--bg-primary)' }}>
-        <button className="btn-primary" onClick={() => void save()} disabled={saving || !dirty || !!timeError}>
+        {missing && (
+          <div role="alert" style={{ fontSize: 12, color: '#ef4444', marginBottom: 6 }}>
+            {t('aiCalling.agent.missingError')}
+          </div>
+        )}
+        <button
+          className="btn-primary"
+          onClick={() => void save()}
+          disabled={saving || !dirty || !!timeError || missing}
+        >
           {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}{' '}
           {dirty ? t('aiCalling.agent.saveChanges') : t('aiCalling.agent.savedState')}
         </button>

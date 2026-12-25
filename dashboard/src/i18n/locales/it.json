@@ -1320,7 +1320,8 @@
       "default": "predefinito",
       "discard": "Le modifiche non salvate a questo agente andranno perse. Continuare?",
       "callFrom": "Le chiamate iniziano alle",
-      "callUntil": "Le chiamate terminano alle"
+      "callUntil": "Le chiamate terminano alle",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

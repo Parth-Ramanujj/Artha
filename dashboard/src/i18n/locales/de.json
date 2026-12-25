@@ -1320,7 +1320,8 @@
       "default": "Standard",
       "discard": "Deine ungespeicherten Änderungen an diesem Agenten gehen verloren. Fortfahren?",
       "callFrom": "Anrufe beginnen um",
-      "callUntil": "Anrufe enden um"
+      "callUntil": "Anrufe enden um",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

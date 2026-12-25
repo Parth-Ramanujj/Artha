@@ -1329,7 +1329,8 @@
       "default": "ברירת מחדל",
       "discard": "השינויים שלא נשמרו בסוכן הזה יאבדו. להמשיך?",
       "callFrom": "השיחות מתחילות ב-",
-      "callUntil": "השיחות נעצרות ב-"
+      "callUntil": "השיחות נעצרות ב-",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

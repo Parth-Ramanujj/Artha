@@ -1320,7 +1320,8 @@
       "default": "默认",
       "discard": "你对此代理未保存的更改将会丢失。是否继续？",
       "callFrom": "呼叫开始时间",
-      "callUntil": "呼叫结束时间"
+      "callUntil": "呼叫结束时间",
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
     },
     "batches": {
       "loadFailed": "Could not load call lists",
