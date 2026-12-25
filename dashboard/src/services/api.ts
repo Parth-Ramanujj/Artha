@@ -405,6 +405,8 @@ export interface AuditLog {
 export interface MessageResponse {
   messageId: string;
   timestamp: number;
+  /** send-file only: how WhatsApp got it (a big video on an official number goes as a document). */
+  sentAs?: 'image' | 'video' | 'audio' | 'document';
 }
 
 // Mirrors the backend engine ChatKind (dashboard cannot import wa-id.ts).
@@ -1443,6 +1445,14 @@ export const messageApi = {
       method: 'POST',
       body: JSON.stringify({ chatId, url, filename }),
     }),
+  /** A picked file as multipart, up to 100 MB (too big for the base64 JSON body). */
+  sendFile: (sessionId: string, chatId: string, file: File, caption?: string) => {
+    const form = new FormData();
+    form.append('chatId', chatId);
+    if (caption) form.append('caption', caption);
+    form.append('file', file);
+    return request<MessageResponse>(`/sessions/${sessionId}/messages/send-file`, { method: 'POST', body: form });
+  },
   sendMedia: (
     sessionId: string,
     chatId: string,

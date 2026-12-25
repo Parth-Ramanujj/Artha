@@ -11,7 +11,12 @@ import {
   UseInterceptors,
   ParseUUIDPipe,
   StreamableFile,
+  UploadedFile,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { MAX_FILE_UPLOAD_BYTES } from '../../config/inflight-body-budget';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery, ApiHeader } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { MessageService } from './message.service';
@@ -40,6 +45,19 @@ import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { IdempotencyInterceptor } from '../../common/interceptors/idempotency.interceptor';
 
 const INLINE_MEDIA_TYPE = /^(image\/(?!svg)|audio\/|video\/)/i;
+
+/** The text fields that come with a multipart file upload. */
+class SendFileDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  chatId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  caption?: string;
+}
 
 @ApiTags('messages')
 @Controller('sessions/:sessionId/messages')
@@ -223,6 +241,27 @@ export class MessageController {
     @Body() dto: SendMediaMessageDto,
   ): Promise<MessageResponseDto> {
     return this.messageService.sendVideo(sessionId, dto);
+  }
+
+  @Post('send-file')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_UPLOAD_BYTES, files: 1 } }))
+  @ApiOperation({
+    summary: 'Send an uploaded file (multipart, up to 100 MB) as an image, video, audio or document',
+    description:
+      'Fields: file, chatId, caption. On official numbers a video or audio over 16 MB, or an image over 5 MB, ' +
+      'is sent as a document, which WhatsApp takes up to 100 MB. `sentAs` says how it went.',
+  })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiResponse({ status: 201, description: 'Sent' })
+  @ApiResponse({ status: 413, description: 'The file is larger than 100 MB' })
+  async sendFile(
+    @Param('sessionId') sessionId: string,
+    @Body() dto: SendFileDto,
+    @UploadedFile() file?: { buffer?: Buffer; mimetype: string; originalname: string },
+  ) {
+    if (!file?.buffer?.length) throw new BadRequestException('Attach a file in the "file" field');
+    return this.messageService.sendUploadedFile(sessionId, dto, { ...file, buffer: file.buffer });
   }
 
   @Post('send-audio')

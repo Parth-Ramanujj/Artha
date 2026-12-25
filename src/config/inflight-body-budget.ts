@@ -30,6 +30,11 @@ import { resolveBodyLimit } from './bootstrap-security';
  */
 const DEFAULT_BUDGET_MULTIPLIER = 4;
 
+/** Largest file the send-file route takes: WhatsApp's own cap for documents. */
+export const MAX_FILE_UPLOAD_BYTES = 100 * 1024 * 1024;
+/** The default budget always admits two such uploads at once (plus multipart framing). */
+const MIN_DEFAULT_BUDGET_BYTES = 2 * (MAX_FILE_UPLOAD_BYTES + 1024 * 1024);
+
 /** Binary units, mirroring the semantics of the `bytes` package the body parser uses. */
 const UNIT_BYTES: Record<string, number> = {
   b: 1,
@@ -85,7 +90,10 @@ export function resolveInflightBodyBudgetBytes(budgetEnv?: string, bodyLimitEnv?
     const explicit = Number(raw);
     if (Number.isInteger(explicit) && explicit > 0) return explicit;
   }
-  return DEFAULT_BUDGET_MULTIPLIER * parseBodyLimitBytes(resolveBodyLimit(bodyLimitEnv));
+  return Math.max(
+    MIN_DEFAULT_BUDGET_BYTES,
+    DEFAULT_BUDGET_MULTIPLIER * parseBodyLimitBytes(resolveBodyLimit(bodyLimitEnv)),
+  );
 }
 
 export interface InflightBodyBudgetOptions {

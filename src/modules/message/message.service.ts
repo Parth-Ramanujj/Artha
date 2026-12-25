@@ -123,6 +123,17 @@ function templateText(
   );
 }
 
+export type UploadKind = 'image' | 'video' | 'audio' | 'document';
+
+/** Meta's limits per kind for official numbers; a bigger file still goes, as a document (up to 100 MB). */
+const OFFICIAL_MEDIA_MAX_BYTES = { image: 5 * 1024 * 1024, video: 16 * 1024 * 1024, audio: 16 * 1024 * 1024 };
+
+export function uploadKind(mimetype: string, bytes: number, official: boolean): UploadKind {
+  const kind = /^(image|video|audio)\//.exec(mimetype)?.[1] as keyof typeof OFFICIAL_MEDIA_MAX_BYTES | undefined;
+  if (!kind || (kind === 'image' && /svg|gif/.test(mimetype))) return 'document';
+  return official && bytes > OFFICIAL_MEDIA_MAX_BYTES[kind] ? 'document' : kind;
+}
+
 @Injectable()
 export class MessageService {
   private readonly logger = createLogger('MessageService');
@@ -405,6 +416,54 @@ export class MessageService {
       return this.failSend(sessionId, 'video', message, finalDto, error);
     }
     return this.persistSentState(message, result);
+  }
+
+  /**
+   * Sends a file uploaded as multipart (up to 100 MB, kept out of the JSON body). Official numbers send
+   * what Meta refuses as a video, image or audio (over 16 MB, or 5 MB for an image) as a document instead,
+   * which Meta takes up to 100 MB. The bytes are not stored with the message, only its name and type.
+   */
+  async sendUploadedFile(
+    sessionId: string,
+    dto: { chatId: string; caption?: string },
+    file: { buffer: Buffer; mimetype: string; originalname: string },
+  ): Promise<MessageResponseDto & { sentAs: UploadKind }> {
+    const engine = this.getEngine(sessionId);
+    const sentAs = uploadKind(file.mimetype, file.buffer.length, engine instanceof CloudApiAdapter);
+    const mimetype = file.mimetype || 'application/octet-stream';
+    // The name goes into a multipart header on the way to Meta: no quotes or line breaks.
+    const filename = file.originalname.replace(/["\\\r\n]/g, '_') || 'file';
+    const finalDto = await this.applySendingGate(sessionId, sentAs, {
+      chatId: dto.chatId,
+      caption: dto.caption,
+      mimetype,
+      filename,
+    });
+    const media: MediaInput = {
+      mimetype,
+      data: file.buffer,
+      filename: finalDto.filename ?? filename,
+      caption: finalDto.caption,
+    };
+    const message = await this.saveOutgoingMessage(sessionId, {
+      chatId: finalDto.chatId,
+      body: finalDto.caption || (sentAs === 'document' ? media.filename : '') || '',
+      type: sentAs,
+      metadata: { media: { mimetype, filename: media.filename, size: file.buffer.length } },
+    });
+    const send = {
+      image: () => engine.sendImageMessage(finalDto.chatId, media),
+      video: () => engine.sendVideoMessage(finalDto.chatId, media),
+      audio: () => engine.sendAudioMessage(finalDto.chatId, media),
+      document: () => engine.sendDocumentMessage(finalDto.chatId, media),
+    }[sentAs];
+    let result: MessageResult;
+    try {
+      result = await send();
+    } catch (error) {
+      return this.failSend(sessionId, sentAs, message, finalDto, error);
+    }
+    return { ...(await this.persistSentState(message, result)), sentAs };
   }
 
   async sendAudio(sessionId: string, dto: SendAudioMessageDto): Promise<MessageResponseDto> {

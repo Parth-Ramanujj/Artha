@@ -31,6 +31,8 @@ interface ApiResponse {
   // request was made (the recipient pre-check below short-circuits) — the panel then shows the
   // outcome without a code rather than inventing one.
   status?: number;
+  /** How the send differed from what was asked, e.g. a big video that went as a document. */
+  note?: string;
 }
 
 const messageTypes = [
@@ -89,6 +91,12 @@ const fallbackMime: Record<(typeof messageTypes)[number], string> = {
 // clear 413 instead of the tab OOMing on a multi-hundred-MB pick before the request is even sent. The
 // backend's MEDIA_DOWNLOAD_MAX_BYTES (default 50 MiB) stays authoritative for URL sends (fetched server-side).
 const MEDIA_UPLOAD_MAX_BYTES = 18 * 1024 * 1024;
+// Bigger image/video/audio/document picks go as a multipart upload (send-file), up to WhatsApp's 100 MB.
+const FILE_UPLOAD_MAX_MB = 100;
+const MAX_UPLOAD_MB_KEY = 'messageTester.maxUploadMb';
+// Meta's own video/audio cap on official numbers; bigger ones are sent as a document by the server.
+const OFFICIAL_VIDEO_MAX_BYTES = 16 * 1024 * 1024;
+const clampMb = (n: number) => (Number.isFinite(n) ? Math.min(FILE_UPLOAD_MAX_MB, Math.max(1, Math.round(n))) : FILE_UPLOAD_MAX_MB);
 
 // Batch statuses that stop the progress polling (mirrors the backend BatchStatus enum).
 const TERMINAL_BATCH_STATUSES: readonly BatchStatus[] = ['completed', 'cancelled', 'failed'];
@@ -108,7 +116,12 @@ export function MessageTester() {
   const [mediaUrl, setMediaUrl] = useState('');
   // A locally-picked media file, read as raw base64 (the engine contract — NOT a data: URI). Mutually
   // exclusive with mediaUrl: picking a file clears the URL field; typing a URL drops the file.
-  const [mediaFile, setMediaFile] = useState<{ base64: string; mimetype: string; filename: string } | null>(null);
+  // `file` is set instead of `base64` for a pick too big for the JSON body; it is uploaded as multipart.
+  const [mediaFile, setMediaFile] = useState<{ base64: string; mimetype: string; filename: string; file?: File } | null>(
+    null,
+  );
+  // The largest file this person lets themselves pick (MB), kept in this browser.
+  const [maxUploadMb, setMaxUploadMb] = useState(() => clampMb(Number(localStorage.getItem(MAX_UPLOAD_MB_KEY) ?? FILE_UPLOAD_MAX_MB)));
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Monotonic token invalidating an in-flight FileReader: a second pick, a URL edit, a removal,
   // or an unmount before `onload` fires must win over the late-arriving bytes — otherwise the
@@ -252,11 +265,24 @@ export function MessageTester() {
     if (!file) return;
     // Reject before base64-encoding so an oversized pick surfaces a clear error instead of OOMing the tab
     // (the backend 413 cap only applies after the whole body is uploaded).
-    if (file.size > MEDIA_UPLOAD_MAX_BYTES) {
-      setResponse({ success: false, timestamp: new Date().toISOString(), error: t('messageTester.fileTooLarge') });
+    const asUpload = messageType !== 'sticker' && file.size > MEDIA_UPLOAD_MAX_BYTES;
+    const maxMb = messageType === 'sticker' ? MEDIA_UPLOAD_MAX_BYTES / 1024 / 1024 : maxUploadMb;
+    if (file.size > maxMb * 1024 * 1024) {
+      setResponse({
+        success: false,
+        timestamp: new Date().toISOString(),
+        error: t('messageTester.fileTooLarge', { max: maxMb }),
+      });
       return;
     }
     const myRead = ++mediaReadSeq.current;
+    if (asUpload) {
+      // Not read into memory as base64: the browser streams it when it is sent.
+      setMediaFile({ base64: '', mimetype: file.type || fallbackMime[messageType], filename: file.name, file });
+      setMediaUrl('');
+      if (messageType === 'document') setContent(file.name);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       // A newer pick, a URL edit, a removal, or an unmount since the read started supersedes
@@ -390,6 +416,11 @@ export function MessageTester() {
         case 'video':
         case 'audio':
         case 'document': {
+          if (mediaFile?.file) {
+            const named = messageType === 'document' && content ? new File([mediaFile.file], content, { type: mediaFile.mimetype }) : mediaFile.file;
+            result = await messageApi.sendFile(session, chatId, named, messageType === 'document' ? undefined : content || undefined);
+            break;
+          }
           // sendMedia unifies URL and base64 (local file) sends; base64 wins when a file is picked. The
           // backend accepts url XOR base64 and requires a mimetype for base64 (always provided here).
           const payload: SendMediaPayload = mediaFile
@@ -462,6 +493,7 @@ export function MessageTester() {
       setResponse({
         success: !!result.messageId,
         messageId: result.messageId,
+        note: result.sentAs && result.sentAs !== messageType ? t('messageTester.sentAsDocument') : undefined,
         timestamp: result.timestamp ? new Date(result.timestamp * 1000).toISOString() : new Date().toISOString(),
       });
     } catch (err) {
@@ -758,7 +790,34 @@ export function MessageTester() {
                   accept={mediaAccept[messageType]}
                   onChange={handleFileChange}
                 />
+                {messageType !== 'sticker' && (
+                  <span className="hint">
+                    {officialNumber && (messageType === 'video' || messageType === 'audio')
+                      ? t('messageTester.officialVideoHint')
+                      : t('messageTester.uploadHint', { max: maxUploadMb })}
+                  </span>
+                )}
+                {mediaFile?.file && officialNumber && (mediaFile.file.size > OFFICIAL_VIDEO_MAX_BYTES || /^image\//.test(mediaFile.mimetype)) && (
+                  <span className="hint">{t('messageTester.willSendAsDocument')}</span>
+                )}
               </div>
+              {messageType !== 'sticker' && (
+                <div className="form-group">
+                  <label htmlFor="mt-maxUploadMb">{t('messageTester.maxUploadMb')}</label>
+                  <input
+                    id="mt-maxUploadMb"
+                    type="number"
+                    min={1}
+                    max={FILE_UPLOAD_MAX_MB}
+                    value={maxUploadMb}
+                    onChange={e => {
+                      const mb = clampMb(Number(e.target.value));
+                      setMaxUploadMb(mb);
+                      localStorage.setItem(MAX_UPLOAD_MB_KEY, String(mb));
+                    }}
+                  />
+                </div>
+              )}
               {messageType !== 'audio' && messageType !== 'sticker' && (
                 <div className="form-group">
                   <label htmlFor="mt-content-caption">
@@ -1023,6 +1082,11 @@ export function MessageTester() {
                   <div className="detail-row">
                     <span className="detail-label">{t('messageTester.response.batchId')}</span>
                     <span className="detail-value mono">{response.batchId}</span>
+                  </div>
+                )}
+                {response.note && (
+                  <div className="detail-row">
+                    <span className="detail-value">{response.note}</span>
                   </div>
                 )}
                 {response.error && (

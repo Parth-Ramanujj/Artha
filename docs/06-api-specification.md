@@ -941,6 +941,10 @@ Returns a bare array of `MessageReaction`:
 
 **Errors:** `400` session not active · `401` missing/invalid API key · `500` engine error
 
+#### POST /api/sessions/:sessionId/messages/send-file
+
+Send a file uploaded as `multipart/form-data` (**OPERATOR**): fields `file` (up to 100 MB), `chatId` and optional `caption`. The type comes from the file: image, video, audio, otherwise document. On official (Cloud API) numbers a video or audio over 16 MB, or an image over 5 MB, goes as a document, because Meta refuses bigger media of those types. The answer is `{ messageId, timestamp, sentAs }`. The file itself is not stored with the message. `413` over 100 MB, `400` without a file.
+
 #### GET /api/sessions/:sessionId/messages/batches
 
 The number's latest 20 bulk sends: `batchId`, `status`, `progress`, `createdAt` and `remaining`, the recipients a stopped batch never tried.
