@@ -114,3 +114,54 @@ describe('POST send-file', () => {
       .expect(400);
   });
 });
+
+describe('POST send-file when WhatsApp refuses the file', () => {
+  it('answers 400 with the reason instead of a bare 500', async () => {
+    const engines = new EngineRegistry();
+    engines.set('s1', {
+      sendVideoMessage: () => Promise.reject(new Error('socket hang up')),
+      sendChatState: () => Promise.resolve(),
+    } as never);
+    const repo = {
+      create: (m: Partial<Message>) => ({ id: 'm1', ...m }),
+      save: (m: Partial<Message>) => Promise.resolve(m),
+      update: () => Promise.resolve({ affected: 1 }),
+      findOne: () => Promise.resolve(null),
+    };
+    const mod = await Test.createTestingModule({
+      controllers: [MessageController],
+      providers: [
+        MessageService,
+        { provide: getRepositoryToken(Message, 'data'), useValue: repo },
+        { provide: SessionService, useValue: { findOne: () => Promise.resolve({ id: 's1' }) } },
+        { provide: EngineRegistry, useValue: engines },
+        { provide: MessageProjector, useValue: {} },
+        {
+          provide: HookManager,
+          useValue: { execute: (_e: string, data: unknown) => Promise.resolve({ continue: true, data }) },
+        },
+        { provide: TemplateService, useValue: {} },
+        { provide: LidMappingStoreService, useValue: { lidsForPhone: () => [], getCached: () => undefined } },
+        { provide: BulkMessageService, useValue: {} },
+      ],
+    })
+      .overrideInterceptor(IdempotencyInterceptor)
+      .useValue({ intercept: (_c: unknown, next: { handle: () => unknown }) => next.handle() })
+      .compile();
+    const app = mod.createNestApplication();
+    applyGlobalValidation(app);
+    await app.init();
+    process.env.SIMULATE_TYPING = 'false';
+    try {
+      const res = await request(app.getHttpServer() as App)
+        .post('/api/sessions/s1/messages/send-file')
+        .field('chatId', '919800000001@c.us')
+        .attach('file', Buffer.alloc(1024), { filename: 'a.mp4', contentType: 'video/mp4' })
+        .expect(400);
+      expect((res.body as { message: string }).message).toContain('socket hang up');
+    } finally {
+      delete process.env.SIMULATE_TYPING;
+      await app.close();
+    }
+  });
+});

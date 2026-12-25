@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, HttpException, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -461,7 +461,12 @@ export class MessageService {
     try {
       result = await send();
     } catch (error) {
-      return this.failSend(sessionId, sentAs, message, finalDto, error);
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`send-file (${sentAs}, ${file.buffer.length} bytes) failed: ${reason}`);
+      // Say why: a network or engine error would otherwise reach the page as a bare 500.
+      const shown =
+        error instanceof HttpException ? error : new BadRequestException(`WhatsApp did not take the file: ${reason}`);
+      return this.failSend(sessionId, sentAs, message, finalDto, shown);
     }
     return { ...(await this.persistSentState(message, result)), sentAs };
   }

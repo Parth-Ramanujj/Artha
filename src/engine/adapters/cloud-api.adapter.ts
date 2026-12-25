@@ -899,11 +899,20 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
           res.on('data', (c: Buffer) => chunks.push(c));
           res.on('end', () => {
             try {
-              const data = JSON.parse(Buffer.concat(chunks).toString()) as { id?: string; error?: { message: string } };
+              const data = JSON.parse(Buffer.concat(chunks).toString()) as {
+                id?: string;
+                error?: { message: string; code?: number };
+              };
               if (data.id) {
                 resolve(data.id);
+              } else if (data.error) {
+                // Meta's reason, as a 4xx the caller can read (a plain Error surfaced as a bare 500).
+                const code = data.error.code ?? 0;
+                reject(
+                  new GraphApiError(`Graph API error ${code}: Meta did not take the file: ${data.error.message}`, code),
+                );
               } else {
-                reject(new Error(data.error?.message ?? 'Media upload failed'));
+                reject(new Error(`Media upload failed (HTTP ${res.statusCode})`));
               }
             } catch (e) {
               reject(e instanceof Error ? e : new Error(String(e)));
