@@ -19142,6 +19142,64 @@
         ]
       }
     },
+    "/api/scraper/instagram/{kind}": {
+      "get": {
+        "operationId": "ScraperController_instagram",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "profile",
+                "posts",
+                "reels",
+                "similar",
+                "highlights",
+                "stories",
+                "post",
+                "comments",
+                "search",
+                "accounts",
+                "location",
+                "song",
+                "trending"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Username, link, or words to search; not used for trending",
+            "schema": {
+              "example": "natgeo",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's next_cursor, unchanged",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public Instagram data without a login: a profile, posts, reels, comments, a search",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",

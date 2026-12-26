@@ -45,6 +45,7 @@ import type {
   SalesProspect,
 } from '../types/salesAgent';
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
+import type { InstagramKind, InstagramResult } from '../types/instagram';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
 import type {
   AdCampaignList,
@@ -4244,6 +4245,8 @@ export const scrapingApi = {
   agent: (input: { url: string; goal: string; maxSteps: number; vision?: boolean; proxy?: boolean }) =>
     postJson<ScrapeJob>('/scraper/agent', input),
   capabilities: () => request<{ proxy: boolean }>('/scraper/capabilities'),
+  instagram: (kind: InstagramKind, q: string, cursor = '') =>
+    request<InstagramResult>(`/scraper/instagram/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
   jobs: () => request<ScrapeJob[]>('/scraper/jobs'),
   job: (id: string) => request<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}`),
   pages: (id: string, offset = 0) =>

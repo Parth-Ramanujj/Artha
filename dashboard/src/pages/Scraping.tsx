@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { BookOpen, Bot, FileText, Globe, History, List, Map as MapIcon, Search } from 'lucide-react';
+import { BookOpen, Bot, Camera, FileText, Globe, History, List, Map as MapIcon, Search } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
 import { ScrapeTab } from '../components/scraping/ScrapeTab';
 import { JobTab } from '../components/scraping/JobTab';
 import { AgentTab, MapTab, ResearchTab } from '../components/scraping/MapAgentTabs';
 import { HistoryTab } from '../components/scraping/HistoryTab';
+import { InstagramTab } from '../components/scraping/InstagramTab';
 import './SalesAgent.css';
 import './Scraping.css';
 
@@ -17,6 +18,7 @@ const TABS = [
   { id: 'map', label: 'Site map', icon: MapIcon },
   { id: 'agent', label: 'AI browser', icon: Bot },
   { id: 'research', label: 'Research', icon: BookOpen },
+  { id: 'instagram', label: 'Instagram', icon: Camera },
   { id: 'history', label: 'History', icon: History },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -68,6 +70,7 @@ export function Scraping() {
         {tab === 'map' && <MapTab />}
         {tab === 'agent' && <AgentTab jobId={jobIds.agent} onStarted={started('agent')} />}
         {tab === 'research' && <ResearchTab jobId={jobIds.research} onStarted={started('research')} />}
+        {tab === 'instagram' && <InstagramTab />}
         {tab === 'history' && <HistoryTab />}
       </div>
     </div>

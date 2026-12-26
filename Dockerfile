@@ -191,6 +191,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
     && /opt/sherlock/bin/pip install --no-cache-dir ./tools/sherlock
 ENV SHERLOCK_PYTHON=/opt/sherlock/bin/python
 
+# Web Scraping's Instagram tab: the API starts this Python service when the tab is first used
+# (scripts/instagram-scraper.mjs, which finds its venv through INSTAGRAM_PYTHON).
+COPY instagram-scraper/requirements.txt ./instagram-scraper/
+RUN python3 -m venv /opt/instagram \
+    && /opt/instagram/bin/pip install --no-cache-dir -r ./instagram-scraper/requirements.txt
+ENV INSTAGRAM_PYTHON=/opt/instagram/bin/python
+COPY instagram-scraper ./instagram-scraper
+COPY scripts/instagram-scraper.mjs ./scripts/
+
 # Data directories with correct ownership. Only data/ (and /app itself) is the app's to write: every
 # runtime write lands under data/. Not `chown -R /app`: that rewrote all of node_modules into a new
 # image layer on every deploy (hundreds of MB to build, push and pull for a few MB of changed code).

@@ -25,6 +25,7 @@
     "dashboard:install": "cd dashboard && npm install",
     "dashboard:ci": "cd dashboard && npm ci",
     "dashboard:dev": "cd dashboard && npm run dev",
+    "instagram": "node scripts/instagram-scraper.mjs",
     "dashboard:build": "cd dashboard && npm run build",
     "postinstall": "node scripts/postinstall.js",
     "check:versions": "node scripts/check-doc-versions.mjs",

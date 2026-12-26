@@ -15,12 +15,22 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
-import { AgentDto, BatchDto, CrawlDto, MapDto, ResearchDto, ScrapeDto, SearchScrapeDto } from './dto/scraper.dto';
+import {
+  AgentDto,
+  BatchDto,
+  CrawlDto,
+  InstagramQueryDto,
+  MapDto,
+  ResearchDto,
+  ScrapeDto,
+  SearchScrapeDto,
+} from './dto/scraper.dto';
+import { INSTAGRAM_KINDS, ScraperInstagramService } from './scraper-instagram.service';
 import { jobView } from './scraper-secrets';
 import { ScraperService } from './scraper.service';
 
@@ -46,6 +56,7 @@ export class ScraperController {
   constructor(
     private readonly scraper: ScraperService,
     private readonly businessService: BusinessService,
+    private readonly instagramService: ScraperInstagramService,
   ) {}
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
@@ -119,6 +130,14 @@ export class ScraperController {
   @ApiOperation({ summary: 'What this server offers: whether a proxy is set up' })
   capabilities() {
     return this.scraper.capabilities();
+  }
+
+  @Get('instagram/:kind')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Public Instagram data without a login: a profile, posts, reels, comments, a search' })
+  @ApiParam({ name: 'kind', enum: INSTAGRAM_KINDS })
+  instagram(@Param('kind') kind: string, @Query() query: InstagramQueryDto) {
+    return this.instagramService.get(kind, query.q, query.cursor);
   }
 
   @Get('jobs')

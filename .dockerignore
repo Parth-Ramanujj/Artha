@@ -84,6 +84,8 @@ mobile/
 sdk/
 stich_application_screen_design/
 instagram/
+instagram-scraper/instagram/fixtures/
+instagram-scraper/instagram/test_*.py
 media/
 test/
 docs/

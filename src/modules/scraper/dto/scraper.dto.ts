@@ -49,6 +49,19 @@ export class PageActionDto {
   @ApiPropertyOptional() @IsOptional() @ToStrictNumber() @IsInt() @Min(0) @Max(15_000) ms?: number;
 }
 
+export class InstagramQueryDto {
+  @ApiPropertyOptional({ example: 'natgeo', description: 'Username, link, or words to search; not used for trending' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  q?: string;
+  @ApiPropertyOptional({ description: "The previous page's next_cursor, unchanged" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  cursor?: string;
+}
+
 /** How each page is fetched and what is read from it. */
 export class PageOptionsDto {
   @ApiPropertyOptional({ default: true, description: 'Drop menus, footers, sidebars, pop-ups and ads' })

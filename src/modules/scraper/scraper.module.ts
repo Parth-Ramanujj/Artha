@@ -5,6 +5,7 @@ import { BusinessModule } from '../business/business.module';
 import { ScrapeFingerprint, ScrapeJob, ScrapePage } from './entities/scraper.entity';
 import { ScraperController } from './scraper.controller';
 import { ScraperFetchService } from './scraper-fetch.service';
+import { ScraperInstagramService } from './scraper-instagram.service';
 import { ScraperService } from './scraper.service';
 
 /**
@@ -16,11 +17,11 @@ import { ScraperService } from './scraper.service';
  * SCRAPER_READER=false never uses the public reader service; SCRAPER_BROWSER_PAGES (default 2) and
  * SCRAPER_MAX_JOBS (default 3) bound Chrome tabs and background jobs;
  * SCRAPER_RETENTION_DAYS deletes scrapes older than this many days (not set: only the newest 100 one-page reads
- * and 100 other runs of a business are kept).
+ * and 100 other runs of a business are kept). INSTAGRAM_SCRAPER_URL is the Instagram tab's Python service when it does not run on this PC.
  */
 @Module({
   imports: [TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint], 'data'), AiModule, BusinessModule],
   controllers: [ScraperController],
-  providers: [ScraperFetchService, ScraperService],
+  providers: [ScraperFetchService, ScraperInstagramService, ScraperService],
 })
 export class ScraperModule {}
