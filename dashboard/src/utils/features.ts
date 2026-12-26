@@ -66,8 +66,33 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
   '/scraping': 'scraping',
 };
 
-/** null = every feature (super admin and legacy keys). */
+/**
+ * Pages a super admin can approve one by one. Mirrors PAGE_ROUTES in src/modules/auth/features.ts
+ * (features.test.ts keeps them in sync); the API locks everything outside a key's pages too.
+ */
+export const PAGE_IDS = [
+  '/',
+  '/sessions',
+  '/wallet',
+  '/chats',
+  '/old-chats',
+  '/wa-pricing',
+  '/message-tester',
+  '/whatsapp-logs',
+  '/wa-tools',
+  '/leads',
+  ...Object.keys(ROUTE_FEATURE).filter(r => r !== '/meta-ads' && r !== '/ab-testing'),
+];
+
+/** The pages a key is limited to, or null when it is not limited by page. */
+const pagesOf = (allowedFeatures: readonly string[] | null) =>
+  allowedFeatures?.some(f => f.startsWith('/')) ? allowedFeatures : null;
+
+/** null = every feature (super admin and legacy keys). A key limited to pages opens those and nothing else. */
 export function isRouteAllowed(route: string, allowedFeatures: readonly string[] | null): boolean {
+  const pages = pagesOf(allowedFeatures);
+  // A/B tests has no menu item of its own: it is reached from Workflows.
+  if (pages) return pages.includes(route === '/ab-testing' ? '/workflows' : route);
   const feature = ROUTE_FEATURE[route];
   return !feature || allowedFeatures === null || allowedFeatures.includes(feature);
 }

@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { SalesActivity, SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { SalesAgentService } from '../sales-agent/sales-agent.service';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
+import { Business } from '../business/entities/business.entity';
 import { AiWorkforceSetting } from './ai-workforce-setting.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceCustomer } from './entities/workforce-customer.entity';
@@ -10,7 +11,7 @@ import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforceUsage } from './entities/workforce-usage.entity';
 import { AiWorkforceService } from './ai-workforce.service';
 import { WorkforceLimitsService } from './workforce-limits.service';
-import { cleanCaps, DEFAULT_CATALOG } from './workforce-catalog';
+import { cleanCaps, DEFAULT_CATALOG, TRIAL_CAPS } from './workforce-catalog';
 
 const DAY = 86_400_000;
 
@@ -64,6 +65,7 @@ describe('WorkforceLimitsService', () => {
       type: 'better-sqlite3',
       database: ':memory:',
       entities: [
+        Business,
         AiWorkforceSetting,
         WorkforcePartner,
         WorkforceCustomer,
@@ -100,6 +102,18 @@ describe('WorkforceLimitsService', () => {
   it('leaves a business that was never sold the agent alone', async () => {
     await hire('google');
     expect(await limits.allowance(biz, 'sales')).toEqual({ blocked: null, remaining: {} });
+  });
+
+  it('gives a trial workspace the small trial caps, and stops its work when the trial ends', async () => {
+    const trialEndsAt = new Date(Date.now() + 60_000).toISOString();
+    await ds
+      .getRepository(Business)
+      .save({ id: biz, name: 'Trial', slug: 'trial', plan: 'trial', settings: { trialEndsAt } });
+    expect((await limits.allowance(biz, 'whatsapp')).remaining.aiReplies).toBe(TRIAL_CAPS.aiReplies);
+    await limits.count(biz, 'aiReplies');
+    expect((await limits.allowance(biz, 'whatsapp')).remaining.aiReplies).toBe(TRIAL_CAPS.aiReplies - 1);
+    expect(await limits.planEnded(biz, 'sales')).toBe(false);
+    expect(await limits.planEnded(biz, 'sales', new Date(Date.now() + 120_000))).toBe(true);
   });
 
   it('stops the agent once its plan has ended or was stopped', async () => {

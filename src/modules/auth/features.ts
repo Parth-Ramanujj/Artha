@@ -87,7 +87,166 @@ export const CORE_CONTROLLER_PATHS = [
   'ai-workforce',
   // Reseller API: the service checks the key belongs to a partner, and scopes everything to it.
   'ai-workforce/partner',
+  // Super admin only.
+  'trials',
 ] as const;
+
+/**
+ * Dashboard pages a super admin can approve one by one, stored in the same `ApiKey.allowedFeatures` list (page ids
+ * start with "/"). A key with pages reaches only the routes of its pages plus PAGE_KEY_ROUTES: nothing else is
+ * always included, not even sessions and chats. An entry is a route as declared, optionally with a method; "/*"
+ * means the route itself and everything under it. features.spec.ts checks that every entry exists.
+ */
+export const PAGE_ROUTES = {
+  '/': ['stats/*', 'GET webhooks', 'GET sessions/stats/overview', 'POST sessions/:id/stop'],
+  '/sessions': [
+    'sessions',
+    'sessions/:id',
+    'sessions/:id/start',
+    'sessions/:id/stop',
+    'sessions/:id/logout',
+    'sessions/:id/force-kill',
+    'sessions/:id/qr',
+    'sessions/:id/pairing-code',
+    'sessions/:id/refresh-token',
+    'GET sessions/stats/overview',
+    'GET sessions/:sessionId/messages/export',
+  ],
+  '/wallet': ['wallet/*'],
+  '/chats': [
+    'sessions/:id/chats/*',
+    'sessions/:id/groups',
+    'sessions/:sessionId/messages/*',
+    'sessions/:sessionId/contacts/*',
+    'sessions/:sessionId/groups/*',
+    'sessions/:sessionId/labels/*',
+    'sessions/:sessionId/channels/*',
+    'sessions/:sessionId/status/*',
+    'sessions/:sessionId/catalog/*',
+    'sessions/:sessionId/calls/*',
+    'search',
+    'GET infra/engines/current',
+    'GET canned-responses',
+    'POST ai/copilot',
+  ],
+  '/old-chats': ['chat-archives/*'],
+  '/conversations': ['conversations/*'],
+  '/message-tester': [
+    'POST sessions/:sessionId/messages/*',
+    'GET sessions/:sessionId/messages/batches',
+    'GET sessions/:sessionId/messages/batch/:batchId',
+    'GET sessions/:sessionId/contacts/check/:number',
+    'GET sessions/:id/groups',
+    'GET sessions/:sessionId/templates',
+    'GET message-studio/templates',
+    'POST message-studio/templates/send',
+    'POST message-studio/media',
+  ],
+  '/whatsapp-logs': ['whatsapp-logs/*'],
+  '/wa-tools': ['wa-business/*'],
+  '/notifications': ['notifications/*'],
+  '/whatsapp-templates': [
+    'message-studio/templates/*',
+    'POST message-studio/media',
+    'GET whatsapp-forms',
+    'GET message-costs/delivery',
+    // "Automations" of a template: small workflows made on this page.
+    'workflows',
+    'PUT workflows/:id',
+    'POST workflows/:id/publish',
+    'POST workflows/:id/disable',
+  ],
+  '/message-studio': ['message-studio/*'],
+  '/templates': ['sessions/:sessionId/templates/*', 'POST sessions/:sessionId/messages/send-template'],
+  '/canned-responses': ['canned-responses/*'],
+  '/whatsapp-forms': ['whatsapp-forms/*'],
+  '/wa-pricing': [],
+  '/leads': ['workflows/leads/*', 'privacy/*'],
+  '/sales-pipeline': ['deals/*', 'reminders/*', 'GET conversations/:id'],
+  '/contact-segments': ['contact-segments/*'],
+  '/sales-agent': ['sales-agent/*'],
+  '/scraping': ['scraper/*'],
+  '/campaigns': [
+    'campaigns',
+    'campaigns/:id/*',
+    'scheduled-messages/*',
+    'consent/*',
+    'GET message-studio/templates',
+    'POST message-studio/media',
+  ],
+  '/growth': ['growth/*', 'contacts/*'],
+  '/library': ['library/*'],
+  '/social-automation': ['social-automation/*', 'GET integrations'],
+  '/google-business': ['google-business/*', 'google/*'],
+  '/workflows': [
+    'workflows',
+    'workflows/:id/*',
+    'workflows/runs/*',
+    'workflows/agents/*',
+    'workflows/presets/*',
+    'workflows/test-webhook',
+    'ab-tests/*',
+    'google/*',
+    'GET integrations',
+    'GET whatsapp-forms',
+    'GET message-studio/*',
+    'POST message-studio/media',
+    'GET sessions/:sessionId/templates',
+  ],
+  '/followup': ['followup/*'],
+  '/assignment-rules': ['assignment-rules/*'],
+  '/chatbot-training': ['ai/config', 'ai/knowledge/*', 'ai/documents/*', 'ai/chat', 'ai/models'],
+  '/ai-agents': ['ai/agents/*', 'ai/voices', 'ai/voice/*', 'ai/models'],
+  '/ai-calling': ['ai-calling/*'],
+  // The page picks which AI caller rings back a missed call.
+  '/customer-care': ['customer-care/*', 'assistant/*', 'GET ai-calling/agents'],
+  '/sla': ['sla/*'],
+  '/advisor-alerts': ['advisor-alerts/*'],
+  '/feedback': ['feedback/*'],
+  '/message-costs': ['message-costs/*'],
+  '/campaign-analytics': ['campaigns/analytics/*'],
+  '/workflow-analytics': ['workflows/analytics/*'],
+  '/webhooks': ['webhooks/*', 'webhook-test/*', 'sessions/:sessionId/webhooks/*', 'GET sessions/:id/chats'],
+  '/integrations': ['integrations/*', 'google/*'],
+  '/commerce': ['commerce/*', 'GET wallet'],
+  '/sync': ['sync/*'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type PageId = keyof typeof PAGE_ROUTES;
+export const PAGE_IDS = Object.keys(PAGE_ROUTES) as PageId[];
+
+/** What every page needs: who am I, my own login, and which WhatsApp numbers I have (to pick one). */
+export const PAGE_KEY_ROUTES = [
+  'POST auth/validate',
+  'POST accounts/logout',
+  'GET accounts/me',
+  'POST accounts/me/password',
+  'GET sessions',
+  'GET sessions/:id',
+] as const;
+
+/** The pages a key is limited to, or null when it is not limited by page (all features, or whole features). */
+export function pagesOf(allowedFeatures: readonly string[] | null | undefined): string[] | null {
+  const pages = (allowedFeatures ?? []).filter(f => f.startsWith('/'));
+  return pages.length ? pages : null;
+}
+
+/** Whether one of the key's pages uses this route. `route` is the pattern the router matched, not the typed address. */
+export function pagesReachRoute(pages: readonly string[], method: string, route: string | undefined): boolean {
+  if (!route) return false;
+  const path = route.replace(/^\/api(?=\/|$)/, '').replace(/^\/+|\/+$/g, '');
+  const verb = method === 'HEAD' ? 'GET' : method;
+  const entries = pages.flatMap((p): readonly string[] =>
+    Object.hasOwn(PAGE_ROUTES, p) ? PAGE_ROUTES[p as PageId] : [],
+  );
+  return [...PAGE_KEY_ROUTES, ...entries].some(entry => {
+    const [only, pattern] = entry.includes(' ') ? entry.split(' ') : [null, entry];
+    if (only && only !== verb) return false;
+    if (!pattern.endsWith('/*')) return path === pattern;
+    const root = pattern.slice(0, -2);
+    return path === root || path.startsWith(root + '/');
+  });
+}
 
 const FEATURE_BY_PATH = new Map<string, FeatureId | 'core'>([
   ...CORE_CONTROLLER_PATHS.map(p => [p, 'core'] as const),

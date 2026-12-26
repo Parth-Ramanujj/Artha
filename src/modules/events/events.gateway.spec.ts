@@ -183,6 +183,21 @@ describe('EventsGateway connection auth + subscribe re-validation', () => {
   });
 
   // Cross-tenant guard (#221): a session-scoped key must not subscribe to a foreign session or '*'.
+  it('gives a key limited to pages live messages only when it has a page that shows them', async () => {
+    const events = ['message.received', 'session.status'];
+    const subscribed = async (allowedFeatures: string[] | null) => {
+      authService.validateApiKey.mockResolvedValue({ name: 'k', allowedSessions: null, allowedFeatures });
+      const sock = makeSocket({ apiKey: 'good' });
+      await gateway.handleConnection(asSocket(sock));
+      const res = await gateway.handleMessage(asSocket(sock), subscribeMsg('sess-1', events));
+      return (res as WSSubscribedResponse).events;
+    };
+    expect(await subscribed(['/leads'])).toEqual(['session.status']);
+    expect(await subscribed(['/chats'])).toEqual(events);
+    expect(await subscribed(['campaigns'])).toEqual(events);
+    expect(await subscribed(null)).toEqual(events);
+  });
+
   // The pure predicate is covered above; these drive it through handleSubscribe so a regression that
   // drops the check (or reads the stale connect-time key) is caught end-to-end.
   it('forbids a session-scoped key from subscribing to a session outside its allowlist', async () => {

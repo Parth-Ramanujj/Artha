@@ -80,6 +80,15 @@ export const LIMIT_METRICS = {
 export type LimitMetric = keyof typeof LIMIT_METRICS;
 export type Caps = Partial<Record<LimitMetric, number>>;
 
+/** A trial is on the owner's cost, so it gets a small amount of everything counted. */
+export const TRIAL_CAPS: Required<Caps> = {
+  aiReplies: 100,
+  posts: 10,
+  dailyLeads: 10,
+  cycleLeads: 50,
+  callMinutes: 10,
+};
+
 export const metricsOf = (agentId: string): LimitMetric[] =>
   (Object.keys(LIMIT_METRICS) as LimitMetric[]).filter(m => agentId === 'team' || LIMIT_METRICS[m].agentId === agentId);
 

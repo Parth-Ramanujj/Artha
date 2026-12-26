@@ -15,7 +15,7 @@ import {
   OWN_BUSINESS_KEY,
 } from '../decorators/auth.decorators';
 import { resolveClientIp } from '../../../common/utils/ip';
-import { canUseFeature, featureOfController, isCustomerKey } from '../features';
+import { canUseFeature, featureOfController, isCustomerKey, pagesOf, pagesReachRoute } from '../features';
 import { setRequestActor } from '../../../common/services/request-context';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
@@ -105,8 +105,13 @@ export class ApiKeyGuard implements CanActivate {
       throw new ForbiddenException('Super admin API key required');
     }
 
+    const pages = pagesOf(apiKey.allowedFeatures);
+    const matched = (request.route as { path?: string } | undefined)?.path;
+    if (pages && !pagesReachRoute(pages, request.method, matched)) {
+      throw new ForbiddenException('This page is not included in this API key');
+    }
     const feature = featureOfController(context.getClass());
-    if (!canUseFeature(apiKey.allowedFeatures ?? null, feature)) {
+    if (!pages && !canUseFeature(apiKey.allowedFeatures ?? null, feature)) {
       throw new ForbiddenException(`Feature not enabled for this API key: ${feature ?? 'unclassified'}`);
     }
 

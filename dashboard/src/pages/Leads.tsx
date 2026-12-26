@@ -26,6 +26,8 @@ import {
   type LeadStatus,
   type LeadTemperature,
 } from '../services/api';
+import { useRole } from '../hooks/useRole';
+import { isRouteAllowed } from '../utils/features';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
@@ -140,6 +142,7 @@ const headStyle = {
 };
 
 export function Leads() {
+  const { allowedFeatures } = useRole();
   const { t } = useTranslation();
   const toast = useToast();
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -603,20 +606,22 @@ export function Leads() {
                     </select>
                   </td>
                   <td style={cellStyle}>
-                    <button
-                      className="btn-secondary"
-                      disabled={!lead.customerPhone || callingId === lead.id}
-                      onClick={() => void aiCall(lead)}
-                      title={lead.customerPhone ? 'Have the AI agent call this lead' : 'WhatsApp hid this number'}
-                      style={{ whiteSpace: 'nowrap' }}
-                    >
-                      {callingId === lead.id ? (
-                        <Loader2 size={14} className="animate-spin" />
-                      ) : (
-                        <PhoneOutgoing size={14} />
-                      )}{' '}
-                      AI Call
-                    </button>
+                    {isRouteAllowed('/ai-calling', allowedFeatures) && (
+                      <button
+                        className="btn-secondary"
+                        disabled={!lead.customerPhone || callingId === lead.id}
+                        onClick={() => void aiCall(lead)}
+                        title={lead.customerPhone ? 'Have the AI agent call this lead' : 'WhatsApp hid this number'}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {callingId === lead.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <PhoneOutgoing size={14} />
+                        )}{' '}
+                        AI Call
+                      </button>
+                    )}
                     <button
                       className="btn-secondary"
                       disabled={savingId === lead.id}

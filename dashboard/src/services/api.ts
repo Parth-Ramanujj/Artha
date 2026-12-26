@@ -1195,6 +1195,12 @@ export const contactApi = {
 // API Key API
 // =============================================================================
 
+/** A key for the chosen pages only, in a new empty workspace that closes by itself. The key is returned once. */
+export const trialApi = {
+  start: (data: { name: string; role: string; pages: string[]; expiresAt: string }) =>
+    request<{ apiKey: string; expiresAt: string; workspace: string }>('/trials', jsonBody('POST', data)),
+};
+
 export const apiKeyApi = {
   list: () => request<ApiKey[]>('/auth/api-keys'),
   get: (id: string) => request<ApiKey>(`/auth/api-keys/${id}`),

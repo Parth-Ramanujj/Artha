@@ -54,6 +54,7 @@ import {
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
+import { isRouteAllowed } from '../utils/features';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
@@ -251,7 +252,7 @@ const statusFontStyle = (font?: number): { fontFamily?: string; fontWeight?: num
 export function Chats() {
   const { t } = useTranslation();
   useDocumentTitle(t('nav.chats'));
-  const { canWrite, isAdmin } = useRole();
+  const { canWrite, isAdmin, allowedFeatures } = useRole();
   const { success: showSuccessToast, error: showErrorToast, warning: showWarningToast } = useToast();
   const [searchParams] = useSearchParams();
   const paramSessionId = searchParams.get('sessionId');
@@ -1354,11 +1355,13 @@ export function Chats() {
       />
 
       <div className="chats-channel-switch" role="group" aria-label="Chat channel">
-        {CHAT_CHANNELS.map(c => (
-          <button key={c.id} type="button" aria-pressed={chatChannel === c.id} onClick={() => setChatChannel(c.id)}>
-            {c.label}
-          </button>
-        ))}
+        {CHAT_CHANNELS.filter(c => c.id === 'whatsapp' || isRouteAllowed('/social-automation', allowedFeatures)).map(
+          c => (
+            <button key={c.id} type="button" aria-pressed={chatChannel === c.id} onClick={() => setChatChannel(c.id)}>
+              {c.label}
+            </button>
+          ),
+        )}
       </div>
 
       {/* Real-time connection permanently dropped — let the user re-establish it instead of

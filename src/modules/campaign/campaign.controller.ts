@@ -77,7 +77,9 @@ export class ScheduledMessageController {
 
 /** Segments hold contacts of the whole business: the same keys are refused here as on the segment routes. */
 const mayUseSegments = (apiKey?: ApiKey) =>
-  !numberLimit(apiKey)?.length && canUseFeature(apiKey?.allowedFeatures ?? null, 'conversations');
+  !numberLimit(apiKey)?.length &&
+  (canUseFeature(apiKey?.allowedFeatures ?? null, 'conversations') ||
+    !!apiKey?.allowedFeatures?.includes('/contact-segments'));
 
 @ApiTags('campaigns')
 @Controller('campaigns')

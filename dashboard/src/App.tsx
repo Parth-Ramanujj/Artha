@@ -201,6 +201,8 @@ function AppContent() {
               path="/"
               element={
                 <Layout
+                  closed={checkedKey === savedKey ? notFound : loadingFallback}
+                  checked={checkedKey === savedKey}
                   onLogout={handleLogout}
                   userRole={role}
                   allowedFeatures={allowedFeatures}

@@ -403,34 +403,49 @@
   color: var(--text-muted);
 }
 
-.api-keys-page .feature-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 6px 12px;
+.api-keys-page .page-picker {
   margin-top: 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
-.api-keys-page .feature-grid legend {
+.api-keys-page .page-picker legend {
   padding: 0 4px;
   font-weight: 600;
 }
 
-.api-keys-page .feature-grid .feature-hint {
-  grid-column: 1 / -1;
-  margin: 0 0 4px;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-}
-
-.api-keys-page .feature-grid .feature-option {
+.api-keys-page .page-picker .feature-option {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-weight: normal;
+  margin: 0;
+  padding: 3px 0;
+  font-weight: inherit;
   cursor: pointer;
+}
+
+.api-keys-page .page-picker-sections {
+  columns: 2 190px;
+  margin-top: 8px;
+}
+
+.api-keys-page .page-picker-sections > div {
+  break-inside: avoid;
+  margin-bottom: 10px;
+}
+
+.api-keys-page .page-picker-page {
+  padding-inline-start: 22px;
+  color: var(--text-secondary);
+}
+
+.api-keys-page .trial-note,
+.api-keys-page .page-picker .feature-hint {
+  display: block;
+  margin: 4px 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 .api-keys-page .expiry-row {

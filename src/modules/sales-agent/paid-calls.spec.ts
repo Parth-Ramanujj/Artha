@@ -7,6 +7,7 @@ import { SalesDiscoveryService, type DiscoverInput } from './discovery.service';
 import { SalesActivity, SalesCompany, SalesProspect } from './entities/sales-agent.entity';
 import { MAX_PAID_CALLS_PER_DAY, MAX_PAID_CALLS_PER_SEARCH } from './paid-calls';
 import { defaultConfig, SalesAgentService } from './sales-agent.service';
+import { Business } from '../business/entities/business.entity';
 
 /** Real database and real sources; only the network is faked. */
 describe('what searches and lookups count for', () => {
@@ -74,7 +75,7 @@ describe('what searches and lookups count for', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [SalesCompany, SalesProspect, SalesActivity, WorkforceHire],
+      entities: [Business, SalesCompany, SalesProspect, SalesActivity, WorkforceHire],
       synchronize: true,
     });
     await ds.initialize();

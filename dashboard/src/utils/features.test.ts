@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { FEATURE_IDS, canManageOwnBusiness, canOpenPage, isOwnerKey, isRouteAllowed } from './features.ts';
+import { FEATURE_IDS, PAGE_IDS, canManageOwnBusiness, canOpenPage, isOwnerKey, isRouteAllowed } from './features.ts';
 
 test('dashboard FEATURE_IDS match the API feature list', () => {
   const backend = readFileSync(
@@ -13,6 +13,28 @@ test('dashboard FEATURE_IDS match the API feature list', () => {
   const block = backend.slice(backend.indexOf('FEATURE_CONTROLLER_PATHS = {'), backend.indexOf('} as const satisfies'));
   const backendIds = [...block.matchAll(/^ {2}(\w+): \[/gm)].map(m => m[1]);
   assert.deepEqual([...FEATURE_IDS].sort(), backendIds.sort());
+});
+
+test('dashboard PAGE_IDS match the API page list', () => {
+  const backend = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'src', 'modules', 'auth', 'features.ts'),
+    'utf8',
+  );
+  const start = backend.indexOf('PAGE_ROUTES = {');
+  const block = backend.slice(start, backend.indexOf('} as const satisfies', start));
+  assert.deepEqual([...PAGE_IDS].sort(), [...block.matchAll(/^ {2}'(\/[\w-]*)':/gm)].map(m => m[1]).sort());
+});
+
+test('a key limited to pages opens those pages and nothing else, not even the dashboard or sessions', () => {
+  const pages = ['/leads', '/workflows'];
+  assert.deepEqual(
+    PAGE_IDS.filter(p => canOpenPage(p, 'operator', pages)),
+    PAGE_IDS.filter(p => pages.includes(p)),
+  );
+  for (const p of ['/', '/sessions', '/chats', '/logs', '/api-keys', '/meta-ads', '/nothing-here']) {
+    assert.equal(canOpenPage(p, 'operator', pages), false, p);
+  }
+  assert.equal(canOpenPage('/ab-testing', 'operator', pages), true);
 });
 
 test('isRouteAllowed: core routes always, feature routes only when approved, null = all', () => {

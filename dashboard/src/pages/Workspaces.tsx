@@ -131,7 +131,8 @@ export function Workspaces() {
       await businessApi.update(selectedBusiness.id, {
         name: rawName,
         slug: cleanSlug || undefined,
-        plan: formPlan,
+        // A trial or partner plan is set by the server and refused when sent back.
+        plan: formPlan === selectedBusiness.plan ? undefined : formPlan,
         settings: { ...selectedBusiness.settings, maxSessions: formMaxSessions },
       });
       toast.success('Workspace updated', 'Changes have been saved.');

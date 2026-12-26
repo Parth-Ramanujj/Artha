@@ -14,7 +14,9 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ApiKeyRole } from '../entities/api-key.entity';
 import { IsIpOrCidrConstraint } from './is-ip-or-cidr.validator';
-import { FEATURE_IDS } from '../features';
+import { FEATURE_IDS, PAGE_IDS } from '../features';
+
+const ALLOWED = [...FEATURE_IDS, ...PAGE_IDS];
 
 export class CreateApiKeyDto {
   @ApiProperty({
@@ -71,13 +73,14 @@ export class CreateApiKeyDto {
   businessId?: string;
 
   @ApiPropertyOptional({
-    description: 'Approved features (omit for all features; [] = core only: sessions and messaging)',
-    enum: FEATURE_IDS,
+    description:
+      'Approved features (omit for all; [] = core only: sessions and messaging), or dashboard pages like "/chats": then only those pages work, and nothing else',
+    enum: ALLOWED,
     isArray: true,
   })
   @IsOptional()
   @IsArray()
-  @IsIn(FEATURE_IDS, { each: true })
+  @IsIn(ALLOWED, { each: true })
   allowedFeatures?: string[];
 }
 
@@ -105,7 +108,7 @@ export class ApiKeyResponseDto {
   @ApiPropertyOptional({ nullable: true })
   businessId?: string | null;
 
-  @ApiPropertyOptional({ enum: FEATURE_IDS, isArray: true, nullable: true })
+  @ApiPropertyOptional({ enum: ALLOWED, isArray: true, nullable: true })
   allowedFeatures?: string[] | null;
 
   @ApiProperty()
@@ -165,12 +168,13 @@ export class UpdateApiKeyDto {
   expiresAt?: string;
 
   @ApiPropertyOptional({
-    description: 'Approved features (omit for all features; [] = core only: sessions and messaging)',
-    enum: FEATURE_IDS,
+    description:
+      'Approved features (omit for all; [] = core only: sessions and messaging), or dashboard pages like "/chats": then only those pages work, and nothing else',
+    enum: ALLOWED,
     isArray: true,
   })
   @IsOptional()
   @IsArray()
-  @IsIn(FEATURE_IDS, { each: true })
+  @IsIn(ALLOWED, { each: true })
   allowedFeatures?: string[];
 }

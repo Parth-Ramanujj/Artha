@@ -64,6 +64,7 @@ import { SocialAutomationModule } from './modules/social-automation/social-autom
 import { ScraperModule } from './modules/scraper/scraper.module';
 import { CommerceModule } from './modules/commerce/commerce.module';
 import { AiWorkforceModule } from './modules/ai-workforce/ai-workforce.module';
+import { TrialModule } from './modules/trial/trial.module';
 import { MessageCostsModule } from './modules/message-costs/message-costs.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { WhatsAppLogsModule } from './modules/whatsapp-logs/whatsapp-logs.module';
@@ -446,6 +447,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     ...(process.env.SCRAPER_ENABLED !== 'false' ? [ScraperModule] : []),
     CommerceModule, // Shopify: store connection, catalog sync, abandoned-cart WhatsApp reminders // Instagram & Facebook: scheduled posts, comment auto-reply/like/DM via Meta webhook
     AiWorkforceModule, // AI Workforce: editable price list for the agents sold to customers
+    TrialModule, // Trials: a key for chosen pages in a new empty workspace that closes by itself
     ProvisioningModule, // Multi-tenant provisioning API for partner integrations
     PlatformsModule, // Unified platform connection API (WhatsApp Cloud, Meta, Google)
     ...mcpModules, // MCP Streamable-HTTP server (opt-in via MCP_ENABLED=true)

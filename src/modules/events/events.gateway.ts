@@ -11,6 +11,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Logger, OnModuleDestroy } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
+import { pagesOf } from '../auth/features';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { resolveCorsPolicy } from '../../config/bootstrap-security';
@@ -400,9 +401,13 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
       return this.createError('INVALID_EVENTS', 'events array is required', requestId);
     }
 
-    // Validate each event type
+    // Validate each event type. A key limited to pages gets messages live only when it has a page that shows them.
+    const pages = pagesOf(subscriberKey.allowedFeatures);
+    const showsMessages = !pages || pages.includes('/chats') || pages.includes('/conversations');
     const validEvents = events.filter(
-      e => e === '*' || SUBSCRIBABLE_EVENTS.includes(e as (typeof SUBSCRIBABLE_EVENTS)[number]),
+      e =>
+        (e === '*' || SUBSCRIBABLE_EVENTS.includes(e as (typeof SUBSCRIBABLE_EVENTS)[number])) &&
+        (showsMessages || e.startsWith('session.')),
     );
     if (validEvents.length === 0) {
       return this.createError(

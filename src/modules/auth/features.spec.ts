@@ -4,9 +4,13 @@ import { Controller } from '@nestjs/common';
 import {
   CORE_CONTROLLER_PATHS,
   FEATURE_CONTROLLER_PATHS,
+  PAGE_KEY_ROUTES,
+  PAGE_ROUTES,
   canUseFeature,
   featureOfController,
   isCustomerKey,
+  pagesOf,
+  pagesReachRoute,
 } from './features';
 
 function listControllerFiles(dir: string, out: string[] = []): string[] {
@@ -51,6 +55,51 @@ describe('feature permissions', () => {
     expect(isCustomerKey({ businessId: 'b1', allowedFeatures: ['campaigns'] })).toBe(true);
     expect(isCustomerKey({ businessId: 'b1', allowedFeatures: null })).toBe(false);
     expect(isCustomerKey({ businessId: null, allowedFeatures: [] })).toBe(false);
+  });
+
+  it('every route of a page exists on the server', () => {
+    const spec = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../openapi.json'), 'utf8')) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    const routes = Object.entries(spec.paths).flatMap(([p, methods]) =>
+      Object.keys(methods).map(m => [m.toUpperCase(), p.replace(/\{(\w+)\}/g, ':$1')] as const),
+    );
+    const missing = Object.entries<readonly string[]>({ ...PAGE_ROUTES, always: PAGE_KEY_ROUTES }).flatMap(
+      ([page, entries]) =>
+        entries
+          .filter(entry => {
+            const [only, pattern] = entry.includes(' ') ? entry.split(' ') : [null, entry];
+            const root = '/api/' + pattern.replace(/\/\*$/, '');
+            return !routes.some(
+              ([m, p]) => (!only || m === only) && (p === root || (pattern.endsWith('/*') && p.startsWith(root + '/'))),
+            );
+          })
+          .map(entry => `${page} ${entry}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it('a key limited to pages reaches the routes of those pages only', () => {
+    const can = (pages: string[], method: string, route?: string) => pagesReachRoute(pages, method, route);
+    expect(can(['/leads'], 'GET', '/api/workflows/leads/list')).toBe(true);
+    expect(can(['/leads'], 'GET', '/api/workflows')).toBe(false);
+    expect(can(['/leads'], 'GET', '/api/sessions/:sessionId/messages')).toBe(false);
+    expect(can(['/leads'], 'GET', '/api/sessions')).toBe(true); // the number picker
+    expect(can(['/leads'], 'POST', '/api/sessions')).toBe(false);
+    expect(can(['/sessions'], 'POST', '/api/sessions')).toBe(true);
+    expect(can(['/sessions'], 'GET', '/api/sessions/:id/chats')).toBe(false);
+    expect(can(['/ai-agents'], 'GET', '/api/ai/knowledge')).toBe(false);
+    expect(can(['/campaigns'], 'GET', '/api/campaigns-other')).toBe(false);
+    // Fails closed: no route, an unknown page, a page name that is a property of every object.
+    expect(can(['/leads'], 'GET', undefined)).toBe(false);
+    expect(can(['/unknown', 'constructor'], 'GET', '/api/campaigns')).toBe(false);
+  });
+
+  it('pagesOf: only a list with pages limits by page', () => {
+    expect(pagesOf(null)).toBeNull();
+    expect(pagesOf([])).toBeNull();
+    expect(pagesOf(['campaigns'])).toBeNull();
+    expect(pagesOf(['campaigns', '/leads'])).toEqual(['/leads']);
   });
 
   it('canUseFeature: null allows all, core always allowed, unknown denied for restricted keys', () => {

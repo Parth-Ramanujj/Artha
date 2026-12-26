@@ -439,6 +439,24 @@ describe('ApiKeyGuard', () => {
       );
     });
 
+    it('lets a key limited to pages use the routes of its pages, and nothing else', async () => {
+      withRole(undefined);
+      (authService.validateApiKey as jest.Mock).mockResolvedValue(
+        createMockApiKey({ businessId: 'biz-A', allowedFeatures: ['/campaigns'] }),
+      );
+      const at = (controller: object, method: string, path?: string) => {
+        const context = contextFor(controller);
+        Object.assign(context.switchToHttp().getRequest<object>(), { method, route: path && { path } });
+        return guard.canActivate(context);
+      };
+      await expect(at(CampaignsController, 'GET', '/api/campaigns')).resolves.toBe(true);
+      const closed = 'This page is not included in this API key';
+      await expect(at(CampaignsController, 'GET', '/api/campaigns/analytics/summary')).rejects.toThrow(closed);
+      await expect(at(CampaignsController, 'GET')).rejects.toThrow(closed);
+      // Not even messaging, which a key limited to whole features always has.
+      await expect(at(MessagesController, 'GET', '/api/sessions/:sessionId/messages')).rejects.toThrow(closed);
+    });
+
     describe("admin routes that only change the caller's own business", () => {
       const RANK = { [ApiKeyRole.VIEWER]: 1, [ApiKeyRole.OPERATOR]: 2, [ApiKeyRole.ADMIN]: 3 };
       const route = (ownBusiness: boolean) => {

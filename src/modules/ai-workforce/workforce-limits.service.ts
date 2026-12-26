@@ -13,6 +13,8 @@ import {
   usageSum,
 } from '../sales-agent/deleted-leads';
 import { AiCall } from '../ai-calling/entities/ai-call.entity';
+import { Business } from '../business/entities/business.entity';
+import { trialEndOf } from '../business/trial';
 import { WorkforceHire } from './entities/workforce-hire.entity';
 import { WorkforcePartner } from './entities/workforce-partner.entity';
 import { WorkforceUsage } from './entities/workforce-usage.entity';
@@ -23,6 +25,7 @@ import {
   findAgent,
   LIMIT_METRICS,
   metricsOf,
+  TRIAL_CAPS,
   type Caps,
   type LimitMetric,
 } from './workforce-catalog';
@@ -151,12 +154,32 @@ export class WorkforceLimitsService {
     return [...all.filter(h => h.id !== hire.id), hire];
   }
 
+  /** A trial workspace has no hire, but its work costs the owner the same: it counts as the full team with small caps. */
+  private async trialOf(businessId: string): Promise<WorkforceHire | null> {
+    const business = await this.data.getRepository(Business).findOneBy({ id: businessId });
+    const endsAt = trialEndOf(business);
+    if (!business || !endsAt) return null;
+    return this.hires.create({
+      id: businessId,
+      customerBusinessId: businessId,
+      agentId: 'team',
+      startsAt: business.createdAt,
+      endsAt,
+      adminLimits: TRIAL_CAPS,
+    });
+  }
+
   /** The hires of these agents that run now; null when the business was never sold one. */
   private async liveHires(businessId: string, agentIds: string[], now: Date): Promise<WorkforceHire[] | null> {
     const sold = await this.hires.find({
       where: { customerBusinessId: businessId, agentId: In([...agentIds, 'team']) },
     });
-    return sold.length ? sold.filter(h => !h.stoppedAt && h.endsAt.getTime() > now.getTime()) : null;
+    if (!sold.length) {
+      const trial = await this.trialOf(businessId);
+      if (!trial) return null;
+      sold.push(trial);
+    }
+    return sold.filter(h => !h.stoppedAt && h.endsAt.getTime() > now.getTime());
   }
 
   /** Whether this API key is the key of an agent that runs now (a hire has the id of its key). */

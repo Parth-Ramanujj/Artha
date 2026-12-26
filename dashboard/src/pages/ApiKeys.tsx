@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useReactTable,
   getCoreRowModel,
@@ -23,8 +23,8 @@ import {
   Download,
   Upload,
 } from 'lucide-react';
-import { businessApi, apiKeyApi, type ApiKey, type AllCredentialsExport } from '../services/api';
-import { FEATURE_IDS } from '../utils/features';
+import { businessApi, apiKeyApi, trialApi, type ApiKey, type AllCredentialsExport } from '../services/api';
+import { canOpenPage } from '../utils/features';
 import { EXPIRY_UNITS, expiresAtFrom, type ExpiryUnit } from '../utils/expiry';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
@@ -35,19 +35,26 @@ import {
 } from '../hooks/queries';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
+import { PagePicker } from '../components/PagePicker';
+import { allNavItems } from '../components/navItems';
 import { CredentialsExportModal } from '../components/CredentialsExportModal';
 import { useToast } from '../components/Toast';
+import type { UserRole } from '../types/role';
 import { copyToClipboard } from '../utils/clipboard';
 import './ApiKeys.css';
 
 const roleNames = ['admin', 'operator', 'viewer'] as const;
+/** The key gets a new empty workspace that closes when the key ends: nobody else's data can be in it. */
+const TRIAL = 'trial';
+/** A key without a business of its own reads the data of every business. */
+const PLATFORM = 'platform';
 const emptyKey = {
   name: '',
   role: 'operator',
-  businessId: '',
+  businessId: TRIAL,
   expiryAmount: '30',
   expiryUnit: 'days' as ExpiryUnit,
-  features: [] as string[],
+  pages: [] as string[],
   restrict: false,
 };
 
@@ -66,6 +73,7 @@ const columnHelper = createColumnHelper<ApiKey>();
 export function ApiKeys() {
   const { t } = useTranslation();
   const toast = useToast();
+  const queryClient = useQueryClient();
   useDocumentTitle(t('apiKeys.title'));
   const { data: apiKeys = [], isLoading: loading, isError: apiKeysError } = useApiKeysQuery();
   const createMutation = useCreateApiKeyMutation();
@@ -79,12 +87,8 @@ export function ApiKeys() {
     queryFn: businessApi.list,
     staleTime: 30_000,
   });
-  const toggleFeature = (feature: string) =>
-    setNewKey(k => ({
-      ...k,
-      features: k.features.includes(feature) ? k.features.filter(f => f !== feature) : [...k.features, feature],
-    }));
   const [createdKey, setCreatedKey] = useState<string | null>(null);
+  const [trial, setTrial] = useState<{ workspace: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{ type: 'delete' | 'revoke'; id: string; name: string } | null>(
     null,
@@ -140,20 +144,32 @@ export function ApiKeys() {
   }, [isMobile, isSmall]);
 
   const expiryValid = expiresAtFrom(newKey.expiryAmount, newKey.expiryUnit) !== null;
+  const isTrial = newKey.businessId === TRIAL;
+  const keyBusinessId = isTrial || newKey.businessId === PLATFORM ? '' : newKey.businessId;
+  // A key for somebody else always carries its pages; a platform key only when "limit" is ticked.
+  const limited = newKey.role !== 'admin' && (newKey.businessId !== PLATFORM || newKey.restrict);
+  const pages = newKey.pages.filter(p => canOpenPage(p, newKey.role as UserRole, null));
+  const canCreate = newKey.name.trim().length >= 3 && expiryValid && (!limited || pages.length > 0);
 
   const handleCreate = async () => {
     // Computed at click time, so "5 minutes" means five minutes from creation, not from opening the form.
     const expiresAt = expiresAtFrom(newKey.expiryAmount, newKey.expiryUnit);
-    if (!newKey.name || expiresAt === null) return;
+    if (!canCreate || expiresAt === null) return;
     try {
-      // A customer (business) key always carries its approved features; any other non-admin key
-      // does only when "limit to selected features" is ticked, otherwise it reaches everything.
-      const restricted = newKey.role !== 'admin' && (newKey.businessId !== '' || newKey.restrict);
+      if (isTrial) {
+        if (!expiresAt) return;
+        const started = await trialApi.start({ name: newKey.name, role: newKey.role, pages, expiresAt });
+        setTrial(started);
+        setCreatedKey(started.apiKey);
+        setNewKey(emptyKey);
+        await queryClient.invalidateQueries();
+        return;
+      }
       const created = await createMutation.mutateAsync({
         name: newKey.name,
         role: newKey.role,
-        ...(newKey.businessId && { businessId: newKey.businessId }),
-        ...(restricted && { allowedFeatures: newKey.features }),
+        ...(keyBusinessId && { businessId: keyBusinessId }),
+        ...(limited && { allowedFeatures: pages }),
         ...(expiresAt && { expiresAt }),
       });
       setCreatedKey(created.apiKey || null);
@@ -247,7 +263,9 @@ export function ApiKeys() {
               <small>
                 {apiKey.allowedFeatures == null
                   ? t('apiKeys.access.allFeatures')
-                  : t('apiKeys.access.featureCount', { count: apiKey.allowedFeatures.length })}
+                  : apiKey.allowedFeatures.some(f => f.startsWith('/'))
+                    ? apiKey.allowedFeatures.map(f => t(`nav.${allNavItems.find(i => i.to === f)?.key}`)).join(', ')
+                    : t('apiKeys.access.featureCount', { count: apiKey.allowedFeatures.length })}
                 {' · '}
                 {apiKey.expiresAt
                   ? t(expired ? 'apiKeys.access.expired' : 'apiKeys.access.expires', {
@@ -395,6 +413,7 @@ export function ApiKeys() {
           onClose={() => {
             setShowModal(false);
             setCreatedKey(null);
+            setTrial(null);
           }}
           title={createdKey ? t('apiKeys.createdTitle') : t('apiKeys.modalTitle')}
           closeLabel={t('common.close')}
@@ -407,7 +426,7 @@ export function ApiKeys() {
                 <button
                   className="btn-primary"
                   onClick={handleCreate}
-                  disabled={createMutation.isPending || !newKey.name || !expiryValid}
+                  disabled={createMutation.isPending || !canCreate}
                 >
                   {createMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : t('common.create')}
                 </button>
@@ -434,6 +453,19 @@ export function ApiKeys() {
                   {copied === 'modal' ? <Check size={16} /> : <Copy size={16} />}
                 </button>
               </div>
+              {trial && (
+                <>
+                  <p style={{ marginTop: '1rem' }}>
+                    {t('apiKeys.access.trialLogin', {
+                      url: window.location.origin,
+                      date: new Date(trial.expiresAt).toLocaleString(),
+                    })}
+                  </p>
+                  <p className="trial-note">
+                    {t('apiKeys.access.trialKeep', { workspace: trial.workspace, page: t('nav.workspaces') })}
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <>
@@ -449,11 +481,17 @@ export function ApiKeys() {
               <select
                 aria-label={t('common.role')}
                 value={newKey.role}
-                onChange={e => setNewKey({ ...newKey, role: e.target.value })}
+                onChange={e =>
+                  setNewKey({
+                    ...newKey,
+                    role: e.target.value,
+                    businessId: e.target.value === 'admin' ? PLATFORM : newKey.businessId,
+                  })
+                }
               >
                 {roleNames
                   // Customer keys are never admin: admin routes are server-wide (the API refuses it too).
-                  .filter(r => !(newKey.businessId && r === 'admin'))
+                  .filter(r => r !== 'admin' || newKey.businessId === PLATFORM)
                   .map(r => (
                     <option key={r} value={r}>
                       {t(`apiKeys.roles.${r}`)}
@@ -468,17 +506,25 @@ export function ApiKeys() {
                   setNewKey({
                     ...newKey,
                     businessId: e.target.value,
-                    role: e.target.value && newKey.role === 'admin' ? 'operator' : newKey.role,
+                    role: e.target.value !== PLATFORM && newKey.role === 'admin' ? 'operator' : newKey.role,
+                    expiryUnit: e.target.value === TRIAL && newKey.expiryUnit === 'never' ? 'days' : newKey.expiryUnit,
                   })
                 }
               >
-                <option value="">{t('apiKeys.access.platform')}</option>
+                <option value={TRIAL}>{t('apiKeys.access.newWorkspace')}</option>
                 {businesses.map(b => (
                   <option key={b.id} value={b.id} disabled={!b.isActive}>
                     {b.name}
                   </option>
                 ))}
+                <option value={PLATFORM}>{t('apiKeys.access.platform')}</option>
               </select>
+              {isTrial && <span className="trial-note">{t('apiKeys.access.newWorkspaceHint')}</span>}
+              {newKey.businessId === PLATFORM && newKey.role !== 'admin' && (
+                <span className="expiry-error" role="alert">
+                  {t('apiKeys.access.platformWarning')}
+                </span>
+              )}
               <label htmlFor="apiKeyExpiryAmount">{t('apiKeys.access.validity')}</label>
               <div className="expiry-row">
                 {newKey.expiryUnit !== 'never' && (
@@ -497,7 +543,7 @@ export function ApiKeys() {
                   value={newKey.expiryUnit}
                   onChange={e => setNewKey({ ...newKey, expiryUnit: e.target.value as ExpiryUnit })}
                 >
-                  {EXPIRY_UNITS.map(u => (
+                  {EXPIRY_UNITS.filter(u => !(isTrial && u === 'never')).map(u => (
                     <option key={u} value={u}>
                       {t(`apiKeys.access.units.${u}`)}
                     </option>
@@ -505,7 +551,7 @@ export function ApiKeys() {
                 </select>
               </div>
               {!expiryValid && <span className="expiry-error">{t('apiKeys.access.validityInvalid')}</span>}
-              {!newKey.businessId && newKey.role !== 'admin' && (
+              {newKey.businessId === PLATFORM && newKey.role !== 'admin' && (
                 <label className="feature-option">
                   <input
                     type="checkbox"
@@ -515,17 +561,12 @@ export function ApiKeys() {
                   {t('apiKeys.access.restrict')}
                 </label>
               )}
-              {newKey.role !== 'admin' && (newKey.businessId || newKey.restrict) && (
-                <fieldset className="feature-grid">
-                  <legend>{t('apiKeys.access.features')}</legend>
-                  <p className="feature-hint">{t('apiKeys.access.featuresHint')}</p>
-                  {FEATURE_IDS.map(f => (
-                    <label key={f} className="feature-option">
-                      <input type="checkbox" checked={newKey.features.includes(f)} onChange={() => toggleFeature(f)} />
-                      {t(`apiKeys.featureNames.${f}`)}
-                    </label>
-                  ))}
-                </fieldset>
+              {limited && (
+                <PagePicker
+                  role={newKey.role as UserRole}
+                  value={pages}
+                  onChange={next => setNewKey({ ...newKey, pages: next })}
+                />
               )}
             </>
           )}
@@ -613,11 +654,7 @@ export function ApiKeys() {
       )}
 
       {showExportModal && exportData && (
-        <CredentialsExportModal
-          open={showExportModal}
-          onClose={() => setShowExportModal(false)}
-          data={exportData}
-        />
+        <CredentialsExportModal open={showExportModal} onClose={() => setShowExportModal(false)} data={exportData} />
       )}
     </div>
   );

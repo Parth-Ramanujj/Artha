@@ -5226,6 +5226,54 @@
         ]
       }
     },
+    "/api/sessions/{sessionId}/messages/send-file": {
+      "post": {
+        "description": "Fields: file, chatId, caption. On official numbers a video over 16 MB is re-encoded to fit Meta's cap (`shrunk: true`); a photo over 5 MB or audio over 16 MB is refused with 400.",
+        "operationId": "MessageController_sendFile",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional idempotency key to prevent duplicate sends. Cached for 24 hours per API key.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "Session ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendFileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sent"
+          },
+          "413": {
+            "description": "The file is larger than 100 MB"
+          }
+        },
+        "summary": "Send an uploaded file (multipart, up to 100 MB) as an image, video, audio or document",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
     "/api/sessions/{sessionId}/messages/send-audio": {
       "post": {
         "operationId": "MessageController_sendAudio",
@@ -21028,6 +21076,31 @@
         ]
       }
     },
+    "/api/trials": {
+      "post": {
+        "operationId": "TrialController_start",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTrialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Give one person a trial: an API key for the chosen pages only, in a new empty workspace. Returned once. The workspace closes when the trial ends and is erased a week later unless it is kept",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/provisioning/tenants": {
       "post": {
         "operationId": "ProvisioningController_createTenant",
@@ -21569,7 +21642,7 @@
           },
           "allowedFeatures": {
             "type": "array",
-            "description": "Approved features (omit for all features; [] = core only: sessions and messaging)",
+            "description": "Approved features (omit for all; [] = core only: sessions and messaging), or dashboard pages like \"/chats\": then only those pages work, and nothing else",
             "items": {
               "type": "string",
               "enum": [
@@ -21592,7 +21665,50 @@
                 "socialAutomation",
                 "commerce",
                 "scraping",
-                "integrations"
+                "integrations",
+                "/",
+                "/sessions",
+                "/wallet",
+                "/chats",
+                "/old-chats",
+                "/conversations",
+                "/message-tester",
+                "/whatsapp-logs",
+                "/wa-tools",
+                "/notifications",
+                "/whatsapp-templates",
+                "/message-studio",
+                "/templates",
+                "/canned-responses",
+                "/whatsapp-forms",
+                "/wa-pricing",
+                "/leads",
+                "/sales-pipeline",
+                "/contact-segments",
+                "/sales-agent",
+                "/scraping",
+                "/campaigns",
+                "/growth",
+                "/library",
+                "/social-automation",
+                "/google-business",
+                "/workflows",
+                "/followup",
+                "/assignment-rules",
+                "/chatbot-training",
+                "/ai-agents",
+                "/ai-calling",
+                "/customer-care",
+                "/sla",
+                "/advisor-alerts",
+                "/feedback",
+                "/message-costs",
+                "/campaign-analytics",
+                "/workflow-analytics",
+                "/webhooks",
+                "/integrations",
+                "/commerce",
+                "/sync"
               ]
             }
           }
@@ -21663,7 +21779,50 @@
                 "socialAutomation",
                 "commerce",
                 "scraping",
-                "integrations"
+                "integrations",
+                "/",
+                "/sessions",
+                "/wallet",
+                "/chats",
+                "/old-chats",
+                "/conversations",
+                "/message-tester",
+                "/whatsapp-logs",
+                "/wa-tools",
+                "/notifications",
+                "/whatsapp-templates",
+                "/message-studio",
+                "/templates",
+                "/canned-responses",
+                "/whatsapp-forms",
+                "/wa-pricing",
+                "/leads",
+                "/sales-pipeline",
+                "/contact-segments",
+                "/sales-agent",
+                "/scraping",
+                "/campaigns",
+                "/growth",
+                "/library",
+                "/social-automation",
+                "/google-business",
+                "/workflows",
+                "/followup",
+                "/assignment-rules",
+                "/chatbot-training",
+                "/ai-agents",
+                "/ai-calling",
+                "/customer-care",
+                "/sla",
+                "/advisor-alerts",
+                "/feedback",
+                "/message-costs",
+                "/campaign-analytics",
+                "/workflow-analytics",
+                "/webhooks",
+                "/integrations",
+                "/commerce",
+                "/sync"
               ]
             }
           },
@@ -21764,7 +21923,50 @@
                 "socialAutomation",
                 "commerce",
                 "scraping",
-                "integrations"
+                "integrations",
+                "/",
+                "/sessions",
+                "/wallet",
+                "/chats",
+                "/old-chats",
+                "/conversations",
+                "/message-tester",
+                "/whatsapp-logs",
+                "/wa-tools",
+                "/notifications",
+                "/whatsapp-templates",
+                "/message-studio",
+                "/templates",
+                "/canned-responses",
+                "/whatsapp-forms",
+                "/wa-pricing",
+                "/leads",
+                "/sales-pipeline",
+                "/contact-segments",
+                "/sales-agent",
+                "/scraping",
+                "/campaigns",
+                "/growth",
+                "/library",
+                "/social-automation",
+                "/google-business",
+                "/workflows",
+                "/followup",
+                "/assignment-rules",
+                "/chatbot-training",
+                "/ai-agents",
+                "/ai-calling",
+                "/customer-care",
+                "/sla",
+                "/advisor-alerts",
+                "/feedback",
+                "/message-costs",
+                "/campaign-analytics",
+                "/workflow-analytics",
+                "/webhooks",
+                "/integrations",
+                "/commerce",
+                "/sync"
               ]
             }
           },
@@ -21828,7 +22030,7 @@
           },
           "allowedFeatures": {
             "type": "array",
-            "description": "Approved features (omit for all features; [] = core only: sessions and messaging)",
+            "description": "Approved features (omit for all; [] = core only: sessions and messaging), or dashboard pages like \"/chats\": then only those pages work, and nothing else",
             "items": {
               "type": "string",
               "enum": [
@@ -21851,7 +22053,50 @@
                 "socialAutomation",
                 "commerce",
                 "scraping",
-                "integrations"
+                "integrations",
+                "/",
+                "/sessions",
+                "/wallet",
+                "/chats",
+                "/old-chats",
+                "/conversations",
+                "/message-tester",
+                "/whatsapp-logs",
+                "/wa-tools",
+                "/notifications",
+                "/whatsapp-templates",
+                "/message-studio",
+                "/templates",
+                "/canned-responses",
+                "/whatsapp-forms",
+                "/wa-pricing",
+                "/leads",
+                "/sales-pipeline",
+                "/contact-segments",
+                "/sales-agent",
+                "/scraping",
+                "/campaigns",
+                "/growth",
+                "/library",
+                "/social-automation",
+                "/google-business",
+                "/workflows",
+                "/followup",
+                "/assignment-rules",
+                "/chatbot-training",
+                "/ai-agents",
+                "/ai-calling",
+                "/customer-care",
+                "/sla",
+                "/advisor-alerts",
+                "/feedback",
+                "/message-costs",
+                "/campaign-analytics",
+                "/workflow-analytics",
+                "/webhooks",
+                "/integrations",
+                "/commerce",
+                "/sync"
               ]
             }
           }
@@ -23171,6 +23416,10 @@
         "required": [
           "chatId"
         ]
+      },
+      "SendFileDto": {
+        "type": "object",
+        "properties": {}
       },
       "SendAudioMessageDto": {
         "type": "object",
@@ -28251,6 +28500,86 @@
         },
         "required": [
           "limits"
+        ]
+      },
+      "StartTrialDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Who the trial is for",
+            "example": "Rahul Shah"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "viewer"
+            ],
+            "default": "operator"
+          },
+          "pages": {
+            "type": "array",
+            "description": "The only dashboard pages this person can open",
+            "items": {
+              "type": "string",
+              "enum": [
+                "/",
+                "/sessions",
+                "/wallet",
+                "/chats",
+                "/old-chats",
+                "/conversations",
+                "/message-tester",
+                "/whatsapp-logs",
+                "/wa-tools",
+                "/notifications",
+                "/whatsapp-templates",
+                "/message-studio",
+                "/templates",
+                "/canned-responses",
+                "/whatsapp-forms",
+                "/wa-pricing",
+                "/leads",
+                "/sales-pipeline",
+                "/contact-segments",
+                "/sales-agent",
+                "/scraping",
+                "/campaigns",
+                "/growth",
+                "/library",
+                "/social-automation",
+                "/google-business",
+                "/workflows",
+                "/followup",
+                "/assignment-rules",
+                "/chatbot-training",
+                "/ai-agents",
+                "/ai-calling",
+                "/customer-care",
+                "/sla",
+                "/advisor-alerts",
+                "/feedback",
+                "/message-costs",
+                "/campaign-analytics",
+                "/workflow-analytics",
+                "/webhooks",
+                "/integrations",
+                "/commerce",
+                "/sync"
+              ]
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the trial ends",
+            "example": "2027-01-31T18:00:00Z"
+          }
+        },
+        "required": [
+          "name",
+          "pages",
+          "expiresAt"
         ]
       },
       "CreateTenantDto": {
