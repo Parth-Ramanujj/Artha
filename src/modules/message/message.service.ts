@@ -30,6 +30,7 @@ import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { templateVariableNames } from '../message-studio/meta-template-payload';
 import { writeMessagesXlsx } from './message-export';
+import { shrinkVideo } from './shrink-video';
 import type { Writable } from 'stream';
 
 export interface GetMessagesOptions {
@@ -125,13 +126,13 @@ function templateText(
 
 export type UploadKind = 'image' | 'video' | 'audio' | 'document';
 
-/** Meta's limits per kind for official numbers; a bigger file still goes, as a document (up to 100 MB). */
-const OFFICIAL_MEDIA_MAX_BYTES = { image: 5 * 1024 * 1024, video: 16 * 1024 * 1024, audio: 16 * 1024 * 1024 };
+/** Meta's limits per kind on official numbers. A document is not a way round them: Meta's document
+ * types are PDF and office files only, and it refuses an MP4 sent as one (error 100). */
+export const OFFICIAL_MEDIA_MAX_BYTES = { image: 5 * 1024 * 1024, video: 16 * 1024 * 1024, audio: 16 * 1024 * 1024 };
 
-export function uploadKind(mimetype: string, bytes: number, official: boolean): UploadKind {
-  const kind = /^(image|video|audio)\//.exec(mimetype)?.[1] as keyof typeof OFFICIAL_MEDIA_MAX_BYTES | undefined;
-  if (!kind || (kind === 'image' && /svg|gif/.test(mimetype))) return 'document';
-  return official && bytes > OFFICIAL_MEDIA_MAX_BYTES[kind] ? 'document' : kind;
+export function uploadKind(mimetype: string): UploadKind {
+  const kind = /^(image|video|audio)\//.exec(mimetype)?.[1] as UploadKind | undefined;
+  return !kind || (kind === 'image' && /svg|gif/.test(mimetype)) ? 'document' : kind;
 }
 
 @Injectable()
@@ -419,18 +420,37 @@ export class MessageService {
   }
 
   /**
-   * Sends a file uploaded as multipart (up to 100 MB, kept out of the JSON body). Official numbers send
-   * what Meta refuses as a video, image or audio (over 16 MB, or 5 MB for an image) as a document instead,
-   * which Meta takes up to 100 MB. The bytes are not stored with the message, only its name and type.
+   * Sends a file uploaded as multipart (up to 100 MB, kept out of the JSON body). On official numbers a
+   * video over Meta's 16 MB is re-encoded to fit; a photo over 5 MB or audio over 16 MB is refused with
+   * the reason. The bytes are not stored with the message, only its name and type.
    */
   async sendUploadedFile(
     sessionId: string,
     dto: { chatId: string; caption?: string },
     file: { buffer: Buffer; mimetype: string; originalname: string },
-  ): Promise<MessageResponseDto & { sentAs: UploadKind }> {
+  ): Promise<MessageResponseDto & { sentAs: UploadKind; shrunk?: boolean }> {
     const engine = this.getEngine(sessionId);
-    const sentAs = uploadKind(file.mimetype, file.buffer.length, engine instanceof CloudApiAdapter);
-    const mimetype = file.mimetype || 'application/octet-stream';
+    const sentAs = uploadKind(file.mimetype);
+    let mimetype = file.mimetype || 'application/octet-stream';
+    let data = file.buffer;
+    let shrunk = false;
+    if (engine instanceof CloudApiAdapter && sentAs !== 'document' && data.length > OFFICIAL_MEDIA_MAX_BYTES[sentAs]) {
+      if (sentAs !== 'video') {
+        throw new BadRequestException(
+          sentAs === 'image'
+            ? 'WhatsApp takes photos up to 5 MB on official numbers. Make the photo smaller, or send it as a PDF.'
+            : 'WhatsApp takes audio up to 16 MB on official numbers. Send a shorter or smaller file.',
+        );
+      }
+      try {
+        data = await shrinkVideo(data);
+      } catch (error) {
+        throw new BadRequestException(error instanceof Error ? error.message : String(error));
+      }
+      this.logger.log(`send-file: video ${file.buffer.length} -> ${data.length} bytes for Meta's 16 MB cap`);
+      mimetype = 'video/mp4';
+      shrunk = true;
+    }
     // The name goes into a multipart header on the way to Meta: no quotes or line breaks.
     const filename = file.originalname.replace(/["\\\r\n]/g, '_') || 'file';
     const finalDto = await this.applySendingGate(sessionId, sentAs, {
@@ -441,7 +461,7 @@ export class MessageService {
     });
     const media: MediaInput = {
       mimetype,
-      data: file.buffer,
+      data,
       filename: finalDto.filename ?? filename,
       caption: finalDto.caption,
     };
@@ -449,7 +469,7 @@ export class MessageService {
       chatId: finalDto.chatId,
       body: finalDto.caption || (sentAs === 'document' ? media.filename : '') || '',
       type: sentAs,
-      metadata: { media: { mimetype, filename: media.filename, size: file.buffer.length } },
+      metadata: { media: { mimetype, filename: media.filename, size: data.length } },
     });
     const send = {
       image: () => engine.sendImageMessage(finalDto.chatId, media),
@@ -462,13 +482,13 @@ export class MessageService {
       result = await send();
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`send-file (${sentAs}, ${file.buffer.length} bytes) failed: ${reason}`);
+      this.logger.warn(`send-file (${sentAs}, ${data.length} bytes) failed: ${reason}`);
       // Say why: a network or engine error would otherwise reach the page as a bare 500.
       const shown =
         error instanceof HttpException ? error : new BadRequestException(`WhatsApp did not take the file: ${reason}`);
       return this.failSend(sessionId, sentAs, message, finalDto, shown);
     }
-    return { ...(await this.persistSentState(message, result)), sentAs };
+    return { ...(await this.persistSentState(message, result)), sentAs, ...(shrunk ? { shrunk } : {}) };
   }
 
   async sendAudio(sessionId: string, dto: SendAudioMessageDto): Promise<MessageResponseDto> {

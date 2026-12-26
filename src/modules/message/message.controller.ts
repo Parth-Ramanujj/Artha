@@ -249,8 +249,8 @@ export class MessageController {
   @ApiOperation({
     summary: 'Send an uploaded file (multipart, up to 100 MB) as an image, video, audio or document',
     description:
-      'Fields: file, chatId, caption. On official numbers a video or audio over 16 MB, or an image over 5 MB, ' +
-      'is sent as a document, which WhatsApp takes up to 100 MB. `sentAs` says how it went.',
+      "Fields: file, chatId, caption. On official numbers a video over 16 MB is re-encoded to fit Meta's cap " +
+      '(`shrunk: true`); a photo over 5 MB or audio over 16 MB is refused with 400.',
   })
   @ApiParam({ name: 'sessionId', description: 'Session ID' })
   @ApiResponse({ status: 201, description: 'Sent' })

@@ -405,8 +405,10 @@ export interface AuditLog {
 export interface MessageResponse {
   messageId: string;
   timestamp: number;
-  /** send-file only: how WhatsApp got it (a big video on an official number goes as a document). */
+  /** send-file only: the type it went as. */
   sentAs?: 'image' | 'video' | 'audio' | 'document';
+  /** send-file only: a big video was made smaller to fit Meta's 16 MB. */
+  shrunk?: boolean;
 }
 
 // Mirrors the backend engine ChatKind (dashboard cannot import wa-id.ts).

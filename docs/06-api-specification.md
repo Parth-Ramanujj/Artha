@@ -943,7 +943,7 @@ Returns a bare array of `MessageReaction`:
 
 #### POST /api/sessions/:sessionId/messages/send-file
 
-Send a file uploaded as `multipart/form-data` (**OPERATOR**): fields `file` (up to 100 MB), `chatId` and optional `caption`. The type comes from the file: image, video, audio, otherwise document. On official (Cloud API) numbers a video or audio over 16 MB, or an image over 5 MB, goes as a document, because Meta refuses bigger media of those types. The answer is `{ messageId, timestamp, sentAs }`. The file itself is not stored with the message. `413` over 100 MB, `400` without a file.
+Send a file uploaded as `multipart/form-data` (**OPERATOR**): fields `file` (up to 100 MB), `chatId` and optional `caption`. The type comes from the file: image, video, audio, otherwise document. On official (Cloud API) numbers Meta takes a video up to 16 MB, audio up to 16 MB and a photo up to 5 MB, and refuses an MP4 sent as a document. A bigger video is re-encoded with ffmpeg to fit (lower quality; about 12 minutes at most) and the answer says `shrunk: true`; a bigger photo or audio file gets `400`. The answer is `{ messageId, timestamp, sentAs }`. The file itself is not stored with the message. `413` over 100 MB, `400` without a file.
 
 #### GET /api/sessions/:sessionId/messages/batches
 

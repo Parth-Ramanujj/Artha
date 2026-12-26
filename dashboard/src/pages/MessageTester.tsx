@@ -493,7 +493,7 @@ export function MessageTester() {
       setResponse({
         success: !!result.messageId,
         messageId: result.messageId,
-        note: result.sentAs && result.sentAs !== messageType ? t('messageTester.sentAsDocument') : undefined,
+        note: result.shrunk ? t('messageTester.sentAsDocument') : undefined,
         timestamp: result.timestamp ? new Date(result.timestamp * 1000).toISOString() : new Date().toISOString(),
       });
     } catch (err) {
@@ -797,7 +797,7 @@ export function MessageTester() {
                       : t('messageTester.uploadHint', { max: maxUploadMb })}
                   </span>
                 )}
-                {mediaFile?.file && officialNumber && (mediaFile.file.size > OFFICIAL_VIDEO_MAX_BYTES || /^image\//.test(mediaFile.mimetype)) && (
+                {mediaFile?.file && officialNumber && messageType === 'video' && mediaFile.file.size > OFFICIAL_VIDEO_MAX_BYTES && (
                   <span className="hint">{t('messageTester.willSendAsDocument')}</span>
                 )}
               </div>

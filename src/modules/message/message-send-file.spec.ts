@@ -19,18 +19,15 @@ import { MessageService, uploadKind } from './message.service';
 
 const MB = 1024 * 1024;
 
-describe('uploadKind', () => {
-  it('sends what Meta refuses as media on an official number as a document', () => {
-    expect(uploadKind('video/mp4', 15 * MB, true)).toBe('video');
-    expect(uploadKind('video/mp4', 40 * MB, true)).toBe('document');
-    expect(uploadKind('image/jpeg', 6 * MB, true)).toBe('document');
-    expect(uploadKind('audio/mpeg', 17 * MB, true)).toBe('document');
-    expect(uploadKind('application/pdf', 1 * MB, true)).toBe('document');
-  });
+jest.mock('./shrink-video', () => ({ shrinkVideo: jest.fn(() => Promise.resolve(Buffer.alloc(15 * 1024 * 1024))) }));
 
-  it('keeps the type on QR numbers, whose WhatsApp takes bigger videos', () => {
-    expect(uploadKind('video/mp4', 40 * MB, false)).toBe('video');
-    expect(uploadKind('image/svg+xml', 1, false)).toBe('document');
+describe('uploadKind', () => {
+  it('reads the type from the file', () => {
+    expect(uploadKind('video/mp4')).toBe('video');
+    expect(uploadKind('image/jpeg')).toBe('image');
+    expect(uploadKind('audio/mpeg')).toBe('audio');
+    expect(uploadKind('application/pdf')).toBe('document');
+    expect(uploadKind('image/svg+xml')).toBe('document');
   });
 });
 
@@ -91,19 +88,28 @@ describe('POST send-file', () => {
       .field('caption', 'Demo')
       .attach('file', Buffer.alloc(bytes), { filename: 'de"mo.mp4', contentType: type });
 
-  it('sends a 40 MB video on an official number as a document, without storing the bytes', async () => {
-    const res = await send(40 * MB).expect(201);
-    expect(res.body).toMatchObject({ messageId: 'wamid.1', sentAs: 'document' });
-    const [chatId, media] = (cloud.sendDocumentMessage as jest.Mock).mock.calls[0] as [string, { data: Buffer }];
+  it('makes a 40 MB video smaller on an official number and sends it as a video, without storing the bytes', async () => {
+    const res = await send(40 * MB, 'video/quicktime').expect(201);
+    expect(res.body).toMatchObject({ messageId: 'wamid.1', sentAs: 'video', shrunk: true });
+    const [chatId, media] = (cloud.sendVideoMessage as jest.Mock).mock.calls[0] as [string, { data: Buffer }];
     expect(chatId).toBe('919800000001@c.us');
     expect(media).toMatchObject({ filename: 'de_mo.mp4', caption: 'Demo', mimetype: 'video/mp4' });
-    expect(media.data.length).toBe(40 * MB);
+    expect(media.data.length).toBe(15 * MB);
     expect(JSON.stringify(saved)).not.toContain('AAAA');
   });
 
+  it('refuses a photo over 5 MB on an official number with the reason', async () => {
+    const res = await send(6 * MB, 'image/jpeg').expect(400);
+    expect((res.body as { message: string }).message).toContain('photos up to 5 MB');
+  });
+
   it('sends a small video as a video', async () => {
+    (cloud.sendVideoMessage as jest.Mock).mockClear();
     const r = await send(2 * MB);
     expect(r.body).toEqual({ messageId: 'wamid.1', timestamp: 1, sentAs: 'video' });
+    expect(((cloud.sendVideoMessage as jest.Mock).mock.calls[0] as [string, { data: Buffer }])[1].data.length).toBe(
+      2 * MB,
+    );
   });
 
   it('refuses a file over 100 MB and a request without a file', async () => {
