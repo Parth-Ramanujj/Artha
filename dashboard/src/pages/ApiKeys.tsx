@@ -46,7 +46,7 @@ import './ApiKeys.css';
 const roleNames = ['admin', 'operator', 'viewer'] as const;
 /** The key gets a new empty workspace that closes when the key ends: nobody else's data can be in it. */
 const TRIAL = 'trial';
-/** A key without a business of its own reads the data of every business. */
+/** A key without a business of its own reaches the numbers and messages of every business. */
 const PLATFORM = 'platform';
 const emptyKey = {
   name: '',
@@ -55,7 +55,8 @@ const emptyKey = {
   expiryAmount: '30',
   expiryUnit: 'days' as ExpiryUnit,
   pages: [] as string[],
-  restrict: false,
+  /** The person will see what is already in the chosen workspace: said out loud, never by accident. */
+  sharesData: false,
 };
 
 function useWindowSize() {
@@ -146,10 +147,15 @@ export function ApiKeys() {
   const expiryValid = expiresAtFrom(newKey.expiryAmount, newKey.expiryUnit) !== null;
   const isTrial = newKey.businessId === TRIAL;
   const keyBusinessId = isTrial || newKey.businessId === PLATFORM ? '' : newKey.businessId;
-  // A key for somebody else always carries its pages; a platform key only when "limit" is ticked.
-  const limited = newKey.role !== 'admin' && (newKey.businessId !== PLATFORM || newKey.restrict);
+  const sharedWorkspace = businesses.find(b => b.id === keyBusinessId)?.name;
+  // A key for somebody else always carries its pages.
+  const limited = newKey.businessId !== PLATFORM;
   const pages = newKey.pages.filter(p => canOpenPage(p, newKey.role as UserRole, null));
-  const canCreate = newKey.name.trim().length >= 3 && expiryValid && (!limited || pages.length > 0);
+  const canCreate =
+    newKey.name.trim().length >= 3 &&
+    expiryValid &&
+    (!limited || pages.length > 0) &&
+    (!keyBusinessId || newKey.sharesData);
 
   const handleCreate = async () => {
     // Computed at click time, so "5 minutes" means five minutes from creation, not from opening the form.
@@ -506,24 +512,45 @@ export function ApiKeys() {
                   setNewKey({
                     ...newKey,
                     businessId: e.target.value,
+                    sharesData: false,
                     role: e.target.value !== PLATFORM && newKey.role === 'admin' ? 'operator' : newKey.role,
                     expiryUnit: e.target.value === TRIAL && newKey.expiryUnit === 'never' ? 'days' : newKey.expiryUnit,
                   })
                 }
               >
                 <option value={TRIAL}>{t('apiKeys.access.newWorkspace')}</option>
-                {businesses.map(b => (
-                  <option key={b.id} value={b.id} disabled={!b.isActive}>
-                    {b.name}
-                  </option>
-                ))}
+                <optgroup label={t('apiKeys.access.existing')}>
+                  {businesses.map(b => (
+                    <option key={b.id} value={b.id} disabled={!b.isActive}>
+                      {b.name}
+                    </option>
+                  ))}
+                </optgroup>
                 <option value={PLATFORM}>{t('apiKeys.access.platform')}</option>
               </select>
               {isTrial && <span className="trial-note">{t('apiKeys.access.newWorkspaceHint')}</span>}
               {newKey.businessId === PLATFORM && newKey.role !== 'admin' && (
                 <span className="expiry-error" role="alert">
-                  {t('apiKeys.access.platformWarning')}
+                  {t('apiKeys.access.platformWarning', { fresh: t('apiKeys.access.newWorkspace') })}
                 </span>
+              )}
+              {keyBusinessId && (
+                <>
+                  <span className="expiry-error" role="alert">
+                    {t('apiKeys.access.existingWarning', {
+                      name: sharedWorkspace,
+                      fresh: t('apiKeys.access.newWorkspace'),
+                    })}
+                  </span>
+                  <label className="feature-option">
+                    <input
+                      type="checkbox"
+                      checked={newKey.sharesData}
+                      onChange={e => setNewKey({ ...newKey, sharesData: e.target.checked })}
+                    />
+                    {t('apiKeys.access.existingConfirm', { name: sharedWorkspace })}
+                  </label>
+                </>
               )}
               <label htmlFor="apiKeyExpiryAmount">{t('apiKeys.access.validity')}</label>
               <div className="expiry-row">
@@ -551,16 +578,6 @@ export function ApiKeys() {
                 </select>
               </div>
               {!expiryValid && <span className="expiry-error">{t('apiKeys.access.validityInvalid')}</span>}
-              {newKey.businessId === PLATFORM && newKey.role !== 'admin' && (
-                <label className="feature-option">
-                  <input
-                    type="checkbox"
-                    checked={newKey.restrict}
-                    onChange={e => setNewKey({ ...newKey, restrict: e.target.checked })}
-                  />
-                  {t('apiKeys.access.restrict')}
-                </label>
-              )}
               {limited && (
                 <PagePicker
                   role={newKey.role as UserRole}

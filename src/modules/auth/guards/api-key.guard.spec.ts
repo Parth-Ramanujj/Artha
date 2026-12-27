@@ -455,6 +455,12 @@ describe('ApiKeyGuard', () => {
       await expect(at(CampaignsController, 'GET')).rejects.toThrow(closed);
       // Not even messaging, which a key limited to whole features always has.
       await expect(at(MessagesController, 'GET', '/api/sessions/:sessionId/messages')).rejects.toThrow(closed);
+
+      // Without a workspace nothing confines what it reads, so it opens nothing at all.
+      (authService.validateApiKey as jest.Mock).mockResolvedValue(
+        createMockApiKey({ allowedFeatures: ['/campaigns'] }),
+      );
+      await expect(at(CampaignsController, 'GET', '/api/campaigns')).rejects.toThrow('no workspace of its own');
     });
 
     describe("admin routes that only change the caller's own business", () => {

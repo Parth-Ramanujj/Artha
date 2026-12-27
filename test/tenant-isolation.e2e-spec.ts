@@ -10,7 +10,8 @@ import { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
 import { AppModule } from './../src/app.module';
 import { applyGlobalValidation } from './../src/config/app-validation';
 import { AuthService } from './../src/modules/auth/auth.service';
-import { FEATURE_IDS, pagesReachRoute } from './../src/modules/auth/features';
+import { FEATURE_IDS, PAGE_IDS, pagesReachRoute } from './../src/modules/auth/features';
+import { TrialService } from './../src/modules/trial/trial.service';
 import { ApiKeyRole } from './../src/modules/auth/entities/api-key.entity';
 import { BusinessService } from './../src/modules/business/business.service';
 
@@ -205,6 +206,23 @@ describe('A customer key and the data of other businesses (e2e)', () => {
       expect(open).toEqual([]);
       expect(closed).toBeGreaterThan(400);
     }
+  }, 300_000);
+
+  it('shows a new trial with every page nothing at all of another business', async () => {
+    const { rawKey } = await app.get(TrialService, { strict: false }).start({
+      name: 'Every page',
+      pages: [...PAGE_IDS],
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const leaks: string[] = [];
+    let opened = 0;
+    for (const path of plain().filter(p => isPrivate(p) && pagesReachRoute([...PAGE_IDS], 'GET', p))) {
+      const { status, body } = await get(path, rawKey);
+      if (status === 200) opened++;
+      if (body.includes(MARK)) leaks.push(path);
+    }
+    expect(leaks).toEqual([]);
+    expect(opened).toBeGreaterThan(100);
   }, 300_000);
 
   it('would have noticed: the owner does see the marked rows', async () => {

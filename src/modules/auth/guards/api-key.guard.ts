@@ -107,6 +107,10 @@ export class ApiKeyGuard implements CanActivate {
 
     const pages = pagesOf(apiKey.allowedFeatures);
     const matched = (request.route as { path?: string } | undefined)?.path;
+    // Pages are given to one person, who must have a workspace of their own: without one, reads are not confined.
+    if (pages && !apiKey.businessId) {
+      throw new ForbiddenException('This API key has no workspace of its own. Create a new key for this person');
+    }
     if (pages && !pagesReachRoute(pages, request.method, matched)) {
       throw new ForbiddenException('This page is not included in this API key');
     }

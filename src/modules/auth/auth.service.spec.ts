@@ -1143,6 +1143,12 @@ describe('AuthService key expiry (minute/hour keys)', () => {
     await expect(service.validateApiKey('raw')).rejects.toThrow('API key has expired');
   });
 
+  it('refuses a key limited to pages that has no business: it would read the data of every business', async () => {
+    await expect(serviceWith(null).createApiKey({ name: 'demo', allowedFeatures: ['/leads'] })).rejects.toThrow(
+      'needs a business of its own',
+    );
+  });
+
   it('refuses to create a key whose expiry is already in the past', async () => {
     await expect(
       serviceWith(null).createApiKey({ name: 'late', expiresAt: new Date(Date.now() - 1000).toISOString() }),

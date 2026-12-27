@@ -18,7 +18,7 @@ import { ApiKey, ApiKeyRole } from './entities/api-key.entity';
 import type { UserAccount } from './entities/user-account.entity';
 import { Business } from '../business/entities/business.entity';
 import { Session } from '../session/entities/session.entity';
-import { isCustomerKey } from './features';
+import { isCustomerKey, pagesOf } from './features';
 
 // Every allowedSessions consumer reads [] as "unrestricted", so a business with no sessions is
 // scoped to this id instead — no session can have it.
@@ -207,6 +207,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('expiresAt must be in the future');
     }
     if (dto.businessId) await this.assertBusinessKeyAllowed(dto.businessId, role);
+    this.assertPagesHaveBusiness(dto.allowedFeatures, dto.businessId);
 
     // Generate secure random key: owa_k1_<32 bytes hex>
     const rawKey = `owa_k1_${randomBytes(32).toString('hex')}`;
@@ -334,6 +335,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       if (dto.role === ApiKeyRole.ADMIN && target.businessId) {
         throw new BadRequestException('A business API key cannot have the admin role');
       }
+      this.assertPagesHaveBusiness(dto.allowedFeatures, target.businessId);
       if (removesOrSchedulesLastAdmin) {
         await this.assertNotLastUsableAdmin(target);
       }
@@ -604,6 +606,13 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Customer (business) keys are never admin: admin routes are server-wide (super admin only). */
+  /** A key for chosen pages belongs to one person; without a business it would read everybody's data. */
+  private assertPagesHaveBusiness(allowedFeatures?: string[] | null, businessId?: string | null): void {
+    if (pagesOf(allowedFeatures) && !businessId) {
+      throw new BadRequestException('A key limited to pages needs a business of its own');
+    }
+  }
+
   private async assertBusinessKeyAllowed(businessId: string, role: ApiKeyRole): Promise<void> {
     if (role === ApiKeyRole.ADMIN) {
       throw new BadRequestException('A business API key cannot have the admin role');
