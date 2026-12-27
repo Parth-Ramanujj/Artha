@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import puppeteer, { Browser, BrowserContext, KeyInput, Page } from 'puppeteer';
+import puppeteer, { Browser, BrowserContext, HTTPRequest, KeyInput, Page } from 'puppeteer';
 import { fetch as undiciFetch, ProxyAgent, type RequestInit, type Response } from 'undici';
 import {
   assertSafeFetchUrl,
@@ -10,8 +10,9 @@ import {
 } from '../../common/security/ssrf-guard';
 import { docKind } from './scraper-docs';
 import { EgressProxy } from './scraper-egress';
-import { pageProblem, PageProblem, visibleTextLength } from './scraper-html';
+import { NOT_READY, pageProblem, PageProblem, visibleTextLength } from './scraper-html';
 import { pageParser } from './scraper-parse';
+import { isTracker, siteOf } from './scraper-urls';
 
 export type Engine = 'http' | 'browser' | 'reader';
 export type EngineChoice = 'auto' | Engine;
@@ -34,6 +35,8 @@ export interface FetchOptions {
   /** Scroll to the bottom until nothing new loads (lazy lists, infinite scroll). */
   scroll?: boolean;
   actions?: PageAction[];
+  /** Values the page must show before it is read (browser engine only). */
+  waitFor?: { selector: string; attr?: string }[];
   /** A picture of the whole page (uses the browser). */
   screenshot?: boolean;
   signal?: AbortSignal;
@@ -68,6 +71,21 @@ const BROWSER_IDLE_MS = 60_000;
 const MAX_WAITING = 20;
 const TAB_WAIT_MS = 60_000;
 const TAB_MS = 120_000;
+const WAIT_FOR_MS = 15_000;
+/** When a page counts as ready: how long its text stands still, by what it is still loading. */
+const SETTLE = {
+  maxMs: 8000,
+  loadedMs: 250,
+  textMs: 500,
+  emptyMs: 1500,
+  netMs: 200,
+  otherMs: 1500,
+  ownMs: 2500,
+  spinnerMs: 5000,
+};
+/** What a page shows while a part of it is still on its way. */
+const SPINNERS =
+  '[aria-busy="true"], [class*="skeleton" i], [class*="spinner" i], [class*="loader" i], [class*="loading" i]';
 const SANDBOX_OFF = ['--no-sandbox', '--disable-setuid-sandbox'];
 const ENGINE_MEMORY_MS = 15 * 60_000;
 const CHROME_UA =
@@ -151,6 +169,11 @@ export class ScraperFetchService implements OnModuleDestroy {
   /** The next proxy in turn, or nothing when none is set up. */
   nextProxy(): string | undefined {
     return this.proxies.length ? this.proxies[this.proxyTurn++ % this.proxies.length] : undefined;
+  }
+
+  /** Read this site with the browser from now on: its plain HTML answers, but without the values. */
+  preferBrowser(url: string): void {
+    this.routeFor.set(new URL(url).hostname, { route: { engine: 'browser', proxy: false }, at: Date.now() });
   }
 
   async fetch(rawUrl: string, opts: FetchOptions = {}): Promise<Fetched> {
@@ -327,6 +350,7 @@ export class ScraperFetchService implements OnModuleDestroy {
         if (opts.waitMs) await sleep(Math.min(opts.waitMs, 15_000), opts.signal);
         for (const action of (opts.actions ?? []).slice(0, 20)) await this.act(page, action, opts.signal);
         if (opts.scroll) await this.scrollToEnd(page, opts.signal);
+        if (opts.waitFor?.length) await this.waitForValues(page, opts.waitFor, opts.signal);
         const html = (await page.content()).slice(0, MAX_HTML_BYTES);
         if (!opts.screenshot) return { url: page.url(), status, html };
         const height = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -343,13 +367,82 @@ export class ScraperFetchService implements OnModuleDestroy {
 
   /** Navigates and waits for the page to settle; returns the HTTP status. */
   async open(page: Page, url: string): Promise<number> {
+    const loading = this.watchLoading(page, siteOf(url));
+    try {
+      return await this.openAndSettle(page, url, loading);
+    } finally {
+      loading.stop();
+    }
+  }
+
+  /** The scripts and data a page is waiting for, apart for its own site and for others. */
+  private watchLoading(page: Page, site: string) {
+    const open = new Map<HTTPRequest, boolean>();
+    const last = { own: 0, other: 0 };
+    const mark = (own: boolean) => (last[own ? 'own' : 'other'] = Date.now());
+    const began = (r: HTTPRequest) => {
+      if (!['script', 'xhr', 'fetch'].includes(r.resourceType())) return;
+      const own = siteOf(r.url()) === site;
+      open.set(r, own);
+      mark(own);
+    };
+    const ended = (r: HTTPRequest) => {
+      const own = open.get(r);
+      if (own === undefined) return;
+      open.delete(r);
+      mark(own);
+    };
+    page.on('request', began).on('requestfinished', ended).on('requestfailed', ended);
+    return {
+      /** Still loading, or finished so short ago that the page may not have shown it yet. */
+      busy: (own: boolean) =>
+        [...open.values()].includes(own) || Date.now() - last[own ? 'own' : 'other'] < SETTLE.netMs,
+      stop: () => void page.off('request', began).off('requestfinished', ended).off('requestfailed', ended),
+    };
+  }
+
+  /**
+   * Until the text stands still. A quiet network is the wrong sign: ads and counters keep loading for ever, while the
+   * text is there within a second. What is still loading only decides how long the text must stand still.
+   */
+  private async settle(page: Page, loading: { busy(own: boolean): boolean }): Promise<void> {
+    const end = Date.now() + SETTLE.maxMs;
+    let length = -1;
+    let since = Date.now();
+    while (Date.now() < end && !page.isClosed()) {
+      const seen = await page
+        .evaluate(spinners => {
+          const text = document.body?.innerText ?? '';
+          const shown = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          return {
+            length: text.length,
+            loaded: document.readyState === 'complete',
+            waiting: /\b(?:loading|please wait)\b/i.test(text) || [...document.querySelectorAll(spinners)].some(shown),
+          };
+        }, SPINNERS)
+        .catch(() => ({ length: -1, loaded: false, waiting: false })); // the page moved on to another address
+      const now = seen.length;
+      // A clock or a slider changes a few letters all the time: that is not new content.
+      if (now < 0 || Math.abs(now - length) > Math.max(length, 1) * 0.01) {
+        length = now;
+        since = Date.now();
+      }
+      const own = loading.busy(true);
+      let needed = length > 0 ? (seen.loaded ? SETTLE.loadedMs : SETTLE.textMs) : SETTLE.emptyMs;
+      if (own || loading.busy(false)) needed = seen.waiting ? SETTLE.spinnerMs : own ? SETTLE.ownMs : SETTLE.otherMs;
+      if (Date.now() - since >= needed) return;
+      await sleep(50);
+    }
+  }
+
+  private async openAndSettle(page: Page, url: string, loading: { busy(own: boolean): boolean }): Promise<number> {
     const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS }).catch((err: Error) => {
       // guardRequests refused the address: say so the same way the HTTP engine does.
       if (/ERR_BLOCKED_BY_CLIENT/.test(err.message))
         throw new SsrfBlockedError(`Browser navigation to ${url} was blocked`);
       throw err;
     });
-    await page.waitForNetworkIdle({ idleTime: 500, timeout: 8000 }).catch(() => undefined);
+    await this.settle(page, loading);
     // An automatic "checking your browser" page forwards by itself within seconds; a real captcha never does.
     if (/just a moment|checking your browser/i.test(await page.title().catch(() => ''))) {
       await page
@@ -382,6 +475,35 @@ export class ScraperFetchService implements OnModuleDestroy {
         await page.evaluate(() => window.scrollBy(0, window.innerHeight * 2));
         await sleep(600, signal);
         break;
+    }
+  }
+
+  /** Until every value is there, or the page has been quiet long enough that nothing more will come. */
+  private async waitForValues(page: Page, wanted: { selector: string; attr?: string }[], signal?: AbortSignal) {
+    const ready = () =>
+      page
+        .evaluate(
+          (list, notReady) =>
+            list.every(({ selector, attr }) => {
+              try {
+                const el = document.querySelector(selector);
+                const value = ((attr ? el?.getAttribute(attr) : el?.textContent) ?? '').trim();
+                return !!value && !new RegExp(notReady, 'i').test(value);
+              } catch {
+                return true; // a selector only our own parser knows
+              }
+            }),
+          wanted,
+          NOT_READY.source,
+        )
+        .catch(() => false); // the page moved on to another address meanwhile
+    const end = Date.now() + WAIT_FOR_MS;
+    while (!signal?.aborted && Date.now() < end && !(await ready())) {
+      const quiet = await page.waitForNetworkIdle({ idleTime: 1500, timeout: 2000 }).then(
+        () => true,
+        () => false,
+      );
+      if (quiet) return;
     }
   }
 
@@ -453,7 +575,8 @@ export class ScraperFetchService implements OnModuleDestroy {
         mobile: false,
       });
       await page.setViewport({ width: 1366, height: 900 });
-      await this.guardRequests(page, o.pictures ? ['media'] : ['image', 'media', 'font']);
+      // Our own way out checks every address by itself; without it this is the only check there is.
+      await this.guardRequests(page, o.pictures ? ['media'] : ['image', 'media', 'font'], !p && ownWayOut);
       const tooLong = new Promise<never>((_, reject) => {
         deadline = setTimeout(
           () => reject(new Error('This page took too long in the browser and was closed')),
@@ -504,7 +627,7 @@ export class ScraperFetchService implements OnModuleDestroy {
     });
   }
 
-  private async guardRequests(page: Page, skip: string[]): Promise<void> {
+  private async guardRequests(page: Page, skip: string[], checkedOnTheWay = false): Promise<void> {
     const guard = isSsrfProtectionEnabled();
     const hosts = new Map<string, Promise<boolean>>();
     // A refusal here gives the caller a clear error; the proxy Chrome goes out through is what holds (EgressProxy).
@@ -520,13 +643,23 @@ export class ScraperFetchService implements OnModuleDestroy {
       }
       return verdict;
     };
+    // Another site's frame never gets into the text we read, only into memory; a bot check has to run in one.
+    const foreignFrame = (req: HTTPRequest) =>
+      skip.includes('image') &&
+      req.resourceType() === 'document' &&
+      req.frame() !== page.mainFrame() &&
+      /^https?:/i.test(req.url()) &&
+      siteOf(req.url()) !== siteOf(page.url()) &&
+      !/captcha|challenge/i.test(req.url());
     await page.setRequestInterception(true);
     page.on('request', req => {
       void (async () => {
         try {
           const url = req.url();
-          if (skip.includes(req.resourceType())) return await req.abort();
-          if (guard && /^https?:/i.test(url) && !(await safe(url))) return await req.abort('blockedbyclient');
+          if (skip.includes(req.resourceType()) || req.resourceType() === 'ping') return await req.abort();
+          if ((isTracker(url) && !req.isNavigationRequest()) || foreignFrame(req)) return await req.abort();
+          const check = guard && (!checkedOnTheWay || req.isNavigationRequest());
+          if (check && /^https?:/i.test(url) && !(await safe(url))) return await req.abort('blockedbyclient');
           await req.continue();
         } catch {
           /* the tab was closed while the request waited */
@@ -573,8 +706,9 @@ export class ScraperFetchService implements OnModuleDestroy {
     ];
     const open = (extra: string[]) =>
       puppeteer.launch({
-        headless: true,
-        // The image ships a current Chrome for this, apart from the one pinned for the WhatsApp engine.
+        // Chrome's build without a window: the same engine for about half the memory. An ordinary Chrome also accepts it.
+        headless: 'shell',
+        // The image ships a current one for this, apart from the Chrome pinned for the WhatsApp engine.
         executablePath: process.env.SCRAPER_EXECUTABLE_PATH || process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
         args: [...args, ...extra],
       });

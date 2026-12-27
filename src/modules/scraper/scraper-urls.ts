@@ -59,6 +59,32 @@ export function sameSite(url: string, seed: string, allowSubdomains = false): bo
   }
 }
 
+/** The registered name an address belongs to: "api.shop.co.in" and "www.shop.co.in" are both "shop.co.in". */
+export function siteOf(url: string): string {
+  try {
+    const host = new URL(url).hostname;
+    if (/^[\d.]+$|:/.test(host)) return host;
+    return host
+      .split('.')
+      .slice(/\.(?:com?|net|org|gov|ac|edu|gob|nic)\.[a-z]{2}$/.test(host) ? -3 : -2)
+      .join('.');
+  } catch {
+    return '';
+  }
+}
+
+/** Counting visitors and showing ads: never the content, and often what keeps a page busy for ever. */
+const TRACKERS =
+  /(?:^|\.)(?:google-analytics\.com|googletagmanager\.com|googletagservices\.com|googlesyndication\.com|googleadservices\.com|doubleclick\.net|connect\.facebook\.net|static\.ads-twitter\.com|analytics\.twitter\.com|bat\.bing\.com|px\.ads\.linkedin\.com|snap\.licdn\.com|analytics\.tiktok\.com|sc-static\.net|ct\.pinterest\.com|hotjar\.(?:com|io)|clarity\.ms|mixpanel\.com|amplitude\.com|criteo\.(?:com|net)|taboola\.com|outbrain\.com|scorecardresearch\.com|quantserve\.com|adnxs\.com|rubiconproject\.com|pubmatic\.com|openx\.net|casalemedia\.com|amazon-adsystem\.com|moatads\.com|chartbeat\.(?:com|net)|nr-data\.net|fullstory\.com|mouseflow\.com|crazyegg\.com|appsflyer\.com|clevertap\.com|moengage\.com|webengage\.com)$/;
+
+export function isTracker(url: string): boolean {
+  try {
+    return TRACKERS.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** What makes the last part of an address a file and not a name with a dot ("/v1.0", "/@john.doe"). */
 const PAGE_FILE = /\/[^/]*\.(?:[sx]?html?|php\d?|aspx?|jspx?|cfm|cgi)$/i;
 

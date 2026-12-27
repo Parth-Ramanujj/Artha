@@ -200,6 +200,7 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
                     </td>
                     <td>
                       {r.error ? <span className="sa-error">{r.error}</span> : `${r.chars.toLocaleString()} characters`}
+                      {r.issues && <span className="sa-chip">check: {Object.keys(r.issues).join(', ')}</span>}
                       {r.change && r.change !== 'same' && <span className="sa-chip">{r.change}</span>}
                     </td>
                     <td>{r.contacts.emails.length + r.contacts.phones.length + r.contacts.socials.length || ''}</td>

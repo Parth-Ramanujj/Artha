@@ -83,6 +83,15 @@ export function PageView({ page }: { page: ScrapedPage }) {
           {page.tried?.length ? ` Tried: ${page.tried.join(', ')}.` : ''}
         </p>
       )}
+      {page.issues && (
+        <p className="sa-notice" role="status">
+          Check these values:{' '}
+          {Object.entries(page.issues)
+            .map(([name, issue]) => `${name} (${issue})`)
+            .join(', ')}
+          .
+        </p>
+      )}
       {!!page.relocated?.length && (
         <p className="sa-notice" role="status">
           The site changed: {page.relocated.join(', ')} no longer matched its selector and was found again by likeness.

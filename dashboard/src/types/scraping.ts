@@ -94,6 +94,8 @@ export interface PageRow {
   contacts: PageContacts;
   change?: PageChange['status'];
   fields?: Record<string, string | string[] | null>;
+  /** What is wrong with a picked value, by field name. */
+  issues?: Record<string, string>;
   extract?: unknown;
 }
 

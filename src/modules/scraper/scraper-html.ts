@@ -21,6 +21,28 @@ export interface FieldSpec {
   similar?: boolean;
 }
 
+export type FieldIssue = 'not found' | 'empty' | 'still loading' | 'cut short';
+
+/** What stands where a value will be until the page's scripts have run. */
+export const NOT_READY =
+  /^(?:(?:loading|please wait|fetching)[\s.…]*|\{\{.*\}\}|undefined|null|nan|\[object object\])$/i;
+
+/** Values that may be right once a browser has run the page's scripts. One found by likeness counts: it may be another element. */
+export function unreadFields(page: ScrapedPage): number {
+  const late = Object.values(page.issues ?? {}).filter(issue => issue !== 'cut short');
+  return late.length + (page.relocated?.length ?? 0);
+}
+
+/** The browser's reading of a page has text or links that its plain HTML does not. */
+export function isFuller(browser: ScrapedPage, plain: ScrapedPage): boolean {
+  const words = (page: ScrapedPage) => new Set(page.markdown.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+  const had = words(plain);
+  const has = [...words(browser)];
+  return (
+    has.filter(word => !had.has(word)).length > has.length * 0.05 || browser.links.length > plain.links.length * 1.25
+  );
+}
+
 export interface ParseOptions {
   /** Drop menus, footers, sidebars, pop-ups and ads (default true). */
   onlyMainContent?: boolean;
@@ -51,6 +73,8 @@ export interface ScrapedPage {
   /** JSON-LD blocks (schema.org Product, LocalBusiness, Article…). */
   structured: unknown[];
   fields?: Record<string, string | string[] | null>;
+  /** What is wrong with a picked value, by field name; only the fields that have something wrong. */
+  issues?: Record<string, FieldIssue>;
   /** Fields whose selector no longer matched and were found again by likeness. */
   relocated?: string[];
   /** Fingerprints to save for next time, by selector. */
@@ -382,18 +406,24 @@ function readField($: CheerioAPI, el: Element, attr: string | undefined, base: s
 
 /** Characters kept of all picked values of a page together, as much as of its text. */
 const MAX_FIELD_CHARS = 200_000;
+const MAX_FIELD_MATCHES = 500;
 
 function pickFields($: CheerioAPI, url: string, opts: ParseOptions): Partial<ScrapedPage> {
   const fields: Record<string, string | string[] | null> = {};
+  const issues: Record<string, FieldIssue> = {};
   const relocated: string[] = [];
   const fingerprints: Record<string, Fingerprint> = {};
   let left = MAX_FIELD_CHARS;
+  let cut = false;
   const read = (el: Element, attr?: string) => {
-    const value = readField($, el, attr, url).slice(0, left);
+    const whole = readField($, el, attr, url);
+    const value = whole.slice(0, left);
+    cut ||= value.length < whole.length;
     left -= value.length;
     return value;
   };
   for (const f of (opts.fields ?? []).slice(0, 30)) {
+    cut = false;
     let found = safely(() => $(f.selector).toArray().filter(isTag), [] as Element[]);
     if (found.length) {
       fingerprints[f.selector] = fingerprint(found[0]);
@@ -406,10 +436,15 @@ function pickFields($: CheerioAPI, url: string, opts: ParseOptions): Partial<Scr
     }
     if (!found.length) fields[f.name] = f.all || f.similar ? [] : null;
     else if (f.similar) fields[f.name] = findSimilar($, found[0]).map(el => read(el, f.attr));
-    else if (f.all) fields[f.name] = found.slice(0, 500).map(el => read(el, f.attr));
+    else if (f.all) fields[f.name] = found.slice(0, MAX_FIELD_MATCHES).map(el => read(el, f.attr));
     else fields[f.name] = read(found[0], f.attr);
+    const values = [fields[f.name] ?? []].flat();
+    if (!values.length) issues[f.name] = 'not found';
+    else if (values.some(v => NOT_READY.test(v))) issues[f.name] = 'still loading';
+    else if (cut || (f.all && !f.similar && found.length > MAX_FIELD_MATCHES)) issues[f.name] = 'cut short';
+    else if (values.every(v => !v)) issues[f.name] = 'empty';
   }
-  return { fields, relocated, fingerprints };
+  return { fields, relocated, fingerprints, ...(Object.keys(issues).length ? { issues } : {}) };
 }
 
 /** Removes page furniture, unless that would throw the content away with it (then the page is kept whole). */

@@ -326,7 +326,8 @@ describe('scraper service', () => {
     const job = await finished(await svc.startCrawl('b1', { url: 'https://site.test/', maxDepth: 2, delayMs: 0 }));
     expect(job.status).toBe('done');
     // /private is disallowed, other.test is another site, the PDF is not a page, /d is 3 hops away.
-    expect([...fetched].sort()).toEqual(['/', '/a', '/b', '/c']);
+    // The start page is read a second time, to see whether a browser finds more in it.
+    expect([...fetched].sort()).toEqual(['/', '/', '/a', '/b', '/c']);
     expect(saved).toHaveLength(4);
     expect(job).toMatchObject({ done: 4, failed: 0 });
   });
@@ -334,7 +335,7 @@ describe('scraper service', () => {
   it('reads only the section asked for, unless the whole site is wanted', async () => {
     const { svc, fetched } = makeService();
     await finished(await svc.startCrawl('b1', { url: 'https://site.test/b', delayMs: 0 }));
-    expect(fetched).toEqual(['/b']);
+    expect([...new Set(fetched)]).toEqual(['/b']);
     await finished(await svc.startCrawl('b1', { url: 'https://site.test/b', delayMs: 0, entireSite: true }));
     expect(fetched).toContain('/a');
   });
@@ -344,7 +345,7 @@ describe('scraper service', () => {
     const first = await svc.startCrawl('b1', { url: 'https://site.test/', limit: 2, delayMs: 0, ignoreRobots: true });
     await expect(svc.startCrawl('b1', { url: 'https://site.test/' })).rejects.toThrow(/already running/);
     await finished(first);
-    expect(fetched).toHaveLength(2);
+    expect(new Set(fetched).size).toBe(2);
     // Finished: the business can start another.
     await finished(await svc.startBatch('b1', { urls: ['site.test/a', 'https://site.test/a/', 'not a url'] }));
     expect(fetched.filter(p => p === '/a' || p === '/a/')).toHaveLength(2); // once in the crawl at most, once in the batch
@@ -355,12 +356,14 @@ describe('scraper service', () => {
     const job = await finished(
       await svc.startCrawl('b1', { url: 'https://site.test/', limit: 2, maxDepth: 2, delayMs: 0 }),
     );
-    expect(fetched).toHaveLength(2);
+    expect(saved).toHaveLength(2);
     // As if it had been stopped after two pages of a longer crawl.
     Object.assign(job, { status: 'stopped', input: { ...job.input, limit: 50 } });
     const again = await finished(await svc.resume('b1', job.id));
     expect(again).toMatchObject({ status: 'done', done: 4, failed: 0 });
-    expect([...fetched].sort()).toEqual(['/', '/a', '/b', '/c']); // each page once across both runs
+    // Each page once across both runs, and in each run one second look in the browser.
+    expect(new Set(fetched)).toEqual(new Set(['/', '/a', '/b', '/c']));
+    expect(fetched).toHaveLength(6);
     expect(saved).toHaveLength(4);
     await expect(svc.resume('b1', job.id)).rejects.toThrow(/Only a stopped/);
   });
@@ -470,6 +473,113 @@ describe('scraper service', () => {
     }
     expect(fetched).toHaveLength(7); // typed text is never part of what is saved, so it cannot be compared
     expect((await svc.scrape('b1', { url, engine: 'browser', maxAgeMinutes: 60 })).cached).toBe(true);
+  });
+
+  describe('picked values', () => {
+    const price = { name: 'price', selector: '.price' };
+    const html = (value: string) => `<main><p>${'Page text. '.repeat(30)}</p><b class="price">${value}</b></main>`;
+    /** Plain HTTP and the browser each see their own version of every page. */
+    function twoReads(plain: string, browser: string | Error) {
+      const made = makeService();
+      const engines: string[] = [];
+      const preferBrowser = jest.fn();
+      Object.assign(made.fetcher, {
+        preferBrowser,
+        fetch: (url: string, o: { engine?: string }) => {
+          const engine = o.engine === 'browser' ? 'browser' : 'http';
+          engines.push(engine);
+          if (engine === 'browser' && browser instanceof Error) return Promise.reject(browser);
+          const body = html(engine === 'browser' ? (browser as string) : plain);
+          return Promise.resolve({ url, status: 200, html: body, engine, problem: null, tried: [`${engine}: ok`] });
+        },
+      });
+      return { ...made, engines, preferBrowser };
+    }
+    const read = { url: 'https://shop.test/1', fields: [price] };
+
+    it('are read again in the browser when the plain page still says Loading', async () => {
+      const { svc, engines, preferBrowser } = twoReads('Loading…', '₹1,29,999.50');
+      const page = await svc.scrape('b1', read);
+      expect(page).toMatchObject({ engine: 'browser', fields: { price: '₹1,29,999.50' }, error: null });
+      expect(page.issues).toBeUndefined();
+      expect(page.tried).toEqual(['http: ok', 'browser: ok']);
+      expect(engines).toEqual(['http', 'browser']);
+      expect(preferBrowser).toHaveBeenCalledWith(read.url);
+    });
+
+    it('need no browser when the plain page has them, or when the caller chose plain HTTP', async () => {
+      const good = twoReads('₹500', '₹500');
+      expect((await good.svc.scrape('b1', read)).fields).toEqual({ price: '₹500' });
+      expect(good.engines).toEqual(['http']);
+      const chosen = twoReads('Loading', '₹500');
+      expect((await chosen.svc.scrape('b1', { ...read, engine: 'http' })).issues).toEqual({ price: 'still loading' });
+      expect(chosen.engines).toEqual(['http']);
+    });
+
+    it('are saved with a warning when neither has them, and such a copy is not used again', async () => {
+      const { svc, engines, preferBrowser } = twoReads('', new Error('no browser'));
+      expect((await svc.scrape('b1', read)).issues).toEqual({ price: 'empty' });
+      expect(preferBrowser).not.toHaveBeenCalled();
+      await svc.scrape('b1', { ...read, maxAgeMinutes: 60 });
+      expect(engines).toEqual(['http', 'browser', 'http', 'browser']);
+    });
+
+    it('stop costing a browser visit per page when the browser never finds more', async () => {
+      const { svc, engines } = twoReads('', '');
+      const urls = Array.from({ length: 16 }, (_, i) => `https://shop.test/${i}`);
+      const job = await finished(await svc.startBatch('b1', { urls, options: { fields: [price] } }));
+      expect(job.done).toBe(16);
+      const visits = engines.filter(e => e === 'browser').length;
+      expect(visits).toBeGreaterThanOrEqual(10);
+      expect(visits).toBeLessThan(16);
+    });
+
+    it('and links a script adds are looked for once per crawl, on its first page', async () => {
+      const crawl = async (menu: string) => {
+        const { svc, fetcher, saved } = makeService();
+        const engines: string[] = [];
+        const preferBrowser = jest.fn();
+        const text = `<main><p>${'Page text. '.repeat(30)}</p></main>`;
+        Object.assign(fetcher, {
+          preferBrowser,
+          fetch: (url: string, o: { engine?: string }) => {
+            const engine = o.engine ?? 'http';
+            engines.push(engine);
+            const html = `<a href="/a">A</a><a href="/b">B</a>${engine === 'browser' ? menu : ''}${text}`;
+            return Promise.resolve({ url, status: 200, html, engine, problem: null, tried: [`${engine}: ok`] });
+          },
+        });
+        await finished(await svc.startCrawl('b1', { url: 'https://site.test/', limit: 10, delayMs: 0 }));
+        return { visits: engines.filter(e => e === 'browser').length, pages: saved.length, preferBrowser };
+      };
+      const hidden = await crawl('<a href="/c">C</a><a href="/d">D</a>');
+      expect(hidden).toMatchObject({ visits: 1, pages: 5 });
+      expect(hidden.preferBrowser).toHaveBeenCalledWith('https://site.test/');
+      const whole = await crawl('');
+      expect(whole).toMatchObject({ visits: 1, pages: 3 });
+      expect(whole.preferBrowser).not.toHaveBeenCalled();
+    });
+
+    it('say what is wrong in the results file', async () => {
+      const { svc, jobs } = twoReads('Loading', 'Loading');
+      await svc.scrape('b1', read);
+      let csv = '';
+      for await (const part of svc.export('b1', String(jobs[0].id), 'csv')) csv += part;
+      const [head, row] = csv.trim().split('\n');
+      expect(head.endsWith(',error,check')).toBe(true);
+      expect(row.endsWith(',price: still loading')).toBe(true);
+    });
+
+    it('are told apart: missing, empty, a template, a list that was cut, and a real word', () => {
+      const issue = (body: string, field: object = {}) =>
+        parsePage(body, 'https://shop.test/', { fields: [{ ...price, ...field }] }).issues?.price;
+      expect(issue('<p>nothing</p>')).toBe('not found');
+      expect(issue('<b class="price"> </b>')).toBe('empty');
+      expect(issue('<b class="price">{{ item.price }}</b>')).toBe('still loading');
+      expect(issue('<b class="price">x</b>'.repeat(501), { all: true })).toBe('cut short');
+      expect(issue('<b class="price">x</b>'.repeat(500), { all: true })).toBeUndefined();
+      expect(issue('<b class="price">Loading dock ramp</b>')).toBeUndefined();
+    });
   });
 
   it('counts the age of a copy from when the page was really read', async () => {

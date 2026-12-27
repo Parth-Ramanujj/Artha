@@ -34,9 +34,9 @@ import { ScrapeFingerprint, ScrapeJob, ScrapeKind, ScrapePage, ScrapeStatus } fr
 import type { Fingerprint } from './scraper-adaptive';
 import { runAgent } from './scraper-agent';
 import type { Page } from 'puppeteer';
-import { PageAction, ScraperFetchService } from './scraper-fetch.service';
+import { Fetched, FetchOptions, PageAction, ScraperFetchService } from './scraper-fetch.service';
 import { jobView, maskGoal, openInput, sealInput } from './scraper-secrets';
-import { changeSince, PageLink, PageProblem, ScrapedPage } from './scraper-html';
+import { changeSince, isFuller, PageLink, PageProblem, ScrapedPage, unreadFields } from './scraper-html';
 import { pageParser } from './scraper-parse';
 import {
   isPageUrl,
@@ -54,6 +54,8 @@ const MAX_MARKDOWN_CHARS = 200_000;
 const MAX_SAVED_LINKS = 300;
 const MAX_LIVE_JOBS = Math.max(1, Number(process.env.SCRAPER_MAX_JOBS) || 3);
 const JOB_TIMEOUT_MS = 45 * 60_000;
+/** After this many pages in a row where the browser found no more values than plain HTTP, a job stops trying it. */
+const MAX_FRUITLESS = 10;
 /** An AI browser task holds one of the few shared tabs. */
 const AGENT_TAB_MS = 20 * 60_000;
 /** One-page reads and site maps at the same time: for one business, and for all together. */
@@ -128,6 +130,7 @@ const pageSummary = (r: ScrapePage) => ({
   change: (r.data.change as { status?: string } | undefined)?.status,
   fields: r.data.fields,
   extract: r.data.extract,
+  issues: r.data.issues,
 });
 
 /** One CSV cell; a value starting like a formula is defused so a spreadsheet does not run it. */
@@ -136,6 +139,11 @@ export function csvCell(value: unknown): string {
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
+
+const issuesText = (issues: unknown) =>
+  Object.entries((issues ?? {}) as Record<string, string>)
+    .map(([name, issue]) => `${name}: ${issue}`)
+    .join('; ');
 
 interface QueueItem {
   url: string;
@@ -146,7 +154,10 @@ interface QueueItem {
 export class ScraperService implements OnModuleInit {
   private readonly logger = new Logger(ScraperService.name);
   /** Running background jobs by id; the job object here is the live one (counts, progress). */
-  private readonly live = new Map<string, { job: ScrapeJob; abort: AbortController }>();
+  private readonly live = new Map<
+    string,
+    { job: ScrapeJob; abort: AbortController; fruitless?: number; compared?: boolean }
+  >();
   /** Businesses with a background job starting or running: one at a time each. */
   private readonly busy = new Set<string>();
   /** One-page reads and site maps running now, by business. */
@@ -257,7 +268,7 @@ export class ScraperService implements OnModuleInit {
           order: { createdAt: 'DESC' },
         });
         // A copy is saved again with today's date: its age is that of the read it came from.
-        if (hit?.data.optionsKey === key && new Date(hit.data.readAt as string) > since) {
+        if (hit?.data.optionsKey === key && !hit.data.issues && new Date(hit.data.readAt as string) > since) {
           const { id: _id, createdAt: _at, ...copy } = hit;
           const data = { ...hit.data, cached: true, change: undefined, screenshot: undefined };
           return {
@@ -266,24 +277,39 @@ export class ScraperService implements OnModuleInit {
           };
         }
       }
-      const fetched = await this.fetcher.fetch(url, {
+      const how: FetchOptions = {
         engine: o.engine,
         proxy: o.proxy,
         waitMs: o.waitMs,
         scroll: o.scroll,
         actions: o.actions as PageAction[] | undefined,
         screenshot: o.screenshot,
+        waitFor: o.fields,
         signal,
-      });
+      };
+      let fetched = await this.fetcher.fetch(url, how);
+      let page = await this.parse(job.businessId, fetched, o);
+      const live = this.live.get(job.id);
+      const unread = unreadFields(page);
+      // A page can have plenty of text and still get its prices or its list from a script.
+      if (fetched.engine === 'http' && !fetched.problem && (o.engine ?? 'auto') === 'auto') {
+        // One look per crawl: a menu that a script builds would hide most of the site from it.
+        const firstOfCrawl = live?.job.kind === 'crawl' && !live.compared;
+        if (live) live.compared = true;
+        if (firstOfCrawl || (unread && (live?.fruitless ?? 0) < MAX_FRUITLESS)) {
+          const again = await this.readInBrowser(job.businessId, url, how, o);
+          const found = again && !again.fetched.problem ? unread - unreadFields(again.page) : -1;
+          const better = found > 0 || (found === 0 && !!again && isFuller(again.page, page));
+          if (again && better) for (const at of [url, again.fetched.url]) this.fetcher.preferBrowser(at);
+          if (live && unread) live.fruitless = better ? 0 : (live.fruitless ?? 0) + 1;
+          const tried = [...fetched.tried, ...(again?.fetched.tried ?? ['browser: failed'])];
+          if (again && (better || (unread && found === 0))) ({ fetched, page } = again);
+          fetched = { ...fetched, tried };
+        }
+      }
       shot = fetched.screenshot;
-      const host = new URL(fetched.url).hostname;
-      let page: ScrapedPage;
-      if (fetched.markdown !== undefined) {
-        page = await pageParser.run('parseMarkdownPage', fetched.markdown, fetched.url, fetched.title);
-      } else {
-        const fingerprints = o.fields?.length ? await this.loadPrints(job.businessId, host, o.fields) : undefined;
-        page = await pageParser.run('parsePage', fetched.html, fetched.url, { ...o, fingerprints });
-        if (page.fingerprints) await this.savePrints(job.businessId, host, page.fingerprints);
+      if (page.fingerprints) {
+        await this.savePrints(job.businessId, new URL(fetched.url).hostname, page.fingerprints);
       }
       links = page.links;
       const { url: finalUrl, title, markdown, fingerprints: _prints, links: _links, images, ...rest } = page;
@@ -339,6 +365,31 @@ export class ScraperService implements OnModuleInit {
       }
     }
     return { row: saved, links };
+  }
+
+  private async parse(businessId: string, fetched: Fetched, o: PageOptionsDto): Promise<ScrapedPage> {
+    if (fetched.markdown !== undefined) {
+      const page = await pageParser.run('parseMarkdownPage', fetched.markdown, fetched.url, fetched.title);
+      // Text without the page's elements: there is nothing to look a selector up in.
+      return o.fields?.length
+        ? { ...page, issues: Object.fromEntries(o.fields.map(f => [f.name, 'not found' as const])) }
+        : page;
+    }
+    const fingerprints = o.fields?.length
+      ? await this.loadPrints(businessId, new URL(fetched.url).hostname, o.fields)
+      : undefined;
+    return pageParser.run('parsePage', fetched.html, fetched.url, { ...o, fingerprints });
+  }
+
+  /** Null when the browser could not read it: what plain HTTP gave is then kept, with its warning. */
+  private async readInBrowser(businessId: string, url: string, how: FetchOptions, o: PageOptionsDto) {
+    try {
+      const fetched = await this.fetcher.fetch(url, { ...how, engine: 'browser' });
+      return { fetched, page: await this.parse(businessId, fetched, o) };
+    } catch (err) {
+      this.logger.debug(`No second read of ${url} in the browser: ${(err as Error).message}`);
+      return null;
+    }
   }
 
   /** SQLite's own dates are whole seconds: pages are dated here, each later than the one before, to list in order. */
@@ -988,7 +1039,7 @@ export class ScraperService implements OnModuleInit {
         []) {
         fieldNames.add(f.name);
       }
-      yield `${['url', 'title', 'status', 'engine', 'emails', 'phones', 'socials', 'description', ...[...fieldNames].map(n => `field:${n}`), 'extract', 'error'].map(csvCell).join(',')}\n`;
+      yield `${['url', 'title', 'status', 'engine', 'emails', 'phones', 'socials', 'description', ...[...fieldNames].map(n => `field:${n}`), 'extract', 'error', 'check'].map(csvCell).join(',')}\n`;
     }
     if (format === 'json') yield '[';
     let first = true;
@@ -1009,7 +1060,7 @@ export class ScraperService implements OnModuleInit {
           >;
           const fields = (d.fields ?? {}) as Record<string, unknown>;
           const join = (list?: string[]) => (list ?? []).join('; ');
-          yield `${[r.url, r.title, r.status, r.engine, join(d.contacts?.emails), join(d.contacts?.phones), join(d.contacts?.socials), d.metadata?.description, ...[...fieldNames].map(n => (Array.isArray(fields[n]) ? (fields[n] as string[]).join('; ') : fields[n])), d.extract, r.error].map(csvCell).join(',')}\n`;
+          yield `${[r.url, r.title, r.status, r.engine, join(d.contacts?.emails), join(d.contacts?.phones), join(d.contacts?.socials), d.metadata?.description, ...[...fieldNames].map(n => (Array.isArray(fields[n]) ? (fields[n] as string[]).join('; ') : fields[n])), d.extract, r.error, issuesText(d.issues)].map(csvCell).join(',')}\n`;
         }
         first = false;
       }
