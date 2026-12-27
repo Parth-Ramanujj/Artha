@@ -1,4 +1,4 @@
-import { findContacts, inPlace, inScope, parseExaText, scopedQuery, webSearch } from './web-search';
+import { exaSearch, findContacts, inPlace, inScope, parseExaText, scopedQuery, webSearch } from './web-search';
 
 const EXA_TEXT = [
   'Title: Dr. Shah Dental',
@@ -90,6 +90,49 @@ describe('web search', () => {
     jest.spyOn(global, 'fetch').mockResolvedValue(exaAnswer(text) as unknown as Response);
     const [hit] = await webSearch('dentist', 'web');
     expect(hit.phones).toEqual(['+91 98250 12345']);
+  });
+
+  describe('when the free search has nothing left', () => {
+    const before = process.env.EXA_API_KEY;
+    afterEach(() => {
+      if (before === undefined) delete process.env.EXA_API_KEY;
+      else process.env.EXA_API_KEY = before;
+    });
+    // As Exa answered on 2026-12-28: HTTP 200, no error, only this mark.
+    const usedUp = exaAnswer('', {
+      result: { _meta: { 'ai.exa/rateLimited': true }, content: [{ type: 'text', text: "You've hit Exa's limit" }] },
+    }) as unknown as Response;
+
+    it('says so instead of "nothing found"', async () => {
+      delete process.env.EXA_API_KEY;
+      jest.spyOn(global, 'fetch').mockResolvedValue(usedUp);
+      await expect(exaSearch('dentist')).rejects.toThrow('out of its daily allowance');
+    });
+
+    it('goes on with the key, for no more hits than needed', async () => {
+      process.env.EXA_API_KEY = 'test-key';
+      const fetchMock = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(usedUp)
+        .mockResolvedValueOnce(exaAnswer(EXA_TEXT) as unknown as Response);
+      expect((await exaSearch('dentist', undefined, 10)).length).toBeGreaterThan(0);
+      const sent = fetchMock.mock.calls.map(([, init]) => ({
+        key: (init!.headers as Record<string, string>)['x-api-key'],
+        hits: (JSON.parse(init!.body as string) as { params: { arguments: { numResults: number } } }).params.arguments
+          .numResults,
+      }));
+      expect(sent).toEqual([
+        { key: undefined, hits: 100 },
+        { key: 'test-key', hits: 10 },
+      ]);
+    });
+
+    it('does not spend the key while the free search answers', async () => {
+      process.env.EXA_API_KEY = 'test-key';
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(exaAnswer(EXA_TEXT) as unknown as Response);
+      await exaSearch('dentist');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('says plainly when the free search is out of allowance', async () => {

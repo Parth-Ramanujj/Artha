@@ -141,48 +141,73 @@ export async function webSearch(query: string, platform: WebPlatform, limit = 40
   );
 }
 
-/** One keyless Exa search, anywhere in the world; the hits as Exa gives them. */
-export async function exaSearch(query: string, objective?: string): Promise<Omit<WebHit, 'phones' | 'emails'>[]> {
+/** The free search has no allowance left for this server's address, or the key has none. */
+export class SearchLimitError extends Error {
+  constructor() {
+    super('The free web search is busy or out of its daily allowance. Try again in a while.');
+  }
+}
+
+/**
+ * One Exa search, anywhere in the world; the hits as Exa gives them. Without a key first: that costs nothing, but a
+ * few searches use it up. Then with EXA_API_KEY, asking only for `enough` hits, because each one is billed.
+ */
+export async function exaSearch(
+  query: string,
+  objective?: string,
+  enough = 30,
+): Promise<Omit<WebHit, 'phones' | 'emails'>[]> {
+  const key = process.env.EXA_API_KEY?.trim();
+  try {
+    return await askExa(query, objective, 100);
+  } catch (err) {
+    if (!key || !(err instanceof SearchLimitError)) throw err;
+    return askExa(query, objective, enough, key);
+  }
+}
+
+async function askExa(query: string, objective: string | undefined, numResults: number, key?: string) {
   const res = await fetch(EXA_MCP, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...(key ? { 'x-api-key': key } : {}),
+    },
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      // Always the most Exa gives (one call costs the same): hits outside the platform or place are dropped below.
       params: {
         name: 'web_search_exa',
-        arguments: { query, numResults: 100, ...(objective ? { objective } : {}) },
+        arguments: { query, numResults, ...(objective ? { objective } : {}) },
       },
     }),
     signal: AbortSignal.timeout(30_000),
   });
   const raw = await res.text();
-  if (res.status === 429 || (!res.ok && LIMIT_WORDS.test(raw))) throw limited();
+  if (res.status === 429 || (!res.ok && LIMIT_WORDS.test(raw))) throw new SearchLimitError();
   if (!res.ok) throw new Error(`Web search failed (HTTP ${res.status}).`);
   const payloads = raw.split('\n').filter(l => l.startsWith('data:'));
   let msg: {
     error?: { message?: string; code?: number };
-    result?: { isError?: boolean; content?: { type: string; text?: string }[] };
+    result?: { isError?: boolean; content?: { type: string; text?: string }[]; _meta?: Record<string, unknown> };
   };
   try {
     msg = JSON.parse(payloads.length ? payloads[payloads.length - 1].slice(5) : raw) as typeof msg;
   } catch {
     throw new Error('Web search sent an answer that could not be read.');
   }
+  // Not an error to Exa: a normal answer whose text asks for a sign-in.
+  if (msg.result?._meta?.['ai.exa/rateLimited']) throw new SearchLimitError();
   const text = (msg.result?.content ?? [])
     .filter(c => c.type === 'text')
     .map(c => c.text ?? '')
     .join('\n');
   if (msg.error || msg.result?.isError) {
     const why = msg.error?.message ?? text;
-    if (msg.error?.code === 429 || LIMIT_WORDS.test(why)) throw limited();
+    if (msg.error?.code === 429 || LIMIT_WORDS.test(why)) throw new SearchLimitError();
     throw new Error(`Web search failed: ${why.slice(0, 200)}`);
   }
   return parseExaText(text);
-}
-
-function limited(): Error {
-  return new Error('The free web search is busy or out of its daily allowance. Try again in a while.');
 }

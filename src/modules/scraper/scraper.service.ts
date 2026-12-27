@@ -19,7 +19,7 @@ import { AiLimitError, takeAiUse } from '../../common/utils/ai-daily-limit';
 import { AiService } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { parseJson } from '../sales-agent/sales-rules';
-import { exaSearch } from '../sales-agent/web-search';
+import { exaSearch, SearchLimitError } from '../sales-agent/web-search';
 import {
   AgentDto,
   BatchDto,
@@ -501,7 +501,7 @@ export class ScraperService implements OnModuleInit {
   startSearch(businessId: string, dto: SearchScrapeDto): Promise<ScrapeJob> {
     return this.start(businessId, 'search', dto.query, { ...dto }, async (job, signal) => {
       job.progress = 'Searching the web…';
-      const hits = await exaSearch(dto.query);
+      const hits = await exaSearch(dto.query, undefined, (dto.limit ?? 5) + 5); // some are files or doubles
       const urls = [
         ...new Map(
           hits
@@ -593,7 +593,10 @@ export class ScraperService implements OnModuleInit {
       for (let round = 0; round < 2 && queries.length && notes.length < max && !signal.aborted; round++) {
         for (const query of queries) {
           job.progress = `Searching: ${query}`.slice(0, 300);
-          const hits = await exaSearch(query).catch(() => []);
+          const hits = await exaSearch(query, undefined, 10).catch((err: unknown) => {
+            if (err instanceof SearchLimitError && !notes.length) throw err;
+            return [];
+          });
           for (const hit of hits.slice(0, 4)) {
             const url = normalizeUrl(hit.url);
             if (signal.aborted || notes.length >= max) break;
