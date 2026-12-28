@@ -1,5 +1,18 @@
 import { useState } from 'react';
-import { BookOpen, Bot, Camera, FileText, Globe, History, List, Map as MapIcon, Search, Send, Tv } from 'lucide-react';
+import {
+  AtSign,
+  BookOpen,
+  Bot,
+  Camera,
+  FileText,
+  Globe,
+  History,
+  List,
+  Map as MapIcon,
+  Search,
+  Send,
+  Tv,
+} from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { PageHeader } from '../components/PageHeader';
 import { ScrapeTab } from '../components/scraping/ScrapeTab';
@@ -8,6 +21,7 @@ import { AgentTab, MapTab, ResearchTab } from '../components/scraping/MapAgentTa
 import { HistoryTab } from '../components/scraping/HistoryTab';
 import { InstagramTab } from '../components/scraping/InstagramTab';
 import { TelegramTab } from '../components/scraping/TelegramTab';
+import { XTab } from '../components/scraping/XTab';
 import { YoutubeTab } from '../components/scraping/YoutubeTab';
 import './SalesAgent.css';
 import './Scraping.css';
@@ -23,6 +37,7 @@ const TABS = [
   { id: 'instagram', label: 'Instagram', icon: Camera },
   { id: 'youtube', label: 'YouTube', icon: Tv },
   { id: 'telegram', label: 'Telegram', icon: Send },
+  { id: 'x', label: 'X (Twitter)', icon: AtSign },
   { id: 'history', label: 'History', icon: History },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -77,6 +92,7 @@ export function Scraping() {
         {tab === 'instagram' && <InstagramTab />}
         {tab === 'youtube' && <YoutubeTab />}
         {tab === 'telegram' && <TelegramTab />}
+        {tab === 'x' && <XTab />}
         {tab === 'history' && <HistoryTab />}
       </div>
     </div>

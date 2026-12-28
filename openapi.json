@@ -19381,6 +19381,91 @@
         ]
       }
     },
+    "/api/scraper/x/accounts": {
+      "get": {
+        "operationId": "ScraperController_xAccounts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The connected X accounts that can read X",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/x/{kind}": {
+      "get": {
+        "operationId": "ScraperController_x",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "profile",
+                "posts",
+                "followers",
+                "following",
+                "search"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "required": true,
+            "in": "query",
+            "description": "The connected X account that asks, and pays X for what it returns",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "profile: an @name or link. posts, followers, following: the account's id. search: words, or a post's link",
+            "schema": {
+              "example": "@X",
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "required": false,
+            "in": "query",
+            "description": "How many to ask for: X charges for each one",
+            "schema": {
+              "minimum": 10,
+              "maximum": 1000,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's next_cursor, unchanged",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "X (Twitter), paid by the connected X account: a profile, posts, followers, a search",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",

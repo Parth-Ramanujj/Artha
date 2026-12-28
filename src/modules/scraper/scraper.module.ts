@@ -3,11 +3,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
 import { BusinessModule } from '../business/business.module';
 import { IntegrationModule } from '../integrations/integration.module';
+import { SocialAccount } from '../social-automation/entities/social-automation.entity';
 import { ScrapeFingerprint, ScrapeJob, ScrapePage } from './entities/scraper.entity';
 import { ScraperController } from './scraper.controller';
 import { ScraperFetchService } from './scraper-fetch.service';
 import { ScraperInstagramService } from './scraper-instagram.service';
 import { ScraperTelegramService } from './scraper-telegram.service';
+import { ScraperXService } from './scraper-x.service';
 import { ScraperYoutubeService } from './scraper-youtube.service';
 import { ScraperService } from './scraper.service';
 
@@ -21,11 +23,11 @@ import { ScraperService } from './scraper.service';
  * SCRAPER_MAX_JOBS (default 3) bound Chrome tabs and background jobs;
  * SCRAPER_RETENTION_DAYS deletes scrapes older than this many days (not set: only the newest 100 one-page reads
  * and 100 other runs of a business are kept). INSTAGRAM_SCRAPER_URL is the Instagram tab's Python service when it does not run on this PC.
- * YOUTUBE_API_KEY is what the YouTube tab reads with.
+ * YOUTUBE_API_KEY is what the YouTube tab reads with. The X tab reads with the keys of an X account connected in Social Automation, which pays for it.
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint], 'data'),
+    TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint, SocialAccount], 'data'),
     AiModule,
     BusinessModule,
     IntegrationModule,
@@ -35,6 +37,7 @@ import { ScraperService } from './scraper.service';
     ScraperFetchService,
     ScraperInstagramService,
     ScraperTelegramService,
+    ScraperXService,
     ScraperYoutubeService,
     ScraperService,
   ],

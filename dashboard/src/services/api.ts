@@ -47,6 +47,7 @@ import type {
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
 import type { InstagramKind, InstagramResult } from '../types/instagram';
 import type { TelegramResult } from '../types/telegram';
+import type { XAccount, XKind, XResult } from '../types/x';
 import type { YoutubeAccount, YoutubeKind, YoutubeResult } from '../types/youtube';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
 import type {
@@ -4260,6 +4261,12 @@ export const scrapingApi = {
   telegram: (q: string, words = '', before = '') =>
     request<TelegramResult>(
       `/scraper/telegram?${new URLSearchParams({ q, ...(words && { words }), ...(before && { before }) })}`,
+    ),
+  xAccounts: () => request<XAccount[]>('/scraper/x/accounts'),
+  /** X charges `account` for each record in the answer. */
+  x: (kind: XKind, account: string, q: string, count = 10, cursor = '') =>
+    request<XResult>(
+      `/scraper/x/${kind}?${new URLSearchParams({ account, q, count: String(count), ...(cursor && { cursor }) })}`,
     ),
   youtubeAccounts: () => request<YoutubeAccount[]>('/scraper/youtube/accounts'),
   youtubeSubscribe: (accountId: string, channelId: string) =>

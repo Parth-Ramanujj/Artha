@@ -53,22 +53,27 @@ export function oauthHeader(
   );
 }
 
-interface XReply<T> {
+export interface XReply<T> {
   data?: T;
+  includes?: { users?: Array<Record<string, unknown>> };
+  meta?: { next_token?: string };
   detail?: string;
   title?: string;
-  errors?: Array<{ message?: string }>;
+  errors?: Array<{ message?: string; detail?: string }>;
 }
 
-async function call<T>(
+async function send<T>(
   creds: XCredentials,
   method: 'GET' | 'POST',
   path: string,
   json?: unknown,
   query: Record<string, string> = {},
-): Promise<T> {
+): Promise<{ res: Response; body: XReply<T> }> {
   const url = `${API}${path}`;
-  const search = new URLSearchParams(query).toString();
+  // Written the way it is signed: URLSearchParams would send a space as "+".
+  const search = Object.entries(query)
+    .map(([k, v]) => `${percentEncode(k)}=${percentEncode(v)}`)
+    .join('&');
   const res = await fetch(search ? `${url}?${search}` : url, {
     method,
     headers: {
@@ -78,7 +83,15 @@ async function call<T>(
     body: json ? JSON.stringify(json) : undefined,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = (await res.json().catch(() => ({}))) as XReply<T>;
+  return { res, body: (await res.json().catch(() => ({}))) as XReply<T> };
+}
+
+/** A read as X answers it, charged for each record in it. Without anything to show, a 200 has no `data`. */
+export const xRead = <T>(creds: XCredentials, path: string, query: Record<string, string>) =>
+  send<T>(creds, 'GET', path, undefined, query);
+
+async function call<T>(...args: Parameters<typeof send>): Promise<T> {
+  const { res, body } = await send<T>(...args);
   if (!res.ok || !body.data) {
     const message = body.detail || body.errors?.[0]?.message || body.title || `X returned ${res.status}`;
     throw res.ok || res.status >= 500 ? new UnclearError(message) : new Error(message);

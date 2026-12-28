@@ -92,6 +92,32 @@ export class TelegramQueryDto {
   before?: string;
 }
 
+export class XQueryDto {
+  @ApiProperty({ description: 'The connected X account that asks, and pays X for what it returns' })
+  @IsUUID()
+  account: string;
+  @ApiProperty({
+    example: '@X',
+    description:
+      "profile: an @name or link. posts, followers, following: the account's id. search: words, or a post's link",
+  })
+  @IsString()
+  @MaxLength(480)
+  q: string;
+  @ApiPropertyOptional({ minimum: 10, maximum: 1000, description: 'How many to ask for: X charges for each one' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(10)
+  @Max(1000)
+  count?: number;
+  @ApiPropertyOptional({ description: "The previous page's next_cursor, unchanged" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  cursor?: string;
+}
+
 export class YoutubeSubscribeDto {
   @ApiProperty({ description: 'The YouTube connection to subscribe from' }) @IsUUID() accountId: string;
   @ApiProperty({ example: 'UCBR8-60-B28hp2BmDPdntcQ' }) @Matches(/^UC[\w-]{22}$/) channelId: string;
