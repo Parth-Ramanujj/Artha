@@ -6,6 +6,7 @@ import {
   FEATURE_CONTROLLER_PATHS,
   PAGE_KEY_ROUTES,
   PAGE_ROUTES,
+  UNRESTRICTED_ONLY_CONTROLLER_PATHS,
   canUseFeature,
   featureOfController,
   isCustomerKey,
@@ -23,13 +24,28 @@ function listControllerFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe('feature permissions', () => {
-  it('every controller route prefix is classified as a feature or core (no silent bypass)', () => {
-    const classified = new Set<string>([...CORE_CONTROLLER_PATHS, ...Object.values(FEATURE_CONTROLLER_PATHS).flat()]);
+  it('every controller route prefix is in one of the lists (no silent bypass)', () => {
+    const classified = new Set<string>([
+      ...CORE_CONTROLLER_PATHS,
+      ...UNRESTRICTED_ONLY_CONTROLLER_PATHS,
+      ...Object.values(FEATURE_CONTROLLER_PATHS).flat(),
+    ]);
     const prefixes = listControllerFiles(path.resolve(__dirname, '..')).flatMap(f =>
       [...fs.readFileSync(f, 'utf8').matchAll(/@Controller\(\s*['"]([^'"]*)['"]/g)].map(m => m[1]),
     );
     expect(prefixes.length).toBeGreaterThan(40);
     expect(prefixes.filter(p => !classified.has(p))).toEqual([]);
+  });
+
+  it('username lookup is refused to every key limited to features or pages', () => {
+    @Controller('username-lookup')
+    class UsernameLookupLike {}
+    const feature = featureOfController(UsernameLookupLike);
+
+    expect(canUseFeature(null, feature)).toBe(true);
+    expect(canUseFeature([], feature)).toBe(false);
+    expect(canUseFeature(Object.keys(FEATURE_CONTROLLER_PATHS), feature)).toBe(false);
+    expect(pagesReachRoute(Object.keys(PAGE_ROUTES), 'POST', '/api/username-lookup')).toBe(false);
   });
 
   it('no prefix is listed twice', () => {

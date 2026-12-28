@@ -3,8 +3,8 @@ import { PATH_METADATA } from '@nestjs/common/constants';
 /**
  * Features a super admin can approve per API key (`ApiKey.allowedFeatures`). Each feature owns the
  * controller route prefixes below; CORE_CONTROLLER_PATHS are always reachable (sessions, messaging,
- * auth, health — still subject to role/session/business checks). A controller in neither list is
- * denied to feature-restricted keys (fail closed); features.spec.ts keeps both lists complete.
+ * auth, health — still subject to role/session/business checks). A controller in neither of them is
+ * denied to feature-restricted keys (fail closed); features.spec.ts wants every controller in one list.
  */
 export const FEATURE_CONTROLLER_PATHS = {
   webhooks: ['webhooks', 'sessions/:sessionId/webhooks', 'webhook-test'],
@@ -90,6 +90,12 @@ export const CORE_CONTROLLER_PATHS = [
   // Super admin only.
   'trials',
 ] as const;
+
+/**
+ * Refused to every key limited to features or pages, so to all customers. Nothing maps these to a feature: listing one
+ * as core instead would open it to customer keys.
+ */
+export const UNRESTRICTED_ONLY_CONTROLLER_PATHS = ['username-lookup'] as const;
 
 /**
  * Dashboard pages a super admin can approve one by one, stored in the same `ApiKey.allowedFeatures` list (page ids
