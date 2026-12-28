@@ -15,6 +15,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useRole } from '../hooks/useRole';
 import { PageHeader } from '../components/PageHeader';
 import { ScrapeTab } from '../components/scraping/ScrapeTab';
 import { JobTab } from '../components/scraping/JobTab';
@@ -48,9 +49,12 @@ const TAB_KEY = 'sc-tab';
 
 export function Scraping() {
   useDocumentTitle('Web Scraping');
+  const { isAdmin } = useRole();
+  // The server refuses X to everyone else (assertMayUseX).
+  const tabs = isAdmin ? TABS : TABS.filter(t => t.id !== 'x');
   const [tab, setTabState] = useState<TabId>(() => {
     const saved = localStorage.getItem(TAB_KEY);
-    return TABS.some(t => t.id === saved) ? (saved as TabId) : 'scrape';
+    return tabs.some(t => t.id === saved) ? (saved as TabId) : 'scrape';
   });
   const setTab = (t: TabId) => {
     setTabState(t);
@@ -68,7 +72,7 @@ export function Scraping() {
       />
 
       <div className="sa-tabs" role="tablist">
-        {TABS.map(t => {
+        {tabs.map(t => {
           const Icon = t.icon;
           return (
             <button

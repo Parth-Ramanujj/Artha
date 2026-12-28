@@ -19415,7 +19415,7 @@
             "description": ""
           }
         },
-        "summary": "The connected X accounts that can read X",
+        "summary": "The connected X accounts that can read X (super admin only)",
         "tags": [
           "scraper"
         ]
@@ -19485,7 +19485,7 @@
             "description": ""
           }
         },
-        "summary": "X (Twitter), paid by the connected X account: a profile, posts, followers, a search",
+        "summary": "X (Twitter), paid by the connected X account: a profile, posts, followers, a search (super admin only)",
         "tags": [
           "scraper"
         ]

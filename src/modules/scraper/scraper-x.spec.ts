@@ -1,8 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Repository } from 'typeorm';
-import type { ApiKey } from '../auth/entities/api-key.entity';
+import { REQUIRED_ROLE_KEY } from '../auth/decorators/auth.decorators';
+import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import type { SocialAccount } from '../social-automation/entities/social-automation.entity';
-import { assertMayUseX } from './scraper.controller';
+import { assertMayUseX, ScraperController } from './scraper.controller';
 import { ScraperXService, xTarget } from './scraper-x.service';
 
 const USER = {
@@ -39,13 +40,18 @@ describe('xTarget', () => {
   ])('finds no account in %j', text => expect(xTarget(text)).toBeNull());
 });
 
-describe('assertMayUseX', () => {
-  const key = (allowedFeatures: string[] | null) => ({ allowedFeatures }) as ApiKey;
-  it('needs the page where the paying account is connected', () => {
-    for (const ok of [null, ['scraping', 'socialAutomation'], ['/scraping', '/social-automation']])
-      expect(() => assertMayUseX(key(ok))).not.toThrow();
-    for (const no of [['scraping'], ['/scraping'], []])
-      expect(() => assertMayUseX(key(no))).toThrow(ForbiddenException);
+describe('who may read X', () => {
+  it('is the super admin, never a key of a customer, whatever its role and features', () => {
+    for (const method of ['x', 'xAccounts'] as const)
+      expect(
+        Reflect.getMetadata(
+          REQUIRED_ROLE_KEY,
+          Object.getOwnPropertyDescriptor(ScraperController.prototype, method)?.value as object,
+        ),
+      ).toBe(ApiKeyRole.ADMIN);
+    expect(() => assertMayUseX({ businessId: null } as ApiKey)).not.toThrow();
+    for (const allowedFeatures of [null, ['scraping', 'socialAutomation'], ['/scraping', '/social-automation']])
+      expect(() => assertMayUseX({ businessId: 'b1', allowedFeatures } as ApiKey)).toThrow(ForbiddenException);
   });
 });
 

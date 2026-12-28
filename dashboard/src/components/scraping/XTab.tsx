@@ -107,7 +107,7 @@ export function XTab() {
     <p className="sa-help">
       See any public X (Twitter) account, its posts, its followers and who it follows, or search the posts of the last 7
       days. X charges your own connected X account for every record. The most a press can cost is written on its button.
-      Nothing is saved.
+      Nothing is saved. Only the super admin sees this tab.
     </p>
   );
   const failed = error && (

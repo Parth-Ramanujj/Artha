@@ -19,7 +19,6 @@ import type { Response } from 'express';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
-import { canUseFeature } from '../auth/features';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
 import {
@@ -57,11 +56,12 @@ function closed(res: Response): AbortSignal {
   return abort.signal;
 }
 
-/** Reading X spends the credit of the connected account: a key needs the page where that account is, too. */
+/**
+ * X forbids asking other people for the keys of their X app, so a customer's key never reads X: only the super admin,
+ * with the owner's own X account.
+ */
 export function assertMayUseX(key?: ApiKey): void {
-  const features = key?.allowedFeatures ?? null;
-  if (!canUseFeature(features, 'socialAutomation') && !features?.includes('/social-automation'))
-    throw new ForbiddenException('X needs the Social Automation page too: reading it spends that X account’s credit.');
+  if (key?.businessId) throw new ForbiddenException('X is only for the super admin.');
 }
 
 /** Web scraping: business-wide (not tied to one WhatsApp number), so session-restricted keys are fenced out. */
@@ -199,16 +199,18 @@ export class ScraperController {
   }
 
   @Get('x/accounts')
-  @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'The connected X accounts that can read X' })
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'The connected X accounts that can read X (super admin only)' })
   async xAccounts(@CurrentApiKey() apiKey: ApiKey) {
     assertMayUseX(apiKey);
     return this.xService.accounts(await this.businessId(apiKey));
   }
 
   @Get('x/:kind')
-  @RequireRole(ApiKeyRole.OPERATOR)
-  @ApiOperation({ summary: 'X (Twitter), paid by the connected X account: a profile, posts, followers, a search' })
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({
+    summary: 'X (Twitter), paid by the connected X account: a profile, posts, followers, a search (super admin only)',
+  })
   @ApiParam({ name: 'kind', enum: X_KINDS })
   async x(@CurrentApiKey() apiKey: ApiKey, @Param('kind') kind: string, @Query() query: XQueryDto) {
     assertMayUseX(apiKey);
