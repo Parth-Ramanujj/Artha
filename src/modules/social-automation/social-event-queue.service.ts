@@ -9,7 +9,10 @@ const TICK_MS = 60_000;
 /** Longer than handling ever takes, so an event still being worked on is not picked up a second time. */
 const RETRY_AFTER_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 5;
-const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+/** The longest YouTube allows an app to keep comments: Developer Policies III.E.4. */
+const YOUTUBE_KEEP_DAYS = 30;
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -87,14 +90,17 @@ export class SocialEventQueueService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Deletes old chats and comments, once a day, when the owner set how long to keep them. */
+  /** Once an hour: YouTube comments go after 30 days, all other chats and comments when the owner set how long to keep them. */
   private async removeOld(now: number): Promise<void> {
-    const days = Number(process.env.SOCIAL_RETENTION_DAYS);
-    if (!(days >= 1) || now - this.lastCleanup < DAY_MS) return;
+    if (now - this.lastCleanup < HOUR_MS) return;
     this.lastCleanup = now;
-    const createdAt = LessThan(new Date(now - days * DAY_MS));
-    await this.logs.manager.delete(SocialMessage, { createdAt });
-    await this.logs.delete({ createdAt });
+    const olderThan = (days: number) => ({ createdAt: LessThan(new Date(now - days * DAY_MS)) });
+    const { affected } = await this.logs.delete({ platform: 'youtube', ...olderThan(YOUTUBE_KEEP_DAYS) });
+    if (affected) this.logger.log(`Deleted ${affected} YouTube comments older than ${YOUTUBE_KEEP_DAYS} days`);
+    const days = Number(process.env.SOCIAL_RETENTION_DAYS);
+    if (!(days >= 1)) return;
+    await this.logs.manager.delete(SocialMessage, olderThan(days));
+    await this.logs.delete(olderThan(days));
   }
 
   private async handle(row: SocialEvent): Promise<void> {

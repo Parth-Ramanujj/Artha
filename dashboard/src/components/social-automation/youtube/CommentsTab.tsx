@@ -44,12 +44,15 @@ export function CommentsTab() {
     ) : (
       <p className="sa-muted">{mt('Loading…')}</p>
     );
-  if (!comments.length) return <p className="sa-muted">{mt('Every YouTube comment has an answer. 🎉')}</p>;
+  if (!comments.length) return <p className="sa-muted">{mt('No YouTube comment is waiting for an answer. 🎉')}</p>;
 
   return (
     <div>
       <p className="sa-help">
-        {mt('Comments no auto-reply rule answered ({{n}}). Hidden spam is not listed.', { n: comments.length })}
+        {mt(
+          'Comments no auto-reply rule answered ({{n}}). Hidden spam is not listed. YouTube allows keeping a comment for 30 days, so older ones are deleted here.',
+          { n: comments.length },
+        )}
       </p>
       {error && (
         <div className="sa-error" role="alert">

@@ -106,4 +106,33 @@ describe('social data does not outlive its purpose (COMP-02)', () => {
       delete process.env.SOCIAL_RETENTION_DAYS;
     }
   });
+
+  it('YouTube comments are removed after 30 days without any setting, those of other platforms stay', async () => {
+    const now = Date.now();
+    const comment = (platform: 'youtube' | 'instagram', days: number) =>
+      ds.getRepository(SocialCommentLog).save({
+        businessId: 'b',
+        platform,
+        postId: 'p',
+        commentId: `${platform}-${days}`,
+        commentText: 'nice',
+        createdAt: new Date(now - days * 86_400_000),
+      });
+    for (const days of [31, 29, 1]) {
+      await comment('youtube', days);
+      await comment('instagram', days);
+    }
+    const service = new SocialEventQueueService(
+      ds.getRepository(entities.SocialEvent),
+      ds.getRepository(SocialCommentLog),
+      {} as never,
+      {} as never,
+    );
+    const left = async () => (await ds.getRepository(SocialCommentLog).find()).map(c => c.commentId).sort();
+    const instagram = ['instagram-1', 'instagram-29', 'instagram-31'];
+    await service.tick(new Date(now));
+    expect(await left()).toEqual([...instagram, 'youtube-1', 'youtube-29']);
+    await service.tick(new Date(now + 2 * 86_400_000));
+    expect(await left()).toEqual([...instagram, 'youtube-1']);
+  });
 });
