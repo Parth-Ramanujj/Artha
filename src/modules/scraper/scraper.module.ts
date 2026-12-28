@@ -2,10 +2,12 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
 import { BusinessModule } from '../business/business.module';
+import { IntegrationModule } from '../integrations/integration.module';
 import { ScrapeFingerprint, ScrapeJob, ScrapePage } from './entities/scraper.entity';
 import { ScraperController } from './scraper.controller';
 import { ScraperFetchService } from './scraper-fetch.service';
 import { ScraperInstagramService } from './scraper-instagram.service';
+import { ScraperYoutubeService } from './scraper-youtube.service';
 import { ScraperService } from './scraper.service';
 
 /**
@@ -18,10 +20,16 @@ import { ScraperService } from './scraper.service';
  * SCRAPER_MAX_JOBS (default 3) bound Chrome tabs and background jobs;
  * SCRAPER_RETENTION_DAYS deletes scrapes older than this many days (not set: only the newest 100 one-page reads
  * and 100 other runs of a business are kept). INSTAGRAM_SCRAPER_URL is the Instagram tab's Python service when it does not run on this PC.
+ * YOUTUBE_API_KEY is what the YouTube tab reads with.
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint], 'data'), AiModule, BusinessModule],
+  imports: [
+    TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint], 'data'),
+    AiModule,
+    BusinessModule,
+    IntegrationModule,
+  ],
   controllers: [ScraperController],
-  providers: [ScraperFetchService, ScraperInstagramService, ScraperService],
+  providers: [ScraperFetchService, ScraperInstagramService, ScraperYoutubeService, ScraperService],
 })
 export class ScraperModule {}

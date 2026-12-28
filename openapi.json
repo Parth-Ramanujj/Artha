@@ -19248,6 +19248,95 @@
         ]
       }
     },
+    "/api/scraper/youtube/accounts": {
+      "get": {
+        "operationId": "ScraperController_youtubeAccounts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The YouTube connections that can subscribe to a channel",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/youtube/subscribe": {
+      "post": {
+        "operationId": "ScraperController_youtubeSubscribe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YoutubeSubscribeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Subscribe to a channel from a connected YouTube account (50 quota units)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/youtube/{kind}": {
+      "get": {
+        "operationId": "ScraperController_youtube",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "channel",
+                "videos",
+                "comments",
+                "channels"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "A channel's @handle or link, a video's link, or words to search",
+            "schema": {
+              "example": "@YouTube",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's next_cursor, unchanged",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public YouTube data from Google's API: a channel, its videos, comments, a channel search",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",
@@ -27957,6 +28046,23 @@
         },
         "required": [
           "question"
+        ]
+      },
+      "YoutubeSubscribeDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "description": "The YouTube connection to subscribe from"
+          },
+          "channelId": {
+            "type": "string",
+            "example": "UCBR8-60-B28hp2BmDPdntcQ"
+          }
+        },
+        "required": [
+          "accountId",
+          "channelId"
         ]
       },
       "ConnectShopifyDto": {

@@ -331,7 +331,7 @@ function Answer({ shown, open }: { shown: Shown; open: Open }) {
                   <td>
                     {c.user?.username} <FollowLink username={c.user?.username} />
                   </td>
-                  <td>{c.text}</td>
+                  <td className="sc-comment">{c.text}</td>
                   <td>{count(c.like_count)}</td>
                 </tr>
               ))}
@@ -464,7 +464,7 @@ function Commenters({ result, open }: { result: InstagramResult; open: Open }) {
                   <td>{p.comments}</td>
                   <td>{p.posts.size}</td>
                   <td>{day(p.latest.created_at)}</td>
-                  <td>{p.latest.text}</td>
+                  <td className="sc-comment">{p.latest.text}</td>
                 </tr>
               ))}
             </tbody>
@@ -558,7 +558,7 @@ function hideReferrer() {
 }
 
 /** Instagram's picture links expire after some days; a dead one leaves a gap instead of a broken image. */
-function Picture({ src, alt }: { src: string; alt: string }) {
+export function Picture({ src, alt }: { src: string; alt: string }) {
   const [broken, setBroken] = useState(false);
   if (broken) return <span className="sa-muted">No preview</span>;
   return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;

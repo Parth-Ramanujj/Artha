@@ -29,9 +29,12 @@ import {
   ResearchDto,
   ScrapeDto,
   SearchScrapeDto,
+  YoutubeQueryDto,
+  YoutubeSubscribeDto,
 } from './dto/scraper.dto';
 import { INSTAGRAM_KINDS, ScraperInstagramService } from './scraper-instagram.service';
 import { jobView } from './scraper-secrets';
+import { ScraperYoutubeService, YOUTUBE_KINDS } from './scraper-youtube.service';
 import { ScraperService } from './scraper.service';
 
 const EXPORTS = {
@@ -57,6 +60,7 @@ export class ScraperController {
     private readonly scraper: ScraperService,
     private readonly businessService: BusinessService,
     private readonly instagramService: ScraperInstagramService,
+    private readonly youtubeService: ScraperYoutubeService,
   ) {}
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
@@ -138,6 +142,29 @@ export class ScraperController {
   @ApiParam({ name: 'kind', enum: INSTAGRAM_KINDS })
   instagram(@Param('kind') kind: string, @Query() query: InstagramQueryDto) {
     return this.instagramService.get(kind, query.q, query.cursor);
+  }
+
+  @Get('youtube/accounts')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'The YouTube connections that can subscribe to a channel' })
+  async youtubeAccounts(@CurrentApiKey() apiKey: ApiKey) {
+    return this.youtubeService.accounts(await this.businessId(apiKey));
+  }
+
+  @Post('youtube/subscribe')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Subscribe to a channel from a connected YouTube account (50 quota units)' })
+  async youtubeSubscribe(@CurrentApiKey() apiKey: ApiKey, @Body() dto: YoutubeSubscribeDto) {
+    return this.youtubeService.subscribe(await this.businessId(apiKey), dto.accountId, dto.channelId);
+  }
+
+  @Get('youtube/:kind')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: "Public YouTube data from Google's API: a channel, its videos, comments, a channel search" })
+  @ApiParam({ name: 'kind', enum: YOUTUBE_KINDS })
+  youtube(@Param('kind') kind: string, @Query() query: YoutubeQueryDto) {
+    return this.youtubeService.get(kind, query.q, query.cursor);
   }
 
   @Get('jobs')

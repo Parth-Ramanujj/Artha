@@ -46,6 +46,7 @@ import type {
 } from '../types/salesAgent';
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
 import type { InstagramKind, InstagramResult } from '../types/instagram';
+import type { YoutubeAccount, YoutubeKind, YoutubeResult } from '../types/youtube';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
 import type {
   AdCampaignList,
@@ -4253,6 +4254,11 @@ export const scrapingApi = {
   capabilities: () => request<{ proxy: boolean }>('/scraper/capabilities'),
   instagram: (kind: InstagramKind, q: string, cursor = '') =>
     request<InstagramResult>(`/scraper/instagram/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
+  youtube: (kind: Exclude<YoutubeKind, 'commenters'>, q: string, cursor = '') =>
+    request<YoutubeResult>(`/scraper/youtube/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
+  youtubeAccounts: () => request<YoutubeAccount[]>('/scraper/youtube/accounts'),
+  youtubeSubscribe: (accountId: string, channelId: string) =>
+    postJson<{ already: boolean }>('/scraper/youtube/subscribe', { accountId, channelId }),
   jobs: () => request<ScrapeJob[]>('/scraper/jobs'),
   job: (id: string) => request<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}`),
   pages: (id: string, offset = 0) =>

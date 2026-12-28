@@ -10,6 +10,8 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -60,6 +62,23 @@ export class InstagramQueryDto {
   @IsString()
   @MaxLength(4000)
   cursor?: string;
+}
+
+export class YoutubeQueryDto {
+  @ApiProperty({ example: '@YouTube', description: "A channel's @handle or link, a video's link, or words to search" })
+  @IsString()
+  @MaxLength(500)
+  q: string;
+  @ApiPropertyOptional({ description: "The previous page's next_cursor, unchanged" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  cursor?: string;
+}
+
+export class YoutubeSubscribeDto {
+  @ApiProperty({ description: 'The YouTube connection to subscribe from' }) @IsUUID() accountId: string;
+  @ApiProperty({ example: 'UCBR8-60-B28hp2BmDPdntcQ' }) @Matches(/^UC[\w-]{22}$/) channelId: string;
 }
 
 /** How each page is fetched and what is read from it. */
