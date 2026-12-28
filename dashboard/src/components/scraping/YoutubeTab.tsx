@@ -127,6 +127,10 @@ export function YoutubeTab() {
         <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
           Google Privacy Policy
         </a>
+        . See also Artha&apos;s{' '}
+        <a href="/privacy-policy.html#youtube-google" target="_blank" rel="noopener noreferrer">
+          Privacy Policy
+        </a>
         .
       </p>
       <form

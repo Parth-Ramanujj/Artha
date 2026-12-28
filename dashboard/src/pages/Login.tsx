@@ -210,6 +210,16 @@ export function Login({ onLogin }: LoginProps) {
             {t('login.viewDocs')}
           </a>
         </p>
+        <p className="login-help">
+          {t('login.agree')}{' '}
+          <a href="/terms.html" target="_blank" rel="noopener noreferrer">
+            {t('login.terms')}
+          </a>
+          {' · '}
+          <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer">
+            {t('login.privacy')}
+          </a>
+        </p>
       </div>
 
       <footer className="login-footer">

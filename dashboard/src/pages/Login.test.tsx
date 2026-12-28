@@ -16,6 +16,12 @@ describe('Login', () => {
     fireEvent.click(screen.getByRole('button', { name: en.login.connect }));
   };
 
+  it('links the terms and the privacy policy people agree to', () => {
+    render(<Login onLogin={vi.fn()} />);
+    expect(screen.getByRole('link', { name: en.login.terms }).getAttribute('href')).toBe('/terms.html');
+    expect(screen.getByRole('link', { name: en.login.privacy }).getAttribute('href')).toBe('/privacy-policy.html');
+  });
+
   it('asks for a key instead of calling the server when the field is empty', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
