@@ -352,7 +352,7 @@ function Channel({ channel: c, open, account }: { channel: YoutubeChannel; open:
 function Video({ video: v, open }: { video: YoutubeVideo; open: Open }) {
   return (
     <li className="sc-ig-card">
-      <a href={v.link} target="_blank" rel="noopener noreferrer" className="sc-ig-media sc-yt-media">
+      <a href={v.link} target="_blank" rel="noopener noreferrer" className="sc-ig-media sc-wide-media">
         {v.image ? <Picture src={v.image} alt="" /> : <span className="sa-muted">No preview</span>}
       </a>
       <p className="sc-ig-caption">

@@ -19337,6 +19337,50 @@
         ]
       }
     },
+    "/api/scraper/telegram": {
+      "get": {
+        "operationId": "ScraperController_telegram",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "A channel's or group's @name or t.me link",
+            "schema": {
+              "example": "@telegram",
+              "type": "string"
+            }
+          },
+          {
+            "name": "words",
+            "required": false,
+            "in": "query",
+            "description": "Show only the channel's posts with these words",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's next_before, unchanged",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "A public Telegram channel or group: its size and description, and a channel's posts",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",

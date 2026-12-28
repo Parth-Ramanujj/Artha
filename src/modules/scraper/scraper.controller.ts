@@ -29,11 +29,13 @@ import {
   ResearchDto,
   ScrapeDto,
   SearchScrapeDto,
+  TelegramQueryDto,
   YoutubeQueryDto,
   YoutubeSubscribeDto,
 } from './dto/scraper.dto';
 import { INSTAGRAM_KINDS, ScraperInstagramService } from './scraper-instagram.service';
 import { jobView } from './scraper-secrets';
+import { ScraperTelegramService } from './scraper-telegram.service';
 import { ScraperYoutubeService, YOUTUBE_KINDS } from './scraper-youtube.service';
 import { ScraperService } from './scraper.service';
 
@@ -61,6 +63,7 @@ export class ScraperController {
     private readonly businessService: BusinessService,
     private readonly instagramService: ScraperInstagramService,
     private readonly youtubeService: ScraperYoutubeService,
+    private readonly telegramService: ScraperTelegramService,
   ) {}
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
@@ -165,6 +168,13 @@ export class ScraperController {
   @ApiParam({ name: 'kind', enum: YOUTUBE_KINDS })
   youtube(@Param('kind') kind: string, @Query() query: YoutubeQueryDto) {
     return this.youtubeService.get(kind, query.q, query.cursor);
+  }
+
+  @Get('telegram')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: "A public Telegram channel or group: its size and description, and a channel's posts" })
+  telegram(@Query() query: TelegramQueryDto) {
+    return this.telegramService.get(query.q, query.words, query.before);
   }
 
   @Get('jobs')

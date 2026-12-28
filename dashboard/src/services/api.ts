@@ -46,6 +46,7 @@ import type {
 } from '../types/salesAgent';
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
 import type { InstagramKind, InstagramResult } from '../types/instagram';
+import type { TelegramResult } from '../types/telegram';
 import type { YoutubeAccount, YoutubeKind, YoutubeResult } from '../types/youtube';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
 import type {
@@ -4256,6 +4257,10 @@ export const scrapingApi = {
     request<InstagramResult>(`/scraper/instagram/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
   youtube: (kind: Exclude<YoutubeKind, 'commenters'>, q: string, cursor = '') =>
     request<YoutubeResult>(`/scraper/youtube/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
+  telegram: (q: string, words = '', before = '') =>
+    request<TelegramResult>(
+      `/scraper/telegram?${new URLSearchParams({ q, ...(words && { words }), ...(before && { before }) })}`,
+    ),
   youtubeAccounts: () => request<YoutubeAccount[]>('/scraper/youtube/accounts'),
   youtubeSubscribe: (accountId: string, channelId: string) =>
     postJson<{ already: boolean }>('/scraper/youtube/subscribe', { accountId, channelId }),

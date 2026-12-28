@@ -106,13 +106,20 @@
   object-fit: cover;
 }
 
-.sc-page .sc-yt-media {
+.sc-page .sc-wide-media {
   aspect-ratio: 16 / 9;
 }
 
 /* A row of emoji is one long word, which would push the table far off the screen. */
 .sc-page .sc-comment {
   min-width: 14rem;
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-tg-text {
+  max-height: 16rem;
+  overflow-y: auto;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

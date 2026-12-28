@@ -76,6 +76,22 @@ export class YoutubeQueryDto {
   cursor?: string;
 }
 
+export class TelegramQueryDto {
+  @ApiProperty({ example: '@telegram', description: "A channel's or group's @name or t.me link" })
+  @IsString()
+  @MaxLength(500)
+  q: string;
+  @ApiPropertyOptional({ description: "Show only the channel's posts with these words" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  words?: string;
+  @ApiPropertyOptional({ description: "The previous page's next_before, unchanged" })
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  before?: string;
+}
+
 export class YoutubeSubscribeDto {
   @ApiProperty({ description: 'The YouTube connection to subscribe from' }) @IsUUID() accountId: string;
   @ApiProperty({ example: 'UCBR8-60-B28hp2BmDPdntcQ' }) @Matches(/^UC[\w-]{22}$/) channelId: string;

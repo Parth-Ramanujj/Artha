@@ -7,6 +7,7 @@ import { ScrapeFingerprint, ScrapeJob, ScrapePage } from './entities/scraper.ent
 import { ScraperController } from './scraper.controller';
 import { ScraperFetchService } from './scraper-fetch.service';
 import { ScraperInstagramService } from './scraper-instagram.service';
+import { ScraperTelegramService } from './scraper-telegram.service';
 import { ScraperYoutubeService } from './scraper-youtube.service';
 import { ScraperService } from './scraper.service';
 
@@ -30,6 +31,12 @@ import { ScraperService } from './scraper.service';
     IntegrationModule,
   ],
   controllers: [ScraperController],
-  providers: [ScraperFetchService, ScraperInstagramService, ScraperYoutubeService, ScraperService],
+  providers: [
+    ScraperFetchService,
+    ScraperInstagramService,
+    ScraperTelegramService,
+    ScraperYoutubeService,
+    ScraperService,
+  ],
 })
 export class ScraperModule {}
