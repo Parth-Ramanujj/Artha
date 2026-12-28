@@ -39,6 +39,9 @@ export function parseExaText(text: string): Omit<WebHit, 'phones' | 'emails'>[] 
     if (!block.startsWith('Title:')) continue;
     const lines = block.split('\n');
     const fields: Record<string, string> = {};
+    // A post's title can run over several lines: its first is kept, the text itself follows below.
+    const urlAt = lines.findIndex(l => l.startsWith('URL:'));
+    if (urlAt > 1) lines.splice(1, urlAt - 1);
     let i = 0;
     while (i < lines.length) {
       const m = HEADER.exec(lines[i]);

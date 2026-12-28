@@ -435,15 +435,93 @@ describe('ScraperThreadsService', () => {
 
   it('reads with the login of the own business only', async () => {
     rows = [login('biz'), login('other')];
-    const spy = answers([200, { data: [{ id: '1', text: 'hi', username: 'a', is_quote_post: false }] }]);
-    await expect(service.get('biz', 'search', ' term insurance ')).resolves.toEqual({
-      posts: [{ id: '1', link: null, text: 'hi', created_at: null, username: 'a', media: null, is_quote: false }],
+    const post = { text: 'hi', is_quote_post: false };
+    const spy = answers([
+      200,
+      {
+        data: [
+          { ...post, id: '1', username: 'a' },
+          { ...post, id: '2', username: 'b' },
+        ],
+      },
+    ]);
+    await expect(service.get('biz', 'search', ' term insurance ')).resolves.toMatchObject({
+      posts: [
+        { id: '1', link: null, text: 'hi', created_at: null, username: 'a', media: null, is_quote: false },
+        { id: '2', username: 'b' },
+      ],
       next_cursor: null,
+      from_web: false,
     });
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(asked(spy).pathname).toBe('/v1.0/keyword_search');
     expect(asked(spy).searchParams.get('q')).toBe('term insurance');
     expect(asked(spy).searchParams.get('access_token')).toBe('token-biz');
     await expect(service.get('third', 'search', 'a')).rejects.toMatchObject({ status: 404 });
+  });
+
+  /** Threads' answer to a word search, then the web search's. */
+  const searchAnswers = (threads: [number, unknown], web: string, webStatus = 200) => {
+    const spy = answers(threads);
+    const rpc = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: web }] } });
+    const meta = spy.getMockImplementation()!;
+    return spy.mockImplementation((url, init) =>
+      (url as string | URL).toString().includes('mcp.exa.ai')
+        ? Promise.resolve(new Response(`event: message\ndata: ${rpc}\n`, { status: webStatus }))
+        : meta(url, init),
+    );
+  };
+  const hit = (url: string, text: string) => `Title: ${text}\nURL: ${url}\nPublished: N/A\nHighlights:\n${text}\n`;
+  const WEB = [
+    hit('https://www.threads.com/@kumar.s/post/DgkpydWEmLi/top-health-insurance', 'Top insurers'),
+    hit('https://www.threads.net/@kumar.s/post/DgkpydWEmLi?hl=en', 'Top insurers'),
+    hit('https://www.threads.com/@someone', 'A profile'),
+    hit('https://threads.com.evil.test/@x/post/DgkpydWEmLj', 'Another site'),
+    hit('https://www.threads.com/@padosi/post/DUiTsXqkszQ', 'Our own post'),
+  ].join('\n---\n\n');
+
+  it.each([
+    ['finds nothing', [200, { data: [] }]],
+    ['is not allowed to search', [400, { error: { code: 10, message: 'Application does not have permission' } }]],
+  ] as Array<[string, [number, unknown]]>)('adds posts from a web search while Meta %s', async (_, threads) => {
+    rows = [login('biz')];
+    const spy = searchAnswers(threads, WEB);
+    const found = await service.get('biz', 'search', 'health insurance');
+    expect(found).toMatchObject({
+      posts: [
+        {
+          id: 'DgkpydWEmLi',
+          link: 'https://www.threads.com/@kumar.s/post/DgkpydWEmLi',
+          text: 'Top insurers',
+          username: 'kumar.s',
+        },
+        { id: 'DUiTsXqkszQ', username: 'padosi' },
+      ],
+      next_cursor: null,
+      from_web: true,
+    });
+    // The web search gave 5 December 2026 for this post; its link says the same.
+    expect((found as { posts: Array<{ created_at: string }> }).posts[0].created_at).toMatch(/^2026-12-0[45]/);
+    // The login's token goes to Threads only.
+    expect(JSON.stringify(spy.mock.calls[1])).not.toContain('token-biz');
+  });
+
+  it('shows the own posts once, and still when the web search is used up', async () => {
+    rows = [login('biz')];
+    const own = { id: '9', username: 'padosi', permalink: 'https://www.threads.com/@padosi/post/DUiTsXqkszQ' };
+    searchAnswers([200, { data: [own] }], WEB);
+    await expect(service.get('biz', 'search', 'a')).resolves.toMatchObject({
+      posts: [{ id: '9' }, { id: 'DgkpydWEmLi' }],
+    });
+    jest.restoreAllMocks();
+    searchAnswers([200, { data: [own] }], '', 429);
+    await expect(service.get('biz', 'search', 'a')).resolves.toMatchObject({ posts: [{ id: '9' }], from_web: false });
+    jest.restoreAllMocks();
+    searchAnswers([200, { data: [] }], '', 429);
+    await expect(service.get('biz', 'search', 'a')).rejects.toMatchObject({ status: 429 });
+    jest.restoreAllMocks();
+    searchAnswers([400, { error: { code: 190, message: 'x' } }], hit('https://www.threads.com/@a', 'A profile'));
+    await expect(service.get('biz', 'search', 'a')).rejects.toThrow(/login has ended/);
   });
 
   it('reads a profile and pages through its posts until there are no more', async () => {

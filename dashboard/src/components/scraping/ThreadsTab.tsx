@@ -14,6 +14,7 @@ interface Posts {
   q: string;
   rows: ThreadsPost[];
   next: string | null;
+  fromWeb: boolean;
 }
 
 /** Public Threads data from Meta's own API, through the person's own Threads login. It needs Meta's approval (App Review). */
@@ -77,7 +78,7 @@ export function ThreadsTab() {
       if (!from) setPosts(null);
       const found = await scrapingApi.threads(what, q, from?.next ?? '');
       const rows = [...(from?.rows ?? []), ...(found.posts ?? [])];
-      setPosts({ kind: what, q, rows, next: found.next_cursor ?? null });
+      setPosts({ kind: what, q, rows, next: found.next_cursor ?? null, fromWeb: found.from_web ?? false });
     });
   const getProfile = (q: string) =>
     work(async () => {
@@ -98,9 +99,9 @@ export function ThreadsTab() {
     <section className="sa-panel">
       <p className="sa-help">
         Search public Threads posts by a word, or see a public profile and its posts. The data comes from Meta&apos;s
-        own API through your own Threads login, and is not saved. Until Meta approves the app, a search finds only your
-        own posts, and only @meta, @threads, @instagram and @facebook can be opened. Threads does not give lists of
-        followers. Only the super admin sees this tab.
+        own API through your own Threads login, and is not saved. Until Meta approves the app, posts of other people
+        come from a web search, and only @meta, @threads, @instagram and @facebook can be opened as a profile. Threads
+        does not give lists of followers. Only the super admin sees this tab.
       </p>
       {error && (
         <p className="sa-error" role="alert">
@@ -241,6 +242,7 @@ function PostTable({ posts, busy, onProfile }: { posts: Posts; busy: boolean; on
     <>
       <p className="sa-help" role="status">
         {posts.rows.length.toLocaleString()} posts.
+        {posts.fromWeb && ' Found by a web search: the newest posts can be missing.'}
       </p>
       <div className="sa-table-wrap">
         <table className="sa-table">
@@ -258,15 +260,22 @@ function PostTable({ posts, busy, onProfile }: { posts: Posts; busy: boolean; on
                 <td>{day(p.created_at)}</td>
                 {posts.kind === 'search' && (
                   <td>
-                    <button
-                      type="button"
-                      className="sa-chip"
-                      disabled={busy}
-                      title="See this profile"
-                      onClick={() => onProfile(p.username)}
-                    >
-                      @{p.username}
-                    </button>{' '}
+                    {posts.fromWeb ? (
+                      // Meta does not open other people's profiles here before it approves the app.
+                      <a href={`https://www.threads.com/@${p.username}`} target="_blank" rel="noopener noreferrer">
+                        @{p.username}
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="sa-chip"
+                        disabled={busy}
+                        title="See this profile"
+                        onClick={() => onProfile(p.username)}
+                      >
+                        @{p.username}
+                      </button>
+                    )}{' '}
                     <Follow username={p.username} />
                   </td>
                 )}

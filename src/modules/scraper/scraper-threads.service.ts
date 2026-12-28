@@ -1,10 +1,18 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { constantTimeEqual } from '../../common/security/constantTimeEqual';
 import { createLogger } from '../../common/services/logger.service';
 import { Integration, IntegrationStatus } from '../integrations/entities/integration.entity';
+import { exaSearch, SearchLimitError } from '../sales-agent/web-search';
 import { assertSecretsEncrypted } from '../social-automation/entities/secret.transformer';
 import { metaRead, num, str, type MetaList } from './meta-read';
 
@@ -62,10 +70,35 @@ const postView = (p: Item) => ({
   media: str(p.media_type),
   is_quote: p.is_quote_post === true,
 });
+type Post = ReturnType<typeof postView>;
+
+const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+/** The code in a post's link is its number, and that number holds the time it was posted (as on Instagram). */
+function postedAt(code: string): string | null {
+  const id = [...code].reduce((n, c) => n * 64n + BigInt(CODE_CHARS.indexOf(c)), 0n);
+  const at = Number(id >> 23n) + 1_314_220_021_721;
+  // Threads opened in July 2023: any other time means the code is not such a number.
+  return at > Date.UTC(2023, 5) && at < Date.now() ? new Date(at).toISOString() : null;
+}
+
+/** Public posts that a web search knows. It needs no approval from Meta, but can miss the newest posts. */
+async function postsOnTheWeb(words: string): Promise<Post[]> {
+  const hits = await exaSearch(`${words} (site:threads.com OR site:threads.net)`);
+  const posts = hits.flatMap((h): Post[] => {
+    const [, username, code] =
+      /^https:\/\/(?:www\.)?threads\.(?:com|net)\/@([\w.]{1,30})\/post\/([\w-]{5,20})(?=[/?#]|$)/i.exec(h.url) ?? [];
+    if (!code) return [];
+    const link = `https://www.threads.com/@${username}/post/${code}`;
+    const text = h.snippet || h.title || null;
+    return [{ id: code, link, text, created_at: postedAt(code), username, media: null, is_quote: false }];
+  });
+  return [...new Map(posts.map(p => [p.id, p])).values()];
+}
 
 /**
  * Public Threads data from Meta's own API, through the business's own Threads login. It needs Meta's approval: before
- * that a search finds only the login's own posts, and a profile only @meta, @threads, @instagram and @facebook.
+ * that a search finds only the login's own posts (a web search adds other people's), and a profile only @meta,
+ * @threads, @instagram and @facebook.
  * Steps: https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review. Only the login is stored.
  */
 @Injectable()
@@ -205,14 +238,38 @@ export class ScraperThreadsService {
       const posts = (list.data ?? []).map(postView);
       return { posts, next_cursor: (posts.length && list.paging?.cursors?.after) || null };
     }
+    return this.search(token, words);
+  }
+
+  private async search(token: string, words: string) {
+    let refused: Error | undefined;
     // Meta describes no second page for a search: 100 is all it gives.
     const found = await this.read<MetaList<Item>>(token, 'keyword_search', {
       q: words,
       search_type: 'RECENT',
       fields: POST_FIELDS,
       limit: '100',
+    }).catch((err: Error): MetaList<Item> => {
+      refused = err;
+      return {};
     });
-    return { posts: (found.data ?? []).map(postView), next_cursor: null };
+    const posts = (found.data ?? []).map(postView);
+    // Posts of several people: Meta has approved the app, and its own search is the better one.
+    if (new Set(posts.map(p => p.username)).size > 1) return { posts, next_cursor: null, from_web: false };
+
+    let web: Post[] = [];
+    try {
+      web = await postsOnTheWeb(words);
+    } catch (err) {
+      this.logger.warn(`The web search for Threads posts failed: ${(err as Error).message}`);
+      if (!posts.length)
+        throw err instanceof SearchLimitError
+          ? new HttpException(err.message, HttpStatus.TOO_MANY_REQUESTS)
+          : new ServiceUnavailableException('The web search did not answer. Try again in a minute.');
+    }
+    if (refused && !web.length) throw refused;
+    const own = posts.map(p => p.link ?? '').join(' ');
+    return { posts: [...posts, ...web.filter(p => !own.includes(p.id))], next_cursor: null, from_web: web.length > 0 };
   }
 
   private saved(businessId: string) {

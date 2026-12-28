@@ -91,4 +91,6 @@ export interface ThreadsResult {
   profile?: ThreadsProfile;
   posts?: ThreadsPost[];
   next_cursor?: string | null;
+  /** A word search that Meta has not approved yet: other people's posts come from a web search. */
+  from_web?: boolean;
 }

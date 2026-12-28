@@ -38,6 +38,22 @@ describe('web search', () => {
     ]);
   });
 
+  it('keeps a hit whose title runs over several lines, as the title of a post does', () => {
+    const post =
+      'Title: Before you buy a plan\n\nlook at your debts.\n#Term\nURL: https://x.com/a/status/1\nPublished: N/A';
+    expect(
+      parseExaText(`${post}\nHighlights:\nBefore you buy a plan look at your debts.\n\n---\n\n${EXA_TEXT}`),
+    ).toMatchObject([
+      {
+        title: 'Before you buy a plan',
+        url: 'https://x.com/a/status/1',
+        snippet: 'Before you buy a plan look at your debts.',
+      },
+      { title: 'Dr. Shah Dental' },
+      { title: 'Some Blog' },
+    ]);
+  });
+
   it('scopes a platform with site: and keeps only its pages', () => {
     expect(scopedQuery('dentist ahmedabad', 'x')).toBe('(dentist ahmedabad) (site:x.com/ OR site:twitter.com/)');
     expect(scopedQuery('dentist', 'web')).toBe('dentist');
