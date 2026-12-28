@@ -9,9 +9,11 @@ import {
   History,
   List,
   Map as MapIcon,
+  MessageCircle,
   Search,
   Send,
   Table as TableIcon,
+  ThumbsUp,
   Tv,
   Wand2,
 } from 'lucide-react';
@@ -23,8 +25,10 @@ import { ScrapeTab } from '../components/scraping/ScrapeTab';
 import { JobTab } from '../components/scraping/JobTab';
 import { AgentTab, MapTab, ResearchTab } from '../components/scraping/MapAgentTabs';
 import { HistoryTab } from '../components/scraping/HistoryTab';
+import { FacebookTab } from '../components/scraping/FacebookTab';
 import { InstagramTab } from '../components/scraping/InstagramTab';
 import { TelegramTab } from '../components/scraping/TelegramTab';
+import { ThreadsTab } from '../components/scraping/ThreadsTab';
 import { XTab } from '../components/scraping/XTab';
 import { YoutubeTab } from '../components/scraping/YoutubeTab';
 import { TableTab } from '../components/scraping/TableTab';
@@ -45,16 +49,19 @@ const TABS = [
   { id: 'youtube', label: 'YouTube', icon: Tv },
   { id: 'telegram', label: 'Telegram', icon: Send },
   { id: 'x', label: 'X (Twitter)', icon: AtSign },
+  { id: 'facebook', label: 'Facebook', icon: ThumbsUp },
+  { id: 'threads', label: 'Threads', icon: MessageCircle },
   { id: 'history', label: 'History', icon: History },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 const TAB_KEY = 'sc-tab';
+/** The server refuses these to everyone but the super admin (assertMayUseX, assertMayUseMeta). */
+const ADMIN_ONLY: readonly TabId[] = ['x', 'facebook', 'threads'];
 
 export function Scraping() {
   useDocumentTitle('Web Scraping');
   const { isAdmin } = useRole();
-  // The server refuses X to everyone else (assertMayUseX).
-  const tabs = isAdmin ? TABS : TABS.filter(t => t.id !== 'x');
+  const tabs = isAdmin ? TABS : TABS.filter(t => !ADMIN_ONLY.includes(t.id));
   const [tab, setTabState] = useState<TabId>(() => {
     const saved = localStorage.getItem(TAB_KEY);
     return tabs.some(t => t.id === saved) ? (saved as TabId) : 'auto';
@@ -105,6 +112,8 @@ export function Scraping() {
         {tab === 'youtube' && <YoutubeTab />}
         {tab === 'telegram' && <TelegramTab />}
         {tab === 'x' && <XTab />}
+        {tab === 'facebook' && <FacebookTab />}
+        {tab === 'threads' && <ThreadsTab />}
         {tab === 'history' && <HistoryTab />}
       </div>
     </div>

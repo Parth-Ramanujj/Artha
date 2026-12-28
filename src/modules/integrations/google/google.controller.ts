@@ -41,7 +41,7 @@ export const GOOGLE_OAUTH_COOKIE = 'artha_google_oauth';
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-function parseCookieValue(req: Request, name: string): string | undefined {
+export function parseCookieValue(req: Request, name: string): string | undefined {
   const raw = req.headers.cookie;
   if (!raw) return undefined;
   for (const part of raw.split(';')) {

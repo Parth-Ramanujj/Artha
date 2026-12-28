@@ -118,6 +118,22 @@ export class XQueryDto {
   cursor?: string;
 }
 
+export class MetaQueryDto {
+  @ApiProperty({
+    example: '@meta',
+    description: 'A name or link, words to search, or the id of a Page or post from an earlier answer',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  q: string;
+  @ApiPropertyOptional({ description: "The previous page's next_cursor, unchanged" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  cursor?: string;
+}
+
 export class YoutubeSubscribeDto {
   @ApiProperty({ description: 'The YouTube connection to subscribe from' }) @IsUUID() accountId: string;
   @ApiProperty({ example: 'UCBR8-60-B28hp2BmDPdntcQ' }) @Matches(/^UC[\w-]{22}$/) channelId: string;

@@ -47,6 +47,7 @@ import type {
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
 import type { InstagramKind, InstagramResult } from '../types/instagram';
 import type { TelegramResult } from '../types/telegram';
+import type { FacebookKind, FacebookResult, ThreadsAccount, ThreadsKind, ThreadsResult } from '../types/meta';
 import type { XAccount, XKind, XResult } from '../types/x';
 import type { YoutubeAccount, YoutubeKind, YoutubeResult } from '../types/youtube';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
@@ -4271,6 +4272,14 @@ export const scrapingApi = {
     request<XResult>(
       `/scraper/x/${kind}?${new URLSearchParams({ account, q, count: String(count), ...(cursor && { cursor }) })}`,
     ),
+  facebook: (kind: FacebookKind, q: string, cursor = '') =>
+    request<FacebookResult>(`/scraper/facebook/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
+  threads: (kind: ThreadsKind, q: string, cursor = '') =>
+    request<ThreadsResult>(`/scraper/threads/${kind}?${new URLSearchParams({ q, ...(cursor && { cursor }) })}`),
+  threadsAccount: () => request<{ account: ThreadsAccount | null }>('/scraper/threads/account'),
+  /** The address of Threads' own sign-in page; it sends the browser back to the Scraping page. */
+  threadsConnect: () => request<{ url: string }>('/scraper/threads/connect', { method: 'POST' }),
+  threadsDisconnect: () => request<{ success: boolean }>('/scraper/threads/account', { method: 'DELETE' }),
   youtubeAccounts: () => request<YoutubeAccount[]>('/scraper/youtube/accounts'),
   youtubeSubscribe: (accountId: string, channelId: string) =>
     postJson<{ already: boolean }>('/scraper/youtube/subscribe', { accountId, channelId }),

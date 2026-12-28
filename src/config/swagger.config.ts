@@ -27,6 +27,10 @@ export const PUBLIC_PATHS = [
   '/api/ingress/{pluginId}/{instanceId}/{path}',
   // Google redirects the browser here after sign-in; the one-time state value is the check.
   '/api/google/oauth/callback',
+  // Threads sends the browser back here (one-time state + cookie); Meta calls the other two with its own signature.
+  '/api/threads-login/callback',
+  '/api/threads-login/deauthorize',
+  '/api/threads-login/delete',
   // Click-to-chat QR / website widget: the 8-hex ref is the only input, the redirect target is stored.
   '/api/g/{ref}',
   '/api/g/{ref}/widget.js',

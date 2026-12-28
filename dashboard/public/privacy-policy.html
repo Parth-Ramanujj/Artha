@@ -142,6 +142,39 @@
         account under Social Automation deletes its keys from Artha.
       </p>
 
+      <h2 id="facebook-threads">Facebook Pages and Threads lookups</h2>
+      <ul>
+        <li>
+          <strong>When Artha's own administrator looks up a public Facebook Page</strong>, we send Meta the name, link
+          or words typed. Meta's answer (the Page's public details, its posts, and the text of the comments on them,
+          without the names of the people who commented) is shown to the administrator, who can download it, and is not
+          saved on our servers.
+        </li>
+        <li>
+          <strong>When Artha's own administrator looks up the ads of an account</strong>, we send the name, link or
+          number typed to <a href="https://serpapi.com/legal">SerpApi</a>, a company that reads Meta's public Ad
+          Library. Its answer (the ads now running in India, with the advertiser's public name and picture) is shown to
+          the administrator, who can download it, and is not saved on our servers. The pictures and videos are loaded
+          from Meta.
+        </li>
+        <li>
+          <strong>When Artha's own administrator connects a Threads account</strong>, we receive the account's ID,
+          username, name and picture, and keep its ID, username and an access key on the server. We use the key only to
+          search public Threads posts and to look up public Threads profiles. Meta's answer is shown to the
+          administrator, who can download it, and is not saved on our servers.
+        </li>
+      </ul>
+      <p>
+        Customers do not have these features. Meta handles this information under the
+        <a href="https://www.facebook.com/privacy/policy/">Meta Privacy Policy</a>.
+      </p>
+      <p>
+        <strong>To stop this:</strong> press Disconnect in Artha, or remove Artha in Threads under Settings &rarr;
+        Account &rarr; Website permissions. Either one deletes the account's ID, username and access key from Artha at
+        once. If you asked Meta to have your data deleted, that is done as soon as Meta tells us, and nothing is left to
+        wait for.
+      </p>
+
       <h2>Other public pages</h2>
       <p>
         On the Web Scraping page a business can also open public web pages, public Telegram channels and public
@@ -188,8 +221,8 @@
       <h2>Stored in your browser</h2>
       <p>
         The Artha dashboard keeps your login and your screen settings (such as language and colours) in your own
-        browser. One short-lived cookie protects the sign-in when you connect a Google account. There are no cookies for
-        advertising or for tracking visitors.
+        browser. A short-lived cookie protects the sign-in when you connect a Google or Threads account. There are no
+        cookies for advertising or for tracking visitors.
       </p>
 
       <h2 id="data-deletion">Deleting your data</h2>

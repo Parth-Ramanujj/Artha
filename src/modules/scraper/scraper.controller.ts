@@ -12,21 +12,24 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
   Res,
   StreamableFile,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { CurrentApiKey, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 import { BusinessService } from '../business/business.service';
+import { returnOriginFor } from '../integrations/google/google.controller';
 import {
   AgentDto,
   BatchDto,
   CrawlDto,
   InstagramQueryDto,
   MapDto,
+  MetaQueryDto,
   ResearchDto,
   ScrapeDto,
   SearchScrapeDto,
@@ -37,12 +40,15 @@ import {
   YoutubeQueryDto,
   YoutubeSubscribeDto,
 } from './dto/scraper.dto';
+import { FACEBOOK_KINDS, ScraperFacebookService } from './scraper-facebook.service';
 import { INSTAGRAM_KINDS, ScraperInstagramService } from './scraper-instagram.service';
 import { jobView } from './scraper-secrets';
 import { ScraperTelegramService } from './scraper-telegram.service';
+import { ScraperThreadsService, THREADS_KINDS } from './scraper-threads.service';
 import { ScraperXService, X_KINDS } from './scraper-x.service';
 import { ScraperYoutubeService, YOUTUBE_KINDS } from './scraper-youtube.service';
 import { ScraperService } from './scraper.service';
+import { setThreadsCookie, threadsRedirectUri } from './threads-login.controller';
 
 const EXPORTS = {
   json: { type: 'application/json', ext: 'json' },
@@ -65,6 +71,11 @@ export function assertMayUseX(key?: ApiKey): void {
   if (key?.businessId) throw new ForbiddenException('X is only for the super admin.');
 }
 
+/** Facebook and Threads wait for Meta's approval (App Review); until then only the super admin has them. */
+export function assertMayUseMeta(key?: ApiKey): void {
+  if (key?.businessId) throw new ForbiddenException('Facebook and Threads are only for the super admin for now.');
+}
+
 /** Web scraping: business-wide (not tied to one WhatsApp number), so session-restricted keys are fenced out. */
 @ApiTags('scraper')
 @Controller('scraper')
@@ -78,6 +89,8 @@ export class ScraperController {
     private readonly youtubeService: ScraperYoutubeService,
     private readonly telegramService: ScraperTelegramService,
     private readonly xService: ScraperXService,
+    private readonly facebookService: ScraperFacebookService,
+    private readonly threadsService: ScraperThreadsService,
   ) {}
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
@@ -226,6 +239,65 @@ export class ScraperController {
   async x(@CurrentApiKey() apiKey: ApiKey, @Param('kind') kind: string, @Query() query: XQueryDto) {
     assertMayUseX(apiKey);
     return this.xService.get(await this.businessId(apiKey), kind, query);
+  }
+
+  @Get('facebook/:kind')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({
+    summary:
+      "Public Facebook Pages from Meta's API: a Page, its posts, their comments, a search; ads running in India, from SerpApi (super admin only)",
+  })
+  @ApiParam({ name: 'kind', enum: FACEBOOK_KINDS })
+  facebook(@CurrentApiKey() apiKey: ApiKey, @Param('kind') kind: string, @Query() query: MetaQueryDto) {
+    assertMayUseMeta(apiKey);
+    return this.facebookService.get(kind, query.q, query.cursor);
+  }
+
+  @Get('threads/account')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'The connected Threads login, or null (super admin only)' })
+  async threadsAccount(@CurrentApiKey() apiKey: ApiKey) {
+    assertMayUseMeta(apiKey);
+    return { account: await this.threadsService.account(await this.businessId(apiKey)) };
+  }
+
+  @Delete('threads/account')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Delete the Threads login (super admin only)' })
+  async threadsDisconnect(@CurrentApiKey() apiKey: ApiKey) {
+    assertMayUseMeta(apiKey);
+    await this.threadsService.disconnect(await this.businessId(apiKey));
+    return { success: true };
+  }
+
+  @Post('threads/connect')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: "The address of Threads' own sign-in page (super admin only)" })
+  async threadsConnect(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    assertMayUseMeta(apiKey);
+    const { url, state } = this.threadsService.connectUrl(
+      await this.businessId(apiKey),
+      threadsRedirectUri(req),
+      returnOriginFor(req),
+    );
+    setThreadsCookie(req, res, state);
+    return { url };
+  }
+
+  @Get('threads/:kind')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({
+    summary: "Public Threads data from Meta's API: a profile, its posts, a word search (super admin only)",
+  })
+  @ApiParam({ name: 'kind', enum: THREADS_KINDS })
+  async threads(@CurrentApiKey() apiKey: ApiKey, @Param('kind') kind: string, @Query() query: MetaQueryDto) {
+    assertMayUseMeta(apiKey);
+    return this.threadsService.get(await this.businessId(apiKey), kind, query.q, query.cursor);
   }
 
   @Get('jobs')

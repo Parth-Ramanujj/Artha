@@ -19516,6 +19516,147 @@
         ]
       }
     },
+    "/api/scraper/facebook/{kind}": {
+      "get": {
+        "operationId": "ScraperController_facebook",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "page",
+                "posts",
+                "comments",
+                "search",
+                "ads"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "A name or link, words to search, or the id of a Page or post from an earlier answer",
+            "schema": {
+              "example": "@meta",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's next_cursor, unchanged",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public Facebook Pages from Meta's API: a Page, its posts, their comments, a search; ads running in India, from SerpApi (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/threads/account": {
+      "get": {
+        "operationId": "ScraperController_threadsAccount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The connected Threads login, or null (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      },
+      "delete": {
+        "operationId": "ScraperController_threadsDisconnect",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete the Threads login (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/threads/connect": {
+      "post": {
+        "operationId": "ScraperController_threadsConnect",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The address of Threads' own sign-in page (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/threads/{kind}": {
+      "get": {
+        "operationId": "ScraperController_threads",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "profile",
+                "posts",
+                "search"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "A name or link, words to search, or the id of a Page or post from an earlier answer",
+            "schema": {
+              "example": "@meta",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page's next_cursor, unchanged",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public Threads data from Meta's API: a profile, its posts, a word search (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",
@@ -19743,6 +19884,54 @@
         "tags": [
           "scraper"
         ]
+      }
+    },
+    "/api/threads-login/callback": {
+      "get": {
+        "operationId": "ThreadsLoginController_callback",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Where Threads sends the browser after its sign-in (not for direct use)",
+        "tags": [
+          "scraper"
+        ],
+        "security": []
+      }
+    },
+    "/api/threads-login/deauthorize": {
+      "post": {
+        "operationId": "ThreadsLoginController_deauthorize",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Meta says a person removed Artha from their Threads account: the login is deleted",
+        "tags": [
+          "scraper"
+        ],
+        "security": []
+      }
+    },
+    "/api/threads-login/delete": {
+      "post": {
+        "operationId": "ThreadsLoginController_delete",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Meta asks to delete a person's Threads data: the login is deleted",
+        "tags": [
+          "scraper"
+        ],
+        "security": []
       }
     },
     "/api/commerce/shopify": {

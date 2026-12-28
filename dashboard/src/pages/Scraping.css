@@ -89,6 +89,16 @@
   margin: 0;
 }
 
+/* A long name wraps instead of leaving the card. */
+.sc-page .sc-ig-card .sa-chip {
+  white-space: normal;
+  text-align: start;
+}
+
+.sc-page .sc-ig-card .sc-ig-profile > div {
+  min-width: 0;
+}
+
 .sc-page .sc-ig-media {
   aspect-ratio: 4 / 5;
   display: flex;
@@ -104,6 +114,12 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* An ad is read to its edges: the price is often there. */
+.sc-page .sc-ad-media img,
+.sc-page .sc-ad-media video {
+  object-fit: contain;
 }
 
 .sc-page .sc-wide-media {
