@@ -8,6 +8,7 @@ const KIND_LABEL: Record<ScrapeJob['kind'], string> = {
   scrape: 'One page',
   crawl: 'Whole site',
   batch: 'URL list',
+  table: 'Table',
   search: 'Search',
   map: 'Site map',
   agent: 'AI browser',

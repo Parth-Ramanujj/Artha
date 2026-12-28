@@ -323,6 +323,97 @@ export function toMarkdown($: CheerioAPI, root: AnyNode[], base: string): string
   return tidy(root.map(n => walk(n, 0)).join(''));
 }
 
+/** A line some tables show in place of rows. */
+const NO_ROWS = /^(no|0) .*(records?|results?|entries|data|rows?|items?)\b.*$|^no data$/i;
+
+/**
+ * Every data table on the page as rows of one width, the first row being its header, biggest table first.
+ * A table that contains another table is page layout and is skipped. A cell over several rows is repeated in
+ * each, so the columns stay in line. `selector` keeps only tables that match it, hold it or sit inside it.
+ */
+function dataTables($: CheerioAPI, selector?: string): string[][][] {
+  const picked = selector ? safely(() => $(selector), null) : $('table');
+  const tables = picked
+    ? new Set([...picked.filter('table'), ...picked.closest('table'), ...picked.find('table')])
+    : [];
+  const out: string[][][] = [];
+  for (const table of tables) {
+    if ($(table).find('table').length) continue;
+    const rows: string[][] = [];
+    /** Cells still reaching down from an earlier row, by column. */
+    const below = new Map<number, { text: string; left: number }>();
+    for (const tr of $(table).find('> tr, > thead > tr, > tbody > tr, > tfoot > tr').toArray()) {
+      const row: string[] = [];
+      const fill = () => {
+        for (let cell = below.get(row.length); cell; cell = below.get(row.length)) {
+          if (--cell.left <= 0) below.delete(row.length);
+          row.push(cell.text);
+        }
+      };
+      const cells = $(tr).children('th, td').toArray();
+      for (const cell of cells) {
+        fill();
+        const text = clean($(cell).text()).replaceAll('\0', '');
+        const wide = Math.min(Number(cell.attribs.colspan) || 1, 100);
+        const tall = Math.min(Number(cell.attribs.rowspan) || 1, 1000);
+        for (let i = 0; i < wide; i++) {
+          const value = i ? '' : text;
+          if (tall > 1) below.set(row.length, { text: value, left: tall - 1 });
+          row.push(value);
+        }
+      }
+      fill();
+      if (row.some(Boolean) && !(cells.length === 1 && NO_ROWS.test(row[0]))) rows.push(row);
+    }
+    if (!rows.length) continue;
+    rows[0] = rows[0].map(h => h.replace(/[\s▲▼△▽↑↓↕⇅]+$/, '')); // sort arrows
+    const width = Math.max(...rows.map(r => r.length));
+    out.push(rows.map(r => [...r, ...Array<string>(width - r.length).fill('')]));
+  }
+  return out.sort((a, b) => b.length - a.length);
+}
+
+/** What a control to the next page says, surest first: where both are shown, "›" is the next page and "»" the last. */
+export const NEXT_TEXTS = ['^(next( page)?|older( posts| entries)?|अगला|आगे)\\s*[›»>→]*$', '^[›>→]$', '^(»|>>)$'];
+/** Only a button may say this: a "show more" link usually leads to something else. */
+export const MORE_TEXT = '^(load|show) more\\b.{0,20}$';
+/** Arrows that turn pictures, not pages. */
+export const NOT_PAGING = '[class*="carousel"], [class*="slider"], [class*="swiper"], [class*="slick"]';
+
+export interface TablePage {
+  tables: string[][][];
+  /** The address of the next page, when the page links to it. */
+  next: string | null;
+  /** The page has a Next or "Load more" button that only a browser can press. */
+  button: boolean;
+}
+
+/** The data tables of one page of a list, and how to get to the next page. */
+export function tablePage(html: string, url: string, selector?: string): TablePage {
+  const $ = cheerio.load(html);
+  const base = normalizeUrl($('base[href]').attr('href') ?? '', url) || url;
+  const link = (el: Cheerio<Element>) => {
+    const href = el.attr('href') ?? '';
+    return /^(javascript:|#|$)/i.test(href) ? '' : normalizeUrl(href, base);
+  };
+  const controls = $('a, button, [role="button"], input[type="button"]')
+    .toArray()
+    .filter(el => !$(el).closest(NOT_PAGING).length)
+    .map(el => ({
+      href: el.name === 'a' ? link($(el)) : '',
+      says: [$(el).text(), el.attribs.value, el.attribs['aria-label'], el.attribs.title].map(clean),
+    }));
+  const saying = (text: string) => controls.filter(c => c.says.some(s => new RegExp(text, 'i').test(s)));
+  const next =
+    link($<Element, string>('a[rel~="next"], link[rel~="next"]').first()) ||
+    NEXT_TEXTS.flatMap(saying).find(c => c.href)?.href;
+  return {
+    tables: dataTables($, selector),
+    next: next || null,
+    button: [...NEXT_TEXTS, MORE_TEXT].flatMap(saying).some(c => !c.href),
+  };
+}
+
 function tidy(markdown: string): string {
   return markdown
     .replace(/[ \t]+\n/g, '\n')

@@ -5,6 +5,7 @@ import type { PageRow, ScrapedPage, ScrapeJob } from '../../types/scraping';
 import { ContactsPanel } from './ContactsPanel';
 import { saveBlob } from './form';
 import { Json, PageView } from './PageView';
+import { TableResult } from './TableResult';
 import { UrlList } from './UrlList';
 
 const STATUS_LABEL: Record<ScrapeJob['status'], string> = {
@@ -145,6 +146,7 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
         </>
       )}
       {job.kind === 'map' && job.result?.urls && <UrlList urls={job.result.urls} />}
+      {job.kind === 'table' && job.result && <TableResult result={job.result} running={running} />}
       {job.kind === 'research' && job.result?.report && (
         <>
           <pre className="sc-pre sc-markdown">{job.result.report}</pre>
@@ -175,50 +177,56 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
               </button>
             ))}
           </div>
-          {job.kind !== 'scrape' && (
+          {job.kind !== 'scrape' && job.kind !== 'table' && (
             <details className="sa-more">
               <summary>Contacts found on these pages</summary>
               <ContactsPanel rows={rows} />
             </details>
           )}
-          <div className="sa-table-wrap">
-            <table className="sa-table">
-              <thead>
-                <tr>
-                  <th>Page</th>
-                  <th>Result</th>
-                  <th>Contacts</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(r => (
-                  <tr key={r.id}>
-                    <td>
-                      <div className="sa-ellipsis sc-wide">{r.title || r.url}</div>
-                      <div className="sa-muted sa-ellipsis sc-wide">{r.url}</div>
-                    </td>
-                    <td>
-                      {r.error ? <span className="sa-error">{r.error}</span> : `${r.chars.toLocaleString()} characters`}
-                      {r.issues && <span className="sa-chip">check: {Object.keys(r.issues).join(', ')}</span>}
-                      {r.change && r.change !== 'same' && <span className="sa-chip">{r.change}</span>}
-                    </td>
-                    <td>{r.contacts.emails.length + r.contacts.phones.length + r.contacts.socials.length || ''}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => run_(() => scrapingApi.page(r.id).then(setOpen))}
-                      >
-                        View
-                      </button>
-                    </td>
+          {job.kind !== 'table' && (
+            <div className="sa-table-wrap">
+              <table className="sa-table">
+                <thead>
+                  <tr>
+                    <th>Page</th>
+                    <th>Result</th>
+                    <th>Contacts</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!running && total > rows.length && (
+                </thead>
+                <tbody>
+                  {rows.map(r => (
+                    <tr key={r.id}>
+                      <td>
+                        <div className="sa-ellipsis sc-wide">{r.title || r.url}</div>
+                        <div className="sa-muted sa-ellipsis sc-wide">{r.url}</div>
+                      </td>
+                      <td>
+                        {r.error ? (
+                          <span className="sa-error">{r.error}</span>
+                        ) : (
+                          `${r.chars.toLocaleString()} characters`
+                        )}
+                        {r.issues && <span className="sa-chip">check: {Object.keys(r.issues).join(', ')}</span>}
+                        {r.change && r.change !== 'same' && <span className="sa-chip">{r.change}</span>}
+                      </td>
+                      <td>{r.contacts.emails.length + r.contacts.phones.length + r.contacts.socials.length || ''}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => run_(() => scrapingApi.page(r.id).then(setOpen))}
+                        >
+                          View
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!running && job.kind !== 'table' && total > rows.length && (
             <button
               type="button"
               className="btn btn-secondary"

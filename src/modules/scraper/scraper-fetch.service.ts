@@ -10,7 +10,15 @@ import {
 } from '../../common/security/ssrf-guard';
 import { docKind } from './scraper-docs';
 import { EgressProxy } from './scraper-egress';
-import { NOT_READY, pageProblem, PageProblem, visibleTextLength } from './scraper-html';
+import {
+  MORE_TEXT,
+  NEXT_TEXTS,
+  NOT_PAGING,
+  NOT_READY,
+  pageProblem,
+  PageProblem,
+  visibleTextLength,
+} from './scraper-html';
 import { pageParser } from './scraper-parse';
 import { isTracker, siteOf } from './scraper-urls';
 
@@ -71,6 +79,8 @@ const BROWSER_IDLE_MS = 60_000;
 const MAX_WAITING = 20;
 const TAB_WAIT_MS = 60_000;
 const TAB_MS = 120_000;
+/** A list walked with its Next button stays in one tab the whole time. */
+const PAGING_TAB_MS = 20 * 60_000;
 const WAIT_FOR_MS = 15_000;
 /** When a page counts as ready: how long its text stands still, by what it is still loading. */
 const SETTLE = {
@@ -518,6 +528,86 @@ export class ScraperFetchService implements OnModuleDestroy {
       last = height;
       await sleep(800, signal);
     }
+  }
+
+  /**
+   * Opens a page and hands `onPage` its HTML, then again after each press of its Next button (`nextSelector`, or
+   * the one that says so) or once after scrolling to the end. Ends when `onPage` returns false, no usable button is
+   * left, or after `maxPages`; returns true in that last case, when there was still a next page.
+   */
+  async eachPagedHtml(
+    url: string,
+    o: { nextSelector?: string; infiniteScroll?: boolean; maxPages: number; waitMs?: number; signal?: AbortSignal },
+    onPage: (html: string, index: number, status: number) => Promise<boolean>,
+  ): Promise<boolean> {
+    return this.withPage(
+      o.signal,
+      async page => {
+        const status = await this.open(page, url);
+        for (let i = 0; !o.signal?.aborted; i++) {
+          if (o.waitMs) await sleep(Math.min(o.waitMs, 15_000), o.signal);
+          if (o.infiniteScroll) await this.scrollToEnd(page, o.signal);
+          // A page that is just moving on has no content for a moment.
+          const html = await page.content().catch(() => sleep(1500, o.signal).then(() => page.content()));
+          if (!(await onPage(html.slice(0, MAX_HTML_BYTES), i, status)) || o.infiniteScroll) return false;
+          const last = i + 1 >= o.maxPages;
+          const before = await this.tableText(page);
+          if (!(await this.pressNext(page, o.nextSelector, !last))) return false;
+          if (last) return true;
+          await page
+            .waitForFunction(
+              was => [...document.querySelectorAll('table')].map(t => t.textContent).join() !== was,
+              { timeout: 6000 },
+              before,
+            )
+            .catch(() => undefined);
+          await page.waitForNetworkIdle({ idleTime: 500, timeout: 5000 }).catch(() => undefined);
+        }
+        return false;
+      },
+      { maxMs: PAGING_TAB_MS },
+    );
+  }
+
+  private tableText(page: Page): Promise<string> {
+    return page.evaluate(() => [...document.querySelectorAll('table')].map(t => t.textContent).join());
+  }
+
+  /** Whether the list has a next page to press for; with `press` it is pressed. */
+  private pressNext(page: Page, selector: string | undefined, press: boolean): Promise<boolean> {
+    return page.evaluate(
+      (sel, texts, notPaging, click) => {
+        const find = (): Element | null => {
+          if (sel) return document.querySelector(sel);
+          const all = [...document.querySelectorAll('a, button, [role="button"], input[type="button"]')].filter(
+            el => el.getClientRects().length && !el.closest(notPaging),
+          );
+          const size = (t: Element) => t.querySelectorAll('tr').length;
+          const table = [...document.querySelectorAll('table')].sort((a, b) => size(b) - size(a))[0];
+          for (const text of texts) {
+            const says = new RegExp(text, 'i');
+            const hits = all.filter(el =>
+              [el.textContent, el.getAttribute('value'), el.getAttribute('aria-label'), el.getAttribute('title')].some(
+                s => says.test((s ?? '').replace(/\s+/g, ' ').trim()),
+              ),
+            );
+            // The list's own button comes after it; one before it can belong to a calendar or a menu.
+            const own = hits.find(el => table && table.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+            if (own ?? hits[0]) return own ?? hits[0];
+          }
+          return null;
+        };
+        const el = find();
+        if (!el || el.closest('[disabled], [aria-disabled="true"], .disabled')) return false;
+        // Clicked from inside the page: a cookie banner lying over the button is not in the way.
+        if (click) (el as HTMLElement).click();
+        return true;
+      },
+      selector,
+      [...NEXT_TEXTS, MORE_TEXT],
+      NOT_PAGING,
+      press,
+    );
   }
 
   /**

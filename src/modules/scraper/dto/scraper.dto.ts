@@ -291,6 +291,68 @@ export class CrawlDto extends WithPageOptions {
   delayMs?: number;
 }
 
+export class TableScrapeDto extends WithPageOptions {
+  @ApiProperty({ example: 'https://example.com/directory' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  url: string;
+  @ApiPropertyOptional({
+    description: 'CSS selector of the table, or of an element inside it; the biggest data table by default',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  tableSelector?: string;
+  @ApiPropertyOptional({
+    example: 'https://example.com/list?page={page}',
+    description: 'A URL containing {page}; each page number is fetched in turn (highest priority)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  @Matches(/\{page\}/, { message: 'pageUrlPattern must contain {page}' })
+  pageUrlPattern?: string;
+  @ApiPropertyOptional({ default: 1, description: 'The first page number put into {page}' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  pageStart?: number;
+  @ApiPropertyOptional({ default: 100, description: 'The most pages to read' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  maxPages?: number;
+  @ApiPropertyOptional({
+    description: 'CSS selector of the Next button, when the one that says so is not the right one (uses the browser)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  nextSelector?: string;
+  @ApiPropertyOptional({ description: 'Scroll to load more rows into one page instead of paging (uses the browser)' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  infiniteScroll?: boolean;
+  @ApiPropertyOptional({ description: 'Read pages robots.txt asks crawlers to skip (your own site)' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  ignoreRobots?: boolean;
+  @ApiPropertyOptional({ default: 300, description: 'Pause between pages (ms)' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  delayMs?: number;
+}
+
 export class BatchDto extends WithPageOptions {
   @ApiProperty({ type: [String] })
   @IsArray()

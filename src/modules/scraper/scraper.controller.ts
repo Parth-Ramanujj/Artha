@@ -31,6 +31,7 @@ import {
   ResearchDto,
   ScrapeDto,
   SearchScrapeDto,
+  TableScrapeDto,
   TelegramQueryDto,
   XQueryDto,
   YoutubeQueryDto,
@@ -116,6 +117,14 @@ export class ScraperController {
   @ApiOperation({ summary: 'Start reading a list of URLs in the background' })
   async batch(@CurrentApiKey() apiKey: ApiKey, @Body() dto: BatchDto) {
     return jobView(await this.scraper.startBatch(await this.businessId(apiKey), dto));
+  }
+
+  @Post('table')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Read a page’s table and walk its pagination; poll the job, then export as CSV' })
+  async table(@CurrentApiKey() apiKey: ApiKey, @Body() dto: TableScrapeDto) {
+    return jobView(await this.scraper.startTable(await this.businessId(apiKey), dto));
   }
 
   @Post('search')

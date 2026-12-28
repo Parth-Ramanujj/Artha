@@ -11,6 +11,7 @@ import {
   Map as MapIcon,
   Search,
   Send,
+  Table as TableIcon,
   Tv,
 } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -23,6 +24,7 @@ import { InstagramTab } from '../components/scraping/InstagramTab';
 import { TelegramTab } from '../components/scraping/TelegramTab';
 import { XTab } from '../components/scraping/XTab';
 import { YoutubeTab } from '../components/scraping/YoutubeTab';
+import { TableTab } from '../components/scraping/TableTab';
 import './SalesAgent.css';
 import './Scraping.css';
 
@@ -30,6 +32,7 @@ const TABS = [
   { id: 'scrape', label: 'One page', icon: FileText },
   { id: 'crawl', label: 'Whole site', icon: Globe },
   { id: 'batch', label: 'URL list', icon: List },
+  { id: 'table', label: 'Table', icon: TableIcon },
   { id: 'search', label: 'Search & read', icon: Search },
   { id: 'map', label: 'Site map', icon: MapIcon },
   { id: 'agent', label: 'AI browser', icon: Bot },
@@ -86,6 +89,7 @@ export function Scraping() {
         {(tab === 'crawl' || tab === 'batch' || tab === 'search') && (
           <JobTab key={tab} mode={tab} jobId={jobIds[tab]} onStarted={started(tab)} />
         )}
+        {tab === 'table' && <TableTab jobId={jobIds.table} onStarted={started('table')} />}
         {tab === 'map' && <MapTab />}
         {tab === 'agent' && <AgentTab jobId={jobIds.agent} onStarted={started('agent')} />}
         {tab === 'research' && <ResearchTab jobId={jobIds.research} onStarted={started('research')} />}

@@ -248,6 +248,8 @@ describe('adaptive selectors', () => {
 describe('scraper service', () => {
   it('defuses spreadsheet formulas in CSV cells', () => {
     expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('-1+cmd')).toBe("'-1+cmd");
+    expect(csvCell('-21')).toBe('-21');
     expect(csvCell('a,b')).toBe('"a,b"');
     expect(csvCell(null)).toBe('');
     expect(csvCell({ a: 1 })).toBe('"{""a"":1}"');
@@ -983,5 +985,130 @@ describe('documents and changes', () => {
     const other = new AdmZip();
     other.addFile('readme.txt', Buffer.from('hello'));
     expect(() => docxToMarkdown(other.toBuffer())).toThrow(/Word document/);
+  });
+});
+
+describe('scraper tables', () => {
+  type Row = { url: string; error: string | null; data: { table: string[][] } };
+  const table = (...names: string[]) =>
+    `<table><tr><th>Name</th><th>City</th></tr>${names.map(n => `<tr><td>${n}</td><td>Surat</td></tr>`).join('')}</table>`;
+
+  /** `pages`: HTML by path, or an HTTP status. `pressed`: what the browser shows after each press of Next. */
+  async function read(
+    pages: Record<string, string | number>,
+    dto: Partial<Parameters<ScraperService['startTable']>[1]> = {},
+    { robots = '', pressed = [] as string[] } = {},
+  ) {
+    const saved: Row[] = [];
+    const repo = (store: object[]) => ({
+      create: (x: object) => x,
+      save: (x: object) => {
+        if (!store.includes(x)) store.push(x);
+        return Promise.resolve(Object.assign(x, { id: 'id' }));
+      },
+      find: (q?: { skip?: number }) => Promise.resolve(q?.skip ? [] : store),
+      findOne: () => Promise.resolve(store[0] ?? null),
+      update: () => Promise.resolve(),
+      delete: () => Promise.resolve(),
+    });
+    const fetched: string[] = [];
+    const fetcher = {
+      http: (url: string) => Promise.resolve({ url, status: 200, html: robots }),
+      fetch: (url: string) => {
+        const path = url.replace('https://site.test', '');
+        fetched.push(path);
+        const body = pages[path] ?? 404;
+        const problem = body === 404 ? 'gone' : typeof body === 'number' ? 'blocked' : null;
+        const html = typeof body === 'string' ? body : '';
+        return Promise.resolve({ url, status: problem ? body : 200, html, engine: 'http', problem, tried: [] });
+      },
+      eachPagedHtml: async (_: string, __: object, onPage: (h: string, i: number, s: number) => Promise<boolean>) => {
+        for (const [i, html] of pressed.entries()) if (!(await onPage(html, i, 200))) return false;
+        return false;
+      },
+    };
+    const svc = new ScraperService(
+      repo([]) as never,
+      repo(saved) as never,
+      repo([]) as never,
+      fetcher as never,
+      {} as never,
+      {} as never,
+    );
+    const job = await svc.startTable('b1', { url: 'https://site.test/l', delayMs: 0, ...dto });
+    for (let i = 0; i < 300 && job.status === 'running'; i++) await new Promise(r => setTimeout(r, 10));
+    const download = async (format: 'csv' | 'json') => {
+      let text = '';
+      for await (const part of svc.export('b1', 'id', format)) text += part;
+      return text;
+    };
+    return { job, result: job.result as Record<string, unknown>, fetched, download };
+  }
+  const pageUrlPattern = 'https://site.test/l?p={page}';
+
+  it('reads numbered pages up to the end into one file with one header', async () => {
+    const { result, download } = await read(
+      { '/l?p=1': table('Asha', 'Ravi'), '/l?p=2': table('Mina') },
+      { pageUrlPattern },
+    );
+    expect(result).toMatchObject({ total: 3, pages: 2, note: '' });
+    expect(await download('csv')).toBe('Name,City\nAsha,Surat\nRavi,Surat\nMina,Surat\n');
+  });
+
+  it('follows Next from a start page that links to page 1, the same page again', async () => {
+    const { result, fetched } = await read({
+      '/l': `${table('Asha')}<a href="/l?p=1">Next</a>`,
+      '/l?p=1': `${table('Asha')}<a href="/l?p=2">Next</a>`,
+      '/l?p=2': table('Ravi'),
+    });
+    expect(fetched).toEqual(['/l', '/l?p=1', '/l?p=2']);
+    expect(result).toMatchObject({ total: 2, repeated: 1, note: '' });
+  });
+
+  it('keeps equal rows of one page, and does not take another table on a later page', async () => {
+    const other = '<table><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr></table>';
+    const { result } = await read(
+      { '/l?p=1': table('Asha', 'Asha', 'Ravi'), '/l?p=2': other + table('Mina') },
+      { pageUrlPattern },
+    );
+    expect((result.rows as string[][]).map(r => r[0])).toEqual(['Asha', 'Asha', 'Ravi', 'Mina']);
+  });
+
+  it('keeps both of two columns with one name in JSON', async () => {
+    const html = '<table><tr><th>Phone</th><th>Phone</th></tr><tr><td>1</td><td>2</td></tr></table>';
+    const { download } = await read({ '/l': html });
+    expect(JSON.parse(await download('json'))).toEqual([{ Phone: '1', 'Phone (2)': '2' }]);
+  });
+
+  it('presses a Next button that is no link', async () => {
+    const button = '<button>Next</button>';
+    const { result } = await read(
+      { '/l': table('Asha') + button },
+      {},
+      {
+        pressed: [table('Asha') + button, table('Ravi') + button, table('Mina')],
+      },
+    );
+    expect(result).toMatchObject({ total: 3, repeated: 0, note: '' });
+  });
+
+  it('says so when rows may be missing', async () => {
+    const pages = { '/l?p=1': table('Asha'), '/l?p=2': 403, '/l?p=3': table('Ravi') };
+    const blocked = await read(pages, { pageUrlPattern });
+    expect(blocked.fetched).toEqual(['/l?p=1', '/l?p=2']); // no asking on after a refusal
+    expect(blocked.result.note).toMatch(/Rows may be missing/);
+    expect((await read(pages, { pageUrlPattern, maxPages: 1 })).result.note).toMatch(/There may be more/);
+    expect((await read({ '/l': '<p>text</p>' })).result.note).toMatch(/No table/);
+    const away = await read({ '/l': `${table('Asha')}<a href="https://other.test/2">Next</a>` });
+    expect(away.result.note).toMatch(/another site/);
+  });
+
+  it('respects robots.txt unless told not to, and keeps the page numbers on the same site', async () => {
+    const robots = 'User-agent: *\nDisallow: /';
+    const refused = await read({ '/l': table('Asha') }, {}, { robots });
+    expect(refused.job).toMatchObject({ status: 'failed', error: expect.stringContaining('robots.txt') as string });
+    expect(refused.fetched).toEqual([]);
+    expect((await read({ '/l': table('Asha') }, { ignoreRobots: true }, { robots })).result.total).toBe(1);
+    await expect(read({}, { pageUrlPattern: 'https://other.test/{page}' })).rejects.toThrow('same site');
   });
 });

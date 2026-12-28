@@ -1,10 +1,11 @@
 import { docxToMarkdown, pdfToMarkdown } from './scraper-docs';
-import { pageText, parseMarkdownPage, parsePage } from './scraper-html';
+import { pageText, parseMarkdownPage, parsePage, tablePage } from './scraper-html';
 import { parseSitemap } from './scraper-urls';
 
 /** Everything that reads a stranger's file or page whole; only the parse worker should call these on such input. */
 export const parsers = {
   parsePage,
+  tablePage,
   pageText,
   parseMarkdownPage,
   parseSitemap,

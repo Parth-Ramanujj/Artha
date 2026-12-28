@@ -3,7 +3,7 @@ import { dateColumnType, jsonColumnType } from '../../../common/utils/column-typ
 import { DateTransformer } from '../../../common/transformers/date.transformer';
 import type { Fingerprint } from '../scraper-adaptive';
 
-export const SCRAPE_KINDS = ['scrape', 'crawl', 'batch', 'search', 'map', 'agent', 'research'] as const;
+export const SCRAPE_KINDS = ['scrape', 'crawl', 'batch', 'search', 'map', 'agent', 'research', 'table'] as const;
 export type ScrapeKind = (typeof SCRAPE_KINDS)[number];
 /** interrupted: the server restarted while it ran; what it had saved is kept. */
 export type ScrapeStatus = 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';

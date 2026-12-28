@@ -1,4 +1,4 @@
-export type ScrapeKind = 'scrape' | 'crawl' | 'batch' | 'search' | 'map' | 'agent' | 'research';
+export type ScrapeKind = 'scrape' | 'crawl' | 'batch' | 'search' | 'map' | 'agent' | 'research' | 'table';
 export type ScrapeStatus = 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
 export type EngineChoice = 'auto' | 'http' | 'browser' | 'reader';
 export type ProxyChoice = 'auto' | 'always' | 'never';
@@ -70,7 +70,7 @@ export interface ScrapeJob {
   failed: number;
   error: string | null;
   createdAt: string;
-  /** Map: { urls }. AI browser: { success, answer, data, steps }. Research: { report, sources }. */
+  /** Map: { urls }. AI browser: { success, answer, data, steps }. Research: { report, sources }. Table: { headers, rows, total, pages }. */
   result?: {
     urls?: string[];
     success?: boolean;
@@ -79,6 +79,14 @@ export interface ScrapeJob {
     steps?: AgentStep[];
     report?: string;
     sources?: Array<{ url: string; title: string }>;
+    headers?: string[];
+    rows?: string[][];
+    total?: number;
+    pages?: number;
+    /** Rows left out because an earlier page already had them. */
+    repeated?: number;
+    /** Why rows may be missing; empty when the list was read to its end. */
+    note?: string;
   } | null;
 }
 

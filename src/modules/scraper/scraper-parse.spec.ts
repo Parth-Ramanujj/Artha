@@ -2,7 +2,7 @@ import type { ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as cheerio from 'cheerio';
 import { relocate } from './scraper-adaptive';
-import { parsePage, visibleTextLength } from './scraper-html';
+import { parsePage, tablePage, visibleTextLength } from './scraper-html';
 import { PageParser } from './scraper-parse';
 import { parseRobots, parseSitemap } from './scraper-urls';
 
@@ -109,4 +109,54 @@ describe('parse process', () => {
     });
     await parser.close();
   }, 200_000);
+});
+
+describe('one page of a table', () => {
+  const at = 'https://s.test/list';
+  const tables = (html: string, selector?: string) => tablePage(html, at, selector).tables;
+
+  it('reads rows of one width with the header first, the biggest table first, and no layout tables', () => {
+    const data =
+      '<table><tr><th>Name ▲▼</th><th>City</th></tr><tr><td>Asha</td><td>Surat</td></tr><tr><td>Ravi</td></tr></table>';
+    expect(tables(`<table><tr><td><table><tr><td>x</td></tr></table></td><td>${data}</td></tr></table>`)).toEqual([
+      [
+        ['Name', 'City'],
+        ['Asha', 'Surat'],
+        ['Ravi', ''],
+      ],
+      [['x']],
+    ]);
+  });
+
+  it('keeps columns in line when a cell spans rows or columns', () => {
+    const html =
+      '<table><tr><th>State</th><th>City</th><th>No</th></tr><tr><td rowspan="2">Gujarat</td><td>Surat</td><td>1</td></tr>' +
+      '<tr><td>Rajkot</td><td>2</td></tr><tr><td colspan="2">Total</td><td>3</td></tr></table>';
+    expect(tables(html)[0].slice(1)).toEqual([
+      ['Gujarat', 'Surat', '1'],
+      ['Gujarat', 'Rajkot', '2'],
+      ['Total', '', '3'],
+    ]);
+  });
+
+  it('leaves out a line that says there are no rows, and takes a selector, even a broken one', () => {
+    const html =
+      '<table id="a"><tr><th>N</th><th>C</th></tr><tr><td colspan="2">No matching records found.</td></tr></table><table id="b"><tr><td>b</td></tr></table>';
+    expect(tables(html)[0]).toEqual([['N', 'C']]);
+    expect(tables(html, '#b')).toEqual([[['b']]]);
+    expect(tables(html, '#b[')).toEqual([]);
+  });
+
+  it.each([
+    ['<a rel="next" href="/p/2">2</a>', 'https://s.test/p/2', false],
+    ['<a href="/p/9">»</a><a href="/p/3">›</a>', 'https://s.test/p/3', false],
+    ['<a href="?page=2" aria-label="Next"><span>»</span></a>', 'https://s.test/list?page=2', false],
+    ['<a href="/guide">Next steps in our guide</a><a href="/news">Show more</a>', null, false],
+    ['<button>Next</button>', null, true],
+    ['<a href="#">Next</a>', null, true],
+    ['<button>Load more results</button>', null, true],
+    ['<div class="carousel"><a href="#c">Next</a></div>', null, false],
+  ])('finds the way to the next page in %s', (html, next, button) => {
+    expect(tablePage(html, at)).toMatchObject({ next, button });
+  });
 });

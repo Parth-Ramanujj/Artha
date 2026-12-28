@@ -150,3 +150,17 @@
 .sc-page .sc-ig-bio {
   white-space: pre-line;
 }
+
+.sc-page .sc-grid {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.sc-page .sc-grid th:not(:first-child) {
+  min-width: 150px;
+}
+
+.sc-page .sc-grid td {
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}

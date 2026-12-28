@@ -29,6 +29,7 @@ import {
   ResearchDto,
   ScrapeDto,
   SearchScrapeDto,
+  TableScrapeDto,
 } from './dto/scraper.dto';
 import { ScrapeFingerprint, ScrapeJob, ScrapeKind, ScrapePage, ScrapeStatus } from './entities/scraper.entity';
 import type { Fingerprint } from './scraper-adaptive';
@@ -36,7 +37,16 @@ import { runAgent } from './scraper-agent';
 import type { Page } from 'puppeteer';
 import { Fetched, FetchOptions, PageAction, ScraperFetchService } from './scraper-fetch.service';
 import { jobView, maskGoal, openInput, sealInput } from './scraper-secrets';
-import { changeSince, isFuller, PageLink, PageProblem, ScrapedPage, unreadFields } from './scraper-html';
+import {
+  changeSince,
+  isFuller,
+  PageLink,
+  PageProblem,
+  pageProblem,
+  ScrapedPage,
+  TablePage,
+  unreadFields,
+} from './scraper-html';
 import { pageParser } from './scraper-parse';
 import {
   isPageUrl,
@@ -52,6 +62,9 @@ import {
 
 const MAX_MARKDOWN_CHARS = 200_000;
 const MAX_SAVED_LINKS = 300;
+/** Rows a table read stops at, and how many of them are shown on screen (the download has all). */
+const MAX_TABLE_ROWS = 50_000;
+const TABLE_PREVIEW_ROWS = 500;
 const MAX_LIVE_JOBS = Math.max(1, Number(process.env.SCRAPER_MAX_JOBS) || 3);
 const JOB_TIMEOUT_MS = 45 * 60_000;
 /** After this many pages in a row where the browser found no more values than plain HTTP, a job stops trying it. */
@@ -136,7 +149,8 @@ const pageSummary = (r: ScrapePage) => ({
 /** One CSV cell; a value starting like a formula is defused so a spreadsheet does not run it. */
 export function csvCell(value: unknown): string {
   let s = value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // A plain negative number is no formula, and with a quote before it a spreadsheet cannot count with it.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-\d[\d.,]*%?$/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -496,6 +510,168 @@ export class ScraperService implements OnModuleInit {
         { limit: urls.length, delayMs: 100 },
       ),
     );
+  }
+
+  startTable(businessId: string, dto: TableScrapeDto): Promise<ScrapeJob> {
+    const url = this.url(dto.url);
+    if (dto.pageUrlPattern && !sameSite(dto.pageUrlPattern.replaceAll('{page}', '1'), url, true)) {
+      throw new BadRequestException('The address with {page} must be on the same site as the page address.');
+    }
+    return this.start(businessId, 'table', url, { ...dto, url }, (job, signal) =>
+      this.runTable(job, { ...dto, url }, signal),
+    );
+  }
+
+  /**
+   * Reads the biggest table of a page (or the one `tableSelector` picks) and the same table on the pages after it:
+   * by a page number in the address, by the page's own link to the next page, or in a browser by its Next button or
+   * by scrolling. Whenever rows may be missing, `result.note` says so.
+   */
+  private async runTable(job: ScrapeJob, dto: TableScrapeDto, signal: AbortSignal): Promise<void> {
+    const robots = await this.robots(new URL(dto.url).origin, signal);
+    const allowed = (u: string) => dto.ignoreRobots || robots.allowed(u);
+    if (!allowed(dto.url)) {
+      throw new Error('This site’s robots.txt asks programs not to read this page, so it was not read.');
+    }
+    const o = dto.options ?? {};
+    const maxPages = dto.maxPages ?? 100;
+    const limitNote = `Stopped after ${maxPages} pages, the most you allowed. There may be more rows.`;
+    const seen = new Set<string>();
+    const table = { headers: [] as string[], rows: [] as string[][], total: 0, pages: 0, repeated: 0, note: '' };
+    job.result = table;
+    const keyOf = (row: string[]) => row.join('\u0001');
+
+    /** Saves the rows of one page that no earlier page had; returns how many there were. */
+    const save = async (url: string, status: number, engine: string, tables: string[][][], problem?: string) => {
+      const { headers } = table;
+      const grid = !headers.length
+        ? tables[0]
+        : (tables.find(t => keyOf(t[0]) === keyOf(headers)) ?? tables.find(t => t[0].length === headers.length));
+      const error = grid ? null : (problem ?? 'No table was found on this page.');
+      if (grid && !headers.length) table.headers = grid[0];
+      const body = grid ? grid.slice(keyOf(grid[0]) === keyOf(table.headers) ? 1 : 0) : [];
+      // Two equal rows on one page are two rows; a row seen on an earlier page is the same one again.
+      const fresh = body.filter(r => !seen.has(keyOf(r)));
+      table.repeated += body.length - fresh.length;
+      for (const r of fresh) seen.add(keyOf(r));
+      fresh.splice(MAX_TABLE_ROWS - table.total);
+      table.total += fresh.length;
+      if (fresh.length) table.pages++;
+      table.rows.push(...fresh.slice(0, TABLE_PREVIEW_ROWS - table.rows.length));
+      await this.pages.save(
+        this.pages.create({
+          jobId: job.id,
+          businessId: job.businessId,
+          url: url.slice(0, 2000),
+          status,
+          engine,
+          title: '',
+          markdown: '',
+          error: error?.slice(0, 500) ?? null,
+          data: { table: fresh },
+          createdAt: this.savedNow(),
+        }),
+      );
+      if (error) job.failed++;
+      else job.done++;
+      job.found = job.done + job.failed;
+      job.progress = `${table.total} rows from ${job.found} pages so far`;
+      return fresh.length;
+    };
+    // One page with nothing new is no end: some lists link from their start page to page 1, the same page again.
+    let dry = 0;
+    const goOn = (added: number) => {
+      dry = added ? 0 : dry + 1;
+      return dry < 2 && table.total < MAX_TABLE_ROWS;
+    };
+
+    const pressThrough = async (firstIsSaved: boolean) => {
+      const more = await this.fetcher.eachPagedHtml(
+        dto.url,
+        { nextSelector: dto.nextSelector, infiniteScroll: dto.infiniteScroll, maxPages, waitMs: o.waitMs, signal },
+        async (html, i, status) => {
+          if (!i && firstIsSaved) return true;
+          const { tables } = await pageParser.run('tablePage', html, dto.url, dto.tableSelector);
+          const problem = i || tables.length ? null : pageProblem(status, html);
+          return goOn(
+            await save(`${dto.url}#${i + 1}`, status, 'browser', tables, problem ? PROBLEM_TEXT[problem] : undefined),
+          );
+        },
+      );
+      if (more) table.note = limitNote;
+    };
+
+    if (dto.nextSelector || dto.infiniteScroll) {
+      await pressThrough(false);
+    } else {
+      const numbered = (i: number) => dto.pageUrlPattern?.replaceAll('{page}', String((dto.pageStart ?? 1) + i));
+      const delayMs = Math.max(dto.delayMs ?? 300, Math.min((robots.crawlDelay ?? 0) * 1000, 10_000));
+      const visited = new Set<string>();
+      let url: string | null = numbered(0) ?? dto.url;
+      for (let i = 0; url && !signal.aborted && !visited.has(urlKey(url)); i++) {
+        if (i >= maxPages) {
+          table.note = limitNote;
+          break;
+        }
+        if (!sameSite(url, dto.url, true) || !allowed(url)) {
+          table.note =
+            'The next page is on another site, or robots.txt asks programs not to read it. There may be more rows.';
+          break;
+        }
+        visited.add(urlKey(url));
+        if (i) await sleep(delayMs, signal);
+        const { fetched, page, problem } = await this.readTablePage(url, dto, signal);
+        const added = await save(url, fetched?.status ?? 0, fetched?.engine ?? '', page.tables, problem);
+        const pastTheEnd = !!i && fetched?.problem === 'gone';
+        if (problem && !page.tables.length && !pastTheEnd) {
+          table.note = `${url} could not be read (${problem}). Rows may be missing.`;
+        }
+        // Asking on after a refusal only makes it worse.
+        if (pastTheEnd || fetched?.problem === 'blocked' || !goOn(added)) break;
+        if (!i && !dto.pageUrlPattern && !page.next && page.button && (o.engine ?? 'auto') !== 'http') {
+          await pressThrough(!!added).catch((err: unknown) => {
+            table.note = `The Next button could not be used (${redactSsrfError(err, this.logger, 'a table read')}). There may be more rows.`;
+          });
+          break;
+        }
+        url = numbered(i + 1) ?? page.next;
+      }
+    }
+    if (table.total >= MAX_TABLE_ROWS) table.note = `Stopped at ${MAX_TABLE_ROWS} rows. There may be more.`;
+    if (!table.total && !table.note) table.note = 'No table with rows was found on this page.';
+  }
+
+  /** One page of a list; when plain HTTP shows no table, a script may build it, so a browser looks too. */
+  private async readTablePage(url: string, dto: TableScrapeDto, signal: AbortSignal) {
+    const o = dto.options ?? {};
+    const how: FetchOptions = {
+      engine: o.engine,
+      proxy: o.proxy,
+      waitMs: o.waitMs,
+      scroll: o.scroll,
+      actions: o.actions as PageAction[] | undefined,
+      signal,
+    };
+    const read = async (engine = how.engine) => {
+      const fetched = await this.fetcher.fetch(url, { ...how, engine });
+      return { fetched, page: await pageParser.run('tablePage', fetched.html, fetched.url, dto.tableSelector) };
+    };
+    const none: TablePage = { tables: [], next: null, button: false };
+    try {
+      let got = await read();
+      if (
+        !got.page.tables.length &&
+        got.fetched.engine === 'http' &&
+        !got.fetched.problem &&
+        (o.engine ?? 'auto') === 'auto'
+      ) {
+        const again = await read('browser').catch(() => null);
+        if (again?.page.tables.length) got = again;
+      }
+      return { ...got, problem: got.fetched.problem ? PROBLEM_TEXT[got.fetched.problem] : undefined };
+    } catch (err) {
+      return { fetched: null, page: none, problem: redactSsrfError(err, this.logger, 'a table read') };
+    }
   }
 
   startSearch(businessId: string, dto: SearchScrapeDto): Promise<ScrapeJob> {
@@ -1035,6 +1211,10 @@ export class ScraperService implements OnModuleInit {
   /** A job's pages as one file, written piece by piece so a big crawl never sits in memory whole. */
   async *export(businessId: string, id: string, format: 'json' | 'csv' | 'md'): AsyncGenerator<string> {
     const job = await this.getJob(businessId, id);
+    if (job.kind === 'table') {
+      yield* this.exportTable(businessId, id, job, format);
+      return;
+    }
     const fieldNames = new Set<string>();
     if (format === 'csv') {
       for (const f of (job.input.options as PageOptionsDto | undefined)?.fields ??
@@ -1066,6 +1246,40 @@ export class ScraperService implements OnModuleInit {
           yield `${[r.url, r.title, r.status, r.engine, join(d.contacts?.emails), join(d.contacts?.phones), join(d.contacts?.socials), d.metadata?.description, ...[...fieldNames].map(n => (Array.isArray(fields[n]) ? (fields[n] as string[]).join('; ') : fields[n])), d.extract, r.error, issuesText(d.issues)].map(csvCell).join(',')}\n`;
         }
         first = false;
+      }
+      if (rows.length < 50) break;
+    }
+    if (format === 'json') yield '\n]\n';
+  }
+
+  /** A table job's rows, from the `data.table` of every source page, as CSV, JSON objects, or a markdown table. */
+  private async *exportTable(
+    businessId: string,
+    id: string,
+    job: ScrapeJob,
+    format: 'json' | 'csv' | 'md',
+  ): AsyncGenerator<string> {
+    const headers = (job.result?.headers as string[] | undefined) ?? [];
+    // Two columns of one name must not overwrite each other in JSON.
+    const label = (i: number) =>
+      !headers[i] ? `col${i + 1}` : headers.indexOf(headers[i]) === i ? headers[i] : `${headers[i]} (${i + 1})`;
+    if (format === 'csv' && headers.length) yield `${headers.map(csvCell).join(',')}\n`;
+    if (format === 'md' && headers.length) {
+      yield `| ${headers.join(' | ')} |\n| ${headers.map(() => '---').join(' | ')} |\n`;
+    }
+    if (format === 'json') yield '[';
+    let first = true;
+    for (let skip = 0; ; skip += 50) {
+      const rows = await this.pages.find({ where: { jobId: id, businessId }, order: PAGE_ORDER, skip, take: 50 });
+      for (const r of rows) {
+        for (const row of (r.data as { table?: string[][] }).table ?? []) {
+          if (format === 'csv') yield `${row.map(csvCell).join(',')}\n`;
+          else if (format === 'md') yield `| ${row.map(c => c.replace(/\|/g, '\\|')).join(' | ')} |\n`;
+          else {
+            yield `${first ? '' : ','}\n${JSON.stringify(Object.fromEntries(row.map((v, i) => [label(i), v])))}`;
+            first = false;
+          }
+        }
       }
       if (rows.length < 50) break;
     }

@@ -19100,6 +19100,31 @@
         ]
       }
     },
+    "/api/scraper/table": {
+      "post": {
+        "operationId": "ScraperController_table",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableScrapeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read a page’s table and walk its pagination; poll the job, then export as CSV",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/search": {
       "post": {
         "operationId": "ScraperController_search",
@@ -28089,6 +28114,61 @@
         },
         "required": [
           "urls"
+        ]
+      },
+      "TableScrapeDto": {
+        "type": "object",
+        "properties": {
+          "webhookUrl": {
+            "type": "string",
+            "description": "An address that gets a POST {event: \"scrape.finished\", job} when the job ends"
+          },
+          "options": {
+            "$ref": "#/components/schemas/PageOptionsDto"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://example.com/directory"
+          },
+          "tableSelector": {
+            "type": "string",
+            "description": "CSS selector of the table, or of an element inside it; the biggest data table by default"
+          },
+          "pageUrlPattern": {
+            "type": "string",
+            "example": "https://example.com/list?page={page}",
+            "description": "A URL containing {page}; each page number is fetched in turn (highest priority)"
+          },
+          "pageStart": {
+            "type": "number",
+            "default": 1,
+            "description": "The first page number put into {page}"
+          },
+          "maxPages": {
+            "type": "number",
+            "default": 100,
+            "description": "The most pages to read"
+          },
+          "nextSelector": {
+            "type": "string",
+            "description": "CSS selector of the Next button, when the one that says so is not the right one (uses the browser)"
+          },
+          "infiniteScroll": {
+            "type": "boolean",
+            "description": "Scroll to load more rows into one page instead of paging (uses the browser)"
+          },
+          "ignoreRobots": {
+            "type": "boolean",
+            "description": "Read pages robots.txt asks crawlers to skip (your own site)"
+          },
+          "delayMs": {
+            "type": "number",
+            "default": 300,
+            "description": "Pause between pages (ms)"
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "SearchScrapeDto": {

@@ -4249,6 +4249,7 @@ export const scrapingApi = {
   search: (query: string, limit: number, options: PageOptions, webhookUrl?: string) =>
     postJson<ScrapeJob>('/scraper/search', { query, limit, options, webhookUrl }),
   research: (question: string, maxPages: number) => postJson<ScrapeJob>('/scraper/research', { question, maxPages }),
+  table: (input: Record<string, unknown>) => postJson<ScrapeJob>('/scraper/table', input),
   resume: (id: string) => postJson<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}/resume`, {}),
   screenshot: (pageId: string) => requestBlob(`/scraper/pages/${encodeURIComponent(pageId)}/screenshot`),
   agent: (input: { url: string; goal: string; maxSteps: number; vision?: boolean; proxy?: boolean }) =>
