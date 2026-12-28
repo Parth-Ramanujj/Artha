@@ -1,4 +1,4 @@
-export type ScrapeKind = 'scrape' | 'crawl' | 'batch' | 'search' | 'map' | 'agent' | 'research' | 'table';
+export type ScrapeKind = 'scrape' | 'crawl' | 'batch' | 'search' | 'map' | 'agent' | 'research' | 'table' | 'auto';
 export type ScrapeStatus = 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
 export type EngineChoice = 'auto' | 'http' | 'browser' | 'reader';
 export type ProxyChoice = 'auto' | 'always' | 'never';

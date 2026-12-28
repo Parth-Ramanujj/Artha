@@ -19100,6 +19100,31 @@
         ]
       }
     },
+    "/api/scraper/auto": {
+      "post": {
+        "operationId": "ScraperController_auto",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoScrapeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "From one link, list names, phones, emails and other details; poll the job, then export as CSV",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/table": {
       "post": {
         "operationId": "ScraperController_table",
@@ -28114,6 +28139,38 @@
         },
         "required": [
           "urls"
+        ]
+      },
+      "AutoScrapeDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "https://example.com/members",
+            "description": "Any page: a list, a table, a profile or a home page"
+          },
+          "want": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "list",
+              "site"
+            ],
+            "default": "auto",
+            "description": "What to take: decided by the page (auto), the list on it, or the contact details of the site"
+          },
+          "maxPages": {
+            "type": "number",
+            "default": 100,
+            "description": "The most pages of a list to read"
+          },
+          "ignoreRobots": {
+            "type": "boolean",
+            "description": "Read pages robots.txt asks crawlers to skip (your own site)"
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "TableScrapeDto": {

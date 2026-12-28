@@ -23,7 +23,9 @@ export function TableResult({ result, running }: { result: NonNullable<ScrapeJob
             <thead>
               <tr>
                 {headers.map((h, i) => (
-                  <th key={i}>{h || `Column ${i + 1}`}</th>
+                  <th key={i} className={h === 'Name' ? 'sc-name' : undefined}>
+                    {h || `Column ${i + 1}`}
+                  </th>
                 ))}
               </tr>
             </thead>

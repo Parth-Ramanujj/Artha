@@ -30,6 +30,7 @@ import {
   ScrapeDto,
   SearchScrapeDto,
   TableScrapeDto,
+  AutoScrapeDto,
 } from './dto/scraper.dto';
 import { ScrapeFingerprint, ScrapeJob, ScrapeKind, ScrapePage, ScrapeStatus } from './entities/scraper.entity';
 import type { Fingerprint } from './scraper-adaptive';
@@ -47,6 +48,7 @@ import {
   TablePage,
   unreadFields,
 } from './scraper-html';
+import { ownTab, runAuto } from './scraper-auto';
 import { pageParser } from './scraper-parse';
 import {
   isPageUrl,
@@ -509,6 +511,24 @@ export class ScraperService implements OnModuleInit {
         signal,
         { limit: urls.length, delayMs: 100 },
       ),
+    );
+  }
+
+  /** From any link: the list on it with all its pages, one entry, or the contacts of the whole site. */
+  startAuto(businessId: string, dto: AutoScrapeDto): Promise<ScrapeJob> {
+    const url = this.url(dto.url);
+    const tab = ownTab(url);
+    if (tab)
+      throw new BadRequestException(`Use the ${tab} tab for this link: this site shows a plain visit only a login.`);
+    return this.start(businessId, 'auto', url, { ...dto, url }, (job, signal) =>
+      runAuto(job, { ...dto, url }, signal, {
+        fetcher: this.fetcher,
+        pages: this.pages,
+        robots: (origin, s) => this.robots(origin, s),
+        savedNow: () => this.savedNow(),
+        reason: err => redactSsrfError(err, this.logger, 'a page read'),
+        problemText: problem => PROBLEM_TEXT[problem].replace(/\.$/, ''),
+      }),
     );
   }
 
@@ -1211,7 +1231,7 @@ export class ScraperService implements OnModuleInit {
   /** A job's pages as one file, written piece by piece so a big crawl never sits in memory whole. */
   async *export(businessId: string, id: string, format: 'json' | 'csv' | 'md'): AsyncGenerator<string> {
     const job = await this.getJob(businessId, id);
-    if (job.kind === 'table') {
+    if (job.kind === 'table' || job.kind === 'auto') {
       yield* this.exportTable(businessId, id, job, format);
       return;
     }

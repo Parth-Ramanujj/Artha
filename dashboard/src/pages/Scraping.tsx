@@ -13,10 +13,12 @@ import {
   Send,
   Table as TableIcon,
   Tv,
+  Wand2,
 } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
 import { PageHeader } from '../components/PageHeader';
+import { AutoTab } from '../components/scraping/AutoTab';
 import { ScrapeTab } from '../components/scraping/ScrapeTab';
 import { JobTab } from '../components/scraping/JobTab';
 import { AgentTab, MapTab, ResearchTab } from '../components/scraping/MapAgentTabs';
@@ -30,6 +32,7 @@ import './SalesAgent.css';
 import './Scraping.css';
 
 const TABS = [
+  { id: 'auto', label: 'Any link', icon: Wand2 },
   { id: 'scrape', label: 'One page', icon: FileText },
   { id: 'crawl', label: 'Whole site', icon: Globe },
   { id: 'batch', label: 'URL list', icon: List },
@@ -54,7 +57,7 @@ export function Scraping() {
   const tabs = isAdmin ? TABS : TABS.filter(t => t.id !== 'x');
   const [tab, setTabState] = useState<TabId>(() => {
     const saved = localStorage.getItem(TAB_KEY);
-    return tabs.some(t => t.id === saved) ? (saved as TabId) : 'scrape';
+    return tabs.some(t => t.id === saved) ? (saved as TabId) : 'auto';
   });
   const setTab = (t: TabId) => {
     setTabState(t);
@@ -89,6 +92,7 @@ export function Scraping() {
       </div>
 
       <div role="tabpanel">
+        {tab === 'auto' && <AutoTab jobId={jobIds.auto} onStarted={started('auto')} />}
         {tab === 'scrape' && <ScrapeTab />}
         {(tab === 'crawl' || tab === 'batch' || tab === 'search') && (
           <JobTab key={tab} mode={tab} jobId={jobIds[tab]} onStarted={started(tab)} />

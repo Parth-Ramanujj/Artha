@@ -156,7 +156,8 @@
   overflow: auto;
 }
 
-.sc-page .sc-grid th:not(:first-child) {
+.sc-page .sc-grid th:not(:first-child),
+.sc-page .sc-grid .sc-name {
   min-width: 150px;
 }
 

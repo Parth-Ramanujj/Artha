@@ -291,6 +291,39 @@ export class CrawlDto extends WithPageOptions {
   delayMs?: number;
 }
 
+export const AUTO_WANTS = ['auto', 'list', 'site'] as const;
+
+export class AutoScrapeDto {
+  @ApiProperty({
+    example: 'https://example.com/members',
+    description: 'Any page: a list, a table, a profile or a home page',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  url: string;
+  @ApiPropertyOptional({
+    enum: AUTO_WANTS,
+    default: 'auto',
+    description: 'What to take: decided by the page (auto), the list on it, or the contact details of the site',
+  })
+  @IsOptional()
+  @IsIn(AUTO_WANTS)
+  want?: (typeof AUTO_WANTS)[number];
+  @ApiPropertyOptional({ default: 100, description: 'The most pages of a list to read' })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  maxPages?: number;
+  @ApiPropertyOptional({ description: 'Read pages robots.txt asks crawlers to skip (your own site)' })
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  ignoreRobots?: boolean;
+}
+
 export class TableScrapeDto extends WithPageOptions {
   @ApiProperty({ example: 'https://example.com/directory' })
   @IsString()

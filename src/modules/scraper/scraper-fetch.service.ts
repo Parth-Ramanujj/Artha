@@ -47,6 +47,8 @@ export interface FetchOptions {
   waitFor?: { selector: string; attr?: string }[];
   /** A picture of the whole page (uses the browser). */
   screenshot?: boolean;
+  /** Only this server's own visits: when the site refuses them, the outside reader is not asked instead. */
+  direct?: boolean;
   signal?: AbortSignal;
 }
 
@@ -150,6 +152,12 @@ export function decodeHtml(bytes: Uint8Array, contentType: string): string {
  * proxy when the site refused this server's address → a public reader service.
  * It remembers per site which route worked, so the rest of a crawl does not repeat the failed tries.
  */
+/** What a list page says, read in the page: its tables, or all of it when it has none. */
+const listText = () =>
+  document.readyState === 'loading'
+    ? ''
+    : [...document.querySelectorAll('table')].map(t => t.textContent).join() || (document.body?.innerText ?? '');
+
 @Injectable()
 export class ScraperFetchService implements OnModuleDestroy {
   private readonly logger = new Logger(ScraperFetchService.name);
@@ -195,7 +203,8 @@ export class ScraperFetchService implements OnModuleDestroy {
     let order: Engine[];
     if (choice !== 'auto') order = [choice];
     else if (needsBrowser) order = ['browser'];
-    else order = process.env.SCRAPER_READER === 'false' ? ['http', 'browser'] : ['http', 'browser', 'reader'];
+    else if (opts.direct || process.env.SCRAPER_READER === 'false') order = ['http', 'browser'];
+    else order = ['http', 'browser', 'reader'];
     const own = order.filter(e => e !== 'reader'); // the reader is someone else's server: a proxy means nothing to it
     const routes: Route[] = [
       ...(proxyChoice !== 'always' ? own.map(engine => ({ engine, proxy: false })) : []),
@@ -517,17 +526,25 @@ export class ScraperFetchService implements OnModuleDestroy {
     }
   }
 
-  private async scrollToEnd(page: Page, signal?: AbortSignal): Promise<void> {
-    let last = 0;
-    for (let i = 0; i < 15 && !signal?.aborted; i++) {
-      const height = await page.evaluate(() => {
+  /** Scrolls down until nothing new loads; true when it stopped at `rounds` with the page still growing. */
+  private async scrollToEnd(page: Page, signal?: AbortSignal, rounds = 15): Promise<boolean> {
+    const down = () =>
+      page.evaluate(() => {
         window.scrollTo(0, document.body.scrollHeight);
         return document.body.scrollHeight;
       });
-      if (height === last) break;
+    let last = await down();
+    for (let i = 0; i < rounds && !signal?.aborted; i++) {
+      let height = last;
+      // A slow server gets three looks before the page counts as whole.
+      for (let look = 0; look < 3 && height === last; look++) {
+        await sleep(800, signal);
+        height = await down();
+      }
+      if (height === last) return false;
       last = height;
-      await sleep(800, signal);
     }
+    return true;
   }
 
   /**
@@ -546,21 +563,17 @@ export class ScraperFetchService implements OnModuleDestroy {
         const status = await this.open(page, url);
         for (let i = 0; !o.signal?.aborted; i++) {
           if (o.waitMs) await sleep(Math.min(o.waitMs, 15_000), o.signal);
-          if (o.infiniteScroll) await this.scrollToEnd(page, o.signal);
+          const growing = !!o.infiniteScroll && (await this.scrollToEnd(page, o.signal, o.maxPages));
           // A page that is just moving on has no content for a moment.
           const html = await page.content().catch(() => sleep(1500, o.signal).then(() => page.content()));
-          if (!(await onPage(html.slice(0, MAX_HTML_BYTES), i, status)) || o.infiniteScroll) return false;
+          if (!(await onPage(html.slice(0, MAX_HTML_BYTES), i, status)) || o.infiniteScroll) return growing;
           const last = i + 1 >= o.maxPages;
-          const before = await this.tableText(page);
-          if (!(await this.pressNext(page, o.nextSelector, !last))) return false;
+          const before = await page.evaluate(listText);
+          const press = () => this.pressNext(page, o.nextSelector, !last);
+          // Asked twice: a list being redrawn has no button for a moment.
+          if (!(await press()) && !(await sleep(1500, o.signal).then(press))) return false;
           if (last) return true;
-          await page
-            .waitForFunction(
-              was => [...document.querySelectorAll('table')].map(t => t.textContent).join() !== was,
-              { timeout: 6000 },
-              before,
-            )
-            .catch(() => undefined);
+          await this.nextList(page, before, o.signal);
           await page.waitForNetworkIdle({ idleTime: 500, timeout: 5000 }).catch(() => undefined);
         }
         return false;
@@ -569,8 +582,21 @@ export class ScraperFetchService implements OnModuleDestroy {
     );
   }
 
-  private tableText(page: Page): Promise<string> {
-    return page.evaluate(() => [...document.querySelectorAll('table')].map(t => t.textContent).join());
+  /**
+   * Waits for another list than `before`, and for all of it: a page that comes in slowly shows its first rows,
+   * and no Next button, long before the rest. Ten seconds for a change to begin, 45 for it to be complete.
+   */
+  private async nextList(page: Page, before: string, signal?: AbortSignal): Promise<void> {
+    const from = Date.now();
+    let last = '';
+    while (!signal?.aborted && Date.now() - from < 45_000) {
+      await sleep(200, signal);
+      // Nothing to read while the page is loading.
+      const now = await page.evaluate(listText).catch(() => '');
+      if (now && now !== before && now === last) return;
+      if (now === before && Date.now() - from > 10_000) return;
+      last = now;
+    }
   }
 
   /** Whether the list has a next page to press for; with `press` it is pressed. */
@@ -593,7 +619,9 @@ export class ScraperFetchService implements OnModuleDestroy {
             );
             // The list's own button comes after it; one before it can belong to a calendar or a menu.
             const own = hits.find(el => table && table.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-            if (own ?? hits[0]) return own ?? hits[0];
+            // Without a table the last one: each card may have a "show more" of its own.
+            const hit = own ?? (table ? hits[0] : hits[hits.length - 1]);
+            if (hit) return hit;
           }
           return null;
         };

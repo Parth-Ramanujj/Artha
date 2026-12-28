@@ -4,7 +4,7 @@ import { isTag, isText } from 'domhandler';
 import type { AnyNode, Element } from 'domhandler';
 import { findContacts } from '../sales-agent/web-search';
 import { findSimilar, fingerprint, Fingerprint, relocate } from './scraper-adaptive';
-import { normalizeUrl } from './scraper-urls';
+import { normalizeUrl, urlKey } from './scraper-urls';
 
 /** Pure page reading: clean HTML, markdown, links, contacts, structured data and picked fields. No network. */
 
@@ -155,9 +155,9 @@ const BLOCK_MARKERS =
   /just a moment\.\.\.|checking your browser|verify(ing)? (that )?you are (a )?human|cf-browser-verification|_cf_chl_opt|cType:\s*['"](?:non-interactive|managed|interactive)|attention required! \| cloudflare|ddos protection by|px-captcha|perimeterx|datadome|incapsula incident|access denied|pardon our interruption|unusual traffic|are you a robot|captcha-delivery|request unsuccessful|enable javascript and cookies to continue|bot detection/i;
 const JS_MARKERS =
   /enable javascript|javascript is (required|disabled)|requires javascript|you need to enable javascript/i;
-const SOCIAL_HOSTS =
+export const SOCIAL_HOSTS =
   /^(?:www\.|m\.)?(facebook\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|youtube\.com|youtu\.be|t\.me|wa\.me|api\.whatsapp\.com|tiktok\.com|pinterest\.com|threads\.net)$/i;
-const SHARE_LINK = /sharer|\/share|intent\/|shareArticle|\/dialog\/|pin\/create|[?&](u|url|text)=/i;
+export const SHARE_LINK = /sharer|\/share|intent\/|shareArticle|\/dialog\/|pin\/create|[?&](u|url|text)=/i;
 
 /** The page without its closed script, style… blocks. One pass, so a page of unclosed tags stays cheap. */
 function dropHidden(html: string): string {
@@ -206,7 +206,7 @@ export function pageProblem(status: number, content: string, isMarkdown = false)
   return length < 20 ? 'empty' : null;
 }
 
-const clean = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+export const clean = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 const safely = <T>(fn: () => T, fallback: T): T => {
   try {
     return fn(); // a selector a person typed can be invalid CSS
@@ -326,20 +326,31 @@ export function toMarkdown($: CheerioAPI, root: AnyNode[], base: string): string
 /** A line some tables show in place of rows. */
 const NO_ROWS = /^(no|0) .*(records?|results?|entries|data|rows?|items?)\b.*$|^no data$/i;
 
+export interface DataTable {
+  /** Rows of one width; the first is the header, unless `headed` is false. */
+  rows: string[][];
+  /** Where each row links to, as written in the page. */
+  links: string[];
+  headed: boolean;
+  /** Its place among the page's tables. */
+  at: number;
+}
+
 /**
  * Every data table on the page as rows of one width, the first row being its header, biggest table first.
  * A table that contains another table is page layout and is skipped. A cell over several rows is repeated in
  * each, so the columns stay in line. `selector` keeps only tables that match it, hold it or sit inside it.
  */
-function dataTables($: CheerioAPI, selector?: string): string[][][] {
+export function dataTables($: CheerioAPI, selector?: string): DataTable[] {
   const picked = selector ? safely(() => $(selector), null) : $('table');
   const tables = picked
     ? new Set([...picked.filter('table'), ...picked.closest('table'), ...picked.find('table')])
     : [];
-  const out: string[][][] = [];
+  const out: DataTable[] = [];
   for (const table of tables) {
     if ($(table).find('table').length) continue;
     const rows: string[][] = [];
+    const links: string[] = [];
     /** Cells still reaching down from an earlier row, by column. */
     const below = new Map<number, { text: string; left: number }>();
     for (const tr of $(table).find('> tr, > thead > tr, > tbody > tr, > tfoot > tr').toArray()) {
@@ -363,34 +374,67 @@ function dataTables($: CheerioAPI, selector?: string): string[][][] {
         }
       }
       fill();
-      if (row.some(Boolean) && !(cells.length === 1 && NO_ROWS.test(row[0]))) rows.push(row);
+      if (!row.some(Boolean) || (cells.length === 1 && NO_ROWS.test(row[0]))) continue;
+      rows.push(row);
+      links.push($(tr).find('a[href]:not([href^="#"], [href*=":"]:not([href^="http"]))').first().attr('href') ?? '');
     }
     if (!rows.length) continue;
+    const headed =
+      $(table).find('> thead th, > thead td, > tr:first-child > th, > tbody > tr:first-child > th').length > 1;
     rows[0] = rows[0].map(h => h.replace(/[\s▲▼△▽↑↓↕⇅]+$/, '')); // sort arrows
     const width = Math.max(...rows.map(r => r.length));
-    out.push(rows.map(r => [...r, ...Array<string>(width - r.length).fill('')]));
+    out.push({
+      rows: rows.map(r => [...r, ...Array<string>(width - r.length).fill('')]),
+      links,
+      headed,
+      at: out.length,
+    });
   }
-  return out.sort((a, b) => b.length - a.length);
+  return out.sort((a, b) => b.rows.length - a.rows.length);
 }
 
 /** What a control to the next page says, surest first: where both are shown, "›" is the next page and "»" the last. */
 export const NEXT_TEXTS = ['^(next( page)?|older( posts| entries)?|अगला|आगे)\\s*[›»>→]*$', '^[›>→]$', '^(»|>>)$'];
 /** Only a button may say this: a "show more" link usually leads to something else. */
-export const MORE_TEXT = '^(load|show) more\\b.{0,20}$';
+export const MORE_TEXT = '^((load|show|view|see) more\\b.{0,20}|more)$';
 /** Arrows that turn pictures, not pages. */
 export const NOT_PAGING = '[class*="carousel"], [class*="slider"], [class*="swiper"], [class*="slick"]';
 
-export interface TablePage {
-  tables: string[][][];
+export interface Paging {
   /** The address of the next page, when the page links to it. */
   next: string | null;
   /** The page has a Next or "Load more" button that only a browser can press. */
   button: boolean;
 }
+export interface TablePage extends Paging {
+  tables: string[][][];
+}
 
 /** The data tables of one page of a list, and how to get to the next page. */
 export function tablePage(html: string, url: string, selector?: string): TablePage {
   const $ = cheerio.load(html);
+  return { tables: dataTables($, selector).map(t => t.rows), ...paging($, url) };
+}
+
+/** "1 2 3 4" without a Next: the link whose number comes after this page's own, among links that differ only in numbers. */
+function nextNumber(controls: { href: string; says: string[] }[], url: string): string | undefined {
+  const groups = new Map<string, Map<number, string>>();
+  for (const { href, says } of controls) {
+    if (!href || !/^\d{1,4}$/.test(says[0])) continue;
+    const shape = href.replace(/\d+/g, '#');
+    groups.set(shape, (groups.get(shape) ?? new Map<number, string>()).set(Number(says[0]), href));
+  }
+  for (const pages of groups.values()) {
+    // The page being read is often shown without a link: then its number is the one missing between two others.
+    const gap = [...pages.keys()].map(n => n + 1).find(n => !pages.has(n) && pages.has(n + 1));
+    const here = [...pages].find(([, href]) => urlKey(href) === urlKey(url))?.[0] ?? gap ?? 1;
+    // Two neighbours at least: a single number is a year, a count or a price.
+    if (pages.size > 1 && [...pages.keys()].some(n => pages.has(n + 1))) return pages.get(here + 1);
+  }
+  return undefined;
+}
+
+export function paging($: CheerioAPI, url: string): Paging {
   const base = normalizeUrl($('base[href]').attr('href') ?? '', url) || url;
   const link = (el: Cheerio<Element>) => {
     const href = el.attr('href') ?? '';
@@ -401,16 +445,18 @@ export function tablePage(html: string, url: string, selector?: string): TablePa
     .filter(el => !$(el).closest(NOT_PAGING).length)
     .map(el => ({
       href: el.name === 'a' ? link($(el)) : '',
+      menu: $(el).closest('header, nav').length > 0,
       says: [$(el).text(), el.attribs.value, el.attribs['aria-label'], el.attribs.title].map(clean),
     }));
   const saying = (text: string) => controls.filter(c => c.says.some(s => new RegExp(text, 'i').test(s)));
   const next =
     link($<Element, string>('a[rel~="next"], link[rel~="next"]').first()) ||
-    NEXT_TEXTS.flatMap(saying).find(c => c.href)?.href;
+    NEXT_TEXTS.flatMap(saying).find(c => c.href)?.href ||
+    nextNumber(controls, url);
   return {
-    tables: dataTables($, selector),
     next: next || null,
-    button: [...NEXT_TEXTS, MORE_TEXT].flatMap(saying).some(c => !c.href),
+    // "More" in the page's head opens a menu.
+    button: NEXT_TEXTS.flatMap(saying).some(c => !c.href) || saying(MORE_TEXT).some(c => !c.href && !c.menu),
   };
 }
 
@@ -422,7 +468,7 @@ function tidy(markdown: string): string {
     .trim();
 }
 
-function metadata($: CheerioAPI, url: string): Record<string, string> {
+export function metadata($: CheerioAPI, url: string): Record<string, string> {
   const meta = (...names: string[]) => {
     for (const n of names) {
       const v = clean($(`meta[name="${n}"], meta[property="${n}"]`).first().attr('content'));
@@ -475,7 +521,7 @@ function contacts($: CheerioAPI, links: PageLink[]): ScrapedPage['contacts'] {
   return { emails: [...emails].slice(0, 30), phones: [...phones].slice(0, 30), socials: [...socials].slice(0, 30) };
 }
 
-function structured($: CheerioAPI): unknown[] {
+export function structured($: CheerioAPI): unknown[] {
   const out: unknown[] = [];
   let budget = 60_000;
   $('script[type="application/ld+json"]').each((_, s) => {

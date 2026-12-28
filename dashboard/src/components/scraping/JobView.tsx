@@ -66,6 +66,7 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
 
   if (!job) return error ? <p className="sa-error">{error}</p> : <p className="sa-muted">Loading…</p>;
   const running = job.status === 'running';
+  const isTable = job.kind === 'table' || job.kind === 'auto';
   const read = job.done + job.failed;
   const canContinue = !running && job.status !== 'done' && (job.kind === 'crawl' || job.kind === 'batch');
 
@@ -146,7 +147,7 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
         </>
       )}
       {job.kind === 'map' && job.result?.urls && <UrlList urls={job.result.urls} />}
-      {job.kind === 'table' && job.result && <TableResult result={job.result} running={running} />}
+      {isTable && job.result && <TableResult result={job.result} running={running} />}
       {job.kind === 'research' && job.result?.report && (
         <>
           <pre className="sc-pre sc-markdown">{job.result.report}</pre>
@@ -177,13 +178,13 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
               </button>
             ))}
           </div>
-          {job.kind !== 'scrape' && job.kind !== 'table' && (
+          {job.kind !== 'scrape' && !isTable && (
             <details className="sa-more">
               <summary>Contacts found on these pages</summary>
               <ContactsPanel rows={rows} />
             </details>
           )}
-          {job.kind !== 'table' && (
+          {!isTable && (
             <div className="sa-table-wrap">
               <table className="sa-table">
                 <thead>
@@ -226,7 +227,7 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
               </table>
             </div>
           )}
-          {!running && job.kind !== 'table' && total > rows.length && (
+          {!running && !isTable && total > rows.length && (
             <button
               type="button"
               className="btn btn-secondary"
