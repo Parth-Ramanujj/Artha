@@ -4,6 +4,7 @@ import * as cheerio from 'cheerio';
 import { relocate } from './scraper-adaptive';
 import { parsePage, tablePage, visibleTextLength } from './scraper-html';
 import { PageParser } from './scraper-parse';
+import { recordsPage } from './scraper-records';
 import { parseRobots, parseSitemap } from './scraper-urls';
 
 const nest = (tag: string, depth: number, inner: string) =>
@@ -47,6 +48,35 @@ describe('pages built to be slow', () => {
     quickly(() => parseSitemap(`<loc>${' '.repeat(100_000)}<x>`.repeat(5)));
     quickly(() => parseRobots(`Disallow: a${' '.repeat(1_000_000)}x`));
     expect(parseSitemap('<loc>\n https://s.test/a \n</loc>').urls).toEqual(['https://s.test/a']);
+  });
+
+  it('leaves out a side list of 30,000 words, deep in the page', () => {
+    const text = 'Text of the page. '.repeat(20).trim();
+    const side = `<aside>${'<b>x</b>'.repeat(30_000)}</aside>`;
+    const { markdown } = quickly(() => parsePage(`${nest('div', 80, side)}<p>${text}</p>`, 'https://s.test/'));
+    expect(markdown).toBe(text);
+  });
+
+  it('reads a code block of 40,000 marked-up words, with its language named at the end', () => {
+    const pre = `<pre>${'<b>x</b> '.repeat(40_000)}<code class="language-ts">end</code></pre>`;
+    const { markdown } = quickly(() => parsePage(nest('div', 60, pre), 'https://s.test/'));
+    expect(markdown.slice(0, 12)).toBe('```ts\nx x x ');
+    expect(markdown.slice(-10)).toBe(' x end\n```');
+  });
+
+  it('takes a selector that matches every cell of a table of 50,000', () => {
+    const row = `<tr>${'<td><b>v</b></td>'.repeat(50)}</tr>`;
+    const html = nest('div', 40, `<table>${row.repeat(1000)}</table>`);
+    const { tables } = quickly(() => tablePage(html, 'https://s.test/', 'td'));
+    expect(tables).toEqual([Array<string[]>(1000).fill(Array<string>(50).fill('v'))]);
+  });
+
+  it('reads a list of 25,000 entries under one element', () => {
+    const name = (i: number) => i.toString(26).replace(/\d/g, d => 'qrstuvwxyz'[Number(d)]);
+    const items = Array.from({ length: 25_000 }, (_, i) => `<li><b>Shop ${name(i)}</b> ${name(i)}@s.test</li>`);
+    const { list } = quickly(() => recordsPage(`<ul>${items.join('\n')}</ul>`, 'https://s.test/list'));
+    expect(list?.rows).toHaveLength(25_000);
+    expect(list?.rows[24_999]).toEqual({ Name: `Shop ${name(24_999)}`, Email: `${name(24_999)}@s.test`, Details: '' });
   });
 });
 
@@ -144,6 +174,8 @@ describe('one page of a table', () => {
       '<table id="a"><tr><th>N</th><th>C</th></tr><tr><td colspan="2">No matching records found.</td></tr></table><table id="b"><tr><td>b</td></tr></table>';
     expect(tables(html)[0]).toEqual([['N', 'C']]);
     expect(tables(html, '#b')).toEqual([[['b']]]);
+    expect(tables(html, '#b td')).toEqual([[['b']]]);
+    expect(tables(`<div id="w">${html}</div>`, '#w')).toEqual(tables(html));
     expect(tables(html, '#b[')).toEqual([]);
   });
 
