@@ -57,6 +57,7 @@
   },
   "nav": {
     "aiCalling": "AI 外撥",
+    "simPhone": "SIM 電話",
     "messageStudio": "訊息工作室",
     "whatsappTemplates": "WhatsApp Templates",
     "messageCosts": "Message Costs",
@@ -678,6 +679,7 @@
       "campaigns": "推廣活動",
       "ai": "AI 及 AI 代理",
       "aiCalling": "AI 外撥",
+      "simPhone": "SIM 電話",
       "customerCare": "客戶服務",
       "salesAgent": "銷售代理",
       "scraping": "網頁擷取",
@@ -1336,7 +1338,29 @@
       "discard": "你對此代理未儲存的變更將會遺失。要繼續嗎？",
       "callFrom": "通話開始時間",
       "callUntil": "通話結束時間",
-      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty).",
+      "how": "How the calls are made",
+      "from": "Calls go out from",
+      "fromHint": "Pair your phone on the SIM Phone page to call from your own number",
+      "phoneCompany": "The phone company set up above",
+      "unknownPhone": "A phone that is no longer paired",
+      "simRules": "One call at a time, up to 100 a day. Tell your telecom company before you start: it can treat undeclared automatic or recorded calls as spam and block the number.",
+      "oneAtATime": "A SIM makes one call at a time",
+      "speaks": "Who speaks",
+      "aiSpeaks": "The AI agent",
+      "recordedSpeaks": "Your recorded voice: {{name}} ({{seconds}} s)",
+      "recordedHint": "Upload or record a voice, up to 3 minutes, and it is played on every call instead of the AI talking.",
+      "uploadVoice": "Upload a voice",
+      "recordVoice": "Record a voice",
+      "stopRecording": "Stop and save",
+      "playVoice": "Listen",
+      "stopVoice": "Stop",
+      "removeVoice": "Remove, let the AI talk",
+      "confirmRemoveVoice": "Remove this recorded voice? The AI agent will talk on the calls again.",
+      "voiceUnreadable": "This sound file could not be read",
+      "voiceLength": "The voice must be 1 second to 3 minutes long",
+      "allowMicrophone": "Allow the microphone to record a voice",
+      "myRecording": "My recording"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1405,7 +1429,8 @@
       "cancelCall": "Cancel this call",
       "endCall": "立即結束此通話",
       "confirmEnd": "立即結束此通話？對方將被掛斷。",
-      "loadMore": "Load more ({{count}} left)"
+      "loadMore": "Load more ({{count}} left)",
+      "heard": "Heard {{seconds}} s of the recorded voice"
     },
     "drawer": {
       "sent": "WhatsApp message sent",
@@ -1480,6 +1505,131 @@
         "calls": "Open the call log",
         "agent": "Agent settings"
       }
+    }
+  },
+  "simPhone": {
+    "subtitle": "用你自己手機的 SIM 卡打電話、發短訊。在這裡開始和控制，在手機上通話。",
+    "loadFailed": "無法載入",
+    "actionFailed": "操作失敗",
+    "noPhone": "尚未配對手機",
+    "noPhoneHint": "配對一部 Android 手機，即可在此頁面打電話和發短訊。",
+    "phone": "手機",
+    "sim": "SIM 卡",
+    "simAuto": "由手機選擇",
+    "number": "號碼",
+    "keypad": "撥號鍵盤",
+    "call": "致電",
+    "consent": "只向同意接收的人打電話或發短訊。",
+    "phoneOffline": "手機未連線。請在手機上開啟 Artha SIM 應用程式。",
+    "callsOff": "要在這裡打電話，請把 Artha SIM 設為這部手機的電話應用程式。",
+    "smsOff": "要在這裡發短訊，請在 Artha SIM 應用程式中允許短訊。",
+    "lostPhone": "手機已斷線，資料可能不是最新。",
+    "hidden": "隱藏號碼",
+    "useNumber": "使用此號碼",
+    "search": "搜尋姓名或號碼",
+    "allResults": "全部結果",
+    "nothingFound": "找不到任何項目",
+    "more": "顯示更多",
+    "rename": "重新命名",
+    "renamePrompt": "這部手機的新名稱",
+    "confirmRemove": "要移除 {{name}} 嗎？之後不能再從這裡致電，記錄會保留。",
+    "lastSeen": "上次上線 {{when}}",
+    "sms": {
+      "text": "短訊內容",
+      "send": "傳送短訊",
+      "handedOver": "短訊已交給手機"
+    },
+    "pair": {
+      "button": "配對手機",
+      "title": "配對手機",
+      "step1": "在 Android 手機上安裝 Artha SIM 應用程式。",
+      "step2": "開啟應用程式並掃描此二維碼。",
+      "step3": "按應用程式中的步驟允許通話和短訊。",
+      "qr": "用於配對手機的二維碼",
+      "orType": "或在應用程式中輸入此代碼和網址：",
+      "once": "只能使用一次，10 分鐘內有效。",
+      "newCode": "新代碼"
+    },
+    "direction": {
+      "in": "來電",
+      "out": "撥出電話"
+    },
+    "actions": {
+      "answer": "接聽",
+      "reject": "拒接",
+      "end": "掛線",
+      "mute": "靜音",
+      "unmute": "取消靜音",
+      "hold": "保留",
+      "unhold": "恢復",
+      "route": "聲音"
+    },
+    "routes": {
+      "earpiece": "手機聽筒",
+      "speaker": "喇叭",
+      "bluetooth": "藍牙",
+      "wired": "有線耳機"
+    },
+    "status": {
+      "requested": "正在開始",
+      "dialing": "正在撥號",
+      "ringing": "正在響鈴",
+      "active": "通話中",
+      "holding": "保留中",
+      "ended": "已結束"
+    },
+    "outcome": {
+      "answered": "已接通",
+      "missed": "未接",
+      "rejected": "已拒接",
+      "no_answer": "無人接聽",
+      "busy": "線路繁忙",
+      "failed": "失敗"
+    },
+    "smsStatus": {
+      "requested": "傳送中",
+      "sent": "已傳送",
+      "delivered": "已送達",
+      "failed": "失敗"
+    },
+    "columns": {
+      "who": "對方",
+      "text": "訊息",
+      "result": "結果",
+      "duration": "時長",
+      "when": "時間",
+      "phone": "手機",
+      "talk": "談話內容"
+    },
+    "tabs": {
+      "calls": "通話",
+      "sms": "短訊",
+      "phones": "手機"
+    },
+    "empty": {
+      "calls": "尚未有通話",
+      "sms": "尚未傳送短訊"
+    },
+    "soundOn": "Artha 可以在這部手機的通話中說話",
+    "soundOff": "Artha 現在不能在這部手機的通話中說話。如果這部手機以前設定過，請解鎖並連接 Wi-Fi；否則請用 USB 連接手機並啟動通話聲音助手。",
+    "automatic": "由 Artha 撥打",
+    "report": {
+      "calls": "通話",
+      "positive": "正面回應",
+      "leads": "潛在客戶",
+      "talkTime": "通話時間",
+      "allTime": "全部時間"
+    },
+    "lead": "潛在客戶",
+    "seeTalk": "查看對話",
+    "note": {
+      "add": "記錄談話內容",
+      "edit": "更改",
+      "title": "與 {{name}} 的通話",
+      "reply": "對方的回應",
+      "hint": "對方有興趣或希望回電時，會儲存到「潛在客戶」頁面。",
+      "save": "儲存",
+      "saved": "已儲存"
     }
   },
   "customerCare": {

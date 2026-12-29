@@ -57,6 +57,7 @@
   },
   "nav": {
     "aiCalling": "שיחות AI",
+    "simPhone": "טלפון SIM",
     "messageStudio": "סטודיו הודעות",
     "whatsappTemplates": "WhatsApp Templates",
     "messageCosts": "Message Costs",
@@ -687,6 +688,7 @@
       "campaigns": "קמפיינים",
       "ai": "AI וסוכני AI",
       "aiCalling": "שיחות AI",
+      "simPhone": "טלפון SIM",
       "customerCare": "שירות לקוחות",
       "salesAgent": "סוכן מכירות",
       "scraping": "גריפת אתרים",
@@ -1345,7 +1347,29 @@
       "discard": "השינויים שלא נשמרו בסוכן הזה יאבדו. להמשיך?",
       "callFrom": "השיחות מתחילות ב-",
       "callUntil": "השיחות נעצרות ב-",
-      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty).",
+      "how": "How the calls are made",
+      "from": "Calls go out from",
+      "fromHint": "Pair your phone on the SIM Phone page to call from your own number",
+      "phoneCompany": "The phone company set up above",
+      "unknownPhone": "A phone that is no longer paired",
+      "simRules": "One call at a time, up to 100 a day. Tell your telecom company before you start: it can treat undeclared automatic or recorded calls as spam and block the number.",
+      "oneAtATime": "A SIM makes one call at a time",
+      "speaks": "Who speaks",
+      "aiSpeaks": "The AI agent",
+      "recordedSpeaks": "Your recorded voice: {{name}} ({{seconds}} s)",
+      "recordedHint": "Upload or record a voice, up to 3 minutes, and it is played on every call instead of the AI talking.",
+      "uploadVoice": "Upload a voice",
+      "recordVoice": "Record a voice",
+      "stopRecording": "Stop and save",
+      "playVoice": "Listen",
+      "stopVoice": "Stop",
+      "removeVoice": "Remove, let the AI talk",
+      "confirmRemoveVoice": "Remove this recorded voice? The AI agent will talk on the calls again.",
+      "voiceUnreadable": "This sound file could not be read",
+      "voiceLength": "The voice must be 1 second to 3 minutes long",
+      "allowMicrophone": "Allow the microphone to record a voice",
+      "myRecording": "My recording"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1414,7 +1438,8 @@
       "cancelCall": "Cancel this call",
       "endCall": "סיום השיחה הזו עכשיו",
       "confirmEnd": "לסיים את השיחה הזו עכשיו? השיחה עם האדם תנותק.",
-      "loadMore": "Load more ({{count}} left)"
+      "loadMore": "Load more ({{count}} left)",
+      "heard": "Heard {{seconds}} s of the recorded voice"
     },
     "drawer": {
       "sent": "WhatsApp message sent",
@@ -1489,6 +1514,131 @@
         "calls": "Open the call log",
         "agent": "Agent settings"
       }
+    }
+  },
+  "simPhone": {
+    "subtitle": "התקשרו ושלחו SMS עם ה-SIM של הטלפון שלכם. מפעילים ושולטים מכאן, מדברים בטלפון.",
+    "loadFailed": "הטעינה נכשלה",
+    "actionFailed": "זה לא הצליח",
+    "noPhone": "עדיין לא צומד טלפון",
+    "noPhoneHint": "צמדו טלפון Android כדי להתקשר ולשלוח SMS מהעמוד הזה.",
+    "phone": "טלפון",
+    "sim": "SIM",
+    "simAuto": "שהטלפון יבחר",
+    "number": "מספר",
+    "keypad": "לוח מקשים",
+    "call": "התקשרות",
+    "consent": "התקשרו או כתבו רק למי שהסכים שתפנו אליו.",
+    "phoneOffline": "הטלפון לא מחובר. פתחו בו את אפליקציית Artha SIM.",
+    "callsOff": "כדי להתקשר מכאן, הגדירו את Artha SIM כאפליקציית הטלפון במכשיר.",
+    "smsOff": "כדי לשלוח SMS מכאן, אשרו SMS באפליקציית Artha SIM.",
+    "lostPhone": "החיבור לטלפון אבד. ייתכן שהמידע אינו עדכני.",
+    "hidden": "מספר חסוי",
+    "useNumber": "שימוש במספר הזה",
+    "search": "חיפוש שם או מספר",
+    "allResults": "כל התוצאות",
+    "nothingFound": "לא נמצא דבר",
+    "more": "הצגת עוד",
+    "rename": "שינוי שם",
+    "renamePrompt": "שם חדש לטלפון הזה",
+    "confirmRemove": "להסיר את {{name}}? לא יהיה אפשר להתקשר ממנו מכאן. ההיסטוריה שלו תישמר.",
+    "lastSeen": "נראה לאחרונה {{when}}",
+    "sms": {
+      "text": "תוכן ה-SMS",
+      "send": "שליחת SMS",
+      "handedOver": "ה-SMS נמסר לטלפון"
+    },
+    "pair": {
+      "button": "צימוד טלפון",
+      "title": "צימוד טלפון",
+      "step1": "התקינו את אפליקציית Artha SIM בטלפון ה-Android.",
+      "step2": "פתחו אותה וסרקו את הקוד הזה.",
+      "step3": "עקבו אחר השלבים באפליקציה כדי לאשר שיחות ו-SMS.",
+      "qr": "קוד QR לצימוד טלפון",
+      "orType": "או הקלידו באפליקציה את הקוד והכתובת:",
+      "once": "תקף לפעם אחת, למשך 10 דקות.",
+      "newCode": "קוד חדש"
+    },
+    "direction": {
+      "in": "שיחה נכנסת",
+      "out": "שיחה יוצאת"
+    },
+    "actions": {
+      "answer": "מענה",
+      "reject": "דחייה",
+      "end": "ניתוק",
+      "mute": "השתקה",
+      "unmute": "ביטול השתקה",
+      "hold": "המתנה",
+      "unhold": "המשך",
+      "route": "שמע"
+    },
+    "routes": {
+      "earpiece": "אוזניית הטלפון",
+      "speaker": "רמקול",
+      "bluetooth": "Bluetooth",
+      "wired": "אוזניות חוטיות"
+    },
+    "status": {
+      "requested": "מתחיל",
+      "dialing": "מחייג",
+      "ringing": "מצלצל",
+      "active": "בשיחה",
+      "holding": "בהמתנה",
+      "ended": "הסתיימה"
+    },
+    "outcome": {
+      "answered": "נענתה",
+      "missed": "לא נענתה",
+      "rejected": "נדחתה",
+      "no_answer": "אין מענה",
+      "busy": "תפוס",
+      "failed": "נכשלה"
+    },
+    "smsStatus": {
+      "requested": "נשלח כעת",
+      "sent": "נשלח",
+      "delivered": "נמסר",
+      "failed": "נכשל"
+    },
+    "columns": {
+      "who": "מי",
+      "text": "הודעה",
+      "result": "תוצאה",
+      "duration": "משך",
+      "when": "מתי",
+      "phone": "טלפון",
+      "talk": "מה נאמר"
+    },
+    "tabs": {
+      "calls": "שיחות",
+      "sms": "SMS",
+      "phones": "טלפונים"
+    },
+    "empty": {
+      "calls": "עדיין אין שיחות",
+      "sms": "עדיין לא נשלחו הודעות SMS"
+    },
+    "soundOn": "Artha יכול לדבר בשיחות של הטלפון הזה",
+    "soundOff": "Artha לא יכול לדבר כרגע בשיחות של הטלפון הזה. אם הטלפון כבר הוגדר לכך, בטלו את הנעילה וחברו אותו ל-Wi-Fi. אחרת חברו אותו ב-USB והפעילו את עוזר קול השיחות.",
+    "automatic": "שיחה של Artha",
+    "report": {
+      "calls": "שיחות",
+      "positive": "תגובות חיוביות",
+      "leads": "לידים",
+      "talkTime": "זמן שיחה",
+      "allTime": "כל התקופה"
+    },
+    "lead": "ליד",
+    "seeTalk": "הצגת השיחה",
+    "note": {
+      "add": "כתיבת מה שנאמר",
+      "edit": "שינוי",
+      "title": "שיחה עם {{name}}",
+      "reply": "התשובה",
+      "hint": "מי שמתעניין או רוצה שיחזרו אליו נשמר בדף הלידים.",
+      "save": "שמירה",
+      "saved": "נשמר"
     }
   },
   "customerCare": {

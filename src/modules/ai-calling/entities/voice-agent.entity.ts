@@ -84,6 +84,26 @@ export class VoiceAgent {
   @Column({ type: 'varchar', length: 36, nullable: true })
   whatsappSessionId: string | null;
 
+  /** The paired phone whose SIM makes this agent's calls; a phone company makes them when empty. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  simPhoneId: string | null;
+
+  /** Which SIM of that phone; the phone's own choice when empty. */
+  @Column({ type: 'integer', nullable: true })
+  simSlot: number | null;
+
+  /** The business's own voice, played instead of the AI talking: base64 of 8 kHz mu-law. In the database, as the
+   * server's disk does not survive a restart; never part of an agent's normal data. */
+  @Column({ type: 'text', nullable: true, select: false })
+  recording?: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  recordingName: string | null;
+
+  /** Set exactly when there is a recording. */
+  @Column({ type: 'integer', nullable: true })
+  recordingSeconds: number | null;
+
   @Column({ type: 'boolean', default: true })
   isDefault: boolean;
 

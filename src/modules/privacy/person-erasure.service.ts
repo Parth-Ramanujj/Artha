@@ -41,6 +41,8 @@ import {
   SocialCommentLog,
   SocialPlatform,
 } from '../social-automation/entities/social-automation.entity';
+import { SimCall } from '../sim-phone/entities/sim-call.entity';
+import { SimMessage } from '../sim-phone/entities/sim-message.entity';
 import { StatusUpdate } from '../status-store/entities/status-update.entity';
 import { AdReferral } from '../wa-business/entities/ad-referral.entity';
 import { WaCall } from '../wa-business/entities/wa-call.entity';
@@ -232,6 +234,11 @@ export class PersonErasureService {
       other += await del(SocialCommentLog, { businessId, platform, fromUserId: userId });
     }
 
+    const simRows = { businessId, number: anyPhone };
+    if (await m.exists(SimCall, { where: { ...simRows, status: Not('ended') } })) {
+      throw new BadRequestException('End this call first, then delete it');
+    }
+
     for (const p of prospects) await eraseProspect(m, p.businessId, p.id);
     await m.update(SalesCompany, { businessId, phone: anyPhone }, { phone: '', profiledAt: new Date() });
     const erasedCalls = await this.calls.eraseCalls(calls, m);
@@ -248,6 +255,8 @@ export class PersonErasureService {
     other += await del(WhatsAppFormSubmission, { businessId, chatId });
     other += await del(AssistantLink, { businessId, chatId }, { businessId, phone: anyPhone });
     other += await del(MissedCall, { businessId, phone: anyPhone });
+    other += await del(SimCall, simRows);
+    other += await del(SimMessage, simRows);
     other += await del(AdReferral, { sessionId, phone: anyPhone });
     other += await del(WaCall, { sessionId, phone: anyPhone });
     other += await del(GrowthGreetingLog, { businessId, chatId });

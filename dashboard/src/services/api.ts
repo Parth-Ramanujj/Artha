@@ -2050,15 +2050,7 @@ export const workflowApi = {
 };
 
 export type LeadStatus =
-  | 'new'
-  | 'qualified'
-  | 'assigned'
-  | 'contacted'
-  | 'in_progress'
-  | 'closed'
-  | 'unassigned'
-  | 'converted'
-  | 'lost';
+  'new' | 'qualified' | 'assigned' | 'contacted' | 'in_progress' | 'closed' | 'unassigned' | 'converted' | 'lost';
 export type LeadTemperature = 'hot' | 'warm' | 'cold';
 export type LeadInterest = 'insurance' | 'mutual_fund' | 'claim_support' | 'general';
 
@@ -2192,6 +2184,8 @@ export interface AiCall {
   leadTemperature: 'hot' | 'warm' | 'cold' | null;
   whatsappSentAt: string | null;
   error: string | null;
+  /** How much of the recorded voice was played to the person; null when the AI talked. */
+  heardSeconds?: number | null;
   createdAt: string;
 }
 
@@ -2218,6 +2212,12 @@ export interface VoiceAgent {
   whatsappFollowup: boolean;
   whatsappMessage: string | null;
   whatsappSessionId: string | null;
+  /** The paired phone whose SIM places the calls; null for the phone company. */
+  simPhoneId?: string | null;
+  simSlot?: number | null;
+  /** Set when a recorded voice is played instead of the AI talking. */
+  recordingName?: string | null;
+  recordingSeconds?: number | null;
   isDefault: boolean;
 }
 
@@ -2258,12 +2258,7 @@ export interface AiCallingSetup {
 }
 
 export type AiCallOutcomeName =
-  | 'interested'
-  | 'callback'
-  | 'not_interested'
-  | 'wrong_number'
-  | 'do_not_call'
-  | 'no_conversation';
+  'interested' | 'callback' | 'not_interested' | 'wrong_number' | 'do_not_call' | 'no_conversation';
 
 /** GET /ai-calling/dashboard: this business's phone calls for today, 7 or 30 days (days counted in Indian time). */
 export interface AiCallDashboard {
@@ -2363,6 +2358,91 @@ export interface AiProvidersState {
   effective: AiEffectiveEngines;
 }
 
+export interface SimPhoneDevice {
+  id: string;
+  name: string;
+  model: string | null;
+  sims: { slot: number; label: string }[];
+  lastSeenAt: string | null;
+  online: boolean;
+  canControlCalls: boolean;
+  canSendSms: boolean;
+  /** Its call sound helper runs, so Artha can talk on its calls. */
+  canCarrySound: boolean;
+}
+
+export type SimCallOutcome = 'answered' | 'missed' | 'rejected' | 'no_answer' | 'busy' | 'failed';
+export type SimAudioRoute = 'earpiece' | 'speaker' | 'bluetooth' | 'wired';
+
+export interface SimCallRow {
+  id: string;
+  phoneId: string;
+  direction: 'in' | 'out';
+  number: string;
+  contactName: string | null;
+  status: 'requested' | 'dialing' | 'ringing' | 'active' | 'holding' | 'ended';
+  outcome: SimCallOutcome | null;
+  error: string | null;
+  startedAt: string;
+  answeredAt: string | null;
+  durationSeconds: number;
+  /** Placed by AI Calling, not by a person. */
+  automatic: boolean;
+  /** The history only: Artha's own conversation, when it talked on this call. */
+  aiCallId?: string | null;
+  /** What came of it and what was said: written by the AI for its own calls, or by a person. */
+  reply?: AiCallOutcomeName | null;
+  summary?: string | null;
+  leadId?: string | null;
+}
+
+/** Today, or the last 7 or 30 days. */
+export type SimCallDays = 1 | 7 | 30;
+
+export type SimLiveCall = SimCallRow & { muted: boolean; route: SimAudioRoute | null; talkedSeconds: number };
+
+export interface SimMessageRow {
+  id: string;
+  phoneId: string;
+  number: string;
+  contactName: string | null;
+  body: string;
+  status: 'requested' | 'sent' | 'delivered' | 'failed';
+  error: string | null;
+  createdAt: string;
+}
+
+const simQuery = (q: { search?: string; outcome?: string; only?: string; days?: number; limit?: number }) =>
+  new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v ? [[k, String(v)]] : []))).toString();
+
+export const simPhoneApi = {
+  live: () => request<{ phones: SimPhoneDevice[]; calls: SimLiveCall[] }>('/sim-phone/live'),
+  createPairCode: (server: string) =>
+    request<{ code: string; expiresAt: string; qr: string }>('/sim-phone/pair-codes', {
+      method: 'POST',
+      body: JSON.stringify({ server }),
+    }),
+  renamePhone: (id: string, name: string) =>
+    request<unknown>(`/sim-phone/phones/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  removePhone: (id: string) => request<void>(`/sim-phone/phones/${id}`, { method: 'DELETE' }),
+  dial: (body: { phoneId: string; number: string; simSlot?: number }) =>
+    request<SimCallRow>('/sim-phone/calls', { method: 'POST', body: JSON.stringify(body) }),
+  callAction: (id: string, action: string, value?: string) =>
+    request<unknown>(`/sim-phone/calls/${id}/action`, { method: 'POST', body: JSON.stringify({ action, value }) }),
+  calls: (q: { search?: string; outcome?: string; only?: string; days?: SimCallDays; limit?: number }) =>
+    request<{ items: SimCallRow[]; total: number }>(`/sim-phone/calls?${simQuery(q)}`),
+  saveReply: (id: string, body: { reply: AiCallOutcomeName; note: string }) =>
+    request<void>(`/sim-phone/calls/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  report: (days?: SimCallDays) =>
+    request<{ calls: number; answered: number; talkSeconds: number; positive: number; leads: number }>(
+      `/sim-phone/report?${simQuery({ days })}`,
+    ),
+  sendSms: (body: { phoneId: string; number: string; body: string; simSlot?: number }) =>
+    request<SimMessageRow>('/sim-phone/sms', { method: 'POST', body: JSON.stringify(body) }),
+  messages: (q: { search?: string; limit?: number }) =>
+    request<{ items: SimMessageRow[]; total: number }>(`/sim-phone/sms?${simQuery(q)}`),
+};
+
 export const aiCallingApi = {
   setup: (fresh = false) => request<AiCallingSetup>(`/ai-calling/setup${fresh ? '?fresh=true' : ''}`),
   providers: (businessId?: string) => request<AiProvidersState>(`/ai-calling/providers${forBusiness(businessId)}`),
@@ -2392,6 +2472,15 @@ export const aiCallingApi = {
       method: 'PUT',
       body: JSON.stringify(change),
     }),
+  /** Voices are base64 of 8 kHz mu-law, the sound of a phone call. */
+  recording: (id: string) => request<{ audio: string }>(`/ai-calling/agents/${encodeURIComponent(id)}/recording`),
+  setRecording: (id: string, voice: { name: string; audio: string }) =>
+    request<VoiceAgent>(`/ai-calling/agents/${encodeURIComponent(id)}/recording`, {
+      method: 'PUT',
+      body: JSON.stringify(voice),
+    }),
+  deleteRecording: (id: string) =>
+    request<VoiceAgent>(`/ai-calling/agents/${encodeURIComponent(id)}/recording`, { method: 'DELETE' }),
   calls: (
     filters: {
       status?: string;

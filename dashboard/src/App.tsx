@@ -63,6 +63,7 @@ const WhatsAppFormBuilder = lazy(() =>
   import('./pages/WhatsAppFormBuilder').then(m => ({ default: m.WhatsAppFormBuilder })),
 );
 const MessageComposer = lazy(() => import('./pages/MessageComposer').then(m => ({ default: m.MessageComposer })));
+const SimPhone = lazy(() => import('./pages/SimPhone').then(m => ({ default: m.SimPhone })));
 const AiCalling = lazy(() => import('./pages/AiCalling').then(m => ({ default: m.AiCalling })));
 const UsernameLookup = lazy(() => import('./pages/UsernameLookup').then(m => ({ default: m.UsernameLookup })));
 const SalesPipeline = lazy(() => import('./pages/SalesPipeline').then(m => ({ default: m.SalesPipeline })));
@@ -242,6 +243,7 @@ function AppContent() {
               <Route path="followup" element={<FollowupRecovery />} />
               <Route path="leads" element={<Leads />} />
               <Route path="ai-calling" element={<AiCalling />} />
+              <Route path="sim-phone" element={<SimPhone />} />
               <Route path="message-studio" element={<MessageStudio />} />
               <Route path="whatsapp-templates" element={<WhatsAppTemplates />} />
               <Route path="message-costs" element={<MessageCosts />} />

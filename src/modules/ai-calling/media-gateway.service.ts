@@ -5,17 +5,18 @@ import type { Duplex } from 'stream';
 import WebSocket, { WebSocketServer } from 'ws';
 import { CallRunnerService } from './call-runner.service';
 import { wsText } from './sarvam';
-import { BrowserTransport, ExotelTransport, PhoneStreamTransport, PlivoTransport, TwilioTransport } from './transports';
+import type { CallTransport } from './call-session';
+import { BrowserTransport, ExotelTransport, PlivoTransport, TwilioTransport } from './transports';
 import { AiCallingService } from './ai-calling.service';
 import { STREAM_PATHS } from './telephony';
-import { TELEPHONY_NAMES, type TelephonyName } from './telephony-types';
+import type { LineName } from './telephony-types';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
 
 export const TWILIO_STREAM_PATH = STREAM_PATHS.twilio;
 export const BROWSER_STREAM_PATH = '/api/ai-calling/browser';
-/** Phone company by audio websocket path. */
-const PHONE_PATHS = new Map<string, TelephonyName>(TELEPHONY_NAMES.map(name => [STREAM_PATHS[name], name]));
+/** Phone line by audio websocket path. */
+const PHONE_PATHS = new Map(Object.entries(STREAM_PATHS).map(([name, path]) => [path, name as LineName]));
 // The first message (Twilio "start" / browser "start") must carry the call token within this time.
 const START_TIMEOUT_MS = 10_000;
 const MAX_PAYLOAD = 256 * 1024;
@@ -64,8 +65,10 @@ export class MediaGatewayService implements OnApplicationBootstrap, OnModuleDest
   /**
    * A phone company's stream for its path. Twilio and Plivo calls are hung up through their API (on Twilio,
    * so the TwiML after <Connect>, the failure message, does not play); Exotel ends when the socket closes.
+   * The app on a paired phone speaks the browser's messages, and ends its call on 'hangup' or when the socket closes.
    */
-  private phoneTransport(name: TelephonyName, ws: WebSocket): PhoneStreamTransport {
+  private phoneTransport(name: LineName, ws: WebSocket): CallTransport {
+    if (name === 'sim') return new BrowserTransport(ws);
     const endCall = (sid: string) => this.calling.hangup(name, sid);
     if (name === 'plivo') return new PlivoTransport(ws, endCall);
     if (name === 'exotel') return new ExotelTransport(ws);

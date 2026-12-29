@@ -50,6 +50,7 @@ import {
   SaveProviderSecretDto,
   TestCallDto,
   VoiceAgentDto,
+  RecordingDto,
 } from './dto/ai-calling.dto';
 import { createLogger } from '../../common/services/logger.service';
 
@@ -198,6 +199,30 @@ export class AiCallingController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteAgent(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
     await this.calling.deleteAgent(await this.businessId(apiKey), id);
+  }
+
+  @Get('agents/:id/recording')
+  @ApiOperation({ summary: 'The recorded voice this agent plays, as base64 of 8 kHz mu-law' })
+  async getRecording(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
+    return this.calling.getRecording(await this.businessId(apiKey), id);
+  }
+
+  @Put('agents/:id/recording')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Play this recorded voice on the calls of an agent instead of the AI talking' })
+  async setRecording(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RecordingDto,
+    @CurrentApiKey() apiKey: ApiKey,
+  ) {
+    return this.calling.setRecording(await this.businessId(apiKey), id, dto);
+  }
+
+  @Delete('agents/:id/recording')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Remove the recorded voice; the AI talks again' })
+  async deleteRecording(@Param('id', ParseUUIDPipe) id: string, @CurrentApiKey() apiKey: ApiKey) {
+    return this.calling.setRecording(await this.businessId(apiKey), id, null);
   }
 
   // ── calls ──

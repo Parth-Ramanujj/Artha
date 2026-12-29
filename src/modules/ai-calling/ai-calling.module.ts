@@ -59,6 +59,6 @@ import { AiCallingController, AiCallingTwilioController, AiCallingVoiceControlle
     // The speech provider. Swap Sarvam for another engine by binding a different SpeechFactory here.
     { provide: SPEECH_FACTORY, useValue: sarvamSpeech },
   ],
-  exports: [AiCallingService, CallRunnerService, AiCallingLogService],
+  exports: [AiCallingService, CallRunnerService, DialerService, AiCallingLogService],
 })
 export class AiCallingModule {}

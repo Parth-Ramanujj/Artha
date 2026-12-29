@@ -57,6 +57,7 @@
   },
   "nav": {
     "aiCalling": "AI కాలింగ్",
+    "simPhone": "SIM ఫోన్",
     "messageStudio": "మెసేజ్ స్టూడియో",
     "whatsappTemplates": "WhatsApp Templates",
     "messageCosts": "Message Costs",
@@ -678,6 +679,7 @@
       "campaigns": "ప్రచారాలు",
       "ai": "AI & AI ఏజెంట్లు",
       "aiCalling": "AI కాలింగ్",
+      "simPhone": "SIM ఫోన్",
       "customerCare": "కస్టమర్ కేర్",
       "salesAgent": "సేల్స్ ఏజెంట్",
       "scraping": "వెబ్ స్క్రాపింగ్",
@@ -1336,7 +1338,29 @@
       "discard": "ఈ ఏజెంట్‌లో సేవ్ చేయని మార్పులు పోతాయి. కొనసాగించాలా?",
       "callFrom": "కాల్స్ మొదలయ్యే సమయం",
       "callUntil": "కాల్స్ ఆగే సమయం",
-      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty).",
+      "how": "How the calls are made",
+      "from": "Calls go out from",
+      "fromHint": "Pair your phone on the SIM Phone page to call from your own number",
+      "phoneCompany": "The phone company set up above",
+      "unknownPhone": "A phone that is no longer paired",
+      "simRules": "One call at a time, up to 100 a day. Tell your telecom company before you start: it can treat undeclared automatic or recorded calls as spam and block the number.",
+      "oneAtATime": "A SIM makes one call at a time",
+      "speaks": "Who speaks",
+      "aiSpeaks": "The AI agent",
+      "recordedSpeaks": "Your recorded voice: {{name}} ({{seconds}} s)",
+      "recordedHint": "Upload or record a voice, up to 3 minutes, and it is played on every call instead of the AI talking.",
+      "uploadVoice": "Upload a voice",
+      "recordVoice": "Record a voice",
+      "stopRecording": "Stop and save",
+      "playVoice": "Listen",
+      "stopVoice": "Stop",
+      "removeVoice": "Remove, let the AI talk",
+      "confirmRemoveVoice": "Remove this recorded voice? The AI agent will talk on the calls again.",
+      "voiceUnreadable": "This sound file could not be read",
+      "voiceLength": "The voice must be 1 second to 3 minutes long",
+      "allowMicrophone": "Allow the microphone to record a voice",
+      "myRecording": "My recording"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1405,7 +1429,8 @@
       "cancelCall": "Cancel this call",
       "endCall": "ఈ కాల్‌ని ఇప్పుడే ముగించండి",
       "confirmEnd": "ఈ కాల్‌ని ఇప్పుడే ముగించాలా? అవతలి వ్యక్తి కాల్ కట్ అవుతుంది.",
-      "loadMore": "Load more ({{count}} left)"
+      "loadMore": "Load more ({{count}} left)",
+      "heard": "Heard {{seconds}} s of the recorded voice"
     },
     "drawer": {
       "sent": "WhatsApp message sent",
@@ -1480,6 +1505,131 @@
         "calls": "Open the call log",
         "agent": "Agent settings"
       }
+    }
+  },
+  "simPhone": {
+    "subtitle": "మీ సొంత ఫోన్ SIM తో కాల్ చేయండి, SMS పంపండి. ప్రారంభం, నియంత్రణ ఇక్కడ; మాట్లాడటం ఫోన్‌లో.",
+    "loadFailed": "లోడ్ కాలేదు",
+    "actionFailed": "అది జరగలేదు",
+    "noPhone": "ఇంకా ఏ ఫోన్ జత కాలేదు",
+    "noPhoneHint": "ఈ పేజీ నుండి కాల్, SMS చేయడానికి Android ఫోన్‌ను జత చేయండి.",
+    "phone": "ఫోన్",
+    "sim": "SIM",
+    "simAuto": "ఫోన్‌నే ఎంచుకోనివ్వండి",
+    "number": "నంబర్",
+    "keypad": "కీప్యాడ్",
+    "call": "కాల్ చేయండి",
+    "consent": "అంగీకరించిన వారికి మాత్రమే కాల్ లేదా SMS చేయండి.",
+    "phoneOffline": "ఫోన్ కనెక్ట్ కాలేదు. అందులో Artha SIM యాప్ తెరవండి.",
+    "callsOff": "ఇక్కడి నుండి కాల్ చేయడానికి ఈ ఫోన్‌లో Artha SIM ను ఫోన్ యాప్‌గా చేయండి.",
+    "smsOff": "ఇక్కడి నుండి SMS పంపడానికి Artha SIM యాప్‌లో SMS అనుమతించండి.",
+    "lostPhone": "ఫోన్ కనెక్షన్ పోయింది. ఈ సమాచారం పాతది కావచ్చు.",
+    "hidden": "దాచిన నంబర్",
+    "useNumber": "ఈ నంబర్ వాడండి",
+    "search": "పేరు లేదా నంబర్ వెతకండి",
+    "allResults": "అన్ని ఫలితాలు",
+    "nothingFound": "ఏమీ దొరకలేదు",
+    "more": "మరిన్ని చూపు",
+    "rename": "పేరు మార్చు",
+    "renamePrompt": "ఈ ఫోన్‌కు కొత్త పేరు",
+    "confirmRemove": "{{name}} ను తీసివేయాలా? ఇకపై ఇక్కడి నుండి కాల్ చేయలేరు. దాని చరిత్ర ఉంటుంది.",
+    "lastSeen": "చివరిగా కనిపించింది {{when}}",
+    "sms": {
+      "text": "SMS వచనం",
+      "send": "SMS పంపండి",
+      "handedOver": "SMS ఫోన్‌కు ఇచ్చాము"
+    },
+    "pair": {
+      "button": "ఫోన్ జత చేయండి",
+      "title": "ఫోన్ జత చేయండి",
+      "step1": "మీ Android ఫోన్‌లో Artha SIM యాప్ ఇన్‌స్టాల్ చేయండి.",
+      "step2": "దాన్ని తెరిచి ఈ కోడ్‌ను స్కాన్ చేయండి.",
+      "step3": "కాల్స్, SMS అనుమతించడానికి యాప్‌లోని దశలను అనుసరించండి.",
+      "qr": "ఫోన్ జత చేయడానికి QR కోడ్",
+      "orType": "లేదా యాప్‌లో ఈ కోడ్, చిరునామా టైప్ చేయండి:",
+      "once": "ఒక్కసారి మాత్రమే, 10 నిమిషాలు పనిచేస్తుంది.",
+      "newCode": "కొత్త కోడ్"
+    },
+    "direction": {
+      "in": "వచ్చే కాల్",
+      "out": "వెళ్లే కాల్"
+    },
+    "actions": {
+      "answer": "ఎత్తండి",
+      "reject": "తిరస్కరించు",
+      "end": "ముగించు",
+      "mute": "మ్యూట్",
+      "unmute": "అన్‌మ్యూట్",
+      "hold": "హోల్డ్",
+      "unhold": "కొనసాగించు",
+      "route": "ధ్వని"
+    },
+    "routes": {
+      "earpiece": "ఫోన్ ఇయర్‌పీస్",
+      "speaker": "లౌడ్‌స్పీకర్",
+      "bluetooth": "Bluetooth",
+      "wired": "వైర్ హెడ్‌సెట్"
+    },
+    "status": {
+      "requested": "ప్రారంభమవుతోంది",
+      "dialing": "డయల్ అవుతోంది",
+      "ringing": "రింగ్ అవుతోంది",
+      "active": "మాట్లాడుతున్నారు",
+      "holding": "హోల్డ్‌లో",
+      "ended": "ముగిసింది"
+    },
+    "outcome": {
+      "answered": "మాట్లాడారు",
+      "missed": "మిస్డ్",
+      "rejected": "తిరస్కరించారు",
+      "no_answer": "జవాబు లేదు",
+      "busy": "బిజీ",
+      "failed": "విఫలమైంది"
+    },
+    "smsStatus": {
+      "requested": "పంపుతోంది",
+      "sent": "పంపబడింది",
+      "delivered": "చేరింది",
+      "failed": "విఫలమైంది"
+    },
+    "columns": {
+      "who": "ఎవరు",
+      "text": "సందేశం",
+      "result": "ఫలితం",
+      "duration": "వ్యవధి",
+      "when": "ఎప్పుడు",
+      "phone": "ఫోన్",
+      "talk": "ఏం మాట్లాడారు"
+    },
+    "tabs": {
+      "calls": "కాల్స్",
+      "sms": "SMS",
+      "phones": "ఫోన్‌లు"
+    },
+    "empty": {
+      "calls": "ఇంకా కాల్స్ లేవు",
+      "sms": "ఇంకా SMS పంపలేదు"
+    },
+    "soundOn": "ఈ ఫోన్ కాల్స్‌లో Artha మాట్లాడగలదు",
+    "soundOff": "ప్రస్తుతం ఈ ఫోన్ కాల్స్‌లో Artha మాట్లాడలేదు. ఫోన్‌ను ఇంతకు ముందే దీనికి సెటప్ చేసి ఉంటే, లాక్ తీసి Wi-Fi కి కనెక్ట్ చేయండి. లేదంటే USB తో కనెక్ట్ చేసి, కాల్ సౌండ్ సహాయకాన్ని ప్రారంభించండి.",
+    "automatic": "Artha చేసిన కాల్",
+    "report": {
+      "calls": "కాల్స్",
+      "positive": "సానుకూల స్పందనలు",
+      "leads": "లీడ్స్",
+      "talkTime": "మాట్లాడిన సమయం",
+      "allTime": "మొత్తం కాలం"
+    },
+    "lead": "లీడ్",
+    "seeTalk": "సంభాషణ చూడండి",
+    "note": {
+      "add": "ఏం మాట్లాడారో రాయండి",
+      "edit": "మార్చండి",
+      "title": "{{name}}తో కాల్",
+      "reply": "వారి సమాధానం",
+      "hint": "వారికి ఆసక్తి ఉన్నా లేదా మళ్లీ కాల్ కావాలన్నా, వారు లీడ్స్ పేజీలో సేవ్ అవుతారు.",
+      "save": "సేవ్ చేయండి",
+      "saved": "సేవ్ అయింది"
     }
   },
   "customerCare": {
