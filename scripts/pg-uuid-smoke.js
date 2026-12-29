@@ -13,7 +13,13 @@ const { DataSource } = require('typeorm');
 
 // @PrimaryColumn tables: their `id` is supplied by the application, so it legitimately has NO DB default.
 // Everything else with an `id` column is expected to be a generated-uuid PK that MUST carry a default.
-const APP_GENERATED_ID_TABLES = ['ingress_events', 'plugin_instances'];
+const APP_GENERATED_ID_TABLES = [
+  'ingress_events',
+  'plugin_instances',
+  'wallet_settings', // one fixed row (SETTINGS_ID)
+  'workforce_hires', // the id of the hire's API key
+  'workforce_usage', // a random id, or the post's id so a post is counted once
+];
 
 async function main() {
   // Mirror the migration CLI (data-source.ts): a non-public POSTGRES_SCHEMA sets the session
