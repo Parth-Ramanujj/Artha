@@ -480,3 +480,38 @@ export class AgentDto extends JobDto {
   @IsBoolean()
   proxy?: boolean;
 }
+
+export class BuildProfilesDto {
+  @ApiProperty({
+    type: [String],
+    example: ['https://example.in https://www.instagram.com/example'],
+    description: 'One profile per line: the links of one business or person, separated by spaces',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(25)
+  @IsString({ each: true })
+  @MaxLength(4000, { each: true })
+  lines: string[];
+}
+
+export class ProfilesQueryDto {
+  @ApiPropertyOptional({ description: 'A name, phone, email or word to search the saved profiles by' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  q?: string;
+  @ApiPropertyOptional({ minimum: 0, default: 0 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(0)
+  offset?: number;
+  @ApiPropertyOptional({ minimum: 1, maximum: 50, default: 25 })
+  @IsOptional()
+  @ToStrictNumber()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+}

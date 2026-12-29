@@ -15,6 +15,7 @@ import {
   Table as TableIcon,
   ThumbsUp,
   Tv,
+  Users,
   Wand2,
 } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -27,6 +28,7 @@ import { AgentTab, MapTab, ResearchTab } from '../components/scraping/MapAgentTa
 import { HistoryTab } from '../components/scraping/HistoryTab';
 import { FacebookTab } from '../components/scraping/FacebookTab';
 import { InstagramTab } from '../components/scraping/InstagramTab';
+import { ProfilesTab } from '../components/scraping/ProfilesTab';
 import { TelegramTab } from '../components/scraping/TelegramTab';
 import { ThreadsTab } from '../components/scraping/ThreadsTab';
 import { XTab } from '../components/scraping/XTab';
@@ -51,12 +53,13 @@ const TABS = [
   { id: 'x', label: 'X (Twitter)', icon: AtSign },
   { id: 'facebook', label: 'Facebook', icon: ThumbsUp },
   { id: 'threads', label: 'Threads', icon: MessageCircle },
+  { id: 'profiles', label: 'Profiles', icon: Users },
   { id: 'history', label: 'History', icon: History },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 const TAB_KEY = 'sc-tab';
-/** The server refuses these to everyone but the super admin (assertMayUseX, assertMayUseMeta). */
-const ADMIN_ONLY: readonly TabId[] = ['x', 'facebook', 'threads'];
+/** The server refuses these to everyone but the super admin (assertMayUseX, assertMayUseMeta, assertMayUseProfiles). */
+const ADMIN_ONLY: readonly TabId[] = ['x', 'facebook', 'threads', 'profiles'];
 
 export function Scraping() {
   useDocumentTitle('Web Scraping');
@@ -114,6 +117,7 @@ export function Scraping() {
         {tab === 'x' && <XTab />}
         {tab === 'facebook' && <FacebookTab />}
         {tab === 'threads' && <ThreadsTab />}
+        {tab === 'profiles' && <ProfilesTab jobId={jobIds.profiles} onStarted={started('profiles')} />}
         {tab === 'history' && <HistoryTab />}
       </div>
     </div>

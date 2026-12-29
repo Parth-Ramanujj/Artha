@@ -45,6 +45,7 @@ import type {
   SalesProspect,
 } from '../types/salesAgent';
 import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '../types/scraping';
+import type { Profile } from '../types/profile';
 import type { InstagramKind, InstagramResult } from '../types/instagram';
 import type { TelegramResult } from '../types/telegram';
 import type { FacebookKind, FacebookResult, ThreadsAccount, ThreadsKind, ThreadsResult } from '../types/meta';
@@ -4283,6 +4284,13 @@ export const scrapingApi = {
   youtubeAccounts: () => request<YoutubeAccount[]>('/scraper/youtube/accounts'),
   youtubeSubscribe: (accountId: string, channelId: string) =>
     postJson<{ already: boolean }>('/scraper/youtube/subscribe', { accountId, channelId }),
+  buildProfiles: (lines: string[]) => postJson<ScrapeJob>('/scraper/profiles/build', { lines }),
+  profiles: (q = '', offset = 0) =>
+    request<{ total: number; profiles: Profile[] }>(
+      `/scraper/profiles?${new URLSearchParams({ ...(q && { q }), offset: String(offset) })}`,
+    ),
+  removeProfile: (id: string) => request<void>(`/scraper/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  exportProfiles: (q = '') => requestBlob(`/scraper/profiles/export${q ? `?${new URLSearchParams({ q })}` : ''}`),
   jobs: () => request<ScrapeJob[]>('/scraper/jobs'),
   job: (id: string) => request<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}`),
   pages: (id: string, offset = 0) =>

@@ -54,6 +54,8 @@ export const ERASED_TABLES = [
   'scrape_fingerprints',
   'scrape_jobs',
   'scrape_pages',
+  'scrape_profile_keys',
+  'scrape_profiles',
   'shopify_checkouts',
   'shopify_stores',
   'sla_events',

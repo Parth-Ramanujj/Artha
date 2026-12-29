@@ -31,12 +31,14 @@ import {
   SearchScrapeDto,
   TableScrapeDto,
   AutoScrapeDto,
+  BuildProfilesDto,
 } from './dto/scraper.dto';
 import { ScrapeFingerprint, ScrapeJob, ScrapeKind, ScrapePage, ScrapeStatus } from './entities/scraper.entity';
 import type { Fingerprint } from './scraper-adaptive';
 import { runAgent } from './scraper-agent';
 import type { Page } from 'puppeteer';
 import { Fetched, FetchOptions, PageAction, ScraperFetchService } from './scraper-fetch.service';
+import { ProfileDeps, runProfiles } from './scraper-profile';
 import { jobView, maskGoal, openInput, sealInput } from './scraper-secrets';
 import {
   changeSince,
@@ -528,6 +530,23 @@ export class ScraperService implements OnModuleInit {
         savedNow: () => this.savedNow(),
         reason: err => redactSsrfError(err, this.logger, 'a page read'),
         problemText: problem => PROBLEM_TEXT[problem].replace(/\.$/, ''),
+      }),
+    );
+  }
+
+  /** One saved profile per pasted line of links, built in the background; `save` stores each as soon as it is built. */
+  startProfiles(businessId: string, dto: BuildProfilesDto, save: ProfileDeps['save']): Promise<ScrapeJob> {
+    const lines = dto.lines.map(l => l.trim()).filter(Boolean);
+    if (!lines.length) throw new BadRequestException('Paste at least one link.');
+    const target = lines.length > 1 ? `${lines[0].slice(0, 300)} (+${lines.length - 1} more)` : lines[0];
+    return this.start(businessId, 'profile', target, { lines }, (job, signal) =>
+      runProfiles(job, lines, signal, {
+        fetcher: this.fetcher,
+        robots: (origin, s) => this.robots(origin, s),
+        savedNow: () => this.savedNow(),
+        reason: err => redactSsrfError(err, this.logger, 'a page read'),
+        problemText: problem => PROBLEM_TEXT[problem].replace(/\.$/, ''),
+        save,
       }),
     );
   }

@@ -4,7 +4,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import { join } from 'path';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { DataSource, EntityTarget, ObjectLiteral } from 'typeorm';
+import { DataSource, EntityTarget, In, ObjectLiteral } from 'typeorm';
 import { StorageService } from '../../common/storage/storage.service';
 import { applyGlobalValidation } from '../../config/app-validation';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
@@ -39,6 +39,8 @@ import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { BatchStatus, MessageBatch } from '../message/entities/message-batch.entity';
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { SalesActivity, SalesConversation, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
+import { ScrapeProfile, ScrapeProfileKey } from '../scraper/entities/scrape-profile.entity';
+import { emptyProfile, ProfileData, searchText } from '../scraper/scraper-profile-data';
 import { Session } from '../session/entities/session.entity';
 import {
   SocialAccount,
@@ -118,6 +120,22 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
     const res = await (biz ? req.set('x-biz', biz) : req).send(body);
     return { status: res.status, body: res.body as Record<string, any> };
   };
+
+  /** A profile built from links, with the one link it is found again by. */
+  const profile = async (businessId: string, name: string, over: Partial<ProfileData>) => {
+    const data = { ...emptyProfile(), ...over };
+    const { id } = await add(ScrapeProfile, { businessId, name, data, search: searchText(name, data) });
+    await add(ScrapeProfileKey, { businessId, linkKey: `site:${id}`, profileId: id });
+    return id;
+  };
+  /** A person as a company's website lists them. */
+  const listed = ({ phone, name }: Who) => ({
+    name,
+    phones: [`+${phone.slice(0, 2)} ${phone.slice(2, 7)} ${phone.slice(7)}`],
+    emails: [],
+    details: 'Role: Advisor',
+    from: 'https://company.example.in/team',
+  });
 
   /** One business with one WhatsApp number and one Instagram account. */
   const business = async (businessId: string) => {
@@ -257,6 +275,11 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
       totalPaise: 100,
     });
     await add(ContactConsent, { businessId, waContactId: chatId, status: ConsentStatus.OPTED_IN, source: said });
+    // Their own profile, with the number as a website writes it, and a company whose site lists them.
+    await profile(businessId, name, {
+      phones: [{ value: `0${phone.slice(2, 7)} ${phone.slice(7)}`, from: 'https://own.example.in' }],
+    });
+    await profile(businessId, `Company of ${key}`, { people: [listed(who)] });
     return { contactId: contact.id, leadId, dealId: deal.id, chatId };
   };
 
@@ -651,5 +674,47 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
     expect(leftArchives.map(a => a.id).sort()).toEqual([otherPhoneId, noPhoneId, otherBizId].sort());
     expect(await ds.getRepository(ChatArchiveMessage).count({ where: { archiveId: targetId } })).toBe(0);
     expect(await ds.getRepository(ChatArchiveMessage).count()).toBe(3);
+  });
+
+  it('takes them out of the profiles built from links, and leaves a company that only lists them', async () => {
+    const mine = await business('biz');
+    const { contactId } = await fill(mine, RAVI);
+    const profiles = ds.getRepository(ScrapeProfile);
+    await profiles.clear();
+    await ds.getRepository(ScrapeProfileKey).clear();
+    const from = 'https://one.example.in';
+
+    const gone = [
+      await profile('biz', 'By the number', { phones: [{ value: `+${RAVI.phone}`, from }] }),
+      // `fill` gives the contact this email.
+      await profile('biz', 'By the email', { emails: [{ value: ' BIZ-1 ', from }] }),
+      await profile('biz', 'By the WhatsApp link', {
+        accounts: [{ platform: 'whatsapp', handle: RAVI.phone, url: `https://wa.me/${RAVI.phone}`, from }],
+      }),
+    ];
+    const company = await profile('biz', 'Shah Insurance', {
+      phones: [{ value: '079 2658 2301', from }],
+      people: [listed(RAVI), listed(MEERA), { ...listed(MEERA), name: 'By email', phones: [], emails: ['biz-1'] }],
+    });
+    const stay = [
+      company,
+      // A longer number that holds the same digits is somebody else.
+      await profile('biz', 'A longer number', { phones: [{ value: `+${RAVI.phone}9`, from }] }),
+      await profile('biz', 'Somebody else', { phones: [{ value: `+${MEERA.phone}`, from }], people: [listed(MEERA)] }),
+      await profile('other', 'Another business', { phones: [{ value: `+${RAVI.phone}`, from }] }),
+    ];
+
+    expect((await erase({ contactId })).status).toBe(200);
+
+    expect((await profiles.find()).map(p => p.id).sort()).toEqual([...stay].sort());
+    expect((await ds.getRepository(ScrapeProfileKey).find()).map(k => k.profileId).sort()).toEqual([...stay].sort());
+    expect(await ds.getRepository(ScrapeProfileKey).countBy({ profileId: In(gone) })).toBe(0);
+    const kept = await profiles.findOneByOrFail({ id: company });
+    expect(kept.data.people).toEqual([listed(MEERA)]);
+    expect(kept.data.phones).toEqual([{ value: '079 2658 2301', from }]);
+    // It is no longer found by them.
+    expect(kept.search).toBe(searchText('Shah Insurance', kept.data));
+    expect(kept.search).not.toContain(RAVI.phone.slice(-10));
+    expect(kept.search).not.toContain('ravi');
   });
 });

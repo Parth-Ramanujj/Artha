@@ -30,7 +30,8 @@ const CONTACT_PATH = /contact|reach-?us|about|imprint|impressum|संपर्�
 
 export interface AutoDeps {
   fetcher: ScraperFetchService;
-  pages: Repository<ScrapePage>;
+  /** Where the rows are saved; left out by a caller that only reads `job.result`. */
+  pages?: Repository<ScrapePage>;
   robots: (origin: string, signal: AbortSignal) => Promise<Robots>;
   savedNow: () => Date;
   /** A failure in words that are safe to show. */
@@ -331,9 +332,10 @@ export async function runAuto(job: ScrapeJob, dto: AutoScrapeDto, signal: AbortS
     show();
     const grid = toGrid(records);
     Object.assign(table, { headers: grid.headers, rows: grid.rows.slice(0, PREVIEW_ROWS) });
-    for (let i = 0; i < grid.rows.length; i += SAVE_CHUNK) {
-      await deps.pages.save(
-        deps.pages.create({
+    const pages = deps.pages;
+    for (let i = 0; pages && i < grid.rows.length; i += SAVE_CHUNK) {
+      await pages.save(
+        pages.create({
           jobId: job.id,
           businessId: job.businessId,
           url: start.slice(0, 2000),

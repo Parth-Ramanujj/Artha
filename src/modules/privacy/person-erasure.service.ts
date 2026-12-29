@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, EntityTarget, In, Not, ObjectLiteral } from 'typeorm';
+import { DataSource, EntityManager, EntityTarget, In, Like, Not, ObjectLiteral } from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { chatKind, parseWaId } from '../../engine/identity/wa-id';
@@ -33,6 +33,8 @@ import { BatchStatus, MessageBatch } from '../message/entities/message-batch.ent
 import { Message, MessageDirection } from '../message/entities/message.entity';
 import { SalesCompany, SalesProspect } from '../sales-agent/entities/sales-agent.entity';
 import { eraseProspect } from '../sales-agent/erase-prospect';
+import { ScrapeProfile, ScrapeProfileKey } from '../scraper/entities/scrape-profile.entity';
+import { searchText } from '../scraper/scraper-profile-data';
 import { Session } from '../session/entities/session.entity';
 import {
   SocialAccount,
@@ -258,6 +260,36 @@ export class PersonErasureService {
         await del(ChatArchiveMessage, { archiveId: In(archives.map(a => a.id)) });
         chatArchives = await del(ChatArchive, { id: In(archives.map(a => a.id)) });
       }
+    }
+
+    // Profiles built from links: one that is this person goes; one that only lists them loses that entry.
+    const needles = [...(phone ? [phone.slice(-10)] : []), ...emails];
+    const profiles = needles.length
+      ? await m.find(ScrapeProfile, {
+          where: needles.map(needle => ({ businessId, search: Like(`%${needle}%`) })),
+          select: { id: true, name: true, data: true },
+        })
+      : [];
+    // The search finds a longer number that holds these digits too: only the same number counts.
+    const isThem = (phones: string[], mails: string[]) =>
+      phones.some(p => !!phone && canonicalPhone(p) === phone) || mails.some(e => emails.has(e.trim().toLowerCase()));
+    const whole = profiles.filter(({ data }) =>
+      isThem(
+        [...data.phones.map(p => p.value), ...data.accounts.filter(a => a.platform === 'whatsapp').map(a => a.handle)],
+        data.emails.map(e => e.value),
+      ),
+    );
+    for (const profile of profiles.filter(p => !whole.includes(p))) {
+      const people = profile.data.people.filter(one => !isThem(one.phones, one.emails));
+      const removed = profile.data.people.length - people.length;
+      if (!removed) continue;
+      const data = { ...profile.data, people };
+      await m.update(ScrapeProfile, profile.id, { data, search: searchText(profile.name, data) });
+      other += removed;
+    }
+    if (whole.length > 0) {
+      await del(ScrapeProfileKey, { profileId: In(whole.map(p => p.id)) });
+      other += await del(ScrapeProfile, { id: In(whole.map(p => p.id)) });
     }
 
     // What a message cost and what a shop order was worth stay, without the person.

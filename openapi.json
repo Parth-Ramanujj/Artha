@@ -19657,6 +19657,147 @@
         ]
       }
     },
+    "/api/scraper/profiles/build": {
+      "post": {
+        "operationId": "ScraperController_buildProfiles",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildProfilesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Build one saved profile per line of links: websites and link pages are read, social accounts are kept as links (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles": {
+      "get": {
+        "operationId": "ScraperController_profiles",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "A name, phone, email or word to search the saved profiles by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The saved profiles, last changed first, with a search (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles/export": {
+      "get": {
+        "operationId": "ScraperController_exportProfiles",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "A name, phone, email or word to search the saved profiles by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Download the saved profiles as one CSV file (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles/{id}": {
+      "delete": {
+        "operationId": "ScraperController_removeProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a saved profile (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",
@@ -28518,6 +28659,24 @@
         "required": [
           "accountId",
           "channelId"
+        ]
+      },
+      "BuildProfilesDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "example": [
+              "https://example.in https://www.instagram.com/example"
+            ],
+            "description": "One profile per line: the links of one business or person, separated by spaces",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "lines"
         ]
       },
       "ConnectShopifyDto": {
