@@ -30,12 +30,13 @@
     "postinstall": "node scripts/postinstall.js",
     "check:versions": "node scripts/check-doc-versions.mjs",
     "check:dockerignore": "node scripts/check-dockerignore.mjs",
+    "check:audit": "node scripts/check-audit.js",
     "openapi:export": "ts-node scripts/export-openapi.ts openapi.json",
     "openapi:check": "ts-node scripts/export-openapi.ts /tmp/openapi.generated.json && diff -u openapi.json /tmp/openapi.generated.json",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
-    "test:scripts": "node --test scripts/postinstall.spec.js scripts/patch-wwebjs-newsletter-preview.spec.js scripts/patch-wwebjs-media-getter.spec.js",
+    "test:scripts": "node --test scripts/postinstall.spec.js scripts/patch-wwebjs-newsletter-preview.spec.js scripts/patch-wwebjs-media-getter.spec.js scripts/check-audit.spec.js",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
@@ -238,6 +239,9 @@
     "shell-quote": "^1.10.0",
     "brace-expansion": "^5.0.8",
     "js-yaml": "^5.2.2",
+    "chromium-bidi": {
+      "zod": "^4.6.6"
+    },
     "bullmq": {
       "semver": "^7.8.6"
     },
