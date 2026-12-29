@@ -57,6 +57,7 @@
   },
   "nav": {
     "aiCalling": "AI 전화",
+    "simPhone": "SIM 전화",
     "messageStudio": "메시지 스튜디오",
     "whatsappTemplates": "WhatsApp Templates",
     "messageCosts": "Message Costs",
@@ -678,6 +679,7 @@
       "campaigns": "캠페인",
       "ai": "AI 및 AI 에이전트",
       "aiCalling": "AI 전화",
+      "simPhone": "SIM 전화",
       "customerCare": "고객 지원",
       "salesAgent": "영업 에이전트",
       "scraping": "웹 스크래핑",
@@ -1336,7 +1338,29 @@
       "discard": "이 에이전트에 대한 저장되지 않은 변경 사항이 사라집니다. 계속하시겠습니까?",
       "callFrom": "통화 시작 시각",
       "callUntil": "통화 종료 시각",
-      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty).",
+      "how": "How the calls are made",
+      "from": "Calls go out from",
+      "fromHint": "Pair your phone on the SIM Phone page to call from your own number",
+      "phoneCompany": "The phone company set up above",
+      "unknownPhone": "A phone that is no longer paired",
+      "simRules": "One call at a time, up to 100 a day. Tell your telecom company before you start: it can treat undeclared automatic or recorded calls as spam and block the number.",
+      "oneAtATime": "A SIM makes one call at a time",
+      "speaks": "Who speaks",
+      "aiSpeaks": "The AI agent",
+      "recordedSpeaks": "Your recorded voice: {{name}} ({{seconds}} s)",
+      "recordedHint": "Upload or record a voice, up to 3 minutes, and it is played on every call instead of the AI talking.",
+      "uploadVoice": "Upload a voice",
+      "recordVoice": "Record a voice",
+      "stopRecording": "Stop and save",
+      "playVoice": "Listen",
+      "stopVoice": "Stop",
+      "removeVoice": "Remove, let the AI talk",
+      "confirmRemoveVoice": "Remove this recorded voice? The AI agent will talk on the calls again.",
+      "voiceUnreadable": "This sound file could not be read",
+      "voiceLength": "The voice must be 1 second to 3 minutes long",
+      "allowMicrophone": "Allow the microphone to record a voice",
+      "myRecording": "My recording"
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1405,7 +1429,8 @@
       "cancelCall": "Cancel this call",
       "endCall": "지금 이 통화 종료",
       "confirmEnd": "지금 이 통화를 종료할까요? 상대방의 연결이 끊어집니다.",
-      "loadMore": "Load more ({{count}} left)"
+      "loadMore": "Load more ({{count}} left)",
+      "heard": "Heard {{seconds}} s of the recorded voice"
     },
     "drawer": {
       "sent": "WhatsApp message sent",
@@ -1480,6 +1505,131 @@
         "calls": "Open the call log",
         "agent": "Agent settings"
       }
+    }
+  },
+  "simPhone": {
+    "subtitle": "내 휴대폰의 SIM으로 전화하고 SMS를 보내세요. 시작과 제어는 여기서, 통화는 휴대폰으로 합니다.",
+    "loadFailed": "불러오지 못했습니다",
+    "actionFailed": "실패했습니다",
+    "noPhone": "연결된 휴대폰이 없습니다",
+    "noPhoneHint": "이 페이지에서 전화하고 SMS를 보내려면 Android 휴대폰을 연결하세요.",
+    "phone": "휴대폰",
+    "sim": "SIM",
+    "simAuto": "휴대폰이 선택",
+    "number": "번호",
+    "keypad": "키패드",
+    "call": "전화 걸기",
+    "consent": "연락에 동의한 사람에게만 전화하거나 문자를 보내세요.",
+    "phoneOffline": "휴대폰이 연결되어 있지 않습니다. 휴대폰에서 Artha SIM 앱을 여세요.",
+    "callsOff": "여기서 전화하려면 이 휴대폰의 전화 앱을 Artha SIM으로 설정하세요.",
+    "smsOff": "여기서 SMS를 보내려면 Artha SIM 앱에서 SMS를 허용하세요.",
+    "lostPhone": "휴대폰 연결이 끊겼습니다. 정보가 최신이 아닐 수 있습니다.",
+    "hidden": "발신번호 표시 제한",
+    "useNumber": "이 번호 사용",
+    "search": "이름 또는 번호 검색",
+    "allResults": "모든 결과",
+    "nothingFound": "결과가 없습니다",
+    "more": "더 보기",
+    "rename": "이름 변경",
+    "renamePrompt": "이 휴대폰의 새 이름",
+    "confirmRemove": "{{name}}을(를) 삭제할까요? 더 이상 여기서 전화할 수 없습니다. 기록은 남습니다.",
+    "lastSeen": "마지막 연결 {{when}}",
+    "sms": {
+      "text": "SMS 내용",
+      "send": "SMS 보내기",
+      "handedOver": "SMS를 휴대폰에 전달했습니다"
+    },
+    "pair": {
+      "button": "휴대폰 연결",
+      "title": "휴대폰 연결",
+      "step1": "Android 휴대폰에 Artha SIM 앱을 설치하세요.",
+      "step2": "앱을 열고 이 코드를 스캔하세요.",
+      "step3": "앱의 안내에 따라 전화와 SMS를 허용하세요.",
+      "qr": "휴대폰 연결용 QR 코드",
+      "orType": "또는 앱에 이 코드와 주소를 입력하세요:",
+      "once": "10분 동안 한 번만 사용할 수 있습니다.",
+      "newCode": "새 코드"
+    },
+    "direction": {
+      "in": "수신 전화",
+      "out": "발신 전화"
+    },
+    "actions": {
+      "answer": "받기",
+      "reject": "거절",
+      "end": "끊기",
+      "mute": "음소거",
+      "unmute": "음소거 해제",
+      "hold": "보류",
+      "unhold": "다시 시작",
+      "route": "소리"
+    },
+    "routes": {
+      "earpiece": "휴대폰 수화기",
+      "speaker": "스피커",
+      "bluetooth": "Bluetooth",
+      "wired": "유선 헤드셋"
+    },
+    "status": {
+      "requested": "시작 중",
+      "dialing": "거는 중",
+      "ringing": "울리는 중",
+      "active": "통화 중",
+      "holding": "보류 중",
+      "ended": "종료됨"
+    },
+    "outcome": {
+      "answered": "통화함",
+      "missed": "부재중",
+      "rejected": "거절됨",
+      "no_answer": "응답 없음",
+      "busy": "통화 중이었음",
+      "failed": "실패"
+    },
+    "smsStatus": {
+      "requested": "보내는 중",
+      "sent": "보냄",
+      "delivered": "전달됨",
+      "failed": "실패"
+    },
+    "columns": {
+      "who": "상대",
+      "text": "메시지",
+      "result": "결과",
+      "duration": "통화 시간",
+      "when": "시간",
+      "phone": "휴대폰",
+      "talk": "통화 내용"
+    },
+    "tabs": {
+      "calls": "전화",
+      "sms": "SMS",
+      "phones": "휴대폰"
+    },
+    "empty": {
+      "calls": "아직 통화가 없습니다",
+      "sms": "아직 보낸 SMS가 없습니다"
+    },
+    "soundOn": "Artha가 이 휴대폰의 통화에서 말할 수 있습니다",
+    "soundOff": "지금은 Artha가 이 휴대폰의 통화에서 말할 수 없습니다. 이미 설정한 휴대폰이면 잠금을 풀고 Wi-Fi에 연결하세요. 아니면 USB로 연결하고 통화 소리 도우미를 시작하세요.",
+    "automatic": "Artha가 건 전화",
+    "report": {
+      "calls": "통화",
+      "positive": "긍정적인 답변",
+      "leads": "리드",
+      "talkTime": "통화 시간",
+      "allTime": "전체 기간"
+    },
+    "lead": "리드",
+    "seeTalk": "대화 보기",
+    "note": {
+      "add": "통화 내용 적기",
+      "edit": "변경",
+      "title": "{{name}}님과의 통화",
+      "reply": "상대방의 답변",
+      "hint": "관심이 있거나 다시 전화를 원하는 사람은 리드 페이지에 저장됩니다.",
+      "save": "저장",
+      "saved": "저장됨"
     }
   },
   "customerCare": {

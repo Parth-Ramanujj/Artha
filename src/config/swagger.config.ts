@@ -48,6 +48,8 @@ export const PUBLIC_PATHS = [
   '/api/ai-workforce/public/catalog',
   // Unsubscribe link in sales emails: the prospect's random id in the link is the only key.
   '/api/sales-agent/unsubscribe/{id}',
+  // Pairing an Android phone: the one-time code from the dashboard, valid 10 minutes, is the key.
+  '/api/sim-phone/pair',
 ];
 
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head', 'trace', 'search'] as const;

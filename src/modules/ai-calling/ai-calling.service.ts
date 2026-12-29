@@ -14,7 +14,8 @@ import { DEFAULT_AGENT } from './call-brain';
 import { CallContact, chatIdFor, toE164 } from './contacts';
 import { TwilioClient, type TwilioConfig } from './twilio.client';
 import { telephonyClient, type TelephonyCredentials } from './telephony';
-import type { TelephonyName } from './telephony-types';
+import { RECORDING_RATE } from './recorded-session';
+import type { LineName, SimLine, TelephonyName } from './telephony-types';
 import { ProviderSettingsService } from './provider-settings.service';
 import { agentOverrides, hasGroqEnvKey, PUBLIC_URL_SETTING } from './provider-settings';
 import { aiCallingLog } from './ai-calling-log.service';
@@ -31,7 +32,16 @@ const MAX_BROWSER_CALLS = 3;
 /** A browser call that has not connected by now never will: its token lives this long. */
 const BROWSER_CONNECT_MS = 60_000;
 
-export type AgentInput = Partial<Omit<VoiceAgent, 'id' | 'businessId' | 'createdAt' | 'updatedAt' | 'isDefault'>>;
+const MAX_RECORDING_SECONDS = 180;
+/** Agent settings that may be empty. */
+const MAY_BE_EMPTY = new Set(['whatsappMessage', 'whatsappSessionId', 'simPhoneId', 'simSlot']);
+
+export type AgentInput = Partial<
+  Omit<
+    VoiceAgent,
+    'id' | 'businessId' | 'createdAt' | 'updatedAt' | 'isDefault' | 'recording' | 'recordingName' | 'recordingSeconds'
+  >
+>;
 
 export interface CallFilters {
   status?: string;
@@ -84,6 +94,9 @@ export class AiCallingService {
   /** Per business ('platform' for null): each can have its own phone company account. */
   private readonly lineChecks = new Map<string, { key: string; at: number; result: Promise<LineCheck> }>();
 
+  /** The businesses' own phones as lines, once the SIM phone module has started. */
+  sim?: SimLine;
+
   constructor(
     @InjectRepository(VoiceAgent, 'data') private readonly agentRepo: Repository<VoiceAgent>,
     @InjectRepository(AiCall, 'data') private readonly callRepo: Repository<AiCall>,
@@ -105,8 +118,9 @@ export class AiCallingService {
     return this.providers.telephony(businessId);
   }
 
-  /** Hangs up a call through the company that placed it. */
-  async hangup(name: TelephonyName, callSid: string): Promise<void> {
+  /** Hangs up a call through the line that placed it. */
+  async hangup(name: LineName, callSid: string): Promise<void> {
+    if (name === 'sim') return this.sim?.provider('', '', null).hangup(callSid);
     // The call says whose phone company account placed it.
     const call = await this.callRepo.findOne({ where: { providerCallSid: callSid }, select: { businessId: true } });
     await telephonyClient(await this.telephonyCredentials(call?.businessId ?? null), name)?.hangup(callSid);
@@ -257,13 +271,17 @@ export class AiCallingService {
       businessId,
       isDefault: false,
     });
-    return this.agentRepo.save(this.checkAgent(agent));
+    const saved = await this.agentRepo.save(this.checkAgent(agent));
+    this.sim?.agentsChanged?.(businessId);
+    return saved;
   }
 
   async updateAgent(businessId: string, id: string, input: AgentInput): Promise<VoiceAgent> {
     const agent = await this.getAgent(businessId, id);
     Object.assign(agent, this.cleanAgentInput(input));
-    return this.agentRepo.save(this.checkAgent(agent));
+    const saved = await this.agentRepo.save(this.checkAgent(agent));
+    this.sim?.agentsChanged?.(businessId);
+    return saved;
   }
 
   /** Rules that span fields, checked on the merged agent. */
@@ -288,13 +306,42 @@ export class AiCallingService {
     });
     if (busy > 0) throw new BadRequestException('This agent still has calls queued or in progress');
     await this.agentRepo.delete({ id, businessId });
+    this.sim?.agentsChanged?.(businessId);
+  }
+
+  /** The voice this agent plays instead of talking (base64 of 8 kHz mu-law), or null to let the AI talk again. */
+  async setRecording(
+    businessId: string,
+    id: string,
+    voice: { name: string; audio: string } | null,
+  ): Promise<VoiceAgent> {
+    const agent = await this.getAgent(businessId, id);
+    const bytes = voice ? Buffer.from(voice.audio, 'base64').length : 0;
+    if (voice && (bytes < RECORDING_RATE || bytes > MAX_RECORDING_SECONDS * RECORDING_RATE)) {
+      throw new BadRequestException(`A recorded voice must be 1 to ${MAX_RECORDING_SECONDS} seconds long`);
+    }
+    await this.agentRepo.update(agent.id, {
+      recording: voice?.audio ?? null,
+      recordingName: voice?.name.trim() ?? null,
+      recordingSeconds: voice ? Math.ceil(bytes / RECORDING_RATE) : null,
+    });
+    return this.getAgent(businessId, id);
+  }
+
+  async getRecording(businessId: string, id: string): Promise<{ audio: string }> {
+    const { recording } = await this.agentRepo.findOneOrFail({
+      where: { id: (await this.getAgent(businessId, id)).id },
+      select: { id: true, recording: true },
+    });
+    if (!recording) throw new NotFoundException('This agent has no recorded voice');
+    return { audio: recording };
   }
 
   private cleanAgentInput(input: AgentInput): AgentInput {
     // Fields that were not sent arrive as undefined; kept, they would overwrite the saved ones.
     const out = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as AgentInput;
     for (const [field, value] of Object.entries(out)) {
-      if (field === 'whatsappMessage' || field === 'whatsappSessionId') continue;
+      if (MAY_BE_EMPTY.has(field)) continue;
       if (value === null || (typeof value === 'string' && !value.trim()))
         throw new BadRequestException(`${field} cannot be empty`);
     }
@@ -617,6 +664,7 @@ export class AiCallingService {
       // "Do not call me" may be known from this call only, and must outlive it.
       if (c.outcome === AiCallOutcome.DO_NOT_CALL && c.channel === 'phone')
         await this.markOptedOut(c.businessId, c.phone, db);
+      if (c.telephonyProvider === 'sim') await this.sim?.forget(c, db);
     }
     const erased = await repo.update(
       { id, status: Not(In(ACTIVE_CALL_STATUSES)) },

@@ -6,6 +6,7 @@ import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiService } from '../ai/ai.service';
 import { CallSession, CallSessionResult, CallTransport, ChatMessage } from './call-session';
 import { CallOutcomeService } from './call-outcome.service';
+import { RecordedSession } from './recorded-session';
 import { CallTokens } from './transports';
 import { withNotice } from './call-brain';
 import { sarvamSpeech, type SpeechFactory } from './sarvam';
@@ -35,7 +36,7 @@ export class CallRunnerService {
       process.env.API_MASTER_KEY?.trim() ||
       '',
   );
-  private readonly live = new Map<string, CallSession>();
+  private readonly live = new Map<string, CallSession | RecordedSession>();
   /** Calls between token check and session start, so a second socket with the same token is refused. */
   private readonly attaching = new Set<string>();
   /** Set once the server is stopping: no new calls are dialled. */
@@ -168,7 +169,11 @@ export class CallRunnerService {
           ? 'DEEPGRAM_API_KEY is not set'
           : null;
 
-    if (!agent || missingSpeechKey || !this.ai) {
+    // Played instead of the AI talking, so it needs neither a voice nor the language model.
+    const recording = agent?.recordingSeconds
+      ? (await this.agentRepo.findOne({ where: { id: agent.id }, select: { id: true, recording: true } }))?.recording
+      : null;
+    if (!agent || (!recording && (missingSpeechKey || !this.ai))) {
       const errReason = missingSpeechKey ?? (!agent ? 'Calling agent missing' : 'AI service unavailable');
       logger.warn(`Call ${callId} failed to start: ${errReason}`);
       aiCallingLog.error('config', `Call ${callId} failed to start: ${errReason}`, {
@@ -185,7 +190,7 @@ export class CallRunnerService {
       return false;
     }
 
-    const ai = this.ai;
+    const ai = this.ai!; // checked above, unless a recording is played
     const answeredAt = new Date();
 
     const effectiveModel =
@@ -236,29 +241,38 @@ export class CallRunnerService {
       logger.warn('LLM set to an OpenAI-compatible endpoint but its address or key is missing; using Groq');
     }
     await this.callRepo.update(call.id, { status: AiCallStatus.IN_PROGRESS, answeredAt });
-    const session = new CallSession(transport, {
-      agent: activeAgent,
-      callId: call.id,
-      channel: expectedChannel,
-      contactName: call.contactName,
-      greeting: withNotice(
-        call.greeting || activeAgent.greeting,
-        agent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN',
-      ),
-      briefing: call.briefing,
-      sarvamApiKey: sarvamApiKey ?? '',
-      speech,
-      reply: (messages: ChatMessage[], signal: AbortSignal) =>
-        llmEndpoint
-          ? openAiCompatibleStream(llmEndpoint, messages, { maxTokens: 300, temperature: 0.6, signal })
-          : ai.streamComplete(messages, {
-              model: activeAgent.model,
-              maxTokens: 300,
-              temperature: 0.6,
-              reasoningEffort: 'low',
-              signal,
-            }),
-    });
+    const session = recording
+      ? new RecordedSession(transport, {
+          recording: Buffer.from(recording, 'base64'),
+          name: agent.recordingName ?? '',
+          speech,
+          sttKey: needsSarvamStt && !sarvamApiKey ? null : (sarvamApiKey ?? ''),
+          callId: call.id,
+          channel: expectedChannel,
+        })
+      : new CallSession(transport, {
+          agent: activeAgent,
+          callId: call.id,
+          channel: expectedChannel,
+          contactName: call.contactName,
+          greeting: withNotice(
+            call.greeting || activeAgent.greeting,
+            agent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN',
+          ),
+          briefing: call.briefing,
+          sarvamApiKey: sarvamApiKey ?? '',
+          speech,
+          reply: (messages: ChatMessage[], signal: AbortSignal) =>
+            llmEndpoint
+              ? openAiCompatibleStream(llmEndpoint, messages, { maxTokens: 300, temperature: 0.6, signal })
+              : ai.streamComplete(messages, {
+                  model: activeAgent.model,
+                  maxTokens: 300,
+                  temperature: 0.6,
+                  reasoningEffort: 'low',
+                  signal,
+                }),
+        });
     this.live.set(call.id, session);
     logger.log(`AI call ${call.id} started (${expectedChannel})`);
     aiCallingLog.info('call', `AI call started (${expectedChannel})`, {
@@ -337,6 +351,7 @@ export class CallRunnerService {
         language: result.language,
         endedAt,
         durationSeconds: Math.round((endedAt.getTime() - answeredAt.getTime()) / 1000),
+        heardSeconds: result.heardSeconds ?? null,
         error: result.error ?? null,
       });
       await this.outcome.process(callId, result.customerSpoke);

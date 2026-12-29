@@ -137,6 +137,11 @@ export function CallDrawer({
               {call.channel === 'browser' ? t('aiCalling.drawer.browserCall') : call.phone} ·{' '}
               {formatWhen(call.answeredAt ?? call.createdAt)} · {formatDuration(call.durationSeconds)}
             </div>
+            {call.heardSeconds != null && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                {t('aiCalling.calls.heard', { seconds: call.heardSeconds })}
+              </div>
+            )}
           </div>
           <button ref={closeRef} className="btn-secondary" onClick={onClose} aria-label={t('aiCalling.drawer.close')}>
             <X size={16} />

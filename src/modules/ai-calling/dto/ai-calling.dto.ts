@@ -5,15 +5,19 @@ import {
   ArrayMinSize,
   Equals,
   IsArray,
+  IsBase64,
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
@@ -40,6 +44,15 @@ export class VoiceAgentDto {
   @IsOptional() @ToStrictBoolean() @IsBoolean() whatsappFollowup?: boolean;
   @IsOptional() @IsString() @MaxLength(1000) whatsappMessage?: string | null;
   @IsOptional() @IsString() @MaxLength(36) whatsappSessionId?: string | null;
+  /** Makes the calls from the SIM of this paired phone. */
+  @IsOptional() @IsUUID() simPhoneId?: string | null;
+  @IsOptional() @ToStrictNumber() @IsInt() @Min(0) @Max(3) simSlot?: number | null;
+}
+
+/** 8 kHz mu-law, which the dashboard makes of any sound file or microphone. Three minutes are 1.92 million letters. */
+export class RecordingDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) name: string;
+  @IsBase64() @MaxLength(1_950_000) audio: string;
 }
 
 export class QueueCallDto {

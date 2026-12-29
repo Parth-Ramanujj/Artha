@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import i18n from '../../i18n';
-import type { AiCallStatus } from '../../services/api';
+import type { AiCallingSetup, AiCallOutcomeName, AiCallStatus, SimPhoneDevice, VoiceAgent } from '../../services/api';
 
 // Labels live in the locale files under aiCalling.status.* / aiCalling.outcome.* / aiCalling.sentiment.*.
 export const STATUS_COLOR: Record<AiCallStatus, string> = {
@@ -14,6 +14,15 @@ export const STATUS_COLOR: Record<AiCallStatus, string> = {
   failed: '#ef4444',
   canceled: '#94a3b8',
   skipped: '#94a3b8',
+};
+
+export const REPLY_COLOR: Record<AiCallOutcomeName, string> = {
+  interested: '#22c55e',
+  callback: '#22c55e',
+  not_interested: '#64748b',
+  wrong_number: '#64748b',
+  do_not_call: '#ef4444',
+  no_conversation: '#64748b',
 };
 
 export const SENTIMENT_META = {
@@ -61,6 +70,14 @@ export const headStyle: CSSProperties = {
 };
 
 export const label: CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 6 };
+
+/** Whether this agent's calls can go out: its own SIM needs no phone company, a recorded voice needs no AI keys. */
+export const canCall = (setup: AiCallingSetup, agent?: VoiceAgent) =>
+  agent?.simPhoneId ? agent.recordingSeconds != null || (setup.sarvamKey && setup.groqKey) : setup.readyForPhoneCalls;
+
+/** "My phone · SIM 1", for the phone and SIM an agent calls from. */
+export const simLabel = (phone: SimPhoneDevice, slot: number | null | undefined) =>
+  [phone.name, phone.sims.find(s => s.slot === slot)?.label].filter(Boolean).join(' · ');
 
 export function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;

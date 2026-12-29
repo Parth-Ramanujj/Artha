@@ -1,6 +1,11 @@
+import type { EntityManager } from 'typeorm';
+import type { AiCall } from './entities/ai-call.entity';
+
 /** Phone companies the dialer can place calls through. */
 export const TELEPHONY_NAMES = ['twilio', 'plivo', 'exotel'] as const;
 export type TelephonyName = (typeof TELEPHONY_NAMES)[number];
+/** What can place a call: a phone company, or the SIM of a business's own paired phone. */
+export type LineName = TelephonyName | 'sim';
 
 /**
  * With the choice on "auto", the first company whose keys are all set places the calls. India-first:
@@ -30,13 +35,24 @@ export interface ProviderCallState {
 
 /** What the dialer needs from a phone provider. */
 export interface TelephonyProvider {
-  readonly name: TelephonyName;
+  readonly name: LineName;
   /** `maxSeconds`: the phone company ends the call by then, even if this server is gone. */
   createCall(input: { to: string; links: CallLinks; maxSeconds?: number }): Promise<{ sid: string; status: string }>;
   getCall(callSid: string): Promise<ProviderCallState>;
   hangup(callSid: string): Promise<void>;
   /** Throws a TelephonyApiError when the account cannot place calls (wrong keys, suspended, no balance). */
   verify(): Promise<void>;
+}
+
+/** The paired phones as lines. The SIM phone module, which depends on this one, registers itself as it. */
+export interface SimLine {
+  provider(businessId: string, phoneId: string, simSlot: number | null): TelephonyProvider;
+  /** Why this phone cannot take the next call right now, or null when it can. */
+  waitingFor(businessId: string, phoneId: string): Promise<string | null>;
+  /** Takes the person out of the phone's history of this call, every try of it. */
+  forget(call: AiCall, db: EntityManager): Promise<void>;
+  /** An agent was saved or deleted: the business's phones get their list of agents again. */
+  agentsChanged?(businessId: string): void;
 }
 
 /** A provider refused or failed a request. `status` is the HTTP status (0 when it never answered). */

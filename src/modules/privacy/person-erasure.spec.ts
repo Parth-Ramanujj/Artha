@@ -46,6 +46,8 @@ import {
   SocialDmThread,
   SocialMessage,
 } from '../social-automation/entities/social-automation.entity';
+import { SimCall } from '../sim-phone/entities/sim-call.entity';
+import { SimMessage } from '../sim-phone/entities/sim-message.entity';
 import { StatusUpdate } from '../status-store/entities/status-update.entity';
 import { AdReferral } from '../wa-business/entities/ad-referral.entity';
 import { Invoice } from '../wa-business/entities/invoice.entity';
@@ -651,5 +653,31 @@ describe('erasing a person (COMP-04, real SQLite)', () => {
     expect(leftArchives.map(a => a.id).sort()).toEqual([otherPhoneId, noPhoneId, otherBizId].sort());
     expect(await ds.getRepository(ChatArchiveMessage).count({ where: { archiveId: targetId } })).toBe(0);
     expect(await ds.getRepository(ChatArchiveMessage).count()).toBe(3);
+  });
+
+  it('deletes SIM calls and SMS with the person, but not while they are on the line', async () => {
+    const { contactId } = await fill(await business('biz'), RAVI);
+    const rows = [
+      { businessId: 'biz', number: `+${RAVI.phone}` },
+      { businessId: 'biz', number: `+${MEERA.phone}` },
+      { businessId: 'other', number: `+${RAVI.phone}` },
+    ];
+    const calls: SimCall[] = [];
+    for (const row of rows) {
+      const call = { ...row, phoneId: 'p', direction: 'in', status: 'active', startedAt: new Date() };
+      calls.push(await add(SimCall, call));
+      await add(SimMessage, { ...row, phoneId: 'p', body: 'hi', status: 'sent' });
+    }
+    expect((await erase({ contactId })).status).toBe(400);
+    expect(await ds.getRepository(SimMessage).count()).toBe(3);
+
+    await ds.getRepository(SimCall).update({ id: calls[0].id }, { status: 'ended' });
+    expect((await erase({ contactId })).status).toBe(200);
+    const left = rows
+      .slice(1)
+      .map(r => r.number)
+      .sort();
+    expect((await ds.getRepository(SimCall).find()).map(r => r.number).sort()).toEqual(left);
+    expect((await ds.getRepository(SimMessage).find()).map(r => r.number).sort()).toEqual(left);
   });
 });

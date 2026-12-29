@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileSpreadsheet, ListChecks, Loader2, Pause, Play, Upload, XCircle } from 'lucide-react';
-import { aiCallingApi, type AiCallBatch, type AiCallingSetup, type CallContact } from '../../services/api';
+import {
+  aiCallingApi,
+  type AiCallBatch,
+  type AiCallingSetup,
+  type CallContact,
+  type SimPhoneDevice,
+  type VoiceAgent,
+} from '../../services/api';
 import { useToast } from '../Toast';
 import { EmptyState, Pill } from './shared';
-import { errorText, formatWhen, label, panel } from './callMeta';
+import { errorText, formatWhen, label, panel, simLabel } from './callMeta';
 
 const BATCH_COLOR: Record<AiCallBatch['status'], string> = {
   running: '#3b82f6',
@@ -39,10 +46,15 @@ function Progress({ batch }: { batch: AiCallBatch }) {
 }
 
 export function BatchesTab({
+  agent,
+  phones,
   setup,
   refreshKey,
   onActivity,
 }: {
+  /** The agent that makes the calls of a list. */
+  agent?: VoiceAgent;
+  phones: SimPhoneDevice[];
   setup?: AiCallingSetup | null;
   refreshKey: number;
   onActivity?: () => void;
@@ -89,6 +101,13 @@ export function BatchesTab({
   useEffect(() => {
     load();
   }, [load, refreshKey]);
+
+  const phone = phones.find(p => p.id === agent?.simPhoneId);
+  const from = !agent?.simPhoneId
+    ? t('aiCalling.agent.phoneCompany')
+    : phone
+      ? simLabel(phone, agent.simSlot)
+      : t('aiCalling.agent.unknownPhone');
 
   const running = batches.some(b => b.status === 'running');
   useEffect(() => {
@@ -195,6 +214,12 @@ export function BatchesTab({
                 {preview.contacts.length > 5
                   ? ` ${t('aiCalling.batches.more', { count: preview.contacts.length - 5 })}`
                   : ''}
+              </div>
+            )}
+            {agent && (
+              <div style={{ fontSize: 13.5, marginTop: 10 }}>
+                {t('aiCalling.agent.from')}: <b>{from}</b> · {t('aiCalling.agent.speaks')}:{' '}
+                <b>{agent.recordingName ?? t('aiCalling.agent.aiSpeaks')}</b>
               </div>
             )}
             <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13.5, marginTop: 10 }}>

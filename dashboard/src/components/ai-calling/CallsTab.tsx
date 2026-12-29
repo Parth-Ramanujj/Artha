@@ -92,6 +92,9 @@ export function CallsTab({
     [filters, onActivity, t],
   );
 
+  const heard = (call: AiCall) =>
+    call.heardSeconds == null ? undefined : t('aiCalling.calls.heard', { seconds: call.heardSeconds });
+
   const loadMore = async () => {
     setLoadingMore(true);
     try {
@@ -297,9 +300,9 @@ export function CallsTab({
                           whiteSpace: 'nowrap',
                           color: 'var(--text-secondary)',
                         }}
-                        title={call.summary ?? call.error ?? undefined}
+                        title={call.summary ?? call.error ?? heard(call)}
                       >
-                        {call.summary ?? call.error ?? '—'}
+                        {call.summary ?? call.error ?? heard(call) ?? '—'}
                       </div>
                     </td>
                     <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>

@@ -42,7 +42,17 @@ export const DEFAULT_VOICES = {
 
 export const DEFAULT_AGENT: Omit<
   VoiceAgent,
-  'id' | 'businessId' | 'createdAt' | 'updatedAt' | 'whatsappSessionId' | 'isDefault'
+  | 'id'
+  | 'businessId'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'whatsappSessionId'
+  | 'isDefault'
+  | 'simPhoneId'
+  | 'simSlot'
+  | 'recording'
+  | 'recordingName'
+  | 'recordingSeconds'
 > = {
   name: 'Insurance & Mutual Fund advisor',
   personaName: 'પૂજા',
@@ -122,7 +132,7 @@ ${contactName ? `Name on our records: ${contactName}. Confirm it naturally; neve
 ${
   briefing
     ? `
-## Why you are calling this person (this comes first, before the usual goal above)
+## Why you are calling this person (this comes first, before the usual goal above; every rule written above still holds)
 ${briefing}
 `
     : ''
