@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
@@ -89,7 +89,13 @@ describe('AiWorkforceService (partners)', () => {
     }),
     delete: jest.fn((id: string) => Promise.resolve(void keys.delete(id))),
     update: jest.fn((id: string, dto: { expiresAt?: string }) =>
-      Promise.resolve(void Object.assign(keys.get(id)!, dto)),
+      // The real one refuses a date that has passed.
+      dto.expiresAt && new Date(dto.expiresAt) <= new Date()
+        ? Promise.reject(new BadRequestException('expiresAt must be in the future'))
+        : Promise.resolve(void Object.assign(keys.get(id)!, dto)),
+    ),
+    restoreExpiry: jest.fn((id: string, expiresAt: Date) =>
+      Promise.resolve(void Object.assign(keys.get(id)!, { expiresAt: expiresAt.toISOString() })),
     ),
     revoke: jest.fn(async (id: string) => {
       await auth.findOne(id);
@@ -209,6 +215,24 @@ describe('AiWorkforceService (partners)', () => {
     await service.renew(hire.id, partner);
     await expect(service.renew(hire.id, partner)).rejects.toThrow();
     expect(await balanceOf(partner)).toBe(10000 - 1800 * 2);
+  });
+
+  it('a hire that ran out keeps its old end date when the wallet cannot pay for its renewal', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 1800, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 },
+      partner,
+    );
+    const endsAt = new Date(Date.now() - 86_400_000);
+    await ds.getRepository(WorkforceHire).update(hire.id, { endsAt });
+    keys.get(hire.id)!.expiresAt = endsAt.toISOString();
+
+    await expect(service.renew(hire.id, partner, 3650)).rejects.toThrow('Not enough wallet balance');
+    expect(keys.get(hire.id)?.expiresAt).toBe(endsAt.toISOString());
+    expect((await ds.getRepository(WorkforceHire).findOneByOrFail({ id: hire.id })).endsAt).toEqual(endsAt);
+    expect(await balanceOf(partner)).toBe(0);
   });
 
   it.each([

@@ -676,7 +676,7 @@ export class AiWorkforceService {
     } catch (err) {
       // Its date as it is now: another server may have renewed the hire meanwhile.
       const now = await this.hires.findOneBy({ id: hire.id });
-      if (now) await this.auth.update(hire.id, { expiresAt: now.endsAt.toISOString() });
+      if (now) await this.auth.restoreExpiry(hire.id, now.endsAt);
       if (isUniqueConstraintError(err)) throw new ConflictException(JUST_RENEWED);
       throw err;
     }
