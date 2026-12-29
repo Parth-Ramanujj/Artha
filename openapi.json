@@ -19798,6 +19798,30 @@
         ]
       }
     },
+    "/api/scraper/profiles/{id}/brief": {
+      "post": {
+        "operationId": "ScraperController_briefProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Ask the AI what a saved profile's business sells and who buys from it, from its own web pages (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
     "/api/scraper/jobs": {
       "get": {
         "operationId": "ScraperController_jobs",

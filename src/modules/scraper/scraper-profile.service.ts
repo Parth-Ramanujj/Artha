@@ -23,7 +23,17 @@ const CSV_HEADERS = [
   ...['Type', 'Name', 'Of', 'Phones', 'Emails', 'Address', 'Websites'],
   ...['Instagram', 'Facebook', 'YouTube', 'X', 'Telegram', 'Threads', 'LinkedIn', 'WhatsApp', 'Google Maps'],
   ...['Other links', 'About', 'Keywords', 'Details', 'Read from', 'Updated'],
+  ...['Kind of business', 'Sells', 'Buyers', 'Places', 'Interests of its buyers', 'Interests of businesses like it'],
+  'Brief made',
 ];
+
+const view = (p: ScrapeProfile): ProfileView => ({
+  id: p.id,
+  name: p.name,
+  createdAt: p.createdAt,
+  updatedAt: p.updatedAt,
+  data: p.data,
+});
 
 /**
  * The saved profiles of Web Scraping > Profiles: one per business or person, built from public web pages.
@@ -91,22 +101,28 @@ export class ScraperProfileService {
       skip: offset,
       take: limit,
     });
-    return {
-      total,
-      profiles: rows.map(p => ({
-        id: p.id,
-        name: p.name,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-        data: p.data,
-      })),
-    };
+    return { total, profiles: rows.map(view) };
   }
 
   async remove(businessId: string, id: string): Promise<void> {
     if (!(await this.profiles.existsBy({ id, businessId }))) throw new NotFoundException('Profile not found');
     await this.keys.delete({ businessId, profileId: id });
     await this.profiles.delete({ id, businessId });
+  }
+
+  /** Asks the AI what this profile's business sells and who buys from it, and keeps the answer on the profile. */
+  async brief(businessId: string, id: string, signal: AbortSignal): Promise<ProfileView> {
+    const profile = await this.profiles.findOneBy({ id, businessId });
+    if (!profile) throw new NotFoundException('Profile not found');
+    const brief = await this.scraper.profileBrief(businessId, { name: profile.name, data: profile.data }, signal);
+    // Read again: a build may have changed or joined the profile while the AI was asked.
+    return this.profiles.manager.transaction(async m => {
+      const now = await m.findOneBy(ScrapeProfile, { id, businessId });
+      if (!now) throw new NotFoundException('Profile not found');
+      const data = { ...now.data, brief };
+      await m.update(ScrapeProfile, { id, businessId }, { data, search: searchText(now.name, data) });
+      return view(await m.findOneByOrFail(ScrapeProfile, { id, businessId }));
+    });
   }
 
   /** The profiles as CSV, a piece at a time: one row per business, then one per person its pages list. */
@@ -147,6 +163,7 @@ function businessRow(p: ScrapeProfile): string[] {
   const d = p.data;
   const sites = d.sources.filter(s => s.kind === 'site').map(s => s.url);
   const other = [...d.sources.filter(s => s.kind === 'hub').map(s => s.url), ...d.links.map(l => l.url)].slice(0, 10);
+  const b = d.brief;
   return [
     'Business',
     p.name,
@@ -162,6 +179,13 @@ function businessRow(p: ScrapeProfile): string[] {
     '',
     all(d.sources.map(s => s.url)),
     p.updatedAt.toISOString(),
+    b?.category ?? '',
+    all(b?.sells ?? []),
+    all(b?.buyers ?? []),
+    all(b?.places ?? []),
+    all(b?.buyerInterests ?? []),
+    all(b?.alikeInterests ?? []),
+    b?.madeAt ?? '',
   ];
 }
 

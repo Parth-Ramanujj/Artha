@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstValues, pastedLines, PLATFORM_LABEL } from './profile.ts';
+import { adsQuery, firstValues, pastedLines, PLATFORM_LABEL } from './profile.ts';
+import type { ProfileAccount, ProfileData } from '../../types/profile.ts';
+
+test('the ads list is asked for the Facebook Page number, otherwise for the name', () => {
+  const of = (accounts: ProfileAccount[]) => ({ name: 'Ravi Insurance', data: { accounts } as ProfileData });
+  const facebook = (handle: string): ProfileAccount => ({
+    platform: 'facebook',
+    handle,
+    url: `https://www.facebook.com/${handle}`,
+    from: 'given',
+  });
+  assert.equal(adsQuery(of([facebook('100064123456789')])), '100064123456789');
+  assert.equal(adsQuery(of([facebook('raviinsure')])), 'Ravi Insurance');
+  assert.equal(adsQuery(of([])), 'Ravi Insurance');
+});
 
 test('pasted text becomes its lines without the blank ones', () => {
   assert.deepEqual(pastedLines(' https://a.in \r\n\n  \nhttps://b.in\n'), {

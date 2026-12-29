@@ -1,4 +1,4 @@
-import { emptyProfile, mergeProfiles, phoneKey, ProfileData, searchText } from './scraper-profile-data';
+import { emptyProfile, mergeProfiles, phoneKey, ProfileBrief, ProfileData, searchText } from './scraper-profile-data';
 
 const SITE = 'https://ravi-insurance.in';
 const OTHER = 'https://kiran-advisors.in';
@@ -11,6 +11,16 @@ const source = (url: string, title = 'A site') => ({
   readAt: '2026-12-29T00:00:00.000Z',
 });
 const profile = (over: Partial<ProfileData>): ProfileData => ({ ...emptyProfile(), ...over });
+const aBrief = (category: string): ProfileBrief => ({
+  category,
+  sells: [],
+  buyers: [],
+  places: [],
+  buyerInterests: [],
+  alikeInterests: [],
+  from: [SITE],
+  madeAt: '2026-12-30T00:00:00.000Z',
+});
 
 describe('phoneKey', () => {
   it.each([
@@ -113,6 +123,22 @@ describe('mergeProfiles', () => {
     expect(merged.people).toHaveLength(1);
     expect(merged.keywords).toEqual(['Insurance', 'LIC']);
   });
+
+  it('keeps the brief through a new build', () => {
+    const brief = aBrief('Insurance agency');
+    expect(mergeProfiles(profile({ brief }), profile({})).brief).toEqual(brief);
+  });
+
+  it('takes the older profile’s brief when both have one, and the only one when one has', () => {
+    const old = aBrief('Insurance agency');
+    const fresh = aBrief('Dental clinic');
+    expect(mergeProfiles(profile({ brief: old }), profile({ brief: fresh })).brief).toEqual(old);
+    expect(mergeProfiles(profile({}), profile({ brief: fresh })).brief).toEqual(fresh);
+  });
+
+  it('adds no brief key when neither side has one', () => {
+    expect('brief' in mergeProfiles(emptyProfile(), emptyProfile())).toBe(false);
+  });
 });
 
 describe('searchText', () => {
@@ -155,5 +181,13 @@ describe('searchText', () => {
       { name: 'Kiran Shah', phones: ['98250 22222'], emails: ['kiran@ravi-insurance.in'], details: '', from: SITE },
     ];
     expect(searchText('x', profile({ about, people }))).toMatch(/ 9825022222 kiran@ravi-insurance\.in$/);
+  });
+
+  it('holds the words of the brief', () => {
+    const brief = { ...aBrief('Clinic'), sells: ['Dental Implants'], buyerInterests: ['Oral hygiene'] };
+    const text = searchText('Smile Care', profile({ about: 'We care for you', brief }));
+    expect(text).toContain('dental implants');
+    expect(text).toContain('oral hygiene');
+    expect(searchText('Smile Care', profile({ about: 'We care for you' }))).not.toContain('dental');
   });
 });

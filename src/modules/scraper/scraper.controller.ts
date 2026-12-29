@@ -353,6 +353,22 @@ export class ScraperController {
     await this.profileService.remove(await this.businessId(apiKey), id);
   }
 
+  @Post('profiles/:id/brief')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({
+    summary:
+      "Ask the AI what a saved profile's business sells and who buys from it, from its own web pages (super admin only)",
+  })
+  async briefProfile(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    assertMayUseProfiles(apiKey);
+    return this.profileService.brief(await this.businessId(apiKey), id, closed(res));
+  }
+
   @Get('jobs')
   @RequireRole(ApiKeyRole.OPERATOR)
   @ApiOperation({ summary: 'Recent scrapes, newest first' })

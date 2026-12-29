@@ -1,4 +1,4 @@
-import type { ProfileLineResult, ProfilePlatform, Sourced } from '../../types/profile.ts';
+import type { Profile, ProfileLineResult, ProfilePlatform, Sourced } from '../../types/profile.ts';
 
 export const MAX_LINES = 25;
 export const PLATFORM_LABEL: Record<ProfilePlatform, string> = {
@@ -38,4 +38,10 @@ export function firstValues(list: Sourced[], show = 2): string {
     .map(item => item.value)
     .join(', ');
   return list.length > show ? `${first} +${list.length - show}` : first;
+}
+
+/** What to ask the ads list for: the Page's number when the profile has one (only its ads), otherwise the name. */
+export function adsQuery(profile: Pick<Profile, 'name' | 'data'>): string {
+  const page = profile.data.accounts.find(a => a.platform === 'facebook' && /^\d{5,25}$/.test(a.handle));
+  return page ? page.handle : profile.name;
 }

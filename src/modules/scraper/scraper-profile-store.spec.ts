@@ -1,10 +1,10 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Response } from 'express';
 import { DataSource, Repository } from 'typeorm';
 import { REQUIRED_ROLE_KEY } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { ScrapeProfile, ScrapeProfileKey } from './entities/scrape-profile.entity';
-import { BuiltProfile, emptyProfile, ProfileData } from './scraper-profile-data';
+import { BuiltProfile, emptyProfile, ProfileBrief, ProfileData } from './scraper-profile-data';
 import { ScraperProfileService } from './scraper-profile.service';
 import { assertMayUseProfiles, ScraperController } from './scraper.controller';
 import type { ScraperService } from './scraper.service';
@@ -17,6 +17,16 @@ const site = (host: string) => ({
   pages: 1,
   readAt: '2026-12-29T00:00:00.000Z',
 });
+const BRIEF: ProfileBrief = {
+  category: 'Insurance agency',
+  sells: ['Life insurance', 'Health insurance'],
+  buyers: ['Families'],
+  places: ['Ahmedabad'],
+  buyerInterests: ['Health insurance', 'Parenting'],
+  alikeInterests: ['Small business'],
+  from: ['https://ravi.in'],
+  madeAt: '2026-12-30T10:00:00.000Z',
+};
 /** What a build of one website gives: the site as its only key and source, and one phone it shows. */
 const built = (host: string, name: string, phone: string, over: Partial<ProfileData> = {}): BuiltProfile => ({
   name,
@@ -39,6 +49,8 @@ describe('ScraperProfileService', () => {
     Promise<unknown>,
     [string, unknown, (profile: BuiltProfile) => Promise<{ id: string }>]
   >();
+  const profileBrief = jest.fn<Promise<ProfileBrief>, [string, unknown, AbortSignal]>();
+  const signal = new AbortController().signal;
 
   beforeEach(async () => {
     ds = await new DataSource({
@@ -50,7 +62,8 @@ describe('ScraperProfileService', () => {
     profiles = ds.getRepository(ScrapeProfile);
     keys = ds.getRepository(ScrapeProfileKey);
     startProfiles.mockReset();
-    service = new ScraperProfileService(profiles, keys, { startProfiles } as unknown as ScraperService);
+    profileBrief.mockReset();
+    service = new ScraperProfileService(profiles, keys, { startProfiles, profileBrief } as unknown as ScraperService);
   });
   afterEach(() => ds.destroy());
 
@@ -205,7 +218,7 @@ describe('ScraperProfileService', () => {
 
     const [head, ...rows] = await csv('b', 'ravi');
     expect(head).toBe(
-      'Type,Name,Of,Phones,Emails,Address,Websites,Instagram,Facebook,YouTube,X,Telegram,Threads,LinkedIn,WhatsApp,Google Maps,Other links,About,Keywords,Details,Read from,Updated',
+      'Type,Name,Of,Phones,Emails,Address,Websites,Instagram,Facebook,YouTube,X,Telegram,Threads,LinkedIn,WhatsApp,Google Maps,Other links,About,Keywords,Details,Read from,Updated,Kind of business,Sells,Buyers,Places,Interests of its buyers,Interests of businesses like it,Brief made',
     );
     expect(rows).toHaveLength(2);
     // A name that starts like a formula is defused; a comma keeps the cell in quotes.
@@ -213,10 +226,70 @@ describe('ScraperProfileService', () => {
       /^Business,"'=Ravi, Insurance",,98250 11111,hello@ravi\.in,"12, Ashram Road, Ahmedabad",https:\/\/ravi\.in,https:\/\/www\.instagram\.com\/ravi\.insure\/,,,,,,,https:\/\/wa\.me\/919825011111,,https:\/\/linktr\.ee\/ravi,,"insurance, LIC agent",,https:\/\/ravi\.in,\d{4}-/,
     );
     expect(rows[1]).toBe(
-      `Person,Kiran Shah,"'=Ravi, Insurance",98250 22222,kiran@ravi.in,,,,,,,,,,,,,,,Role: Advisor,https://ravi.in/team,`,
+      `Person,Kiran Shah,"'=Ravi, Insurance",98250 22222,kiran@ravi.in,,,,,,,,,,,,,,,Role: Advisor,https://ravi.in/team,,,,,,,,`,
     );
+    // No brief: its seven cells are empty.
+    expect(rows[0]).toMatch(/,,,,,,,$/);
     expect(await csv('b')).toHaveLength(4);
     expect(await csv('b', 'nobody')).toEqual([head]);
+  });
+
+  it('puts the brief in its seven columns', async () => {
+    const { id } = await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 11111'));
+    profileBrief.mockResolvedValueOnce(BRIEF);
+    await service.brief('b', id, signal);
+    const [, row] = await csv('b');
+    expect(row).toMatch(
+      /,Insurance agency,Life insurance; Health insurance,Families,Ahmedabad,Health insurance; Parenting,Small business,2026-12-30T10:00:00\.000Z$/,
+    );
+  });
+
+  describe('brief', () => {
+    it('keeps the AI’s brief on the profile and finds the profile by its words', async () => {
+      const { id } = await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 11111'));
+      profileBrief.mockResolvedValueOnce(BRIEF);
+      const shown = await service.brief('b', id, signal);
+      expect(shown.data.brief).toEqual(BRIEF);
+      expect(shown.updatedAt).toBeInstanceOf(Date);
+      expect(profileBrief).toHaveBeenCalledWith('b', expect.objectContaining({ name: 'Ravi Insurance' }), signal);
+      expect((await service.list('b', 'parenting')).profiles.map(p => p.id)).toEqual([id]);
+    });
+
+    it('does not read a profile of another business', async () => {
+      const { id } = await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 11111'));
+      await expect(service.brief('other', id, signal)).rejects.toThrow('Profile not found');
+      expect(profileBrief).not.toHaveBeenCalled();
+    });
+
+    it('keeps what a build changed while the AI was asked', async () => {
+      const { id } = await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 11111'));
+      profileBrief.mockImplementationOnce(async () => {
+        await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 99999'));
+        return BRIEF;
+      });
+      await service.brief('b', id, signal);
+      const row = await profiles.findOneByOrFail({ id });
+      expect(row.data.phones.map(p => p.value)).toContain('98250 99999');
+      expect(row.data.brief).toEqual(BRIEF);
+    });
+
+    it('saves nothing when the profile was deleted while the AI was asked', async () => {
+      const { id } = await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 11111'));
+      profileBrief.mockImplementationOnce(async () => {
+        await service.remove('b', id);
+        return BRIEF;
+      });
+      await expect(service.brief('b', id, signal)).rejects.toThrow('Profile not found');
+      expect(await profiles.count()).toBe(0);
+    });
+
+    it('leaves the profile as it was when the AI fails', async () => {
+      const { id } = await service.save('b', built('ravi.in', 'Ravi Insurance', '98250 11111'));
+      const failure = new BadGatewayException('The AI is busy');
+      profileBrief.mockRejectedValueOnce(failure);
+      await expect(service.brief('b', id, signal)).rejects.toBe(failure);
+      expect((await profiles.findOneByOrFail({ id })).data.brief).toBeUndefined();
+    });
   });
 
   it('starts a build whose profiles are saved for the business that asked', async () => {
@@ -238,6 +311,7 @@ describe('who may use profiles', () => {
       yield 'Type,Name\n';
     }),
     remove: jest.fn().mockResolvedValue(undefined),
+    brief: jest.fn().mockResolvedValue({ id: 'p' }),
   };
   const businessService = { getOrCreateDefaultBusiness: () => Promise.resolve({ id: 'default' }) };
   const controller = new (ScraperController as unknown as new (...deps: unknown[]) => ScraperController)(
@@ -245,14 +319,14 @@ describe('who may use profiles', () => {
   );
   const response = () => {
     const written: string[] = [];
-    const res = { set: jest.fn(), write: (piece: string) => written.push(piece), end: jest.fn() };
+    const res = { set: jest.fn(), write: (piece: string) => written.push(piece), end: jest.fn(), once: jest.fn() };
     return { res: res as unknown as Response, written, set: res.set };
   };
   const ID = '6f1c2f0e-1c5b-4c58-9a44-1d2f3a4b5c6d';
   beforeEach(() => jest.clearAllMocks());
 
   it('is the super admin, never a key of a customer', async () => {
-    for (const method of ['buildProfiles', 'profiles', 'exportProfiles', 'removeProfile'])
+    for (const method of ['buildProfiles', 'profiles', 'exportProfiles', 'removeProfile', 'briefProfile'])
       expect(
         Reflect.getMetadata(
           REQUIRED_ROLE_KEY,
@@ -270,6 +344,7 @@ describe('who may use profiles', () => {
     await expect(controller.profiles(customer, {})).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.exportProfiles(customer, {}, response().res)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.removeProfile(customer, ID)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.briefProfile(customer, ID, response().res)).rejects.toBeInstanceOf(ForbiddenException);
     for (const call of Object.values(profileService)) expect(call).not.toHaveBeenCalled();
   });
 
@@ -281,6 +356,8 @@ describe('who may use profiles', () => {
     expect(profileService.list).toHaveBeenCalledWith('default', 'ravi', 25, 10);
     await controller.removeProfile(owner, ID);
     expect(profileService.remove).toHaveBeenCalledWith('default', ID);
+    await controller.briefProfile(owner, ID, response().res);
+    expect(profileService.brief).toHaveBeenCalledWith('default', ID, expect.any(AbortSignal));
 
     const { res, written, set } = response();
     await controller.exportProfiles(owner, { q: 'ravi' }, res);

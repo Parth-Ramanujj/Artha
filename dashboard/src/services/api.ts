@@ -4290,6 +4290,8 @@ export const scrapingApi = {
       `/scraper/profiles?${new URLSearchParams({ ...(q && { q }), offset: String(offset) })}`,
     ),
   removeProfile: (id: string) => request<void>(`/scraper/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  profileBrief: (id: string) =>
+    request<Profile>(`/scraper/profiles/${encodeURIComponent(id)}/brief`, { method: 'POST' }),
   exportProfiles: (q = '') => requestBlob(`/scraper/profiles/export${q ? `?${new URLSearchParams({ q })}` : ''}`),
   jobs: () => request<ScrapeJob[]>('/scraper/jobs'),
   job: (id: string) => request<ScrapeJob>(`/scraper/jobs/${encodeURIComponent(id)}`),

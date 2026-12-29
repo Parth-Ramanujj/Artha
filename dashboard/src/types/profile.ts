@@ -29,6 +29,20 @@ export interface ProfileSource {
   pages: number;
   readAt: string;
 }
+/** What an AI said this business is, from its own web pages. Suggestions, not measured data. */
+export interface ProfileBrief {
+  category: string;
+  sells: string[];
+  buyers: string[];
+  places: string[];
+  /** Interest words to try in an ad tool to reach its buyers. */
+  buyerInterests: string[];
+  /** Interest words to try in an ad tool to reach businesses like this one. */
+  alikeInterests: string[];
+  /** The pages whose text the AI was given. */
+  from: string[];
+  madeAt: string;
+}
 export interface ProfileData {
   names: Sourced[];
   phones: Sourced[];
@@ -43,6 +57,7 @@ export interface ProfileData {
   people: ProfilePerson[];
   /** What the last build could not do. */
   notes: string[];
+  brief?: ProfileBrief;
 }
 export interface Profile {
   id: string;

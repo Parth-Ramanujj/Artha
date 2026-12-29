@@ -29,6 +29,21 @@ export interface ProfileSource {
   pages: number;
   readAt: string;
 }
+/** What an AI said this business is, from its own web pages. Suggestions, not measured data. */
+export interface ProfileBrief {
+  /** The kind of business, in a few words. */
+  category: string;
+  sells: string[];
+  buyers: string[];
+  places: string[];
+  /** Interest words to try in an ad tool to reach its buyers. */
+  buyerInterests: string[];
+  /** Interest words to try in an ad tool to reach businesses like this one. */
+  alikeInterests: string[];
+  /** The pages whose text the AI was given. */
+  from: string[];
+  madeAt: string;
+}
 export interface ProfileData {
   names: Sourced[];
   phones: Sourced[];
@@ -43,6 +58,8 @@ export interface ProfileData {
   people: ProfilePerson[];
   /** What the last build could not do. */
   notes: string[];
+  /** Made on request (scraper-profile-brief.ts). A build never makes one and never removes one. */
+  brief?: ProfileBrief;
 }
 export interface BuiltProfile {
   name: string;
@@ -88,6 +105,7 @@ export function mergeProfiles(old: ProfileData, fresh: ProfileData): ProfileData
   const sourced = (o: Sourced[], f: Sourced[], key: (value: string) => string, most: number) =>
     once(o.filter(stays), f, item => key(item.value), most);
   const sources = new Map([...old.sources, ...fresh.sources].map(s => [s.key, s]));
+  const brief = old.brief ?? fresh.brief;
   return {
     names: sourced(old.names, fresh.names, lower, 5),
     phones: sourced(old.phones, fresh.phones, phoneKey, 20),
@@ -109,6 +127,7 @@ export function mergeProfiles(old: ProfileData, fresh: ProfileData): ProfileData
       200,
     ),
     notes: fresh.notes.slice(0, 10),
+    ...(brief && { brief }),
   };
 }
 
@@ -124,6 +143,16 @@ export function searchText(name: string, data: ProfileData): string {
     ...data.names.map(n => n.value),
     ...data.keywords,
     data.about,
+    ...(data.brief
+      ? [
+          data.brief.category,
+          ...data.brief.sells,
+          ...data.brief.buyers,
+          ...data.brief.places,
+          ...data.brief.buyerInterests,
+          ...data.brief.alikeInterests,
+        ]
+      : []),
     ...data.accounts.map(a => a.handle),
     ...data.sources.map(s => s.key.replace(/^(site|hub):/, '')),
     ...data.people.map(p => p.name),

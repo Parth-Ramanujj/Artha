@@ -6,6 +6,7 @@ import { saveBlob } from './form';
 import { webLink } from './instagram';
 import { JobView } from './JobView';
 import { firstValues, pastedLines, PLATFORM_LABEL } from './profile';
+import { ProfileMarketing } from './ProfileMarketing';
 
 const message = (err: unknown, otherwise: string) => (err instanceof Error ? err.message : otherwise);
 
@@ -62,7 +63,7 @@ const accountChip = (account: ProfileAccount, i: number) => (
 );
 
 /** Everything known about one profile, each value with where it was read. */
-function ProfileView({ profile }: { profile: Profile }) {
+function ProfileView({ profile, onChanged }: { profile: Profile; onChanged: (profile: Profile) => void }) {
   const { data } = profile;
   return (
     <section className="sa-panel" aria-label={`Profile ${profile.name}`}>
@@ -85,6 +86,7 @@ function ProfileView({ profile }: { profile: Profile }) {
           <p>{data.keywords.join(', ')}</p>
         </>
       )}
+      <ProfileMarketing profile={profile} onChanged={onChanged} />
       {!!data.accounts.length && (
         <>
           <strong>Accounts</strong>
@@ -326,6 +328,7 @@ export function ProfilesTab({ jobId, onStarted }: { jobId?: string; onStarted: (
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Kind</th>
                   <th>Phones</th>
                   <th>Emails</th>
                   <th>Accounts</th>
@@ -338,6 +341,7 @@ export function ProfilesTab({ jobId, onStarted }: { jobId?: string; onStarted: (
                 {list.profiles.map(p => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
+                    <td>{p.data.brief?.category ?? ''}</td>
                     <td>{firstValues(p.data.phones)}</td>
                     <td>{firstValues(p.data.emails)}</td>
                     <td>{p.data.accounts.map(accountChip)}</td>
@@ -375,7 +379,15 @@ export function ProfilesTab({ jobId, onStarted }: { jobId?: string; onStarted: (
           </button>
         )}
       </section>
-      {open && <ProfileView key={open.id} profile={open} />}
+      {open && (
+        <ProfileView
+          key={open.id}
+          profile={open}
+          onChanged={updated =>
+            setList(now => now && { ...now, profiles: now.profiles.map(p => (p.id === updated.id ? updated : p)) })
+          }
+        />
+      )}
     </>
   );
 }
