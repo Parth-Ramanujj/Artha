@@ -153,7 +153,8 @@
     <string name="guide_allow">2. कॉल और SMS की अनुमति दें</string>
     <string name="guide_allow_body">पीले \"Allow these\" कार्ड में Artha SIM को फ़ोन ऐप बनाएँ और SMS तथा सूचनाएँ अनुमति दें. फ़ोन-ऐप भूमिका के बिना यह कॉल शुरू नहीं कर सकता.</string>
     <string name="guide_sound">3. AI के लिए कॉल-आवाज़ चालू करें</string>
-    <string name="guide_sound_body">AI इस फ़ोन के कॉल में बात करे, इसके लिए फ़ोन को एक बार USB से कंप्यूटर से जोड़ें और कॉल-आवाज़ का सहायक चालू करें. उसके बाद फ़ोन Wi-Fi पर होने पर यह खुद चालू हो जाता है. तैयार होने पर स्टेटस कार्ड \"Artha कॉल में बात कर सकता है\" दिखाता है.</string>
+    <string name="guide_sound_body">AI इस फ़ोन के कॉल में बात करे, इसके लिए फ़ोन पर एक छोटा सहायक चालू होना चाहिए. कोई एक तरीका चुनें. 1) Google Play से मुफ़्त Shizuku app डालें, उसे Wireless debugging से चालू करें, फिर इस टैब पर \"AI आवाज़ के लिए Shizuku इस्तेमाल करें\" दबाएँ. फ़ोन फिर से चालू होने के बाद Shizuku फिर चालू करें. 2) या फ़ोन को एक बार USB से कंप्यूटर से जोड़कर setup-no-cable चलाएँ. उसके बाद फ़ोन Wi-Fi पर होने पर सहायक खुद चालू हो जाता है. तैयार होने पर स्टेटस कार्ड \"Artha कॉल में बात कर सकता है\" दिखाता है.</string>
+    <string name="voice_use_shizuku">AI आवाज़ के लिए Shizuku इस्तेमाल करें</string>
     <string name="guide_running">4. जुड़ा रखें</string>
     <string name="guide_running_body">Artha SIM को battery saving अनदेखा करने दें ताकि वह background में online रहे. फ़ोन रीस्टार्ट होने पर यह खुद दोबारा जुड़ जाता है; कॉल-आवाज़ का सहायक दोबारा चालू करना पड़ सकता है.</string>
     <string name="guide_offline">5. Offline दिखाए तो</string>

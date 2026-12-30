@@ -14,6 +14,7 @@ export function WalletAdmin({ razorpayConfigured }: { razorpayConfigured: boolea
   const wallets = useQuery({ queryKey: ['wallet', 'admin'], queryFn: walletApi.adminWallets });
   const overview = useQuery({ queryKey: ['wallet'], queryFn: walletApi.overview });
   const [rates, setRates] = useState<Record<string, string> | null>(null);
+  const [simFee, setSimFee] = useState<string | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['wallet'] });
   const fail = (e: Error) => toast.error('Not saved', e.message);
 
@@ -26,6 +27,15 @@ export function WalletAdmin({ razorpayConfigured }: { razorpayConfigured: boolea
       setRates(null);
       refresh();
       toast.success('Prices saved', 'They apply to every customer without custom prices.');
+    },
+    onError: fail,
+  });
+  const saveSimFee = useMutation({
+    mutationFn: () => walletApi.adminSetSimPhoneFee(Math.round(Number(simFee) * 100)),
+    onSuccess: () => {
+      setSimFee(null);
+      refresh();
+      toast.success('SIM phone fee saved', 'It is taken when a phone is paired, then every 30 days.');
     },
     onError: fail,
   });
@@ -86,6 +96,32 @@ export function WalletAdmin({ razorpayConfigured }: { razorpayConfigured: boolea
         <div>
           <button className="btn btn-primary" disabled={!rates || saveRates.isPending} onClick={() => saveRates.mutate()}>
             Save prices
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label>
+          <span className="wl-label">SIM phone, per month (₹)</span>
+          <input
+            type="number"
+            min={0}
+            step="1"
+            value={simFee ?? String((overview.data?.simPhoneMonthPaise ?? 0) / 100)}
+            onChange={e => setSimFee(e.target.value)}
+          />
+        </label>
+        <span className="wl-muted">
+          Charged for each paired phone every 30 days, only to customers that pay through the wallet. 0 = free. A phone
+          that cannot be paid for stops calling and sending SMS. No refund when a phone is removed.
+        </span>
+        <div>
+          <button
+            className="btn btn-primary"
+            disabled={simFee === null || simFee.trim() === '' || Number(simFee) < 0 || saveSimFee.isPending}
+            onClick={() => saveSimFee.mutate()}
+          >
+            Save SIM phone fee
           </button>
         </div>
       </div>

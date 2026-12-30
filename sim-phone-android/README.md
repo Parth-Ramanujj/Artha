@@ -39,6 +39,24 @@ keyPassword=…
 `./gradlew :app:assembleRelease` gives a signed APK. Raise `versionCode` and `versionName` in
 `app/build.gradle.kts` for every version.
 
+## Publish a version for customers
+
+The dashboard's "Set up a phone" guide shows a download button and QR for the address in the server's
+`SIM_APP_URL`. Without it, the guide has no download step.
+
+1. Raise `versionCode` (by 1) and `versionName` in `app/build.gradle.kts`.
+2. `./gradlew :app:assembleRelease` (needs `keystore.properties`). Never publish an unsigned or debug APK:
+   Android cannot update an app signed with another key.
+3. Rename `app/build/outputs/apk/release/app-release.apk` to `artha-sim-<versionName>.apk`.
+4. On GitHub: Releases → Draft a new release → tag `sim-app-v<versionName>` → attach the APK → Publish.
+5. On Render, set `SIM_APP_URL` to
+   `https://github.com/Parth-Ramanujj/Artha/releases/download/sim-app-v<versionName>/artha-sim-<versionName>.apk`
+   and redeploy.
+6. Open that address in a phone's browser and check that it downloads.
+
+The repo is public, so anyone with the address can download the app. It is useless without an Artha pairing
+code or API key.
+
 ## Where things are
 
 | File | What |

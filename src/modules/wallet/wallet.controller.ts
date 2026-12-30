@@ -65,6 +65,10 @@ class RatesDto {
   @ToStrictNumber() @IsInt() @Min(0) @Max(100_000) service: number;
 }
 
+export class SimPhoneFeeDto {
+  @ToStrictNumber() @IsInt() @Min(0) @Max(1_000_000) monthPaise: number;
+}
+
 class VolumeTierDto {
   @ToStrictNumber() @IsInt() @Min(1) @Max(100_000_000) fromMessages: number;
   @ToStrictNumber() @IsInt() @Min(1) @Max(90) discountPercent: number;
@@ -198,5 +202,14 @@ export class WalletController {
   async setRates(@CurrentApiKey() apiKey: ApiKey, @Body() dto: RatesDto) {
     WalletController.assertPlatformAdmin(apiKey);
     return this.wallet.setDefaultRates(dto);
+  }
+
+  @Put('admin/sim-phone-fee')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @RequireUnscopedKey()
+  @ApiOperation({ summary: 'Set the fee per paired SIM phone per 30 days (platform admin)' })
+  async setSimPhoneFee(@CurrentApiKey() apiKey: ApiKey, @Body() dto: SimPhoneFeeDto) {
+    WalletController.assertPlatformAdmin(apiKey);
+    return { monthPaise: await this.wallet.setSimPhoneMonthPaise(dto.monthPaise) };
   }
 }

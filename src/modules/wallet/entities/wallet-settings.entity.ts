@@ -20,6 +20,10 @@ export class WalletSettings {
   @Column({ type: jsonColumnType(), nullable: true })
   volumeTiers: VolumeTier[] | null;
 
+  /** The fee for each paired SIM phone per 30 days (plan 024). 0: free. */
+  @Column({ type: 'integer', default: 0 })
+  simPhoneMonthPaise: number;
+
   @UpdateDateColumn()
   updatedAt: Date;
 }

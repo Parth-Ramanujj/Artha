@@ -1555,7 +1555,7 @@
       "openAndPair": "2. Abre la app y vincula",
       "allow": "3. Permite llamadas y SMS",
       "sound": "4. Activa el sonido de llamada para las llamadas con IA",
-      "soundBody": "Para que la IA hable en las llamadas de este teléfono, conéctalo una vez a este ordenador por USB e inicia el asistente de sonido de llamada en la app. Después se inicia solo cuando el teléfono está en la misma red Wi-Fi.",
+      "soundBody": "Para que la IA hable en las llamadas de este teléfono, debe funcionar en él un pequeño asistente. Elige una forma: 1) instala la app gratuita Shizuku desde Google Play, iníciala con Depuración inalámbrica y toca «Use Shizuku for AI voice» en la pestaña Conexión de la app (vuelve a iniciar Shizuku tras reiniciar el teléfono); o 2) conecta el teléfono una vez a este ordenador por USB y ejecuta setup-no-cable. Después el asistente se inicia solo cuando el teléfono está en Wi-Fi.",
       "running": "5. Mantén el teléfono conectado",
       "runningBody": "Desactiva el ahorro de batería para la app Artha SIM para que siga en línea en segundo plano. Tras reiniciar el teléfono se vuelve a conectar solo; puede que tengas que iniciar de nuevo el asistente de sonido de llamada.",
       "offline": "6. Si el teléfono aparece Sin conexión",
@@ -1641,7 +1641,8 @@
       "hint": "Si le interesa o quiere que le vuelvan a llamar, se guarda en la página de Leads.",
       "save": "Guardar",
       "saved": "Guardado"
-    }
+    },
+    "feeDue": "Fee due — recharge the wallet"
   },
   "customerCare": {
     "title": "Llamadas perdidas y asistente",

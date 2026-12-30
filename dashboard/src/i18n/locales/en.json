@@ -1555,7 +1555,7 @@
       "openAndPair": "2. Open the app and pair",
       "allow": "3. Allow calls and SMS",
       "sound": "4. Turn on call sound for AI calls",
-      "soundBody": "For AI to talk on this phone's calls, connect the phone to this computer by USB once and start the call sound helper in the app. After that it starts on its own when the phone is on the same Wi-Fi.",
+      "soundBody": "For AI to talk on this phone's calls, a small helper must run on it. Pick one way: 1) install the free Shizuku app from Google Play, start it with Wireless debugging, then tap \"Use Shizuku for AI voice\" on the app's Connection tab (start Shizuku again after the phone restarts); or 2) connect the phone to this computer by USB once and run setup-no-cable. After that the helper starts on its own when the phone is on Wi-Fi.",
       "running": "5. Keep the phone connected",
       "runningBody": "Turn off battery saving for the Artha SIM app so it stays online in the background. After the phone restarts it reconnects on its own; you may need to start the call sound helper again.",
       "offline": "6. If the phone shows Offline",
@@ -1641,7 +1641,8 @@
       "hint": "If they are interested or want a call back, they are saved on the Leads page.",
       "save": "Save",
       "saved": "Saved"
-    }
+    },
+    "feeDue": "Fee due — recharge the wallet"
   },
   "customerCare": {
     "title": "Missed Calls & Assistant",

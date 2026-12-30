@@ -45,6 +45,10 @@ export class SimPhone {
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   lastSeenAt: Date | null;
 
+  /** End of the 30 days already paid for. Null: paired before fees existed, gets one free period. */
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  paidUntil: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }
