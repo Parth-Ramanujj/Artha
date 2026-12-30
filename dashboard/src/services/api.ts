@@ -2418,7 +2418,7 @@ const simQuery = (q: { search?: string; outcome?: string; only?: string; days?: 
 export const simPhoneApi = {
   live: () => request<{ phones: SimPhoneDevice[]; calls: SimLiveCall[] }>('/sim-phone/live'),
   createPairCode: (server: string) =>
-    request<{ code: string; expiresAt: string; qr: string }>('/sim-phone/pair-codes', {
+    request<{ code: string; expiresAt: string; qr: string; appUrl?: string; appQr?: string }>('/sim-phone/pair-codes', {
       method: 'POST',
       body: JSON.stringify({ server }),
     }),

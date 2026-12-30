@@ -31,10 +31,8 @@ fun LinearLayout.smsTab(screen: MainActivity) {
     val typed = screen.typed
     heading(screen.getString(R.string.sms_title))
     if (!Access.canSendSms(screen)) {
-        card(Look.AMBER_BG, Look.AMBER_LINE) {
-            note(screen.getString(R.string.step_sms_why), 15f, Look.AMBER_TEXT)
-            gap(10)
-            action(screen.getString(R.string.allow), Kind.DARK) { screen.ask(SEND_SMS, READ_PHONE_STATE) }
+        banner(screen.getString(R.string.step_sms), screen.getString(R.string.step_sms_why), screen.getString(R.string.allow)) {
+            screen.ask(SEND_SMS, READ_PHONE_STATE)
         }
     }
     card {
@@ -81,7 +79,7 @@ fun LinearLayout.smsTab(screen: MainActivity) {
             else -> true
         }
     }
-    if (items.isEmpty()) return run { note(screen.getString(R.string.no_sms)) }
+    if (items.isEmpty()) return run { empty(screen.getString(R.string.no_sms)) }
     card {
         setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(4))
         items.forEachIndexed { i, item ->

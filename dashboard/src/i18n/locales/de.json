@@ -1540,15 +1540,26 @@
       "handedOver": "SMS an das Handy übergeben"
     },
     "pair": {
-      "button": "Handy koppeln",
-      "title": "Handy koppeln",
+      "button": "Telefon einrichten",
+      "title": "Dieses Telefon einrichten",
       "step1": "Installiere die App Artha SIM auf deinem Android-Handy.",
       "step2": "Öffne sie und scanne diesen Code.",
       "step3": "Folge den Schritten in der App, um Anrufe und SMS zu erlauben.",
       "qr": "QR-Code zum Koppeln eines Handys",
       "orType": "Oder gib diesen Code und die Adresse in der App ein:",
       "once": "Gilt einmal, für 10 Minuten.",
-      "newCode": "Neuer Code"
+      "newCode": "Neuer Code",
+      "getApp": "1. App auf dem Handy installieren",
+      "download": "App herunterladen",
+      "scanToInstall": "Oder scannen, um sie auf dem Handy zu laden",
+      "openAndPair": "2. App öffnen und koppeln",
+      "allow": "3. Anrufe und SMS erlauben",
+      "sound": "4. Anrufton für KI-Anrufe einschalten",
+      "soundBody": "Damit die KI in den Anrufen dieses Telefons sprechen kann, verbinde das Telefon einmal per USB mit diesem Computer und starte den Anrufton-Helfer in der App. Danach startet er von selbst, wenn das Telefon im selben WLAN ist.",
+      "running": "5. Telefon verbunden halten",
+      "runningBody": "Schalte die Akku-Sparfunktion für die Artha-SIM-App aus, damit sie im Hintergrund online bleibt. Nach einem Neustart verbindet sich das Telefon von selbst; den Anrufton-Helfer musst du eventuell erneut starten.",
+      "offline": "6. Wenn das Telefon Offline anzeigt",
+      "offlineBody": "Prüfe, ob das Telefon Internet hat und die Artha-SIM-App geöffnet ist. Auf einem kostenlosen Server kann das Telefon nach einer Weile Leerlauf offline gehen und kommt in ein paar Sekunden von selbst zurück."
     },
     "direction": {
       "in": "Eingehender Anruf",

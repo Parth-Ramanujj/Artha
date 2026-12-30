@@ -1540,15 +1540,26 @@
       "handedOver": "SMS entregado al teléfono"
     },
     "pair": {
-      "button": "Vincular un teléfono",
-      "title": "Vincular un teléfono",
+      "button": "Configurar un teléfono",
+      "title": "Configurar este teléfono",
       "step1": "Instala la app Artha SIM en tu teléfono Android.",
       "step2": "Ábrela y escanea este código.",
       "step3": "Sigue los pasos de la app para permitir llamadas y SMS.",
       "qr": "Código QR para vincular un teléfono",
       "orType": "O escribe este código y esta dirección en la app:",
       "once": "Sirve una vez, durante 10 minutos.",
-      "newCode": "Código nuevo"
+      "newCode": "Código nuevo",
+      "getApp": "1. Instala la app en el teléfono",
+      "download": "Descargar la app",
+      "scanToInstall": "O escanea para descargarla en el teléfono",
+      "openAndPair": "2. Abre la app y vincula",
+      "allow": "3. Permite llamadas y SMS",
+      "sound": "4. Activa el sonido de llamada para las llamadas con IA",
+      "soundBody": "Para que la IA hable en las llamadas de este teléfono, conéctalo una vez a este ordenador por USB e inicia el asistente de sonido de llamada en la app. Después se inicia solo cuando el teléfono está en la misma red Wi-Fi.",
+      "running": "5. Mantén el teléfono conectado",
+      "runningBody": "Desactiva el ahorro de batería para la app Artha SIM para que siga en línea en segundo plano. Tras reiniciar el teléfono se vuelve a conectar solo; puede que tengas que iniciar de nuevo el asistente de sonido de llamada.",
+      "offline": "6. Si el teléfono aparece Sin conexión",
+      "offlineBody": "Comprueba que el teléfono tiene internet y que la app Artha SIM está abierta. En un servidor gratuito el teléfono puede quedar sin conexión tras un rato inactivo y vuelve solo en unos segundos."
     },
     "direction": {
       "in": "Llamada entrante",

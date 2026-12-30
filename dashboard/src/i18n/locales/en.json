@@ -1540,15 +1540,26 @@
       "handedOver": "SMS handed to the phone"
     },
     "pair": {
-      "button": "Pair a phone",
-      "title": "Pair a phone",
+      "button": "Set up a phone",
+      "title": "Set up this phone",
       "step1": "Install the Artha SIM app on your Android phone.",
       "step2": "Open it and scan this code.",
       "step3": "Follow the steps in the app to allow calls and SMS.",
       "qr": "QR code to pair a phone",
       "orType": "Or type this code and address in the app:",
       "once": "Works once, for 10 minutes.",
-      "newCode": "New code"
+      "newCode": "New code",
+      "getApp": "1. Get the app on the phone",
+      "download": "Download the app",
+      "scanToInstall": "Or scan to download on the phone",
+      "openAndPair": "2. Open the app and pair",
+      "allow": "3. Allow calls and SMS",
+      "sound": "4. Turn on call sound for AI calls",
+      "soundBody": "For AI to talk on this phone's calls, connect the phone to this computer by USB once and start the call sound helper in the app. After that it starts on its own when the phone is on the same Wi-Fi.",
+      "running": "5. Keep the phone connected",
+      "runningBody": "Turn off battery saving for the Artha SIM app so it stays online in the background. After the phone restarts it reconnects on its own; you may need to start the call sound helper again.",
+      "offline": "6. If the phone shows Offline",
+      "offlineBody": "Check that the phone has internet and the Artha SIM app is open. On a free server the phone can go Offline after a while idle and comes back on its own in a few seconds."
     },
     "direction": {
       "in": "Incoming call",

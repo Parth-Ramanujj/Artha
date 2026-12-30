@@ -13,11 +13,8 @@ fun MainActivity.phoneState() = "${Access.canControlCalls(this)} ${simChoices().
 fun LinearLayout.phoneTab(screen: MainActivity) {
     val typed = screen.typed
     if (!Access.canControlCalls(screen)) {
-        card(Look.AMBER_BG, Look.AMBER_LINE) {
-            title(screen.getString(R.string.make_phone_app), 18f, Look.AMBER_TEXT)
-            note(screen.getString(R.string.make_phone_app_why), 14f, Look.AMBER_TEXT)
-            gap(10)
-            action(screen.getString(R.string.allow), Kind.DARK) { screen.askPhoneApp() }
+        banner(screen.getString(R.string.make_phone_app), screen.getString(R.string.make_phone_app_why), screen.getString(R.string.allow)) {
+            screen.askPhoneApp()
         }
     }
 
@@ -25,12 +22,12 @@ fun LinearLayout.phoneTab(screen: MainActivity) {
     val box = LinearLayout(context)
     box.gravity = Gravity.CENTER_VERTICAL
     box.background = context.rounded(Look.WHITE, 22, Look.LINE)
-    box.setPadding(context.dp(18), context.dp(6), context.dp(10), context.dp(6))
+    box.setPadding(context.dp(18), context.dp(2), context.dp(6), context.dp(2))
     val number = EditText(context)
     number.hint = screen.getString(R.string.enter_number)
     number.contentDescription = screen.getString(R.string.enter_number)
     number.inputType = InputType.TYPE_CLASS_PHONE
-    number.textSize = 30f
+    number.textSize = 28f
     number.setTextColor(Look.TEXT)
     number.background = null
     number.setText(typed.dial)
@@ -51,8 +48,8 @@ fun LinearLayout.phoneTab(screen: MainActivity) {
     delete.background = context.pressable(0x00000000, 24)
     delete.setOnClickListener { number.text.apply { if (isNotEmpty()) delete(length - 1, length) } }
     delete.setOnLongClickListener { number.text.clear(); true }
-    box.addView(delete, LinearLayout.LayoutParams(context.dp(56), context.dp(56)))
-    addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(14) })
+    box.addView(delete, LinearLayout.LayoutParams(context.dp(52), context.dp(52)))
+    addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
 
     val sims = screen.simChoices()
     if (sims.isNotEmpty()) {
@@ -63,7 +60,7 @@ fun LinearLayout.phoneTab(screen: MainActivity) {
     }
 
     roundKeypad { number.append(it.toString()) }
-    gap(4)
+    gap(2)
     row {
         action(screen.getString(R.string.call), Kind.PRIMARY, 1.4f) { screen.call(typed.dial) }
         if (!Link.store.isPaired || Link.store.aiAllowed) {

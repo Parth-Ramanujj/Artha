@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pair_title">इस फ़ोन को Artha से जोड़ें</string>
-    <string name="pair_help">Artha डैशबोर्ड में SIM फ़ोन खोलकर \"फ़ोन जोड़ें\" दबाएँ। फिर कोड स्कैन करें या यहाँ लिखें।</string>
+    <string name="pair_help">Artha डैशबोर्ड में SIM फ़ोन खोलकर \"फ़ोन सेटअप करें\" दबाएँ। फिर कोड स्कैन करें या यहाँ लिखें।</string>
     <string name="scan">कोड स्कैन करें</string>
     <string name="server">सर्वर का पता</string>
     <string name="code">कोड</string>
@@ -72,7 +72,8 @@
     <string name="sim_n">SIM %1$d</string>
     <string name="calls_title">कॉल इतिहास</string>
     <string name="refresh">रीफ़्रेश</string>
-    <string name="calls_why">फ़ोन का कॉल इतिहास यहाँ देखने के लिए Artha SIM को पढ़ने की अनुमति दें। फ़ोन जुड़ा हो तो यह इतिहास आपके Artha में भी जाता है और फ़ोन के कॉल के साथ दिखता है।</string>
+    <string name="calls_allow">कॉल इतिहास की अनुमति</string>
+    <string name="calls_why">इस फ़ोन के कॉल यहाँ दिखेंगे। फ़ोन जुड़ने के बाद वे आपके Artha में भी जाएँगे।</string>
     <string name="calls_in_artha">Artha में भी दिखता है।</string>
     <string name="filter_all">सभी</string>
     <string name="filter_in">आए हुए</string>
@@ -144,4 +145,17 @@
     <string name="log_voice_stopped">कॉल की आवाज़ का सहायक बंद हुआ</string>
     <string name="log_synced">भेजने को कहा</string>
     <string name="open_dialer">डायल पैड</string>
+    <string name="guide_open">सेटअप guide</string>
+    <string name="guide_title">सेटअप guide</string>
+    <string name="guide_close">हो गया</string>
+    <string name="guide_connect">1. यह फ़ोन जोड़ें</string>
+    <string name="guide_connect_body">Connection टैब में Artha सर्वर का पता और अपनी API key लिखें, फिर Log in दबाएँ. या Code / QR चुनकर Artha डैशबोर्ड में दिखा कोड स्कैन करें.</string>
+    <string name="guide_allow">2. कॉल और SMS की अनुमति दें</string>
+    <string name="guide_allow_body">पीले \"Allow these\" कार्ड में Artha SIM को फ़ोन ऐप बनाएँ और SMS तथा सूचनाएँ अनुमति दें. फ़ोन-ऐप भूमिका के बिना यह कॉल शुरू नहीं कर सकता.</string>
+    <string name="guide_sound">3. AI के लिए कॉल-आवाज़ चालू करें</string>
+    <string name="guide_sound_body">AI इस फ़ोन के कॉल में बात करे, इसके लिए फ़ोन को एक बार USB से कंप्यूटर से जोड़ें और कॉल-आवाज़ का सहायक चालू करें. उसके बाद फ़ोन Wi-Fi पर होने पर यह खुद चालू हो जाता है. तैयार होने पर स्टेटस कार्ड \"Artha कॉल में बात कर सकता है\" दिखाता है.</string>
+    <string name="guide_running">4. जुड़ा रखें</string>
+    <string name="guide_running_body">Artha SIM को battery saving अनदेखा करने दें ताकि वह background में online रहे. फ़ोन रीस्टार्ट होने पर यह खुद दोबारा जुड़ जाता है; कॉल-आवाज़ का सहायक दोबारा चालू करना पड़ सकता है.</string>
+    <string name="guide_offline">5. Offline दिखाए तो</string>
+    <string name="guide_offline_body">जाँचें कि फ़ोन में इंटरनेट है और यह ऐप खुली है. मुफ़्त सर्वर पर फ़ोन कुछ देर इस्तेमाल न होने पर Offline हो सकता है और कुछ सेकंड में खुद वापस आ जाता है. दोबारा जोड़ने के लिए Sync now दबाएँ.</string>
 </resources>
