@@ -154,7 +154,8 @@
     <string name="guide_allow">2. Allow calls and SMS</string>
     <string name="guide_allow_body">In the amber \"Allow these\" card, make Artha SIM the phone app and allow SMS and notifications. Without the phone-app role it cannot start calls.</string>
     <string name="guide_sound">3. Turn on call sound for AI</string>
-    <string name="guide_sound_body">For AI to talk on this phone\'s calls, connect the phone to the computer by USB once and start the call sound helper. After that it starts by itself when the phone is on Wi-Fi. The status card shows \"Artha can talk on calls\" when it is ready.</string>
+    <string name="guide_sound_body">For AI to talk on this phone\'s calls, a small helper must run on it. Pick one way. 1) Install the free Shizuku app from Google Play, start it with Wireless debugging, then tap \"Use Shizuku for AI voice\" on this tab. Start Shizuku again after the phone restarts. 2) Or connect the phone to a computer by USB once and run setup-no-cable. After that the helper starts by itself when the phone is on Wi-Fi. The status card shows \"Artha can talk on calls\" when it is ready.</string>
+    <string name="voice_use_shizuku">Use Shizuku for AI voice</string>
     <string name="guide_running">4. Keep it connected</string>
     <string name="guide_running_body">Let Artha SIM ignore battery saving so it stays online in the background. After the phone restarts it reconnects by itself; the call sound helper may need starting again.</string>
     <string name="guide_offline">5. If it shows Offline</string>

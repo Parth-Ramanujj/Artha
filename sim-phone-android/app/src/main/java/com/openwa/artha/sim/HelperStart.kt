@@ -39,20 +39,26 @@ object HelperStart {
     @Volatile private var triesLeft = TRIES
     @Volatile private var notBefore = 0L
     @Volatile private var wasReady = false
+    @Volatile private var shizukuNotBefore = 0L
 
-    fun isSetUp(context: Context) = Build.VERSION.SDK_INT >= 30 && Access.has(context, WRITE_SECURE_SETTINGS)
+    /** One of the ways is ready: the computer setup (or a pairing on the phone), or Shizuku. */
+    fun isSetUp(context: Context) = bySettings(context) || Shizu.ready()
+
+    private fun bySettings(context: Context) = Build.VERSION.SDK_INT >= 30 && Access.has(context, WRITE_SECURE_SETTINGS)
 
     /** Another network, or someone opened the app: worth trying afresh. */
     fun again() {
         triesLeft = TRIES
         notBefore = 0
+        shizukuNotBefore = 0
     }
 
     /** Called every 20 seconds, not on the main thread: starts the helper when it does not run. */
     fun keep(context: Context, ready: Boolean) {
         if (wasReady && !ready) again()
         wasReady = ready
-        if (ready || !isSetUp(context) || !isOn(context, USB_DEBUGGING) || !busy.compareAndSet(false, true)) return
+        if (!ready && Shizu.ready()) return byShizuku(context)
+        if (ready || !bySettings(context) || !isOn(context, USB_DEBUGGING) || !busy.compareAndSet(false, true)) return
         val saved = context.getSharedPreferences("helper", Context.MODE_PRIVATE)
         fun allowed(yes: Boolean) = saved.edit().putBoolean("allowed", yes).apply()
         try {
@@ -72,9 +78,23 @@ object HelperStart {
         }
     }
 
+    /** Shizuku runs the same command; once in 2 minutes at most, so a helper that is starting is not started twice. */
+    private fun byShizuku(context: Context) {
+        if (SystemClock.elapsedRealtime() < shizukuNotBefore || !busy.compareAndSet(false, true)) return
+        try {
+            shizukuNotBefore = SystemClock.elapsedRealtime() + AGAIN_MS
+            val printed = Shizu.run(context, start(context)) ?: return
+            Log.i(TAG, "Started by Shizuku: ${printed.trim().takeLast(200)}")
+        } finally {
+            busy.set(false)
+        }
+    }
+
     /** The same as start-call-sound.cmd. The path is this app's own. */
-    private fun start(context: Context) =
-        "export CLASSPATH='${context.applicationInfo.sourceDir}'; setsid nohup app_process / ${CallSound::class.java.name} " +
+    internal fun start(context: Context) = command(context.applicationInfo.sourceDir)
+
+    internal fun command(apk: String) =
+        "export CLASSPATH='$apk'; setsid nohup app_process / ${CallSound::class.java.name} " +
             "> /data/local/tmp/artha-call-sound.log 2>&1 < /dev/null & sleep 3; cat /data/local/tmp/artha-call-sound.log"
 
     /** Null when the setup does not run now. The key is let in before the command is done, and the port closed soon after. */

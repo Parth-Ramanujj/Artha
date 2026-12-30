@@ -49,6 +49,9 @@ export function Phones({ phones, onChanged }: { phones: SimPhoneDevice[]; onChan
               </div>
             )}
           </div>
+          {phone.paidUntil && new Date(phone.paidUntil).getTime() < Date.now() && (
+            <Pill color="#ef4444">{t('simPhone.feeDue')}</Pill>
+          )}
           <Pill color={phone.online ? '#22c55e' : '#94a3b8'}>
             {t(phone.online ? 'common.connected' : 'common.disconnected')}
           </Pill>

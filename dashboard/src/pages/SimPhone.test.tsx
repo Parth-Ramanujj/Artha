@@ -17,6 +17,7 @@ const PHONE: SimPhoneDevice = {
     { slot: 1, label: 'Airtel' },
   ],
   lastSeenAt: null,
+  paidUntil: null,
   online: true,
   canControlCalls: true,
   canSendSms: true,

@@ -4671,6 +4671,31 @@
         ]
       }
     },
+    "/api/wallet/admin/sim-phone-fee": {
+      "put": {
+        "operationId": "WalletController_setSimPhoneFee",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimPhoneFeeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Set the fee per paired SIM phone per 30 days (platform admin)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/api/whatsapp-logs": {
       "get": {
         "operationId": "WhatsAppLogsController_list",
@@ -24340,6 +24365,10 @@
         "properties": {}
       },
       "RatesDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SimPhoneFeeDto": {
         "type": "object",
         "properties": {}
       },

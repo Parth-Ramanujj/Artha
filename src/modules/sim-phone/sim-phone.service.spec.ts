@@ -55,6 +55,26 @@ describe('SimPhoneService', () => {
   const queueCall = jest.fn();
   let agents: { id: string; name: string; defaultLanguage: string; greeting: string; simPhoneId: string | null }[];
   let keys: Map<string, Partial<ApiKey>>;
+  /** A wallet with the same rules as the real one: a balance, and each reference charged once. */
+  const wallet = {
+    fee: 0,
+    onWallet: true,
+    balance: 0,
+    refs: [] as string[],
+    notify: jest.fn(),
+    simPhoneMonthPaise: () => Promise.resolve(wallet.fee),
+    paysByWallet: () => Promise.resolve(wallet.onWallet),
+    spend: async (_b: string, amount: number, _d: string, ref: string, purchase: (m: unknown) => Promise<void>) => {
+      // Like the ledger's unique index: the reference is taken before anything is awaited.
+      if (wallet.refs.includes(ref))
+        throw Object.assign(new Error('UNIQUE constraint failed'), { code: 'SQLITE_CONSTRAINT_UNIQUE' });
+      if (wallet.balance < amount) throw new BadRequestException('Not enough wallet balance');
+      wallet.refs.push(ref);
+      wallet.balance -= amount;
+      await ds.transaction(purchase);
+      return wallet.balance;
+    },
+  };
 
   const calls = () => ds.getRepository(SimCall);
   const messages = () => ds.getRepository(SimMessage);
@@ -89,6 +109,8 @@ describe('SimPhoneService', () => {
     queueCall.mockReset().mockResolvedValue({ id: 'ai-call-1' });
     agents = [];
     keys = new Map();
+    Object.assign(wallet, { fee: 0, onWallet: true, balance: 0, refs: [] });
+    wallet.notify.mockReset();
     markOptedOut.mockReset();
     createOrUpdateLead.mockReset().mockResolvedValue({ id: 'lead-1' });
     const gateway = {
@@ -115,6 +137,7 @@ describe('SimPhoneService', () => {
       { onSimStatus: jest.fn() } as unknown as DialerService,
       { createOrUpdateLead, applyAutoClassification } as unknown as LeadService,
       { findOneBy: ({ id }: { id: string }) => Promise.resolve(keys.get(id) ?? null) } as never,
+      wallet as never,
     );
   });
 
@@ -125,6 +148,20 @@ describe('SimPhoneService', () => {
   });
 
   describe('pairing', () => {
+    afterEach(() => delete process.env.SIM_APP_URL);
+
+    it('gives the download link and its QR only when SIM_APP_URL is set', async () => {
+      process.env.SIM_APP_URL = ' https://example.test/artha-sim-1.0.1.apk ';
+      const set = await service.createPairCode('b1', 'https://srv.test');
+      expect(set.appUrl).toBe('https://example.test/artha-sim-1.0.1.apk');
+      expect(set.appQr).toMatch(/^data:image\/png/);
+      delete process.env.SIM_APP_URL;
+      const unset = await service.createPairCode('b1', 'https://srv.test');
+      expect(unset.appUrl).toBeUndefined();
+      expect(unset.appQr).toBeUndefined();
+      expect(unset.qr).toMatch(/^data:image\/png/);
+    });
+
     it('takes a code once, however it is typed', async () => {
       const { code } = await service.createPairCode('b1');
       const typed = `${code.slice(0, 5)}-${code.slice(5)}`.toLowerCase();
@@ -516,6 +553,109 @@ describe('SimPhoneService', () => {
       const reply = { reply: INTERESTED };
       await expect(service.saveReply('b2', (await talked()).id, reply)).rejects.toThrow('Call not found');
       await expect(service.saveReply('b1', (await talked({ outcome: 'missed' })).id, reply)).rejects.toThrow(/Nobody/);
+    });
+  });
+
+  describe('monthly fee (plan 024)', () => {
+    const DAY = 24 * 60 * 60_000;
+    const phoneRow = (id: string) => ds.getRepository(SimPhone).findOneByOrFail({ id });
+
+    it('pays the first 30 days as the phone is added, or adds no phone', async () => {
+      wallet.fee = 29_900;
+      wallet.balance = 10_000;
+      const { code } = await service.createPairCode('b1');
+      await expect(service.pair({ code, name: 'Shop' })).rejects.toThrow('Not enough wallet balance');
+      expect(await ds.getRepository(SimPhone).count()).toBe(0);
+
+      wallet.balance = 50_000;
+      const id = await pair();
+      expect(wallet.balance).toBe(20_100);
+      expect(wallet.refs).toEqual([`sim-month:${id}:${new Date().toISOString().slice(0, 10)}`]);
+      const until = (await phoneRow(id)).paidUntil!.getTime();
+      expect(Math.abs(until - (Date.now() + 30 * DAY))).toBeLessThan(60_000);
+    });
+
+    it('charges nothing for a free price, or for a business that does not pay through the wallet', async () => {
+      await pair();
+      wallet.fee = 29_900;
+      wallet.onWallet = false;
+      await pair();
+      expect(wallet.refs).toEqual([]);
+    });
+
+    it('stops calls and SMS when the next 30 days cannot be paid, and goes on after a recharge', async () => {
+      const id = await pair();
+      await ds.getRepository(SimPhone).update(id, { paidUntil: new Date(Date.now() - 1000) });
+      wallet.fee = 29_900;
+      await expect(dial(id)).rejects.toThrow("This phone's monthly fee is due");
+      await expect(service.sendSms('b1', 'key', { phoneId: id, number: '98765 43210', body: 'Hi' })).rejects.toThrow(
+        "This phone's monthly fee is due",
+      );
+      wallet.balance = 30_000;
+      await expect(dial(id)).resolves.toMatchObject({ status: 'requested' });
+      expect(wallet.balance).toBe(100);
+    });
+
+    it('gives a phone paired before fees one free period', async () => {
+      const id = await pair();
+      await ds.getRepository(SimPhone).update(id, { paidUntil: null });
+      wallet.fee = 29_900;
+      await expect(dial(id)).resolves.toBeDefined();
+      expect(wallet.refs).toEqual([]);
+      expect((await phoneRow(id)).paidUntil!.getTime()).toBeGreaterThan(Date.now() + 29 * DAY);
+    });
+
+    it('renews due phones every hour, once per period, and tells the business once when it cannot', async () => {
+      const id = await pair();
+      const unpaid = await pair('b2'); // both paired while it was free
+      const past = new Date(Date.now() - 1000);
+      await ds.getRepository(SimPhone).update(id, { paidUntil: past });
+      wallet.fee = 100;
+      wallet.balance = 250;
+      // Two runs at once both see the phone as due; only one may charge it.
+      expect((await Promise.all([service.renewDue(), service.renewDue()])).sort()).toEqual([1, 1]);
+      expect(wallet.refs).toHaveLength(1);
+      expect(wallet.balance).toBe(150);
+      expect(await service.renewDue()).toBe(0); // paid ahead: nothing due
+
+      await ds.getRepository(SimPhone).update(unpaid, { paidUntil: past });
+      wallet.balance = 0;
+      expect(await service.renewDue()).toBe(0);
+      expect(await service.renewDue()).toBe(0);
+      expect(wallet.notify).toHaveBeenCalledTimes(1);
+      expect(wallet.notify).toHaveBeenCalledWith('b2', 'SIM phone fee due', expect.stringContaining('Shop phone'));
+    });
+  });
+
+  describe('old data (plan 025)', () => {
+    afterEach(() => delete process.env.SIM_PHONE_RETENTION_DAYS);
+    const daysAgo = (d: number) => new Date(Date.now() - d * 24 * 60 * 60_000);
+
+    it('deletes ended calls and finished SMS after 180 days by default, never one in progress', async () => {
+      const oldEnded = await dial(await pair());
+      const oldActive = await dial(await pair());
+      const recent = await dial(await pair());
+      await calls().update(oldEnded.id, { status: 'ended', createdAt: daysAgo(200) });
+      await calls().update(oldActive.id, { status: 'active', createdAt: daysAgo(200) });
+      await calls().update(recent.id, { status: 'ended', createdAt: daysAgo(10) });
+      const phone = await pair();
+      const oldSms = await service.sendSms('b1', 'key', { phoneId: phone, number: '98765 43210', body: 'Hi' });
+      await messages().update(oldSms.id, { status: 'sent', createdAt: daysAgo(200) });
+
+      expect(await service.deleteOld()).toBe(2);
+      expect((await calls().find()).map(c => c.id).sort()).toEqual([oldActive.id, recent.id].sort());
+      expect(await messages().count()).toBe(0);
+    });
+
+    it('follows SIM_PHONE_RETENTION_DAYS, and 0 keeps everything', async () => {
+      const call = await dial(await pair());
+      await calls().update(call.id, { status: 'ended', createdAt: daysAgo(40) });
+      process.env.SIM_PHONE_RETENTION_DAYS = '0';
+      expect(await service.deleteOld()).toBe(0);
+      delete process.env.SIM_PHONE_RETENTION_DAYS;
+      expect(await service.deleteOld()).toBe(0);
+      process.env.SIM_PHONE_RETENTION_DAYS = '30';
+      expect(await service.deleteOld()).toBe(1);
     });
   });
 

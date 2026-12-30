@@ -1555,7 +1555,7 @@
       "openAndPair": "2. 打开应用并配对",
       "allow": "3. 允许通话和短信",
       "sound": "4. 为 AI 通话开启通话声音",
-      "soundBody": "要让 AI 在这部手机的通话里说话，请用 USB 将手机连接到这台电脑一次，并在应用里启动通话声音助手。之后当手机在同一 Wi-Fi 上时会自动启动。",
+      "soundBody": "要让 AI 在这部手机的通话里说话，手机上需要运行一个小助手。任选一种方式：1）从 Google Play 安装免费的 Shizuku 应用，用无线调试启动它，然后在应用的“连接”标签页点“Use Shizuku for AI voice”（手机重启后需再次启动 Shizuku）；或 2）用 USB 将手机连接到这台电脑一次并运行 setup-no-cable。之后手机连上 Wi-Fi 时助手会自动启动。",
       "running": "5. 保持手机连接",
       "runningBody": "关闭 Artha SIM 应用的省电功能，让它在后台保持在线。手机重启后会自动重新连接；你可能需要再次启动通话声音助手。",
       "offline": "6. 如果手机显示离线",
@@ -1641,7 +1641,8 @@
       "hint": "对方有兴趣或希望回电时，会保存到“线索”页面。",
       "save": "保存",
       "saved": "已保存"
-    }
+    },
+    "feeDue": "Fee due — recharge the wallet"
   },
   "customerCare": {
     "title": "未接来电与助手",

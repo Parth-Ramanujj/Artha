@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { AddSimPhone1794500000000 } from './migrations/1794500000000-AddSimPhone';
 import { AddSimCalling1794510000000 } from './migrations/1794510000000-AddSimCalling';
 import { AddSimPhoneApiKey1794520000000 } from './migrations/1794520000000-AddSimPhoneApiKey';
+import { AddSimPhoneFee1794530000000 } from './migrations/1794530000000-AddSimPhoneFee';
 import { SimCall } from '../modules/sim-phone/entities/sim-call.entity';
 import { SimMessage } from '../modules/sim-phone/entities/sim-message.entity';
 import { SimPhone } from '../modules/sim-phone/entities/sim-phone.entity';
@@ -20,6 +21,11 @@ describe('AddSimPhone migration', () => {
     await new AddSimCalling1794510000000().up(qr); // the entities are of today, with its column
     await new AddSimPhoneApiKey1794520000000().up(qr);
     await new AddSimPhoneApiKey1794520000000().up(qr); // idempotent
+    await qr.query(`CREATE TABLE wallet_settings (id varchar PRIMARY KEY, ratesPaise text)`);
+    await qr.query(`INSERT INTO wallet_settings (id) VALUES ('default')`);
+    await new AddSimPhoneFee1794530000000().up(qr);
+    await new AddSimPhoneFee1794530000000().up(qr); // idempotent
+    expect(await qr.query(`SELECT simPhoneMonthPaise FROM wallet_settings`)).toEqual([{ simPhoneMonthPaise: 0 }]);
 
     const phone = await ds
       .getRepository(SimPhone)
@@ -51,6 +57,10 @@ describe('AddSimPhone migration', () => {
       .save({ businessId: 'b', phoneId: phone.id, number: '+919876543210', body: 'Hi', status: 'requested' });
     expect(await ds.getRepository(SimMessage).count()).toBe(1);
 
+    expect((await ds.getRepository(SimPhone).findOneByOrFail({ id: phone.id })).paidUntil).toBeNull();
+    await new AddSimPhoneFee1794530000000().down(qr);
+    expect(await qr.hasColumn('sim_phones', 'paidUntil')).toBe(false);
+    expect(await qr.hasColumn('wallet_settings', 'simPhoneMonthPaise')).toBe(false);
     await new AddSimPhoneApiKey1794520000000().down(qr);
     expect(await qr.hasColumn('sim_phones', 'apiKeyId')).toBe(false);
     await new AddSimPhone1794500000000().down(qr);

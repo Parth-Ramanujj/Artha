@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiCallingModule } from '../ai-calling/ai-calling.module';
 import { BusinessModule } from '../business/business.module';
 import { Contact } from '../conversation/entities/contact.entity';
+import { WalletModule } from '../wallet/wallet.module';
 import { WorkflowModule } from '../workflow/workflow.module';
 import { DeviceGatewayService } from './device-gateway.service';
 import { SimCall } from './entities/sim-call.entity';
@@ -19,6 +20,7 @@ import { SimPhoneService } from './sim-phone.service';
     BusinessModule,
     AiCallingModule,
     WorkflowModule,
+    WalletModule,
   ],
   controllers: [SimPhoneController],
   providers: [DeviceGatewayService, SimPhoneService],

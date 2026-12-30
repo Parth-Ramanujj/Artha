@@ -1555,7 +1555,7 @@
       "openAndPair": "2. App öffnen und koppeln",
       "allow": "3. Anrufe und SMS erlauben",
       "sound": "4. Anrufton für KI-Anrufe einschalten",
-      "soundBody": "Damit die KI in den Anrufen dieses Telefons sprechen kann, verbinde das Telefon einmal per USB mit diesem Computer und starte den Anrufton-Helfer in der App. Danach startet er von selbst, wenn das Telefon im selben WLAN ist.",
+      "soundBody": "Damit die KI in den Anrufen dieses Telefons sprechen kann, muss ein kleiner Helfer darauf laufen. Wähle einen Weg: 1) Installiere die kostenlose App Shizuku aus Google Play, starte sie mit Wireless-Debugging und tippe dann im Verbindungs-Tab der App auf „Use Shizuku for AI voice“ (nach einem Neustart des Telefons Shizuku erneut starten); oder 2) verbinde das Telefon einmal per USB mit diesem Computer und führe setup-no-cable aus. Danach startet der Helfer von selbst, wenn das Telefon im WLAN ist.",
       "running": "5. Telefon verbunden halten",
       "runningBody": "Schalte die Akku-Sparfunktion für die Artha-SIM-App aus, damit sie im Hintergrund online bleibt. Nach einem Neustart verbindet sich das Telefon von selbst; den Anrufton-Helfer musst du eventuell erneut starten.",
       "offline": "6. Wenn das Telefon Offline anzeigt",
@@ -1641,7 +1641,8 @@
       "hint": "Wer interessiert ist oder einen Rückruf möchte, wird auf der Seite Leads gespeichert.",
       "save": "Speichern",
       "saved": "Gespeichert"
-    }
+    },
+    "feeDue": "Fee due — recharge the wallet"
   },
   "customerCare": {
     "title": "Verpasste Anrufe & Assistent",

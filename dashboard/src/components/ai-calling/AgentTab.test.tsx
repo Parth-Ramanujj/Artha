@@ -42,6 +42,7 @@ const PHONE: SimPhoneDevice = {
     { slot: 1, label: 'SIM 2' },
   ],
   lastSeenAt: null,
+  paidUntil: null,
   online: true,
   canControlCalls: true,
   canSendSms: true,

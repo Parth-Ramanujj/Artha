@@ -1555,7 +1555,7 @@
       "openAndPair": "2. Ouvrez l'app et associez",
       "allow": "3. Autorisez les appels et les SMS",
       "sound": "4. Activez le son d'appel pour les appels IA",
-      "soundBody": "Pour que l'IA parle dans les appels de ce téléphone, branchez-le une fois à cet ordinateur en USB et lancez l'assistant de son d'appel dans l'app. Ensuite il démarre tout seul quand le téléphone est sur le même Wi-Fi.",
+      "soundBody": "Pour que l'IA parle dans les appels de ce téléphone, un petit assistant doit y tourner. Choisissez une façon : 1) installez l'app gratuite Shizuku depuis Google Play, lancez-la avec le débogage sans fil, puis touchez « Use Shizuku for AI voice » dans l'onglet Connexion de l'app (relancez Shizuku après un redémarrage du téléphone) ; ou 2) branchez le téléphone une fois à cet ordinateur en USB et lancez setup-no-cable. Ensuite l'assistant démarre tout seul quand le téléphone est en Wi-Fi.",
       "running": "5. Gardez le téléphone connecté",
       "runningBody": "Désactivez l'économie de batterie pour l'app Artha SIM afin qu'elle reste en ligne en arrière-plan. Après un redémarrage, le téléphone se reconnecte tout seul ; vous devrez peut-être relancer l'assistant de son d'appel.",
       "offline": "6. Si le téléphone affiche Hors ligne",
@@ -1641,7 +1641,8 @@
       "hint": "Si la personne est intéressée ou veut être rappelée, elle est enregistrée sur la page Leads.",
       "save": "Enregistrer",
       "saved": "Enregistré"
-    }
+    },
+    "feeDue": "Fee due — recharge the wallet"
   },
   "customerCare": {
     "title": "Appels manqués & assistant",

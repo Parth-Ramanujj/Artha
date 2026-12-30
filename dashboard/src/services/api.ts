@@ -2364,6 +2364,8 @@ export interface SimPhoneDevice {
   model: string | null;
   sims: { slot: number; label: string }[];
   lastSeenAt: string | null;
+  /** End of the 30 days paid for; in the past: the fee is due and the phone cannot call or send SMS. */
+  paidUntil: string | null;
   online: boolean;
   canControlCalls: boolean;
   canSendSms: boolean;
@@ -3287,6 +3289,8 @@ export interface WalletOverview {
   /** From the fromMessages-th paid message of the month (UTC), messages cost discountPercent less. */
   volumeTiers: VolumeTier[];
   monthPaidMessages: number;
+  /** Fee per paired SIM phone per 30 days; 0 is free. */
+  simPhoneMonthPaise: number;
   razorpay: { configured: boolean; keyId: string | null };
   limits: { minRechargeInr: number; maxRechargeInr: number };
   isPlatformAdmin: boolean;
@@ -3355,6 +3359,8 @@ export const walletApi = {
       method: 'POST',
       body: JSON.stringify({ amountInr, note }),
     }),
+  adminSetSimPhoneFee: (monthPaise: number) =>
+    request<{ monthPaise: number }>('/wallet/admin/sim-phone-fee', { method: 'PUT', body: JSON.stringify({ monthPaise }) }),
   adminSetRates: (rates: WalletRates) =>
     request<WalletRates>('/wallet/admin/rates', { method: 'PUT', body: JSON.stringify(rates) }),
   adminSetVolumeTiers: (tiers: VolumeTier[]) =>

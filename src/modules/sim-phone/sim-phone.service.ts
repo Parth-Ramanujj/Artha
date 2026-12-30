@@ -9,12 +9,26 @@ import {
   OnApplicationBootstrap,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { randomBytes, randomInt } from 'crypto';
+import { randomBytes, randomInt, randomUUID } from 'crypto';
 import * as qrcode from 'qrcode';
-import { Between, EntityManager, In, IsNull, MoreThan, Not, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  Between,
+  EntityManager,
+  In,
+  IsNull,
+  LessThan,
+  LessThanOrEqual,
+  MoreThan,
+  Not,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { createLogger } from '../../common/services/logger.service';
+import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
+import { WalletService } from '../wallet/wallet.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { dashboardStart, type DashboardDays } from '../ai-calling/call-dashboard';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
@@ -67,6 +81,11 @@ const CODE_LENGTH = 10;
 const DIAL_WAIT_MS = 20_000;
 const SMS_WAIT_MS = 60_000;
 const HOUR_MS = 60 * 60_000;
+/** What the privacy policy promises; SIM_PHONE_RETENTION_DAYS changes it, 0 keeps everything. */
+const DEFAULT_RETENTION_DAYS = 180;
+/** A paired phone is paid for this many days at a time (plan 024). */
+const FEE_DAYS = 30;
+const FEE_DUE = "This phone's monthly fee is due. Recharge the wallet and try again.";
 /** Keeps a SIM from sending in bulk, which gets it blocked. */
 export const SMS_PER_HOUR = 20;
 export const SMS_PER_DAY = 100;
@@ -151,6 +170,9 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
   private readonly aiCallsFromPhone = new Map<string, number[]>();
   /** When each phone last sent part of its call history. */
   private readonly lastHistory = new Map<string, number>();
+  private hourly?: NodeJS.Timeout;
+  /** Phones whose business was told this period's fee could not be paid. */
+  private readonly feeNoticeSent = new Set<string>();
 
   constructor(
     @InjectRepository(SimPhone, 'data') private readonly phones: Repository<SimPhone>,
@@ -163,11 +185,113 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     private readonly leads: LeadService,
     // Optional only for tests that build the service by hand; Nest always gives it.
     @InjectRepository(ApiKey, 'main') private readonly keys?: Repository<ApiKey>,
+    @Optional() private readonly wallet?: WalletService,
   ) {}
 
   onModuleInit(): void {
     this.gateway.handler = this;
     this.aiCalling.sim = this;
+    this.hourly = setInterval(() => void this.everyHour(), HOUR_MS);
+    this.hourly.unref();
+  }
+
+  private async everyHour(): Promise<void> {
+    await this.renewDue().catch(err => this.logger.warn(`Renewing SIM phone fees failed: ${String(err)}`));
+    await this.deleteOld().catch(err => this.logger.warn(`Deleting old SIM data failed: ${String(err)}`));
+  }
+
+  // ── monthly fee (plan 024) ──
+
+  /**
+   * Pays the next 30 days of a phone from its business's wallet, with `insert` (a new phone's row) in the same
+   * transaction. Free, and always true, without a fee or for a business that does not pay through the wallet.
+   */
+  private async payMonth(
+    phone: SimPhone,
+    insert?: (em: EntityManager) => Promise<unknown>,
+    throwIfUnpaid = false,
+  ): Promise<boolean> {
+    const now = Date.now();
+    const start = new Date(Math.max(phone.paidUntil?.getTime() ?? now, now));
+    const until = new Date(start.getTime() + FEE_DAYS * 24 * HOUR_MS);
+    const paid = async (em: EntityManager) => {
+      await insert?.(em);
+      await em.update(SimPhone, { id: phone.id }, { paidUntil: until });
+    };
+    const fee = (await this.wallet?.simPhoneMonthPaise()) ?? 0;
+    if (!this.wallet || fee <= 0 || !(await this.wallet.paysByWallet(phone.businessId))) {
+      await this.phones.manager.transaction(paid);
+      phone.paidUntil = until;
+      return true;
+    }
+    const reference = `sim-month:${phone.id}:${start.toISOString().slice(0, 10)}`;
+    try {
+      await this.wallet.spend(phone.businessId, fee, `SIM phone ${phone.name}, 30 days`, reference, paid);
+      phone.paidUntil = until;
+      return true;
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        // Another run charged this very period at the same moment: it is paid.
+        phone.paidUntil = until;
+        return true;
+      }
+      if (throwIfUnpaid || !(err instanceof BadRequestException)) throw err;
+      return false;
+    }
+  }
+
+  /** Throws when the phone's 30 days are over and its wallet cannot pay the next ones. */
+  private async assertPaid(phone: SimPhone): Promise<void> {
+    if (phone.paidUntil === null) {
+      // Paired before there were fees: one free period, then it pays like any other phone.
+      const until = new Date(Date.now() + FEE_DAYS * 24 * HOUR_MS);
+      await this.phones.update({ id: phone.id, paidUntil: IsNull() }, { paidUntil: until });
+      phone.paidUntil = until;
+      return;
+    }
+    if (phone.paidUntil.getTime() > Date.now()) return;
+    if (!(await this.payMonth(phone))) throw new BadRequestException(FEE_DUE);
+  }
+
+  /** Every hour: pays the phones whose 30 days are over, and tells a business once when it cannot. */
+  async renewDue(): Promise<number> {
+    const due = await this.phones.find({
+      where: { paidUntil: LessThanOrEqual(new Date()) },
+      order: { paidUntil: 'ASC' },
+      take: 200,
+    });
+    let paid = 0;
+    for (const phone of due) {
+      const notice = `${phone.id}:${phone.paidUntil?.toISOString()}`;
+      try {
+        if (await this.payMonth(phone)) {
+          paid++;
+          continue;
+        }
+      } catch (err) {
+        this.logger.warn(`Could not renew phone ${phone.id}: ${String(err)}`);
+        continue;
+      }
+      if (this.feeNoticeSent.has(notice)) continue;
+      this.feeNoticeSent.add(notice);
+      await this.wallet?.notify(
+        phone.businessId,
+        'SIM phone fee due',
+        `${phone.name} stops calling and sending SMS until the wallet is recharged.`,
+      );
+    }
+    return paid;
+  }
+
+  /** Deletes ended calls and finished SMS older than SIM_PHONE_RETENTION_DAYS (default 180; 0 keeps them). */
+  async deleteOld(): Promise<number> {
+    const set = process.env.SIM_PHONE_RETENTION_DAYS?.trim();
+    const days = set ? Number(set) : DEFAULT_RETENTION_DAYS;
+    if (!(days > 0)) return 0;
+    const before = LessThan(new Date(Date.now() - days * 24 * HOUR_MS));
+    const calls = await this.calls.delete({ status: 'ended', createdAt: before });
+    const sms = await this.messages.delete({ status: Not('requested'), createdAt: before });
+    return (calls.affected ?? 0) + (sms.affected ?? 0);
   }
 
   /** A restart loses the timers of commands on their way, so their rows would wait for ever. */
@@ -181,6 +305,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
   }
 
   onModuleDestroy(): void {
+    clearInterval(this.hourly);
     for (const timer of this.waiting.values()) clearTimeout(timer);
     this.waiting.clear();
   }
@@ -200,8 +325,8 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     const expiresAt = Date.now() + PAIR_CODE_MS;
     this.codes.set(code, { businessId, apiKeyId, expiresAt });
     const link = server && `artha-sim://pair?${new URLSearchParams({ server, code }).toString()}`;
-    // The app the customer installs on the phone; the server serves the dashboard (and this file) statically.
-    const appUrl = server ? `${server.replace(/\/+$/, '')}/assets/artha-sim.apk` : undefined;
+    // The APK is not in git, so the server cannot serve it; it lives in a GitHub Release (plan 023).
+    const appUrl = process.env.SIM_APP_URL?.trim() || undefined;
     return {
       code,
       expiresAt: new Date(expiresAt),
@@ -221,7 +346,9 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     }
     await this.assertRoom(pending.businessId);
     const token = `owp_${randomBytes(32).toString('hex')}`;
-    const phone = await this.phones.save({
+    const phone = this.phones.create({
+      id: randomUUID(),
+      paidUntil: null,
       businessId: pending.businessId,
       name: input.name.trim(),
       model: input.model ?? null,
@@ -231,6 +358,8 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
       tokenHash: this.hash(token),
       apiKeyId: pending.apiKeyId,
     });
+    // The first 30 days are paid as the phone is added: both happen, or neither.
+    await this.payMonth(phone, em => em.insert(SimPhone, phone), true);
     this.logger.log(`Phone ${phone.id} paired with business ${phone.businessId}`);
     return { phoneId: phone.id, token, socketPath: DEVICE_SOCKET_PATH };
   }
@@ -297,6 +426,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
           model: p.model,
           sims: p.sims,
           lastSeenAt: p.lastSeenAt,
+          paidUntil: p.paidUntil,
           online: hello !== null,
           canControlCalls: hello?.canControlCalls ?? false,
           canSendSms: hello?.canSendSms ?? false,
@@ -325,13 +455,15 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
   }
 
   private async startCall(businessId: string, keyId: string | null, input: DialDto, sound?: string): Promise<SimCall> {
-    const { id: phoneId } = await this.phone(businessId, input.phoneId);
+    const phone = await this.phone(businessId, input.phoneId);
+    const phoneId = phone.id;
     const number = dialable(input.number);
     if (!number) throw new BadRequestException('Enter a valid number, e.g. 98765 43210 or 079 2345 6789');
     if (!this.online(phoneId).canControlCalls) {
       throw new ConflictException('Make the Artha app the phone app on this phone first');
     }
     await this.assertMayContact(businessId, number);
+    await this.assertPaid(phone);
     if (await this.calls.existsBy({ phoneId, status: Not('ended') })) {
       throw new ConflictException('This phone is already in a call');
     }
@@ -548,13 +680,15 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
   // ── SMS ──
 
   async sendSms(businessId: string, keyId: string | null, input: SendSimSmsDto): Promise<SimMessage> {
-    const { id: phoneId } = await this.phone(businessId, input.phoneId);
+    const phone = await this.phone(businessId, input.phoneId);
+    const phoneId = phone.id;
     const number = toE164(input.number);
     if (!number) throw new BadRequestException('Enter a valid mobile number, e.g. 98765 43210');
     if (!this.online(phoneId).canSendSms) {
       throw new ConflictException('Allow SMS for the Artha app on this phone first');
     }
     await this.assertMayContact(businessId, number);
+    await this.assertPaid(phone);
     const message = await this.messages.save({
       businessId,
       phoneId,
@@ -641,6 +775,11 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
       return reply({ ok: false, error: 'This key may not start AI calls' });
     if (!(await this.agentsOf(phone)).some(a => a.id === msg.agentId)) {
       return reply({ ok: false, error: 'This agent does not use this phone' });
+    }
+    try {
+      await this.assertPaid(phone);
+    } catch (err) {
+      return reply({ ok: false, error: err instanceof HttpException ? err.message : 'Could not start the call' });
     }
     const now = Date.now();
     const recent = (this.aiCallsFromPhone.get(phone.id) ?? []).filter(at => at > now - HOUR_MS);

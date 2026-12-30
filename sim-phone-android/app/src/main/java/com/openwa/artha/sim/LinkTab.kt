@@ -15,7 +15,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 fun MainActivity.linkState(): String {
     val call = Calls.shown.firstOrNull()
     return "${Link.store.isPaired} ${Link.isOnline} ${Link.voiceReady} ${Link.wasRemoved} ${steps().map { it.done }} " +
-        "${typed.pairWithKey} ${typed.pairing} ${typed.guideOpen} ${BridgeLog.lines.all.firstOrNull()} ${call?.id} ${call?.call?.state}"
+        "${typed.pairWithKey} ${typed.pairing} ${typed.guideOpen} ${Shizu.ready()} ${BridgeLog.lines.all.firstOrNull()} ${call?.id} ${call?.call?.state}"
 }
 
 /** Pairing, the connection, the current call, what is still to be allowed, and the live activity. */
@@ -140,6 +140,15 @@ private fun LinearLayout.paired(screen: MainActivity) {
                 else -> R.string.voice_off
             }
             note(screen.getString(voice), 14f)
+            if (!Link.voiceReady && !HelperStart.isSetUp(screen) && Shizu.installed(screen)) {
+                gap(6)
+                action(screen.getString(R.string.voice_use_shizuku), Kind.FLAT) {
+                    Shizu.ask { ok ->
+                        if (ok) HelperStart.again()
+                        screen.show()
+                    }
+                }
+            }
         }
     }
     card {
