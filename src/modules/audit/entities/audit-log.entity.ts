@@ -80,6 +80,11 @@ export enum AuditAction {
   // A social post was approved or sent back for changes (by the agency or by the client's approval link).
   SOCIAL_POST_APPROVAL = 'social_post_approval',
 
+  // Seller Hub: someone opened the copy of a paper.
+  SELLER_DOCUMENT_VIEWED = 'seller_document_viewed',
+  // Seller Hub: the business details, an application, a paper or a marketplace changed; old and new values, masked.
+  SELLER_DATA_CHANGED = 'seller_data_changed',
+
   // Every API change (POST/PUT/PATCH/DELETE) and every failed API call, with its status.
   API_REQUEST = 'api_request',
   // Errors, warnings and info lines written by the server's own logger.

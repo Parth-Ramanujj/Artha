@@ -106,6 +106,8 @@
     "metaAds": "मेटा विज्ञापन",
     "aiAgents": "AI एजेंट्स और वॉइस",
     "commerce": "शॉपिफाई ई-कॉमर्स",
+    "sellerHub": "सेलर हब",
+    "sellerPapers": "सेलर हब: कारोबार की जानकारी और डॉक्यूमेंट",
     "roles": "रोल्स और RBAC",
     "logs": "लॉग्स",
     "usernameLookup": "यूज़रनेम खोज",
@@ -114,6 +116,7 @@
       "crm": "कॉन्टैक्ट्स और सेल्स",
       "calling": "कॉल्स",
       "marketing": "मार्केटिंग",
+      "sellerHub": "ऑनलाइन बिक्री",
       "ai": "AI",
       "core": "सामान्य",
       "messaging": "मैसेजिंग",
@@ -710,6 +713,8 @@
       "growth": "ग्रोथ",
       "socialAutomation": "सोशल ऑटोमेशन",
       "commerce": "Shopify कॉमर्स",
+      "sellerHub": "सेलर हब",
+      "sellerPapers": "सेलर हब: कारोबार की जानकारी और डॉक्यूमेंट",
       "integrations": "इंटीग्रेशन"
     }
   },

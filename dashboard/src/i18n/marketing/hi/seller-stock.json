@@ -1,0 +1,21 @@
+{
+  "Low": "कम स्टॉक",
+  "Out of stock": "स्टॉक खत्म",
+  "Could not load the stock: {{reason}}": "स्टॉक लोड नहीं हो सका: {{reason}}",
+  "Main warehouse": "मुख्य वेयरहाउस",
+  "Warehouses": "वेयरहाउस",
+  "Type the pieces you counted and press Save. The new stock also goes to the marketplaces you connected.": "गिने हुए पीस लिखें और सेव दबाएं। नया स्टॉक आपके कनेक्ट किए मार्केटप्लेस पर भी जाएगा।",
+  "Product": "प्रोडक्ट",
+  "Low: {{n}} or fewer": "कम: {{n}} या उससे कम",
+  "Write a whole number from 0 for: {{skus}}": "इन SKU के लिए 0 या उससे बड़ा पूरा अंक लिखें: {{skus}}",
+  "Counts to save: {{count}}": "सेव करने वाले आंकड़े: {{count}}",
+  "Throw away the counts you typed?": "आपके लिखे आंकड़े हटा दें?",
+  "Undo": "वापस करें",
+  "{{name}} is deleted": "{{name}} डिलीट हो गया",
+  "Pieces moved to the main warehouse: {{count}}": "मुख्य वेयरहाउस में भेजे गए पीस: {{count}}",
+  "Delete {{name}}? Its stock moves to the main warehouse. Pieces: {{count}}.": "{{name}} डिलीट करें? इसका स्टॉक मुख्य वेयरहाउस में चला जाएगा। पीस: {{count}}।",
+  "The main warehouse is always there. Add the other places where you keep stock.": "मुख्य वेयरहाउस हमेशा रहेगा। बाकी जहां-जहां स्टॉक रखते हैं वे जगहें जोड़ें।",
+  "Change {{name}}": "{{name}} बदलें",
+  "Add a warehouse": "वेयरहाउस जोड़ें",
+  "PIN code (optional)": "पिनकोड (चाहें तो)"
+}

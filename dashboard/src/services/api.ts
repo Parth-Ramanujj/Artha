@@ -48,6 +48,18 @@ import type { MapResult, PageOptions, PageRow, ScrapedPage, ScrapeJob } from '..
 import type { InstagramKind, InstagramResult } from '../types/instagram';
 import type { TelegramResult } from '../types/telegram';
 import type { FacebookKind, FacebookResult, ThreadsAccount, ThreadsKind, ThreadsResult } from '../types/meta';
+import type {
+  PlatformReadiness,
+  SaveChannel,
+  SavePlatform,
+  SaveSellerDocument,
+  SaveSellerProfile,
+  SellerChannel,
+  SellerDocument,
+  SellerDocumentList,
+  SellerPlatform,
+  SellerProfile,
+} from '../types/sellerHub';
 import type { XAccount, XKind, XResult } from '../types/x';
 import type { YoutubeAccount, YoutubeKind, YoutubeResult } from '../types/youtube';
 import type { GbpConfig, GbpLocation, GbpOverview, GbpReview, GbpSyncSummary } from '../types/googleBusiness';
@@ -404,6 +416,7 @@ export interface AuditLog {
   path?: string;
   statusCode?: number;
   errorMessage?: string;
+  metadata?: Record<string, unknown> | null;
   createdAt: string;
 }
 
@@ -900,9 +913,11 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
     const err = new Error(rawMsg) as Error & {
       status?: number;
       code?: string;
+      errors?: unknown[];
     };
     err.status = response.status;
     if (typeof error.code === 'string') err.code = error.code;
+    if (Array.isArray(error.errors)) err.errors = error.errors; // each names its field, for a form to mark
     throw err;
   }
 
@@ -917,7 +932,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
  * Like {@link request} for a FormData POST, but reports upload progress (0-100) through `onProgress`;
  * fetch cannot. Same headers, error shape and logout-on-dead-key as {@link request}.
  */
-function uploadWithProgress<T>(endpoint: string, form: FormData, onProgress?: (percent: number) => void): Promise<T> {
+export function uploadWithProgress<T>(endpoint: string, form: FormData, onProgress?: (percent: number) => void): Promise<T> {
   const apiKey = sessionStorage.getItem('artha_api_key');
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -978,7 +993,7 @@ async function requestText(endpoint: string): Promise<string> {
 }
 
 /** Like {@link request} but returns a Blob — e.g. for status media downloads. */
-async function requestBlob(endpoint: string): Promise<Blob> {
+export async function requestBlob(endpoint: string, options: RequestInit = {}): Promise<Blob> {
   const url = `${API_BASE_URL}${endpoint}`;
 
   // Get API key from sessionStorage for authentication
@@ -988,7 +1003,7 @@ async function requestBlob(endpoint: string): Promise<Blob> {
     ...(apiKey ? { 'X-API-Key': apiKey } : {}),
   };
 
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { ...options, headers });
 
   if (response.status === 401 && (await apiKeyRejected(apiKey))) {
     // The stored API key is invalid/expired/revoked — clear it and return to login
@@ -4683,4 +4698,43 @@ export const chatArchiveApi = {
       body: JSON.stringify(body),
     }),
   remove: (id: string) => request<void>(`/chat-archives/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
+// ── Seller Hub (marketplaces and applications) ────────────────────────────────
+
+export const sellerHubApi = {
+  platforms: () => request<{ items: SellerPlatform[] }>('/seller-hub/platforms'),
+  createPlatform: (body: SavePlatform & { id: string }) =>
+    request<SellerPlatform>('/seller-hub/platforms', { method: 'POST', body: JSON.stringify(body) }),
+  updatePlatform: (id: string, body: SavePlatform) =>
+    request<SellerPlatform>(`/seller-hub/platforms/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  channels: () => request<{ items: SellerChannel[] }>('/seller-hub/channels'),
+  saveChannel: (platformId: string, body: SaveChannel) =>
+    request<SellerChannel>(`/seller-hub/channels/${encodeURIComponent(platformId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  profile: () => request<SellerProfile>('/seller-hub/profile'),
+  saveProfile: (body: SaveSellerProfile) =>
+    request<SellerProfile>('/seller-hub/profile', { method: 'PUT', body: JSON.stringify(body) }),
+  documents: () => request<SellerDocumentList>('/seller-hub/documents'),
+  createDocument: (body: SaveSellerDocument) =>
+    request<SellerDocument>('/seller-hub/documents', { method: 'POST', body: JSON.stringify(body) }),
+  updateDocument: (id: string, body: SaveSellerDocument) =>
+    request<SellerDocument>(`/seller-hub/documents/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteDocument: (id: string) =>
+    request<void>(`/seller-hub/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  uploadDocument: (id: string, file: File, onProgress?: (percent: number) => void) => {
+    const form = new FormData();
+    form.append('file', file, 'document'); // not the name on the person's computer: it can hold personal details
+    return uploadWithProgress<SellerDocument>(`/seller-hub/documents/${encodeURIComponent(id)}/file`, form, onProgress);
+  },
+  documentFile: (id: string) => requestBlob(`/seller-hub/documents/${encodeURIComponent(id)}/file`),
+  readiness: () => request<{ items: PlatformReadiness[] }>('/seller-hub/readiness'),
 };

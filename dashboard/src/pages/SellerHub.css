@@ -1,0 +1,396 @@
+.seller-hub-page {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 32px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .seller-hub-page {
+    padding: 16px;
+  }
+}
+.seller-hub-page p,
+.seller-hub-page ul {
+  margin: 0;
+}
+.seller-hub-page ul {
+  padding-inline-start: 1.1rem;
+}
+.seller-hub-page .sh-note {
+  margin: 1rem 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--info);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-note.is-warn {
+  border-inline-start-color: var(--warning);
+  background: var(--warning-bg);
+  color: var(--text-primary);
+}
+.seller-hub-page .sh-tabs {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1.25rem;
+}
+.seller-hub-page .sh-tab {
+  flex: none;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.6rem 1rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-weight: 500;
+}
+.seller-hub-page .sh-tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+/* The tabs inside a group. */
+.seller-hub-page .sh-sub-tabs {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  margin: -0.4rem 0 1.25rem;
+  padding: 3px;
+}
+.seller-hub-page .sh-sub-tab {
+  flex: none;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.seller-hub-page .sh-sub-tab.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--text-primary);
+}
+/* The tab row scrolls, so it would cut an outline drawn outside the button. */
+.seller-hub-page .sh-tab:focus-visible {
+  outline-offset: -2px;
+}
+.seller-hub-page .sh-muted {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-sub {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-text {
+  white-space: pre-line;
+}
+.seller-hub-page .sh-bar,
+.seller-hub-page .sh-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.seller-hub-page .sh-bar {
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.seller-hub-page .sh-small {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+}
+.seller-hub-page .sh-small[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.seller-hub-page .sh-small[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--text-primary);
+}
+.seller-hub-page .btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* App.css resets the background of every select, and the theme's arrow with it: show the browser's own. */
+.seller-hub-page select {
+  appearance: auto;
+}
+.seller-hub-page .sh-select {
+  width: 100%;
+  min-width: 9.5rem;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.85rem;
+}
+.seller-hub-page .sh-chip {
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.seller-hub-page .sh-chip.is-warn,
+.seller-hub-page .sh-chip.is-soon,
+.seller-hub-page .sh-chip.is-missing,
+.seller-hub-page .sh-chip.is-empty {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+  color: var(--text-primary);
+}
+.seller-hub-page .sh-chip.is-ready {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--text-primary);
+}
+.seller-hub-page .sh-chip.is-expired {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--text-primary);
+}
+.seller-hub-page .sh-board {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding: 4px 4px 0.75rem;
+}
+.seller-hub-page .sh-column {
+  flex: 1 0 215px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
+}
+.seller-hub-page .sh-column h2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.seller-hub-page .sh-count {
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+}
+.seller-hub-page .sh-card.is-hidden {
+  border-style: dashed;
+  opacity: 0.8;
+}
+.seller-hub-page .sh-group {
+  margin-bottom: 1.75rem;
+}
+.seller-hub-page .sh-group h2 {
+  margin-bottom: 0.75rem;
+}
+.seller-hub-page .sh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 1rem;
+}
+.seller-hub-page .sh-grid .sh-card {
+  gap: 0.75rem;
+  padding: 1.1rem;
+  font-size: 0.92rem;
+}
+.seller-hub-page .sh-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+}
+.seller-hub-page .sh-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--info);
+}
+.seller-hub-page .sh-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--info);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.seller-hub-page .sh-table-wrap {
+  overflow-x: auto;
+}
+.seller-hub-page table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  overflow-wrap: normal;
+}
+.seller-hub-page th,
+.seller-hub-page td {
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+}
+.seller-hub-page .sh-modal {
+  max-width: 680px;
+}
+.seller-hub-page .sh-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.seller-hub-page .sh-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.seller-hub-page .sh-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  font-weight: 500;
+}
+.seller-hub-page .sh-form label.sh-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.seller-hub-page .sh-form select,
+.seller-hub-page .sh-form input.input {
+  padding: 0.6rem 0.8rem;
+}
+.seller-hub-page .sh-form fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.seller-hub-page .sh-form legend {
+  padding: 0 0.3rem;
+  font-weight: 500;
+}
+.seller-hub-page .sh-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 1rem;
+}
+.seller-hub-page .sh-form fieldset .sh-fields {
+  width: 100%;
+}
+.seller-hub-page .sh-form .sh-address {
+  width: 100%;
+}
+.seller-hub-page .sh-form .sh-row {
+  align-items: flex-end;
+}
+.seller-hub-page .sh-paper {
+  display: grid;
+  grid-template-columns: 2fr 1fr 2fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .seller-hub-page .sh-paper {
+    grid-template-columns: 1fr auto;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .seller-hub-page .sh-paper > select {
+    grid-column: 1 / -1;
+  }
+}
+.seller-hub-page .sh-inline {
+  width: auto;
+}
+.seller-hub-page .sh-search {
+  flex: 1 1 220px;
+  max-width: 340px;
+  padding: 0.45rem 0.7rem;
+}
+.seller-hub-page .sh-pager {
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.seller-hub-page .sh-columns th {
+  min-width: 10rem;
+  vertical-align: bottom;
+}
+.seller-hub-page .sh-columns th > span {
+  display: block;
+  margin-bottom: 0.35rem;
+}
+.seller-hub-page .sh-columns td {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seller-hub-page .sh-modal.is-wide {
+  max-width: min(1080px, 96vw);
+}
+.seller-hub-page .sh-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.seller-hub-page .sh-stat {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+}
+.seller-hub-page .sh-stat strong {
+  display: block;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.seller-hub-page .sh-chip.is-error {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--text-primary);
+}
+.seller-hub-page .sh-fee {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+  align-items: end;
+  gap: 0.6rem;
+  width: 100%;
+  padding-bottom: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+.seller-hub-page .sh-fee button {
+  justify-self: start;
+}

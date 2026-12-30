@@ -1,0 +1,289 @@
+.seller-hub-page .sh-orders-day {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-orders-day .input {
+  width: auto;
+  padding: 0.4rem 0.6rem;
+}
+/* One line that scrolls, so that nine choices do not fill the screen of a phone. */
+.seller-hub-page .sh-orders-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+  padding: 3px;
+}
+.seller-hub-page .sh-orders-pills > * {
+  flex: none;
+}
+.seller-hub-page .sh-orders-actions {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.6rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  font-size: 0.9rem;
+}
+.seller-hub-page .sh-orders-table {
+  min-width: 860px;
+}
+.seller-hub-page .sh-orders-table th,
+.seller-hub-page .sh-orders-table td {
+  vertical-align: top;
+}
+.seller-hub-page .sh-orders-ship {
+  min-width: 480px;
+}
+.seller-hub-page .sh-orders-sale {
+  min-width: 620px;
+}
+.seller-hub-page .sh-orders-ship input,
+.seller-hub-page .sh-orders-sale input {
+  padding: 0.5rem 0.6rem;
+}
+.seller-hub-page .sh-orders-start {
+  align-self: flex-start;
+}
+.seller-hub-page .sh-orders-problem {
+  color: var(--error);
+  font-weight: 400;
+}
+.seller-hub-page .sh-orders-long {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  max-height: 11rem;
+  overflow-y: auto;
+}
+.seller-hub-page ul.sh-orders-long {
+  display: block;
+}
+.seller-hub-page .sh-form label.sh-orders-wide {
+  width: 100%;
+}
+.seller-hub-page .sh-orders-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+.seller-hub-page .sh-orders-facts dt {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-orders-facts dd {
+  margin: 0.15rem 0 0;
+}
+.seller-hub-page .sh-orders-found {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.seller-hub-page .sh-orders-found .btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+}
+.seller-hub-page .sh-orders-share {
+  min-width: 9rem;
+  font-variant-numeric: tabular-nums;
+}
+.seller-hub-page .sh-orders-share > span {
+  display: block;
+  height: 6px;
+  margin-top: 0.25rem;
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+}
+.seller-hub-page .sh-orders-share > span > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--primary);
+}
+
+/* The papers: black on white also in the dark theme, because that is how they are printed. */
+.seller-hub-page .sh-orders-scroll {
+  overflow-x: auto;
+}
+.seller-hub-page .sh-orders-print {
+  width: max-content;
+  color: #111;
+  font-size: 10pt;
+  line-height: 1.4;
+}
+.seller-hub-page .sh-orders-paper {
+  box-sizing: border-box;
+  width: 190mm;
+  margin-bottom: 1rem;
+  padding: 8mm;
+  border: 1px solid #999;
+  background: #fff;
+}
+.seller-hub-page .sh-orders-paper h3 {
+  margin: 0 0 4mm;
+  color: #111;
+  font-size: 14pt;
+  text-align: center;
+}
+.seller-hub-page .sh-orders-paper p {
+  margin-top: 4mm;
+}
+.seller-hub-page .sh-orders-two {
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  margin-bottom: 5mm;
+}
+.seller-hub-page .sh-orders-two > * {
+  flex: 1;
+}
+.seller-hub-page .sh-orders-paper table {
+  font-size: 9pt;
+}
+.seller-hub-page .sh-orders-paper th,
+.seller-hub-page .sh-orders-paper td {
+  padding: 1.5mm;
+  border: 1px solid #999;
+  color: #111;
+  vertical-align: top;
+}
+.seller-hub-page .sh-orders-paper tr {
+  break-inside: avoid;
+}
+.seller-hub-page .sh-orders-print.is-invoice td:not(:first-child) {
+  text-align: end;
+  white-space: nowrap;
+}
+.seller-hub-page .sh-orders-paper .is-total {
+  font-weight: 700;
+}
+.seller-hub-page .sh-orders-sign {
+  margin-top: 22mm;
+  break-inside: avoid;
+}
+.seller-hub-page .sh-orders-sign > * {
+  padding-top: 2mm;
+  border-top: 1px solid #111;
+}
+.seller-hub-page .sh-orders-print.is-label .sh-orders-paper {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 4in;
+  height: 6in;
+  padding: 4mm;
+  overflow: hidden;
+}
+.seller-hub-page .sh-orders-print.is-label .sh-orders-paper > div + div {
+  padding-top: 2mm;
+  border-top: 1px solid #111;
+}
+/* A marketplace name has 150 letters: whole, a few of them push the return address off the label. */
+.seller-hub-page .sh-orders-print.is-label .sh-orders-paper > :has(ul) {
+  min-height: 0;
+  overflow: hidden;
+}
+.seller-hub-page .sh-orders-print.is-label ul {
+  padding: 0;
+}
+.seller-hub-page .sh-orders-print.is-label li {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.seller-hub-page .sh-orders-print.is-label ul:has(li:nth-child(4)) li {
+  -webkit-line-clamp: 1;
+}
+.seller-hub-page .sh-orders-print .is-large {
+  font-size: 13pt;
+}
+.seller-hub-page .sh-orders-print .is-pin {
+  font-size: 24pt;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.seller-hub-page .sh-orders-write {
+  height: 7mm;
+  border-bottom: 1px dotted #777;
+}
+
+/* On a phone the bar has several lines: it must not cover the list. */
+@media (max-width: 640px) {
+  .seller-hub-page .sh-orders-actions {
+    position: static;
+  }
+}
+
+@page sh-orders-a4 {
+  size: A4;
+  margin: 10mm;
+}
+@page sh-orders-label {
+  size: 4in 6in;
+  margin: 0;
+}
+@media print {
+  /* Only the papers: everything that is not in them, and does not hold them, goes away. */
+  body:has(.seller-hub-page .sh-orders-print) :not(:has(.sh-orders-print), .sh-orders-print, .sh-orders-print *) {
+    display: none !important;
+  }
+  /* What holds them is a window with a fixed height. On paper it has to let them flow over the pages. */
+  html:has(.seller-hub-page .sh-orders-print),
+  body:has(.seller-hub-page .sh-orders-print),
+  body:has(.seller-hub-page .sh-orders-print) :has(.sh-orders-print) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+  .seller-hub-page .sh-orders-print {
+    page: sh-orders-a4;
+    width: auto;
+  }
+  .seller-hub-page .sh-orders-print.is-label {
+    page: sh-orders-label;
+  }
+  .seller-hub-page .sh-orders-paper {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .seller-hub-page .sh-orders-print.is-label .sh-orders-paper {
+    height: 5.99in; /* a hair less than the page, or rounding gives an empty page after each label */
+  }
+  .seller-hub-page .sh-orders-paper + .sh-orders-paper {
+    break-before: page;
+  }
+}

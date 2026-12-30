@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { EntityManager, IsNull, In, MoreThan, Repository } from 'typeorm';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { AuthService } from '../auth/auth.service';
+import { pagesOf } from '../auth/features';
 import { KeyedAsyncLock } from '../integration/ordering-lock';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { BusinessService } from '../business/business.service';
@@ -656,8 +657,18 @@ export class AiWorkforceService {
       const res = await m.update(WorkforceHire, { id: hire.id, stoppedAt: IsNull() }, { endsAt, wholesaleCharged });
       if (!res.affected) throw new BadRequestException(STOPPED);
     };
+    // A key without a list opens everything, and one limited to pages keeps exactly those: neither gains features.
+    const features = key.allowedFeatures;
+    const missing =
+      features && !pagesOf(features)
+        ? (findAgent(hire.agentId)?.features ?? []).filter(f => !features.includes(f))
+        : [];
     // The key is in another database, so it goes first: if saving fails, it gets its date back and nothing was paid.
-    await this.auth.update(hire.id, { expiresAt: endsAt.toISOString() });
+    // The added features then stay on it until the old end date.
+    await this.auth.update(hire.id, {
+      expiresAt: endsAt.toISOString(),
+      ...(features && missing.length ? { allowedFeatures: [...features, ...missing] } : {}),
+    });
     try {
       // With a requestId a free renewal gets a ₹0 entry, which is what remembers the id.
       if (partner && (charge > 0 || requested)) {
@@ -676,7 +687,7 @@ export class AiWorkforceService {
     } catch (err) {
       // Its date as it is now: another server may have renewed the hire meanwhile.
       const now = await this.hires.findOneBy({ id: hire.id });
-      if (now) await this.auth.update(hire.id, { expiresAt: now.endsAt.toISOString() });
+      if (now) await this.auth.restoreExpiry(hire.id, now.endsAt);
       if (isUniqueConstraintError(err)) throw new ConflictException(JUST_RENEWED);
       throw err;
     }

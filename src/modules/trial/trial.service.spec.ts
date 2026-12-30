@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { StorageService } from '../../common/storage/storage.service';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { AuthService } from '../auth/auth.service';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -63,7 +64,12 @@ describe('trials', () => {
       {} as never,
       main.getRepository(ApiKey),
       data.getRepository(Session),
-      { get: () => ({ delete: (id: string) => data.getRepository(Session).delete({ id }) }) } as never,
+      {
+        get: (token: unknown) =>
+          token === StorageService
+            ? { iterateFiles: () => [] }
+            : { delete: (id: string) => data.getRepository(Session).delete({ id }) },
+      } as never,
     );
     trials = new TrialService(
       data,

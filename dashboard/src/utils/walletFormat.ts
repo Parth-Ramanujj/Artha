@@ -1,14 +1,10 @@
 import type { WalletTx } from '../services/api';
+import { escapeCsvCell } from './csv.ts';
 
 /** ₹ amount from paise, Indian grouping, two decimals. */
 export function rupees(paise: number): string {
   return `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-
-const cell = (v: string | number | null) => {
-  const s = v === null ? '' : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
 
 /** The wallet history as CSV (amounts in rupees), for accounting. */
 export function walletCsv(rows: WalletTx[]): string {
@@ -24,7 +20,7 @@ export function walletCsv(rows: WalletTx[]): string {
       t.reference,
       t.razorpayPaymentId,
     ]
-      .map(cell)
+      .map(escapeCsvCell)
       .join(','),
   );
   return [header.join(','), ...lines].join('\n') + '\n';

@@ -20,10 +20,10 @@ Three files work together:
    $env:ARTHA_URL="http://localhost:2785"; $env:ADMIN_KEY="PASTE-YOUR-ADMIN-KEY"; node scripts/workforce-test-setup.mjs
    ```
 
-   It creates **Test Partner** and **Test Customer**, adds ₹1,00,000 test credit, hires **all 7 agents**,
+   It creates **Test Partner** and **Test Customer**, adds ₹1,00,000 test credit, hires **all 8 agents**,
    checks every key and saves everything to **`workforce-test-credentials.json`** in the project folder.
    That file is git-ignored — never commit or share it. Run the script again any time for fresh keys.
-4. Open the dashboard → **AI Workforce → Hired**: you will see the 7 hires. **Partners** shows Test Partner.
+4. Open the dashboard → **AI Workforce → Hired**: you will see the 8 hires. **Partners** shows Test Partner.
 5. Try a key: open `workforce-test-credentials.json`, copy the `apiKey` of Saarthi, and:
 
    ```powershell
@@ -49,6 +49,7 @@ Some settings are owner-only on purpose. Do these once (per customer where noted
 | ⭐ Kirti | Pick the customer's Google locations and switch on (per customer, after they connect Google) | Google Business → Settings |
 | 💬 Saarthi | Publish a workflow when the customer wants it live | Workflows |
 | 📣 Mira | Comment-reply rules, Meta Ads, YouTube | Social Automation |
+| 🛒 Nidhi | Nothing: the customer fills in Seller Hub | Seller Hub |
 
 Also on the server (Render → Environment), once:
 - Google sign-in for Kirti: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`

@@ -1,0 +1,16 @@
+.seller-hub-page .sh-team-intro {
+  margin-bottom: 1rem;
+}
+.seller-hub-page .sh-team-name {
+  min-width: 12rem;
+  font-weight: 600;
+}
+.seller-hub-page .sh-team-name p {
+  font-weight: 400;
+}
+.seller-hub-page .sh-team-roles {
+  margin: 1.75rem 0 0.75rem;
+}
+.seller-hub-page .sh-team-note {
+  margin-top: 0.75rem;
+}

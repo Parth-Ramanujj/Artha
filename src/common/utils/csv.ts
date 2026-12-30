@@ -12,13 +12,22 @@ export function csvCell(value: string | null | undefined): string {
   return `"${plainCell(value).replace(/"/g, '""')}"`;
 }
 
+/** Stricter than plainCell: of what starts like a formula only a plain number stays, so a phone number gets the quote. */
+const needsQuote = (v: string) => /^[=+\-@\t\r]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v);
+export const strictCell = (value: string): string => (needsQuote(value) ? `'${value}` : value);
+export const readStrictCell = (value: string): string =>
+  value.startsWith("'") && needsQuote(value.slice(1)) ? value.slice(1) : value;
+
 /** Undoes the quote csvCell puts in front of a formula, so an exported file imports back unchanged. */
 export function readCsvCell(value: string): string {
   return value.startsWith("'") && isFormula(value.slice(1)) ? value.slice(1) : value;
 }
 
-/** Splits CSV text into rows, honouring quoted fields with commas, quotes and line breaks. */
-export function parseCsv(text: string): string[][] {
+/** Splits CSV text into rows, honouring quoted fields with commas, quotes and line breaks. Empty rows are left out. */
+export const parseCsv = (text: string): string[][] => allCsvRows(text).filter(r => r.some(cell => cell.trim()));
+
+/** The same with the empty rows, so that a row can be found again by its number. */
+export function allCsvRows(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -62,5 +71,5 @@ export function parseCsv(text: string): string[][] {
     row.push(field);
     rows.push(row);
   }
-  return rows.filter(r => r.some(cell => cell.trim()));
+  return rows;
 }

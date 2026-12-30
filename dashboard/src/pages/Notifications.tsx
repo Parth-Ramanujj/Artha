@@ -16,11 +16,13 @@ import { notificationApi, type Notification } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { useRole } from '../hooks/useRole';
+import { canOpenPage } from '../utils/features';
 import './Notifications.css';
 
 const TYPE_CONFIG: Record<
   string,
-  { label: string; icon: string; bg: string; color: string; route?: string }
+  /** `needs`: the page permission for the link, when it is not the route's own. */
+  { label: string; icon: string; bg: string; color: string; route?: string; needs?: string }
 > = {
   conversation_assigned: {
     label: 'Chat Assigned',
@@ -85,6 +87,21 @@ const TYPE_CONFIG: Record<
     color: '#d97706',
     route: '/message-costs',
   },
+  document_expiring: {
+    label: 'Document Expiry',
+    icon: '📄',
+    bg: 'rgba(245, 158, 11, 0.12)',
+    color: '#d97706',
+    route: '/seller-hub',
+    needs: '/seller-papers',
+  },
+  seller_alert: {
+    label: 'Seller Hub',
+    icon: '🛒',
+    bg: 'rgba(245, 158, 11, 0.12)',
+    color: '#d97706',
+    route: '/seller-hub',
+  },
   system: {
     label: 'System Notification',
     icon: '🔔',
@@ -97,7 +114,7 @@ export function Notifications() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const toast = useToast();
-  const { isAdmin, canWrite } = useRole();
+  const { canWrite, role, allowedFeatures } = useRole();
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -298,8 +315,15 @@ export function Notifications() {
               bg: 'rgba(107, 114, 128, 0.12)',
               color: 'var(--text-secondary)',
             };
-            // /sync only exists for admins; for others the link would silently land on the dashboard.
-            const cfg = base.route === '/sync' && !isAdmin ? { ...base, route: undefined } : base;
+            // No link to a page this key cannot open.
+            const cfg = {
+              ...base,
+              ...(base.route && !canOpenPage(base.needs ?? base.route, role, allowedFeatures) && { route: undefined }),
+              ...(item.data?.level === 'error' && { bg: 'rgba(239, 68, 68, 0.12)', color: '#dc2626' }),
+            };
+            // The API names the tab to open: /seller-hub?tab=orders&q=OD123.
+            const link = item.data?.link;
+            const target = typeof link === 'string' && link.startsWith('/seller-hub?') ? link : cfg.route;
 
             return (
               <div
@@ -356,7 +380,7 @@ export function Notifications() {
                             fontSize: 12,
                             fontWeight: 600,
                           }}
-                          onClick={() => cfg.route && navigate(cfg.route)}
+                          onClick={() => target && navigate(target)}
                         >
                           View in module <ArrowRight size={13} />
                         </button>

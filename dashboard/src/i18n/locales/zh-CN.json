@@ -73,6 +73,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "AI 代理与语音",
     "commerce": "Shopify 电商",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub：企业信息和文件",
     "roles": "角色与 RBAC",
     "dashboard": "仪表盘",
     "sessions": "会话",
@@ -113,6 +115,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "在线销售",
       "ai": "AI",
       "core": "概览",
       "messaging": "消息",
@@ -686,6 +689,8 @@
       "growth": "增长",
       "socialAutomation": "社交媒体自动化",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub：企业信息和文件",
       "integrations": "集成"
     }
   },

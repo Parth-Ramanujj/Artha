@@ -21,7 +21,8 @@ import { healthApi } from '../services/api';
 import { TopConnectionBar } from './TopConnectionBar';
 import { DbSwitchBanner } from './DbSwitchBanner';
 import { ChangePassword } from './ChangePassword';
-import { canOpenPage } from '../utils/features';
+import { AlertBadge } from './seller-hub/overview/AlertBadge';
+import { canOpenPage, isRouteAllowed } from '../utils/features';
 import { allNavItems, NAV_HINTS, navSections, type NavItemDef } from './navItems';
 import './Layout.css';
 
@@ -75,6 +76,8 @@ export function Layout({ closed, checked, onLogout, userRole, allowedFeatures, i
 
   const canOpen = (route: string) => canOpenPage(route, userRole, allowedFeatures);
   const page = `/${location.pathname.split('/')[1]}`;
+  // The menu item also opens with only the papers permission; the alerts need the board.
+  const sellerAlerts = canOpen('/seller-hub') && isRouteAllowed('/seller-hub', allowedFeatures) && <AlertBadge />;
 
   const navGroups = navSections
     .map(section => ({
@@ -288,6 +291,7 @@ export function Layout({ closed, checked, onLogout, userRole, allowedFeatures, i
                   >
                     <span>{t(`nav.sections.${group.id}`)}</span>
                     <span className="nav-section-meta">
+                      {!open && group.id === 'sellerHub' && sellerAlerts}
                       {!open && hasActive && <span className="nav-section-dot" aria-hidden="true" />}
                       {!open && <span className="nav-section-count">{group.items.length}</span>}
                       {!query && <ChevronDown size={14} className={`nav-section-chevron${open ? ' open' : ''}`} />}
@@ -309,6 +313,7 @@ export function Layout({ closed, checked, onLogout, userRole, allowedFeatures, i
                       >
                         <Icon size={18} />
                         {!isCollapsed && <span className="nav-item-label">{label}</span>}
+                        {to === '/seller-hub' && sellerAlerts}
                       </NavLink>
                     );
                   })}

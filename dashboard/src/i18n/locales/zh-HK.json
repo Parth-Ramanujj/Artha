@@ -73,6 +73,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "AI 代理與語音",
     "commerce": "Shopify 電商",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub：商業資料及文件",
     "roles": "角色與 RBAC",
     "dashboard": "控制面板",
     "sessions": "工作階段",
@@ -113,6 +115,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "網上銷售",
       "ai": "AI",
       "core": "概覽",
       "messaging": "訊息",
@@ -686,6 +689,8 @@
       "growth": "增長",
       "socialAutomation": "社交媒體自動化",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub：商業資料及文件",
       "integrations": "整合"
     }
   },

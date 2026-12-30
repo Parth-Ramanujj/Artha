@@ -1,0 +1,27 @@
+.seller-hub-page .sh-assist,
+.seller-hub-page .sh-assist-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.seller-hub-page .sh-assist > label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.seller-hub-page .sh-assist ul.sh-note {
+  margin: 0;
+  padding-inline-start: 1.8rem;
+}
+.seller-hub-page .sh-assist-draft .sh-note {
+  margin: 0;
+}
+.seller-hub-page .sh-assist-part {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+.seller-hub-page .sh-assist-part h3 {
+  margin-bottom: 0.4rem;
+  font-size: 1rem;
+}

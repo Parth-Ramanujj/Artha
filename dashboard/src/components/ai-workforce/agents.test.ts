@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import {
   DEFAULT_CATALOG,
   DEFAULT_HIREABLE,
@@ -42,8 +45,19 @@ test('every agent sells at a profit', () => {
   for (const a of DEFAULT_HIREABLE) {
     assert.ok(monthlyCost(a.id) > 0 && a.monthlyPrice > monthlyCost(a.id) * 2, `${a.name} margin too thin`);
   }
-  assert.equal(WORKFORCE_AGENTS.length, 6);
+  assert.equal(WORKFORCE_AGENTS.length, 7);
   assert.ok(TEAM_BUNDLE.monthlyPrice < WORKFORCE_AGENTS.reduce((s, a) => s + a.monthlyPrice, 0));
+});
+
+test('the dashboard and the API sell the same agents at the same price', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+  const backend = readFileSync(join(root, 'src', 'modules', 'ai-workforce', 'workforce-catalog.ts'), 'utf8');
+  const list = backend.slice(0, backend.indexOf('export interface CatalogPlan'));
+  const sold = [...list.matchAll(/\bid: '([a-z]+)',[\s\S]*?monthlyPrice: (\d+)/g)].map(m => [m[1], Number(m[2])]);
+  assert.deepEqual(
+    DEFAULT_HIREABLE.map(a => [a.id, a.monthlyPrice]),
+    sold,
+  );
 });
 
 test('addDays crosses month ends', () => {

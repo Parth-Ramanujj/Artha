@@ -56,6 +56,7 @@ const dataEntities = [
   sourceGlob('..', 'modules', 'whatsapp-logs', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'chat-archive', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'wa-business', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'seller-hub', '**', '*.entity{.ts,.js}'),
 ];
 const dataMigrations = [sourceGlob('migrations', '*{.ts,.js}')];
 

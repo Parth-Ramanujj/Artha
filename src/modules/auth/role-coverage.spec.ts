@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { GUARDS_METADATA, METHOD_METADATA, MODULE_METADATA } from '@nestjs/common/constants';
 import { OWN_BUSINESS_KEY, REQUIRED_ROLE_KEY } from './decorators/auth.decorators';
 import { ApiKeyRole } from './entities/api-key.entity';
 import { IntegrationInstanceController } from '../integration/integration-instance.controller';
@@ -11,6 +12,9 @@ import { AssignmentRuleController } from '../conversation/assignment-rule.contro
 import { FollowupController } from '../conversation/followup.controller';
 import { NotificationController } from '../conversation/notification.controller';
 import { MessageStudioController } from '../message-studio/message-studio.controller';
+import { SellerHubModule } from '../seller-hub/seller-hub.module';
+import { SELLER_AREA_KEY, SellerAreaGuard } from '../seller-hub/team/seller-area.guard';
+import { SELLER_AREAS, type SellerArea } from '../seller-hub/team/seller-roles';
 
 // The dashboard's client-side role (seeded from localStorage) is cosmetic UX only — the ACTUAL
 // authorization boundary is the backend @RequireRole guard. These assertions lock that the sensitive
@@ -52,6 +56,31 @@ describe('admin controller role coverage (server-side authorization is the real 
     const proto = WebhooksListController.prototype as unknown as Record<string, object>;
     expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto['findAll'])).toBe(ApiKeyRole.OPERATOR);
     expect(Reflect.getMetadata(REQUIRED_ROLE_KEY, proto['deliveryFailures'])).toBe(ApiKeyRole.OPERATOR);
+  });
+
+  it('Seller Hub: every route has a team area and a role, and only the super admin changes the marketplace list', () => {
+    // The marketplaces fetch photos and the timer calls in without a key; each route there checks a secret of its own.
+    const open = ['SellerMediaController', 'SellerCallbackController'];
+    const all = Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, SellerHubModule) as (new () => object)[];
+    const controllers = all.filter(c => !open.includes(c.name));
+    expect(all.length - controllers.length).toBe(open.length);
+    for (const controller of controllers) {
+      expect([controller.name, Reflect.getMetadata(GUARDS_METADATA, controller)]).toEqual([
+        controller.name,
+        expect.arrayContaining([SellerAreaGuard]),
+      ]);
+      expect(Reflect.getMetadata(OWN_BUSINESS_KEY, controller)).toBeUndefined();
+      const proto = controller.prototype as unknown as Record<string, object>;
+      const routes = Object.getOwnPropertyNames(proto).filter(m => Reflect.hasMetadata(METHOD_METADATA, proto[m]));
+      expect(routes.length).toBeGreaterThan(0);
+      for (const route of routes) {
+        const area = Reflect.getMetadata(SELLER_AREA_KEY, proto[route]) as SellerArea;
+        expect([controller.name, route, SELLER_AREAS.includes(area)]).toEqual([controller.name, route, true]);
+        const role = /^(create|update)Platform$/.test(route) ? ApiKeyRole.ADMIN : ApiKeyRole.OPERATOR;
+        expect([route, Reflect.getMetadata(REQUIRED_ROLE_KEY, proto[route])]).toEqual([route, role]);
+        expect(Reflect.getMetadata(OWN_BUSINESS_KEY, proto[route])).toBeUndefined();
+      }
+    }
   });
 
   // Meta Ads and A/B test delete stay super-admin only (marketing FUNC-10). A customer's own admin key manages these for its own business; each handler scopes by the key's business (FUNC-02).

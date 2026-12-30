@@ -106,6 +106,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "AI Agents & Voice",
     "commerce": "Shopify Commerce",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub: business details and papers",
     "roles": "Team Roles (preview)",
     "logs": "Audit Logs",
     "usernameLookup": "Username Lookup",
@@ -114,6 +116,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "Online Selling",
       "ai": "AI",
       "core": "Overview",
       "messaging": "Messaging",
@@ -686,6 +689,8 @@
       "growth": "Growth",
       "socialAutomation": "Social Automation",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub: business details and papers",
       "integrations": "Integrations"
     }
   },

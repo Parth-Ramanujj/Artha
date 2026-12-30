@@ -73,6 +73,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "وكلاء الذكاء الاصطناعي والصوت",
     "commerce": "Shopify للتجارة",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub: بيانات النشاط والمستندات",
     "roles": "الأدوار وRBAC",
     "dashboard": "لوحة التحكم",
     "sessions": "الجلسات",
@@ -113,6 +115,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "البيع عبر الإنترنت",
       "ai": "AI",
       "core": "نظرة عامة",
       "messaging": "المراسلة",
@@ -701,6 +704,8 @@
       "growth": "النمو",
       "socialAutomation": "أتمتة وسائل التواصل الاجتماعي",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub: بيانات النشاط والمستندات",
       "integrations": "التكاملات"
     }
   },

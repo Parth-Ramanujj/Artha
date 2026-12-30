@@ -389,6 +389,12 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       : applyAndSave();
   }
 
+  /** Puts an end date back after the change it belonged to failed; unlike update(), also a date that has passed. */
+  async restoreExpiry(id: string, expiresAt: Date): Promise<void> {
+    await this.apiKeyRepository.update({ id }, { expiresAt });
+    this.evictActiveSockets(id, 'authorization_changed');
+  }
+
   async delete(id: string): Promise<void> {
     const apiKey = await this.findOne(id);
     const removeKey = async (): Promise<void> => {

@@ -111,14 +111,29 @@ export const WORKFORCE_AGENTS: WorkforceAgent[] = [
     ],
     monthlyPrice: 999,
   },
+  {
+    id: 'seller',
+    name: 'Nidhi',
+    role: 'Marketplace Seller Agent',
+    tagline: 'Gets you ready to sell on Amazon, Flipkart, Meesho and more.',
+    emoji: '🛒',
+    color: '#0D9488',
+    highlights: [
+      'Amazon, Flipkart, Meesho, Myntra, Blinkit, ONDC and more in one place',
+      'Shows which papers each marketplace asks for and what is missing',
+      'One board for all your applications, from papers to live',
+      'Warns you in Seller Hub before a licence or certificate expires',
+    ],
+    monthlyPrice: 999,
+  },
 ];
 
-/** All six agents together, priced about 30% below buying them one by one. */
+/** All agents together, priced about 37% below buying them one by one. */
 export const TEAM_BUNDLE: WorkforceAgent = {
   id: 'team',
   name: 'Full AI Team',
-  role: 'All 6 agents',
-  tagline: 'Saarthi, Mira, Arjun, Vani, Smriti and Kirti working together.',
+  role: `All ${WORKFORCE_AGENTS.length} agents`,
+  tagline: 'Saarthi, Mira, Arjun, Vani, Smriti, Kirti and Nidhi working together.',
   emoji: '🚀',
   color: '#8B5CF6',
   highlights: ['Every agent above', 'One API key for your whole business', 'Priority setup and support'],

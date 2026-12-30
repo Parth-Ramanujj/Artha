@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { inList } from '../../common/utils/in-list';
-import { Repository, Between, LessThan, LessThanOrEqual, In, Like, MoreThanOrEqual, Raw } from 'typeorm';
+import { Repository, Between, LessThan, LessThanOrEqual, In, Like, MoreThanOrEqual, Not, Raw } from 'typeorm';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
 import { ApiKey } from '../auth/entities/api-key.entity';
 import { createLogger, LoggerService, LogLevel } from '../../common/services/logger.service';
@@ -272,7 +272,9 @@ ${trace}`
   /** Recorded requests and errors of these keys since `since`: changes and failures (successful reads are not logged). */
   async countByKeys(apiKeyIds: string[], since: Date): Promise<{ requests: number; errors: number }> {
     if (!apiKeyIds.length) return { requests: 0, errors: 0 };
-    const base = { apiKeyId: inList(apiKeyIds), createdAt: MoreThanOrEqual(since) };
+    // A Seller Hub save has a request row of its own; the row with its values would count it twice.
+    const action = Not(AuditAction.SELLER_DATA_CHANGED);
+    const base = { apiKeyId: inList(apiKeyIds), createdAt: MoreThanOrEqual(since), action };
     const [requests, errors] = await Promise.all([
       this.auditRepository.count({ where: base }),
       this.auditRepository.count({ where: { ...base, severity: In([AuditSeverity.WARN, AuditSeverity.ERROR]) } }),

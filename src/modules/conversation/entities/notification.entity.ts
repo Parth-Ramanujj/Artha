@@ -11,6 +11,8 @@ export enum NotificationType {
   SLA_BREACH = 'sla_breach',
   NEW_CONTACT = 'new_contact',
   REMINDER_DUE = 'reminder_due',
+  DOCUMENT_EXPIRING = 'document_expiring',
+  SELLER_ALERT = 'seller_alert',
   SYSTEM = 'system',
 }
 

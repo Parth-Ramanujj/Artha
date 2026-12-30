@@ -48,6 +48,11 @@ export const PUBLIC_PATHS = [
   '/api/ai-workforce/public/catalog',
   // Unsubscribe link in sales emails: the prospect's random id in the link is the only key.
   '/api/sales-agent/unsubscribe/{id}',
+  // Product photos, fetched by the marketplaces: the random name is the only key.
+  '/api/seller-media/{name}',
+  // The timer of a server that sleeps (its own Bearer secret), and where Etsy sends the browser back (state + cookie).
+  '/api/seller-callback/tick',
+  '/api/seller-callback/etsy',
 ];
 
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head', 'trace', 'search'] as const;

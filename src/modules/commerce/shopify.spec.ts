@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { UnauthorizedException } from '@nestjs/common';
 import * as shopifyApi from './shopify.api';
-import { normalizeShopDomain, parseCheckout, renderRecovery, shopifyHmacValid } from './shopify.api';
+import { normalizeShopDomain, parseCheckout, parseOrder, renderRecovery, shopifyHmacValid } from './shopify.api';
 import { ShopifyWebhookController } from './shopify.controller';
 import { ShopifyService } from './shopify.service';
 import type { ShopifyCheckout, ShopifyStore } from './entities/shopify.entity';
@@ -32,6 +32,18 @@ describe('Shopify helpers', () => {
     expect(parseCheckout({ ...base }, '91')?.phone).toBeNull();
     expect(parseCheckout({ ...base, completed_at: '2026-11-23T10:00:00Z' }, '91')?.completed).toBe(true);
     expect(parseCheckout({ total_price: '1' }, '91')).toBeNull();
+  });
+
+  it('reads the price of one piece after discounts and with tax', () => {
+    const line = { sku: ' A ', product_id: 9, title: 'Mug', quantity: 2, price: '100.00' };
+    const items = (over: object, order: object = {}) =>
+      parseOrder({ id: 1, line_items: [{ ...line, ...over }], ...order })?.items;
+    expect(items({ discount_allocations: [{ amount: '10.00' }, { amount: '20.00' }] })).toEqual([
+      { sku: 'A', productId: '9', name: 'Mug', qty: 2, price: 85 },
+    ]);
+    expect(items({ tax_lines: [{ price: '36.00' }] })?.[0].price).toBe(100);
+    expect(items({ tax_lines: [{ price: '36.00' }] }, { taxes_included: false })?.[0].price).toBe(118);
+    expect(items({ quantity: 0 })).toEqual([]);
   });
 
   it('fills the template and drops the discount line when there is no code', () => {
@@ -186,6 +198,19 @@ describe('Cart recovery', () => {
 
     await deliver('orders/create', { checkout_token: 'tok1', total_price: '499.00' });
     expect(rows[0]).toMatchObject({ status: 'recovered', orderTotal: 499 });
+  });
+
+  it('announces each order for the Seller Hub, and leaves test orders out', async () => {
+    const { service, rows, deliver } = setup();
+    const heard = jest.fn();
+    service.ordered.subscribe(heard);
+    await deliver('checkouts/create', checkout());
+    await deliver('orders/create', { id: 1, name: '#1', checkout_token: 'tok1', line_items: 'broken' });
+    await deliver('orders/create', { id: 2, test: true });
+    expect(heard.mock.calls).toEqual([
+      [{ businessId: 'b1', order: expect.objectContaining({ id: '1', items: [] }) as unknown }],
+    ]);
+    expect(rows[0].status).toBe('purchased');
   });
 
   it('does not message customers who bought before the delay', async () => {

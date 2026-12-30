@@ -1,0 +1,34 @@
+.seller-hub-page .sh-payments-filters,
+.seller-hub-page .sh-payments-states,
+.seller-hub-page .sh-payments-why {
+  margin-bottom: 0.75rem;
+}
+.seller-hub-page .sh-payments-filters label {
+  font-size: 0.85rem;
+}
+.seller-hub-page .sh-payments-filters input[type='date'] {
+  width: auto;
+  padding: 0.4rem 0.5rem;
+}
+.seller-hub-page .sh-payments-more summary {
+  cursor: pointer;
+}
+.seller-hub-page .sh-payments-stats {
+  margin-top: 0;
+}
+.seller-hub-page .sh-payments-stats dd {
+  margin: 0;
+}
+.seller-hub-page .sh-payments-stats dt {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-payments-old {
+  opacity: 0.5;
+}
+.seller-hub-page .sh-payments-order .sh-muted,
+.seller-hub-page .sh-payments-reason,
+.seller-hub-page .sh-payments-list .sh-muted {
+  display: block;
+  font-weight: 400;
+}

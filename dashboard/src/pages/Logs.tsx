@@ -10,12 +10,14 @@ import { CustomSelect } from '../components/CustomSelect';
 import { pageWindow } from '../utils/pageWindow';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { escapeCsvCell } from '../utils/csv';
+import { sellerChangeText } from '../utils/sellerChange';
 import './Logs.css';
 
 /** One readable line: the API call and its result, or the server message and where it came from. */
 function auditDetails(log: AuditLog): string {
   if (log.action === 'api_request')
     return `${log.method ?? ''} ${log.path ?? ''} → ${log.statusCode ?? ''}${log.errorMessage ? ` · ${log.errorMessage}` : ''}`;
+  if (log.action === 'seller_data_changed') return sellerChangeText(log.metadata);
   if (log.action === 'system_log') return `[${log.path ?? 'server'}] ${log.errorMessage ?? ''}`;
   return [log.method, log.path, log.errorMessage].filter(Boolean).join(' ');
 }
@@ -68,6 +70,7 @@ export function Logs() {
       'path',
       'statusCode',
       'errorMessage',
+      'details',
     ];
     const lines = rows.map(log =>
       [
@@ -81,6 +84,7 @@ export function Logs() {
         log.path,
         log.statusCode,
         log.errorMessage,
+        log.action === 'seller_data_changed' ? sellerChangeText(log.metadata) : '',
       ]
         .map(escapeCsvCell)
         .join(','),

@@ -13,6 +13,13 @@ test('cells starting with +, -, @ are apostrophe-prefixed', () => {
   assert.equal(escapeCsvCell('@SUM(A1)'), `'@SUM(A1)`);
 });
 
+test('a leading tab or CR is neutralized too, and a plain negative number stays a number', () => {
+  assert.equal(escapeCsvCell('\t=1+1'), `'\t=1+1`);
+  assert.equal(escapeCsvCell('\r=1+1'), `"'\r=1+1"`);
+  assert.equal(escapeCsvCell(-5), '-5');
+  assert.equal(escapeCsvCell('-5.50'), '-5.50');
+});
+
 test('safe cells pass through unchanged', () => {
   assert.equal(escapeCsvCell('session.start'), 'session.start');
   assert.equal(escapeCsvCell('200'), '200');

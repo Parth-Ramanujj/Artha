@@ -17,7 +17,10 @@ Sell Artha's AI agents to your own customers, from your own software.
 | `calling`  | Vani   | AI voice calls, missed-call follow-up     |
 | `crm`      | Smriti | Team inbox, deals, reminders, CRM sync    |
 | `google`   | Kirti  | Google reviews, review requests, posts    |
-| `team`     | Full AI Team | All six agents with one key         |
+| `seller`   | Nidhi  | Marketplace papers, applications and expiry warnings |
+| `team`     | Full AI Team | All agents with one key             |
+
+An agent that gains new features gives them to running hires at their next renewal.
 
 ## 1. See your account and prices
 

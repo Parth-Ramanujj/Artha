@@ -10,6 +10,7 @@ const PER_MONTH: Record<string, number> = {
   calling: 1300,
   crm: 300,
   google: 250,
+  seller: 200,
 };
 
 /** The full team costs what its agents cost together. */

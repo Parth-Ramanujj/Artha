@@ -9,6 +9,11 @@ import { ApiKey, ApiKeyRole } from '../entities/api-key.entity';
 import { OWN_BUSINESS_KEY, REQUIRED_ROLE_KEY } from '../decorators/auth.decorators';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
+import { SellerDocumentsController } from '../../seller-hub/seller-documents.controller';
+import { SellerHubController } from '../../seller-hub/seller-hub.controller';
+import { SellerOrdersController } from '../../seller-hub/orders/seller-orders.controller';
+import { SellerProfileController } from '../../seller-hub/seller-profile.controller';
+import { SellerTeamController } from '../../seller-hub/team/seller-team.controller';
 
 function createMockApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
   return {
@@ -550,6 +555,37 @@ describe('ApiKeyGuard', () => {
 
       (authService.validateApiKey as jest.Mock).mockResolvedValue(createMockApiKey({ allowedFeatures: ['campaigns'] }));
       await expect(guard.canActivate(contextFor(CampaignsController))).resolves.toBe(true);
+    });
+
+    it('keeps the Seller Hub board and its papers apart, by feature and by page', async () => {
+      withRole(ApiKeyRole.OPERATOR);
+      const calls: [object, string, 'board' | 'papers'][] = [
+        [SellerHubController, 'platforms', 'board'],
+        [SellerHubController, 'channels/:platformId', 'board'],
+        [SellerHubController, 'readiness', 'board'],
+        [SellerOrdersController, 'orders', 'board'],
+        [SellerTeamController, 'team', 'board'],
+        [SellerProfileController, 'profile', 'papers'],
+        [SellerDocumentsController, 'documents', 'papers'],
+        [SellerDocumentsController, 'documents/:id/file', 'papers'],
+      ];
+      for (const [permission, opens] of [
+        ['sellerHub', 'board'],
+        ['/seller-hub', 'board'],
+        ['sellerPapers', 'papers'],
+        ['/seller-papers', 'papers'],
+      ]) {
+        (authService.validateApiKey as jest.Mock).mockResolvedValue(
+          createMockApiKey({ businessId: 'biz-A', allowedFeatures: [permission] }),
+        );
+        for (const [controller, path, part] of calls) {
+          const context = contextFor(controller);
+          const route = { path: `/api/seller-hub/${path}` };
+          Object.assign(context.switchToHttp().getRequest<object>(), { method: 'GET', route });
+          const allowed = await guard.canActivate(context).catch(() => false);
+          expect([permission, path, allowed]).toEqual([permission, path, part === opens]);
+        }
+      }
     });
 
     it('always allows core routes, and denies unclassified controllers to restricted keys', async () => {

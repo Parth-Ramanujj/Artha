@@ -98,7 +98,10 @@ export class HireDto {
   @IsUUID()
   customerId: string;
 
-  @ApiProperty({ description: 'Agent id: whatsapp, social, sales, calling, crm, google or team', example: 'sales' })
+  @ApiProperty({
+    description: 'Agent id: whatsapp, social, sales, calling, crm, seller, google or team',
+    example: 'sales',
+  })
   @Matches(AGENT_ID)
   agentId: string;
 

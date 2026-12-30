@@ -6,6 +6,7 @@ import { KnowledgeDocument } from '../ai/entities/knowledge-document.entity';
 import { WorkforceCustomer } from '../ai-workforce/entities/workforce-customer.entity';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { WorkforceUsage } from '../ai-workforce/entities/workforce-usage.entity';
+import { StorageService } from '../../common/storage/storage.service';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { UserAccount } from '../auth/entities/user-account.entity';
 import { Integration } from '../integrations/entities/integration.entity';
@@ -55,7 +56,7 @@ describe('A deleted business', () => {
       ds.getRepository(BusinessMembership),
       ds.getRepository(ApiKey),
       ds.getRepository(Session),
-      { get: () => gateway } as never,
+      { get: (token: unknown) => (token === StorageService ? { iterateFiles: () => [] } : gateway) } as never,
     );
   });
   afterEach(() => ds.destroy());

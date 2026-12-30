@@ -64,6 +64,8 @@
                 "social_outbound",
                 "social_token_refresh_failed",
                 "social_post_approval",
+                "seller_document_viewed",
+                "seller_data_changed",
                 "api_request",
                 "system_log"
               ],
@@ -20052,6 +20054,2817 @@
         ]
       }
     },
+    "/api/seller-hub/platforms": {
+      "get": {
+        "operationId": "SellerHubController_platforms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List the marketplaces: papers, fees and links (the super admin also gets hidden ones)",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "post": {
+        "operationId": "SellerHubController_createPlatform",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlatformDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Add a marketplace (super admin only)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/platforms/{id}": {
+      "put": {
+        "operationId": "SellerHubController_updatePlatform",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePlatformDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change or hide a marketplace (super admin only)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/channels": {
+      "get": {
+        "operationId": "SellerHubController_channels",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List the business's marketplace applications",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/channels/{platformId}": {
+      "put": {
+        "operationId": "SellerHubController_saveChannel",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveChannelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save the business's application to a marketplace",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/readiness": {
+      "get": {
+        "operationId": "SellerHubController_readiness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "For every marketplace: which papers are ready, missing, empty or expired",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/profile": {
+      "get": {
+        "operationId": "SellerProfileController_profile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get the business details (tax, bank, addresses); empty before the first save",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerProfileController_saveProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSellerProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save the business details; a field left out keeps its value, null clears it",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/documents": {
+      "get": {
+        "operationId": "SellerDocumentsController_documents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List the papers the business has",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "post": {
+        "operationId": "SellerDocumentsController_createDocument",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSellerDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Record a paper: its number and expiry date (at most 50)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/documents/{id}": {
+      "put": {
+        "operationId": "SellerDocumentsController_updateDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSellerDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change a paper; a field left out keeps its value, null clears it",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "delete": {
+        "operationId": "SellerDocumentsController_deleteDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a paper from the list",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/documents/{id}/file": {
+      "post": {
+        "operationId": "SellerDocumentsController_uploadDocumentFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Keep an encrypted copy of a paper: PDF, JPG, PNG or WebP, at most 5 MB; replaces the old copy",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "get": {
+        "operationId": "SellerDocumentsController_documentFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Download the copy of a paper",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-media/{name}": {
+      "get": {
+        "operationId": "SellerMediaController_photo",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "A product photo, by its random name",
+        "tags": [
+          "seller-hub"
+        ],
+        "security": []
+      }
+    },
+    "/api/seller-hub/products": {
+      "get": {
+        "operationId": "SellerProductsController_list",
+        "parameters": [
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "In the name, brand, category, SKU or EAN",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          {
+            "name": "issue",
+            "required": false,
+            "in": "query",
+            "description": "Only products that lack this",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "price",
+                "mrp",
+                "cost",
+                "hsn",
+                "gst",
+                "weight",
+                "ean",
+                "category",
+                "fssai",
+                "stock"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "active",
+              "type": "string",
+              "enum": [
+                "active",
+                "archived"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The products of the business with their SKUs, page by page",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "post": {
+        "operationId": "SellerProductsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Add a product with 1 to 100 SKUs (at most 20,000 SKUs in all)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/fields": {
+      "get": {
+        "operationId": "SellerProductsController_fields",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The fields of a product and of a SKU, with their limits",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/rows": {
+      "get": {
+        "operationId": "SellerProductsController_rows",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Every SKU that is not archived as one flat row, for the grid",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/bulk": {
+      "post": {
+        "operationId": "SellerProductsController_bulk",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkSaveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save many products (at most 5,000 rows): each one as a whole, or not at all with the reason",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/export.csv": {
+      "get": {
+        "operationId": "SellerProductsController_export",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Every SKU that is not archived as a .csv file, which the import reads back",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/import/preview": {
+      "post": {
+        "operationId": "SellerProductsController_preview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read a .csv or .xlsx file (10 MB, 20,000 rows) and guess its columns; nothing is saved",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/import": {
+      "post": {
+        "operationId": "SellerProductsController_import",
+        "parameters": [
+          {
+            "name": "create",
+            "required": false,
+            "in": "query",
+            "description": "Also make new products for SKUs that are not in the catalog",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportProductsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change products from a file, found by their SKU; an empty cell changes nothing. create=true adds new ones",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/copy": {
+      "post": {
+        "operationId": "SellerProductsController_copy",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyProductsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Copy products Artha already has from Shopify or a WhatsApp catalog; changes a product only with updateExisting",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/examples": {
+      "post": {
+        "operationId": "SellerProductsController_addExamples",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Put 20 example products (SKU DEMO-...) in an empty catalog",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "delete": {
+        "operationId": "SellerProductsController_removeExamples",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete the example products; one that is in an order stays",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}": {
+      "get": {
+        "operationId": "SellerProductsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "One product with its SKUs and photos",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerProductsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change a product, add SKUs or delete some; everything is saved, or nothing",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "delete": {
+        "operationId": "SellerProductsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a product that was never ordered, with its versions, listings and photos",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/archive": {
+      "post": {
+        "operationId": "SellerProductsController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Take a product out of the catalog without deleting it",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/restore-archived": {
+      "post": {
+        "operationId": "SellerProductsController_restoreArchived",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Put an archived product back in the catalog",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/versions": {
+      "get": {
+        "operationId": "SellerProductsController_versions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The last 20 changes of a product, and the last 20 of its photos: who, when, and each value before and after",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/versions/{versionId}/restore": {
+      "post": {
+        "operationId": "SellerProductsController_restore",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Go back to how the product was before a change; the stock stays, and a deleted photo stays deleted",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/images": {
+      "post": {
+        "operationId": "SellerProductsController_uploadPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Add a photo: JPG, PNG or WebP, at most 8 MB, at most 20 for a product",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerProductsController_arrangePhotos",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePhotosDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save the order of the photos (the first is the main one) and what each shows",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/images/link": {
+      "post": {
+        "operationId": "SellerProductsController_linkPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Add a photo that is on the internet, by its https link; no copy is kept",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/products/{id}/images/{imageId}": {
+      "delete": {
+        "operationId": "SellerProductsController_removePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a photo and its file",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/stock": {
+      "get": {
+        "operationId": "SellerStockController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Every SKU with its pieces: in all, in each warehouse, and whether they run low",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerStockController_count",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Save the pieces counted in one warehouse (null: the main one), at most 5,000 SKUs",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/stock/warehouses": {
+      "get": {
+        "operationId": "SellerStockController_listWarehouses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The warehouses besides the main one",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "post": {
+        "operationId": "SellerStockController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWarehouseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Add a warehouse (at most 20)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/stock/warehouses/{id}": {
+      "put": {
+        "operationId": "SellerStockController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWarehouseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Rename a warehouse",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "delete": {
+        "operationId": "SellerStockController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a warehouse; its pieces move to the main one",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/preview": {
+      "get": {
+        "operationId": "SellerListingsController_preview",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "pattern": "^[a-z0-9-]{2,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "In the SKU, the name, the title or the brand",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "problems",
+                "submitted",
+                "live",
+                "rejected"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "What one marketplace would get for each SKU, and every problem with where to fix it",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/summary": {
+      "get": {
+        "operationId": "SellerListingsController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "For each marketplace: how many SKUs are ready, with problems, submitted, live, rejected",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/matrix": {
+      "get": {
+        "operationId": "SellerListingsController_matrix",
+        "parameters": [
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "In the SKU, the name, the title or the brand",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "SKUs by marketplaces: the state of each and how many problems it has, 50 SKUs a page",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/status": {
+      "post": {
+        "operationId": "SellerListingsController_saveStatus",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Set the status of many SKUs on one marketplace by hand (at most 5,000)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/mapping/{platformId}": {
+      "get": {
+        "operationId": "SellerListingsController_mapping",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "How the catalog becomes the file of one marketplace",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerListingsController_saveMapping",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMappingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Replace the categories and columns of one marketplace; no columns: the standard ones",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/mapping/{platformId}/template": {
+      "post": {
+        "operationId": "SellerListingsController_template",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Read the headings of the marketplace's own file (.xlsx, .xlsm, .csv) and guess the columns",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/{platformId}/{skuId}": {
+      "put": {
+        "operationId": "SellerListingsController_save",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skuId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveListingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Title, price, status and id of one SKU on one marketplace only",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/{platformId}/file": {
+      "get": {
+        "operationId": "SellerListingsController_file",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "xlsx",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "live",
+            "required": false,
+            "in": "query",
+            "description": "Also the SKUs that are live already, to change them there",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The upload file with every SKU that has no problem; they become \"submitted\", the others stay \"draft\"",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/{platformId}/fill": {
+      "post": {
+        "operationId": "SellerListingsController_fill",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "xlsx",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "live",
+            "required": false,
+            "in": "query",
+            "description": "Also the SKUs that are live already, to change them there",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "The same rows, written in the marketplace's own empty .xlsx or .xlsm file (at most 5 MB)",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/{platformId}/stock-file": {
+      "get": {
+        "operationId": "SellerListingsController_stockFile",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "xlsx",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "SKU, stock, price and MRP of the whole catalog, with the prices of this marketplace",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/listings/{platformId}/result": {
+      "post": {
+        "operationId": "SellerListingsController_importResult",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Read the marketplace's answer file (.xlsx, .csv): live or rejected, the reason, its own id",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/pricing/settings": {
+      "get": {
+        "operationId": "SellerPricingController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The margins, taxes and price multiples the profit is calculated with",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerPricingController_saveSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePricingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change the margins, taxes and price multiples; a field left out keeps its value",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/pricing/table": {
+      "get": {
+        "operationId": "SellerPricingController_table",
+        "parameters": [
+          {
+            "name": "platformIds",
+            "required": false,
+            "in": "query",
+            "description": "Marketplace ids separated by commas; left out: all",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Part of the SKU or the product name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Payout, profit, fees and a suggested price for each SKU on each marketplace, 50 SKUs a page",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/pricing/apply": {
+      "post": {
+        "operationId": "SellerPricingController_apply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyPricesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Set the price of SKUs on single marketplaces; null goes back to the catalog price",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders": {
+      "get": {
+        "operationId": "SellerOrdersController_list",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": false,
+            "in": "query",
+            "description": "A marketplace, or `direct` for the seller's own sales",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Ordered from this day (YYYY-MM-DD, India)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Ordered up to and with this day",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "A part of an order number, AWB, invoice number or SKU",
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "new",
+                "accepted",
+                "packed",
+                "shipped",
+                "delivered",
+                "cancelled",
+                "returned",
+                "rto"
+              ]
+            }
+          },
+          {
+            "name": "sla",
+            "required": false,
+            "in": "query",
+            "description": "Only open orders have one",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "at_risk",
+                "breached"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List orders, newest first, with how many there are by status and by time left",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "post": {
+        "operationId": "SellerOrdersController_sell",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Write down a sale made outside the marketplaces; it takes stock like any order",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/import/preview": {
+      "post": {
+        "operationId": "SellerOrdersController_previewOrders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read the headings of an order file, guess its columns and show the first 5 rows",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/import": {
+      "post": {
+        "operationId": "SellerOrdersController_importOrders",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportOrdersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Add the orders of a file (at most 20,000 rows). Known orders only move forward; bad rows are reported",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/status": {
+      "post": {
+        "operationId": "SellerOrdersController_setStatus",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Move orders forward; shipped needs a tracking number. Each order gets its own answer",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/documents": {
+      "post": {
+        "operationId": "SellerOrdersController_documents",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The checked data of invoices, labels or the courier list; an invoice gets its number here, once",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/returns": {
+      "get": {
+        "operationId": "SellerOrdersController_returns",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "How many orders came back, why, and of which SKU and marketplace",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/settlements": {
+      "get": {
+        "operationId": "SellerOrdersController_settlements",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": false,
+            "in": "query",
+            "description": "A marketplace, or `direct` for the seller's own sales",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Ordered from this day (YYYY-MM-DD, India)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Ordered up to and with this day",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "A part of an order number, AWB, invoice number or SKU",
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "matched",
+                "short",
+                "over",
+                "unpaid"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "What the marketplaces paid for each order, next to what they should have paid",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/settlements/import/preview": {
+      "post": {
+        "operationId": "SellerOrdersController_previewSettlements",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read the headings of a payment file, guess its columns and show the first 5 rows",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/settlements/import": {
+      "post": {
+        "operationId": "SellerOrdersController_importSettlements",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSettlementsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Add the payments of a file to their orders; the same file again changes nothing",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/{id}": {
+      "get": {
+        "operationId": "SellerOrdersController_one",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "One order",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/{id}/buyer": {
+      "put": {
+        "operationId": "SellerOrdersController_saveBuyer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveBuyerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Fill in the buyer's name, state and PIN code, until the order has an invoice",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/{id}/cancel": {
+      "post": {
+        "operationId": "SellerOrdersController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Cancel an order that has not left; its pieces go back to the stock",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/orders/{id}/return": {
+      "post": {
+        "operationId": "SellerOrdersController_recordReturn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Record a return or an RTO of a whole order, once; pieces in good condition go back to the stock",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-callback/tick": {
+      "post": {
+        "operationId": "SellerCallbackController_tick",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Do the background work of the Seller Hub now (Bearer SELLER_HUB_CRON_SECRET)",
+        "tags": [
+          "seller-hub"
+        ],
+        "security": []
+      }
+    },
+    "/api/seller-callback/etsy": {
+      "get": {
+        "operationId": "SellerCallbackController_etsy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Where Etsy sends the browser after its login (not for direct use)",
+        "tags": [
+          "seller-hub"
+        ],
+        "security": []
+      }
+    },
+    "/api/seller-hub/connections/adapters": {
+      "get": {
+        "operationId": "SellerConnectionsController_adapters",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The kinds of connection this server has, and the fields each one asks for",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections": {
+      "get": {
+        "operationId": "SellerConnectionsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List the connections; of the secrets only which ones are filled in",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "post": {
+        "operationId": "SellerConnectionsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Add a connection (at most 20) and check it",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/jobs": {
+      "get": {
+        "operationId": "SellerConnectionsController_listJobs",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 1000,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "done",
+                "dead",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "push_stock",
+                "push_price",
+                "pull_orders"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List the jobs, newest first, 50 a page",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/jobs/run": {
+      "post": {
+        "operationId": "SellerConnectionsController_runJobs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Run the waiting jobs now, for at most about 15 seconds",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/jobs/{id}/retry": {
+      "post": {
+        "operationId": "SellerConnectionsController_retryJob",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Put a job that stopped back in the queue",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/jobs/{id}/cancel": {
+      "post": {
+        "operationId": "SellerConnectionsController_cancelJob",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Cancel a waiting job; the same value is not queued again by itself",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/calls": {
+      "get": {
+        "operationId": "SellerConnectionsController_calls",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 1000,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List the calls to marketplaces, newest first, 50 a page",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/{id}": {
+      "put": {
+        "operationId": "SellerConnectionsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change a connection, or switch it on or off",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "delete": {
+        "operationId": "SellerConnectionsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a connection with its keys, jobs and call log",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/{id}/check": {
+      "post": {
+        "operationId": "SellerConnectionsController_check",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Ask the marketplace now whether the connection works",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/{id}/sync": {
+      "post": {
+        "operationId": "SellerConnectionsController_syncNow",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Send everything that differs and read the orders now, for at most about 15 seconds",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/connections/{id}/login": {
+      "get": {
+        "operationId": "SellerConnectionsController_login",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The address of the marketplace's login page; open it in the same browser",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/assist/status": {
+      "get": {
+        "operationId": "SellerAssistController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Which AI services can write drafts on this server",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/assist/draft": {
+      "post": {
+        "operationId": "SellerAssistController_draft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Write a listing text for one product and one marketplace; nothing is saved",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/assist/photos": {
+      "get": {
+        "operationId": "SellerAssistController_photos",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Part of a product name or SKU",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "problems",
+                "none"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Check every product's photos against the limits of one marketplace",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/assist/photos/{platformId}/zip": {
+      "get": {
+        "operationId": "SellerAssistController_photoZip",
+        "parameters": [
+          {
+            "name": "platformId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productIds",
+            "required": true,
+            "in": "query",
+            "description": "Product ids separated by commas, at most 200",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "A zip of JPEGs ready for one marketplace: padded with white, never cropped",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/insights/overview": {
+      "get": {
+        "operationId": "SellerInsightsController_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "What needs attention, only from the parts the role of the caller opens",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/insights/analytics": {
+      "get": {
+        "operationId": "SellerInsightsController_analytics",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 30,
+              "type": "number",
+              "enum": [
+                7,
+                30,
+                90
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Sales, profit and returns of the last 7, 30 or 90 days in India",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/insights/alerts": {
+      "get": {
+        "operationId": "SellerInsightsController_alerts",
+        "parameters": [
+          {
+            "name": "unread",
+            "required": false,
+            "in": "query",
+            "description": "true: only those nobody has read",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The alerts, newest first, 50 a page; a role gets only those of its own tabs",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/insights/alerts/read": {
+      "post": {
+        "operationId": "SellerInsightsController_readAlerts",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadAlertsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Mark alerts as read; without ids: all of them",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/insights/alert-settings": {
+      "get": {
+        "operationId": "SellerInsightsController_alertSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Where the alerts go besides the dashboard; tokens and secrets are only \"there\" or not",
+        "tags": [
+          "seller-hub"
+        ]
+      },
+      "put": {
+        "operationId": "SellerInsightsController_saveAlertSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAlertSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Send the alerts to Telegram, a webhook or an email address; null clears a field",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/insights/alert-settings/test": {
+      "post": {
+        "operationId": "SellerInsightsController_testAlerts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Send one test message each way that is set up",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/team": {
+      "get": {
+        "operationId": "SellerTeamController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The logins and API keys of the business with their role in the Seller Hub",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/team/me": {
+      "get": {
+        "operationId": "SellerTeamController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "My role and the parts of the Seller Hub it opens",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
+    "/api/seller-hub/team/{memberId}": {
+      "put": {
+        "operationId": "SellerTeamController_setRole",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Give a login or an API key another role; the last owner stays",
+        "tags": [
+          "seller-hub"
+        ]
+      }
+    },
     "/api/ai-workforce/public/catalog": {
       "get": {
         "operationId": "AiWorkforceController_getCatalog",
@@ -22121,6 +24934,8 @@
                 "growth",
                 "socialAutomation",
                 "commerce",
+                "sellerHub",
+                "sellerPapers",
                 "scraping",
                 "integrations",
                 "/",
@@ -22165,6 +24980,8 @@
                 "/webhooks",
                 "/integrations",
                 "/commerce",
+                "/seller-hub",
+                "/seller-papers",
                 "/sync"
               ]
             }
@@ -22235,6 +25052,8 @@
                 "growth",
                 "socialAutomation",
                 "commerce",
+                "sellerHub",
+                "sellerPapers",
                 "scraping",
                 "integrations",
                 "/",
@@ -22279,6 +25098,8 @@
                 "/webhooks",
                 "/integrations",
                 "/commerce",
+                "/seller-hub",
+                "/seller-papers",
                 "/sync"
               ]
             }
@@ -22379,6 +25200,8 @@
                 "growth",
                 "socialAutomation",
                 "commerce",
+                "sellerHub",
+                "sellerPapers",
                 "scraping",
                 "integrations",
                 "/",
@@ -22423,6 +25246,8 @@
                 "/webhooks",
                 "/integrations",
                 "/commerce",
+                "/seller-hub",
+                "/seller-papers",
                 "/sync"
               ]
             }
@@ -22509,6 +25334,8 @@
                 "growth",
                 "socialAutomation",
                 "commerce",
+                "sellerHub",
+                "sellerPapers",
                 "scraping",
                 "integrations",
                 "/",
@@ -22553,6 +25380,8 @@
                 "/webhooks",
                 "/integrations",
                 "/commerce",
+                "/seller-hub",
+                "/seller-papers",
                 "/sync"
               ]
             }
@@ -22645,6 +25474,8 @@
                 "growth",
                 "socialAutomation",
                 "commerce",
+                "sellerHub",
+                "sellerPapers",
                 "scraping",
                 "integrations"
               ]
@@ -22694,6 +25525,8 @@
                 "growth",
                 "socialAutomation",
                 "commerce",
+                "sellerHub",
+                "sellerPapers",
                 "scraping",
                 "integrations"
               ]
@@ -28628,6 +31461,1712 @@
           "phone"
         ]
       },
+      "RequirementDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "gstin",
+              "gstin_or_enrolment",
+              "pan",
+              "bank",
+              "pickup_address",
+              "gst_certificate",
+              "pan_card",
+              "cancelled_cheque",
+              "address_proof",
+              "business_proof",
+              "id_proof",
+              "signature",
+              "brand_proof",
+              "trademark",
+              "brand_authorisation",
+              "logo",
+              "barcode",
+              "fssai",
+              "manufacturing_licence",
+              "legal_metrology",
+              "iec",
+              "payoneer",
+              "tan",
+              "cin",
+              "other"
+            ]
+          },
+          "need": {
+            "type": "string",
+            "enum": [
+              "must",
+              "if"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "key",
+          "need"
+        ]
+      },
+      "FeeRuleDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "referral",
+              "fixed",
+              "closing",
+              "shipping",
+              "collection",
+              "setup",
+              "listing"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Percent for referral and collection, paise for the others"
+          },
+          "minPaise": {
+            "type": "number",
+            "nullable": true,
+            "description": "For a price from this, in paise"
+          },
+          "maxPaise": {
+            "type": "number",
+            "nullable": true,
+            "description": "For a price below this, in paise"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 80
+          },
+          "minGrams": {
+            "type": "number",
+            "nullable": true,
+            "description": "For a weight from this"
+          },
+          "maxGrams": {
+            "type": "number",
+            "nullable": true,
+            "description": "For a weight below this"
+          },
+          "zone": {
+            "type": "string",
+            "enum": [
+              "local",
+              "regional",
+              "national"
+            ],
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ]
+      },
+      "ListingRulesDto": {
+        "type": "object",
+        "properties": {
+          "titleMax": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 250
+          },
+          "descriptionMax": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "bulletsMax": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20
+          },
+          "hsnRequired": {
+            "type": "boolean"
+          },
+          "gstRequired": {
+            "type": "boolean"
+          },
+          "weightRequired": {
+            "type": "boolean"
+          },
+          "eanRequired": {
+            "type": "boolean"
+          },
+          "bannedWords": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ImageRulesDto": {
+        "type": "object",
+        "properties": {
+          "minPhotos": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 30
+          },
+          "maxPhotos": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "minPx": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "maxKb": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 51200
+          },
+          "aspect": {
+            "type": "string",
+            "enum": [
+              "1:1",
+              "3:4",
+              "4:5",
+              "2:3",
+              "4:3"
+            ],
+            "nullable": true
+          },
+          "whiteMain": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreatePlatformDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "all",
+              "fashion",
+              "quick",
+              "b2b",
+              "network"
+            ]
+          },
+          "needsApproval": {
+            "type": "boolean"
+          },
+          "modes": {
+            "type": "array",
+            "description": "The first one is the main way",
+            "items": {
+              "type": "string",
+              "enum": [
+                "api",
+                "file",
+                "ondc",
+                "manual"
+              ]
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": [
+                "createListing",
+                "updatePrice",
+                "updateStock",
+                "pullOrders",
+                "updateOrderStatus"
+              ]
+            }
+          },
+          "apiNote": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "requirements": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequirementDto"
+            }
+          },
+          "feeNotes": {
+            "type": "string",
+            "maxLength": 3000
+          },
+          "feeRules": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeeRuleDto"
+            }
+          },
+          "gstOnFeesPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "GST the marketplace adds to its own fees, in percent"
+          },
+          "listingRules": {
+            "description": "Only what differs from the usual limits",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ListingRulesDto"
+              }
+            ]
+          },
+          "imageRules": {
+            "description": "Only what differs from the usual limits",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImageRulesDto"
+              }
+            ]
+          },
+          "dispatchSlaHours": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 720,
+            "description": "Hours from the order to the courier"
+          },
+          "signupUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "panelUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "feeSourceUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "docsSourceUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "lastVerifiedAt": {
+            "type": "string",
+            "description": "Day the entry was last checked, YYYY-MM-DD"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false hides the marketplace from customers"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{2,40}$"
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "needsApproval",
+          "modes",
+          "capabilities",
+          "apiNote",
+          "requirements",
+          "feeNotes",
+          "feeRules",
+          "gstOnFeesPct",
+          "listingRules",
+          "imageRules",
+          "dispatchSlaHours",
+          "signupUrl",
+          "panelUrl",
+          "feeSourceUrl",
+          "docsSourceUrl",
+          "lastVerifiedAt",
+          "isActive",
+          "id"
+        ]
+      },
+      "SavePlatformDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "all",
+              "fashion",
+              "quick",
+              "b2b",
+              "network"
+            ]
+          },
+          "needsApproval": {
+            "type": "boolean"
+          },
+          "modes": {
+            "type": "array",
+            "description": "The first one is the main way",
+            "items": {
+              "type": "string",
+              "enum": [
+                "api",
+                "file",
+                "ondc",
+                "manual"
+              ]
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": [
+                "createListing",
+                "updatePrice",
+                "updateStock",
+                "pullOrders",
+                "updateOrderStatus"
+              ]
+            }
+          },
+          "apiNote": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "requirements": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequirementDto"
+            }
+          },
+          "feeNotes": {
+            "type": "string",
+            "maxLength": 3000
+          },
+          "feeRules": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeeRuleDto"
+            }
+          },
+          "gstOnFeesPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "GST the marketplace adds to its own fees, in percent"
+          },
+          "listingRules": {
+            "description": "Only what differs from the usual limits",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ListingRulesDto"
+              }
+            ]
+          },
+          "imageRules": {
+            "description": "Only what differs from the usual limits",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImageRulesDto"
+              }
+            ]
+          },
+          "dispatchSlaHours": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 720,
+            "description": "Hours from the order to the courier"
+          },
+          "signupUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "panelUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "feeSourceUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "docsSourceUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "lastVerifiedAt": {
+            "type": "string",
+            "description": "Day the entry was last checked, YYYY-MM-DD"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false hides the marketplace from customers"
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "needsApproval",
+          "modes",
+          "capabilities",
+          "apiNote",
+          "requirements",
+          "feeNotes",
+          "feeRules",
+          "gstOnFeesPct",
+          "listingRules",
+          "imageRules",
+          "dispatchSlaHours",
+          "signupUrl",
+          "panelUrl",
+          "feeSourceUrl",
+          "docsSourceUrl",
+          "lastVerifiedAt",
+          "isActive"
+        ]
+      },
+      "SaveChannelDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "documents_ready",
+              "applied",
+              "under_review",
+              "approved",
+              "live",
+              "suspended"
+            ]
+          },
+          "appliedOn": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD; null clears it"
+          },
+          "sellerId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 80
+          },
+          "contact": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          },
+          "panelUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Its own seller panel, https only"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000
+          },
+          "doneSteps": {
+            "type": "array",
+            "description": "The steps that are done",
+            "items": {
+              "type": "string",
+              "enum": [
+                "account",
+                "approval",
+                "kyc",
+                "pickup",
+                "first_product"
+              ]
+            }
+          }
+        }
+      },
+      "SellerAddressDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "registered",
+              "pickup",
+              "apob"
+            ]
+          },
+          "line1": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "line2": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "pincode": {
+            "type": "string",
+            "pattern": "^[1-9]\\d{5}$"
+          }
+        },
+        "required": [
+          "kind",
+          "line1",
+          "city",
+          "state",
+          "pincode"
+        ]
+      },
+      "SaveSellerProfileDto": {
+        "type": "object",
+        "properties": {
+          "legalName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 150
+          },
+          "businessType": {
+            "type": "string",
+            "enum": [
+              "proprietor",
+              "partnership",
+              "llp",
+              "company",
+              "huf",
+              "trust",
+              "other"
+            ],
+            "nullable": true
+          },
+          "gstin": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 15
+          },
+          "enrolmentId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 30,
+            "description": "For a seller without a GSTIN"
+          },
+          "pan": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "trademarkNo": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "bankHolder": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 150
+          },
+          "bankLast4": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^\\d{4}$",
+            "description": "Last 4 digits only; never send the full account number"
+          },
+          "bankIfsc": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 11
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^\\+?\\d{10,15}$"
+          },
+          "addresses": {
+            "nullable": true,
+            "maxItems": 20,
+            "description": "Replaces the list",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerAddressDto"
+            }
+          }
+        }
+      },
+      "SaveSellerDocumentDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "gst_certificate",
+              "pan_card",
+              "cancelled_cheque",
+              "address_proof",
+              "business_proof",
+              "id_proof",
+              "signature",
+              "brand_proof",
+              "trademark",
+              "brand_authorisation",
+              "logo",
+              "barcode",
+              "fssai",
+              "manufacturing_licence",
+              "legal_metrology",
+              "iec",
+              "payoneer",
+              "tan",
+              "cin",
+              "other"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "number": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 60,
+            "description": "Never an Aadhaar number"
+          },
+          "expiresOn": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD; null clears it"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "NewSkuDto": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Different for every SKU of the business; it can never be changed"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "See GET products/fields; money in paise"
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "CreateProductDto": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "See GET products/fields; money in paise"
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewSkuDto"
+            }
+          }
+        },
+        "required": [
+          "fields",
+          "skus"
+        ]
+      },
+      "SkuChangeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "See GET products/fields; money in paise"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ]
+      },
+      "ProductChangeDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "See GET products/fields; money in paise"
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuChangeDto"
+            }
+          }
+        },
+        "required": [
+          "productId"
+        ]
+      },
+      "BulkSaveDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "grid",
+              "ai"
+            ]
+          },
+          "products": {
+            "description": "At most 5,000 rows (SKUs) together",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductChangeDto"
+            }
+          }
+        },
+        "required": [
+          "reason",
+          "products"
+        ]
+      },
+      "ImportProductsDto": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "JSON: for each column of the file the key of its field, or null, as the preview returns it"
+          }
+        },
+        "required": [
+          "columns"
+        ]
+      },
+      "CopyProductsDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "enum": [
+              "shopify",
+              "whatsapp"
+            ]
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "For whatsapp: the number (session) that has the catalog"
+          },
+          "updateExisting": {
+            "type": "boolean",
+            "default": false,
+            "description": "For shopify: also give products copied before the name, text and price they have in Shopify now, over what was edited here"
+          }
+        },
+        "required": [
+          "from"
+        ]
+      },
+      "SaveProductDto": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "See GET products/fields; money in paise"
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuChangeDto"
+            }
+          },
+          "addSkus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewSkuDto"
+            }
+          },
+          "removeSkuIds": {
+            "description": "SKU ids to delete; refused when an order has one",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PhotoLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "https only"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "PhotoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "alt": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "What the photo shows"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "SavePhotosDto": {
+        "type": "object",
+        "properties": {
+          "images": {
+            "description": "Every photo of the product, in the new order",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoDto"
+            }
+          }
+        },
+        "required": [
+          "images"
+        ]
+      },
+      "StockCountDto": {
+        "type": "object",
+        "properties": {
+          "skuId": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000000
+          }
+        },
+        "required": [
+          "skuId",
+          "qty"
+        ]
+      },
+      "SetStockDto": {
+        "type": "object",
+        "properties": {
+          "warehouseId": {
+            "type": "string",
+            "nullable": true,
+            "description": "null: the main warehouse"
+          },
+          "counts": {
+            "description": "The pieces counted there",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockCountDto"
+            }
+          }
+        },
+        "required": [
+          "counts"
+        ]
+      },
+      "SaveWarehouseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "pincode": {
+            "type": "string",
+            "nullable": true,
+            "description": "6 digits"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SaveStatusDto": {
+        "type": "object",
+        "properties": {
+          "platformId": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{2,40}$"
+          },
+          "skuIds": {
+            "maxItems": 5000,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "live",
+              "rejected"
+            ]
+          }
+        },
+        "required": [
+          "platformId",
+          "skuIds",
+          "status"
+        ]
+      },
+      "MappingColumnDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The heading as the marketplace writes it"
+          },
+          "field": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "sku",
+              "group",
+              "name",
+              "title",
+              "description",
+              "bullets",
+              "bullet1",
+              "bullet2",
+              "bullet3",
+              "bullet4",
+              "bullet5",
+              "keywords",
+              "category",
+              "brand",
+              "color",
+              "size",
+              "packSize",
+              "mrp",
+              "price",
+              "stock",
+              "ean",
+              "hsn",
+              "gstRate",
+              "weightG",
+              "weightKg",
+              "lengthCm",
+              "widthCm",
+              "heightCm",
+              "countryOfOrigin",
+              "material",
+              "care",
+              "manufacturer",
+              "packer",
+              "importer",
+              "fssaiNo",
+              "shelfLifeDays",
+              "sizeChart",
+              "videoUrl",
+              "image1",
+              "image2",
+              "image3",
+              "image4",
+              "image5",
+              "image6",
+              "image7",
+              "image8",
+              "image9",
+              "image10",
+              "image11",
+              "image12",
+              "image13",
+              "image14",
+              "image15",
+              "image16",
+              "image17",
+              "image18",
+              "image19",
+              "image20"
+            ],
+            "description": "null: always `fixed`"
+          },
+          "fixed": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Also where the field is empty"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Our word → their word"
+          }
+        },
+        "required": [
+          "name",
+          "field",
+          "required",
+          "values"
+        ]
+      },
+      "SaveMappingDto": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Our category → theirs"
+          },
+          "columns": {
+            "maxItems": 300,
+            "description": "Empty: the standard columns",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MappingColumnDto"
+            }
+          },
+          "sheetName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100,
+            "description": "From the answer of `template`"
+          },
+          "headerRow": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "categories",
+          "columns"
+        ]
+      },
+      "SaveListingDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 250
+          },
+          "pricePaise": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "description": "Paise; never above the MRP"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "live",
+              "rejected"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Kept only for `rejected`"
+          },
+          "channelListingId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 80,
+            "description": "ASIN, FSN, Etsy listing id"
+          }
+        }
+      },
+      "SavePricingDto": {
+        "type": "object",
+        "properties": {
+          "targetMarginPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 90,
+            "description": "Percent of the price without GST"
+          },
+          "minMarginPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 90
+          },
+          "roundTo9": {
+            "type": "boolean",
+            "description": "Suggested prices end in 9"
+          },
+          "zone": {
+            "type": "string",
+            "enum": [
+              "local",
+              "regional",
+              "national"
+            ]
+          },
+          "tcsPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "tdsPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "claimFeeGst": {
+            "type": "boolean",
+            "description": "The business gets the GST on fees back as input credit"
+          },
+          "tolerancePaise": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "multipliers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 10
+            },
+            "description": "Marketplace id: its price as a multiple of the catalog price. Replaces the whole list."
+          }
+        }
+      },
+      "ApplyPriceDto": {
+        "type": "object",
+        "properties": {
+          "skuId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platformId": {
+            "type": "string"
+          },
+          "pricePaise": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 100,
+            "description": "With GST; null: the catalog price again"
+          }
+        },
+        "required": [
+          "skuId",
+          "platformId",
+          "pricePaise"
+        ]
+      },
+      "ApplyPricesDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplyPriceDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "SaleItemDto": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "qty": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "pricePaise": {
+            "type": "number",
+            "nullable": true,
+            "description": "For one piece, GST included, in paise; left out: the price in the catalog"
+          }
+        },
+        "required": [
+          "sku",
+          "qty"
+        ]
+      },
+      "SaleDto": {
+        "type": "object",
+        "properties": {
+          "buyerName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "buyerState": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 60,
+            "description": "An Indian state"
+          },
+          "buyerPincode": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[1-9]\\d{5}$"
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 36,
+            "description": "A random text for each new sale. The same one again returns the first sale instead of saving a second"
+          },
+          "orderId": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The seller's own number; left out: the next D-000001"
+          },
+          "orderedAt": {
+            "type": "string",
+            "description": "ISO time; left out: now"
+          },
+          "awb": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "courier": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ImportOrdersDto": {
+        "type": "object",
+        "properties": {
+          "platformId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The marketplace the file is from, or `direct`"
+          },
+          "columns": {
+            "type": "string",
+            "description": "JSON: field → position of its column, like {\"orderId\":0,\"sku\":3}"
+          },
+          "takeStock": {
+            "type": "boolean",
+            "default": true,
+            "description": "false for old orders whose pieces are already out of the stock counted here"
+          }
+        },
+        "required": [
+          "platformId",
+          "columns"
+        ]
+      },
+      "SetStatusDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "accepted",
+              "packed",
+              "shipped",
+              "delivered"
+            ]
+          },
+          "awb": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Only for one order"
+          },
+          "courier": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "ids",
+          "status"
+        ]
+      },
+      "DocumentsDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "label",
+              "manifest"
+            ]
+          }
+        },
+        "required": [
+          "ids",
+          "kind"
+        ]
+      },
+      "ImportSettlementsDto": {
+        "type": "object",
+        "properties": {
+          "platformId": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "columns": {
+            "type": "string",
+            "description": "JSON: field → position of its column, like {\"orderId\":0,\"amount\":5}"
+          }
+        },
+        "required": [
+          "platformId",
+          "columns"
+        ]
+      },
+      "SaveBuyerDto": {
+        "type": "object",
+        "properties": {
+          "buyerName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "buyerState": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 60,
+            "description": "An Indian state"
+          },
+          "buyerPincode": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[1-9]\\d{5}$"
+          }
+        }
+      },
+      "ReturnDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "return",
+              "rto"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "size_fit",
+              "damaged",
+              "not_as_described",
+              "wrong_item",
+              "changed_mind",
+              "quality",
+              "buyer_not_available",
+              "address_issue",
+              "refused_at_door",
+              "other"
+            ]
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "good",
+              "damaged"
+            ],
+            "description": "Good pieces go back to the stock"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "kind",
+          "reason",
+          "condition"
+        ]
+      },
+      "CreateConnectionDto": {
+        "type": "object",
+        "properties": {
+          "platformId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The marketplace"
+          },
+          "adapter": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "From GET adapters"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The seller's own name for this account"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Saved encrypted and never sent back"
+          },
+          "buffer": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Pieces kept back from this marketplace"
+          }
+        },
+        "required": [
+          "platformId",
+          "adapter",
+          "label"
+        ]
+      },
+      "UpdateConnectionDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A field left out keeps its value, an empty one clears it"
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A field left out or empty keeps its value"
+          },
+          "buffer": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "isOn": {
+            "type": "boolean",
+            "description": "false: nothing is sent and no orders are read"
+          }
+        }
+      },
+      "DraftDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platformId": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi",
+              "gu"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "What the text should mention or how it should sound"
+          }
+        },
+        "required": [
+          "productId",
+          "platformId",
+          "language"
+        ]
+      },
+      "ReadAlertsDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "description": "Left out: all of them",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "SaveAlertSettingsDto": {
+        "type": "object",
+        "properties": {
+          "telegramToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "The token from @BotFather; never sent back"
+          },
+          "telegramChatId": {
+            "type": "string",
+            "nullable": true,
+            "description": "A number, or @name of a channel"
+          },
+          "webhookUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "https only"
+          },
+          "webhookSecret": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "Signs each call; never sent back"
+          },
+          "alertEmail": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "Gets the warnings and errors"
+          }
+        }
+      },
+      "SaveRoleDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "manager",
+              "catalog",
+              "warehouse",
+              "accountant"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
       "WorkforceCatalogDto": {
         "type": "object",
         "properties": {}
@@ -28653,7 +33192,7 @@
           },
           "agentId": {
             "type": "string",
-            "description": "Agent id: whatsapp, social, sales, calling, crm, google or team",
+            "description": "Agent id: whatsapp, social, sales, calling, crm, seller, google or team",
             "example": "sales"
           },
           "days": {
@@ -28998,7 +33537,7 @@
           },
           "agentId": {
             "type": "string",
-            "description": "Agent id: whatsapp, social, sales, calling, crm, google or team",
+            "description": "Agent id: whatsapp, social, sales, calling, crm, seller, google or team",
             "example": "sales"
           },
           "days": {
@@ -29127,6 +33666,8 @@
                 "/webhooks",
                 "/integrations",
                 "/commerce",
+                "/seller-hub",
+                "/seller-papers",
                 "/sync"
               ]
             }

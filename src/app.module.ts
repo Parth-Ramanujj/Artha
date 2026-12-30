@@ -63,6 +63,7 @@ import { GrowthModule } from './modules/growth/growth.module';
 import { SocialAutomationModule } from './modules/social-automation/social-automation.module';
 import { ScraperModule } from './modules/scraper/scraper.module';
 import { CommerceModule } from './modules/commerce/commerce.module';
+import { SellerHubModule } from './modules/seller-hub/seller-hub.module';
 import { AiWorkforceModule } from './modules/ai-workforce/ai-workforce.module';
 import { TrialModule } from './modules/trial/trial.module';
 import { MessageCostsModule } from './modules/message-costs/message-costs.module';
@@ -276,6 +277,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             __dirname + '/modules/whatsapp-logs/**/*.entity{.ts,.js}',
             __dirname + '/modules/chat-archive/**/*.entity{.ts,.js}',
             __dirname + '/modules/wa-business/**/*.entity{.ts,.js}',
+            __dirname + '/modules/seller-hub/**/*.entity{.ts,.js}',
           ],
           migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
           logging: configService.get<boolean>('dataDatabase.logging', false),
@@ -446,6 +448,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     // Scraping section (opt-out via SCRAPER_ENABLED=false). Its tables exist either way.
     ...(process.env.SCRAPER_ENABLED !== 'false' ? [ScraperModule] : []),
     CommerceModule, // Shopify: store connection, catalog sync, abandoned-cart WhatsApp reminders // Instagram & Facebook: scheduled posts, comment auto-reply/like/DM via Meta webhook
+    SellerHubModule, // Seller Hub: marketplace list and each business's applications
     AiWorkforceModule, // AI Workforce: editable price list for the agents sold to customers
     TrialModule, // Trials: a key for chosen pages in a new empty workspace that closes by itself
     ProvisioningModule, // Multi-tenant provisioning API for partner integrations

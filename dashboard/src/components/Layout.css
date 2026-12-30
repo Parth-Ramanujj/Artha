@@ -228,6 +228,27 @@
   text-overflow: ellipsis;
 }
 
+.nav-badge {
+  flex: none;
+  min-width: 18px;
+  margin-inline-start: auto;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #c62828;
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.sidebar.collapsed .nav-badge {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+}
+
 .sidebar.collapsed .nav-item {
   justify-content: center;
   padding: 0.6rem;

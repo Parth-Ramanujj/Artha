@@ -73,6 +73,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "Agentes de IA e voz",
     "commerce": "Shopify Commerce",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub: dados da empresa e documentos",
     "roles": "Funções e RBAC",
     "dashboard": "Painel",
     "sessions": "Sessões",
@@ -112,6 +114,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "Venda online",
       "ai": "AI",
       "core": "Visão geral",
       "messaging": "Mensagens",
@@ -641,6 +644,8 @@
       "growth": "Crescimento",
       "socialAutomation": "Automação de redes sociais",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub: dados da empresa e documentos",
       "integrations": "Integrações"
     }
   },

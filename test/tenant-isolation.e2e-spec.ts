@@ -132,7 +132,8 @@ describe('A customer key and the data of other businesses (e2e)', () => {
 
     data = app.get<DataSource>(getDataSourceToken('data'));
     for (const meta of data.entityMetadatas) {
-      if (meta.tableName === 'businesses') continue;
+      // seller_platforms is one list for the whole server: every key may read it, so a marked row there is no leak.
+      if (meta.tableName === 'businesses' || meta.tableName === 'seller_platforms') continue;
       for (const [n, owner] of owners.entries()) {
         const row = Object.fromEntries(meta.columns.map(c => [c.propertyName, valueFor(c, meta, owner, n)]));
         await data

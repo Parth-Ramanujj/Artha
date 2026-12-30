@@ -1,0 +1,51 @@
+.seller-hub-page .sh-analytics-old {
+  opacity: 0.5;
+}
+.seller-hub-page .sh-analytics-stats {
+  margin-top: 0;
+}
+.seller-hub-page .sh-analytics-stats dt {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-analytics-stats dd {
+  margin: 0;
+}
+.seller-hub-page .sh-analytics-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: 1rem;
+}
+.seller-hub-page .sh-analytics-chart {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+.seller-hub-page .sh-analytics-chart figcaption {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+.seller-hub-page .sh-analytics-days {
+  margin-top: 0.75rem;
+}
+.seller-hub-page .sh-analytics-days summary {
+  cursor: pointer;
+}
+.seller-hub-page .sh-analytics-days .sh-table-wrap {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+.seller-hub-page .sh-analytics-how {
+  margin-top: 0.6rem;
+}
+.seller-hub-page .sh-analytics-part .sh-num {
+  white-space: nowrap;
+}
+.seller-hub-page .sh-analytics-part td > .sh-muted,
+.seller-hub-page .sh-analytics-part th > .sh-muted {
+  display: block;
+  font-weight: 400;
+}
+.seller-hub-page .sh-analytics-part tfoot > tr > * {
+  font-weight: 600;
+}

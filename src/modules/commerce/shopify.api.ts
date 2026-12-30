@@ -124,6 +124,56 @@ export function parseCheckout(payload: Obj, countryCode: string): CheckoutEvent 
   };
 }
 
+/** An order for the Seller Hub: of the buyer only the name, state and PIN code, never a phone, email or address. */
+export interface ShopifyOrder {
+  id: string;
+  /** As the store shows it: "#1001". */
+  number: string;
+  orderedAt: Date;
+  currency: string;
+  buyerName: string | null;
+  buyerState: string | null;
+  buyerPincode: string | null;
+  /** `price`: for one piece after discounts, tax included. */
+  items: { sku: string; productId: string; name: string; qty: number; price: number }[];
+}
+
+/** The fields we use from an orders/create payload; null for a test order, which nobody bought. */
+export function parseOrder(payload: Obj): ShopifyOrder | null {
+  const id = str(payload.id);
+  if (!id || payload.test === true) return null;
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(obj) : []);
+  const sum = (v: unknown, key: string) => list(v).reduce((total, row) => total + (Number(str(row[key])) || 0), 0);
+  const customer = obj(payload.customer);
+  const address = payload.shipping_address ? obj(payload.shipping_address) : obj(payload.billing_address);
+  const at = new Date(str(payload.processed_at) || str(payload.created_at));
+  return {
+    id,
+    number: str(payload.name) || `#${id}`,
+    orderedAt: Number.isNaN(at.getTime()) ? new Date() : at,
+    currency: str(payload.currency).toUpperCase(),
+    buyerName:
+      str(address.name) || [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(' ') || null,
+    buyerState: str(address.province) || null,
+    buyerPincode: str(address.zip) || null,
+    items: list(payload.line_items).flatMap(line => {
+      const qty = Number(line.quantity) || 0;
+      if (qty <= 0) return [];
+      const tax = payload.taxes_included === false ? sum(line.tax_lines, 'price') : 0;
+      const paid = (Number(str(line.price)) || 0) * qty - sum(line.discount_allocations, 'amount') + tax;
+      return [
+        {
+          sku: str(line.sku),
+          productId: str(line.product_id),
+          name: str(line.name) || str(line.title),
+          qty,
+          price: Math.max(0, paid / qty),
+        },
+      ];
+    }),
+  };
+}
+
 /** The recovery message with the customer's details filled in. */
 export function renderRecovery(
   template: string,

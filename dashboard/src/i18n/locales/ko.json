@@ -73,6 +73,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "AI 에이전트 및 음성",
     "commerce": "Shopify 커머스",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub: 사업자 정보 및 서류",
     "roles": "역할 및 RBAC",
     "dashboard": "대시보드",
     "sessions": "세션",
@@ -113,6 +115,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "온라인 판매",
       "ai": "AI",
       "core": "개요",
       "messaging": "메시징",
@@ -686,6 +689,8 @@
       "growth": "성장",
       "socialAutomation": "소셜 자동화",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub: 사업자 정보 및 서류",
       "integrations": "연동"
     }
   },

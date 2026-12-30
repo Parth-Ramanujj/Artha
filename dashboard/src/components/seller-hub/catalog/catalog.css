@@ -1,0 +1,194 @@
+.seller-hub-page .sh-catalog-filters {
+  margin-bottom: 0.75rem;
+}
+.seller-hub-page .sh-catalog-archived {
+  margin-top: 1.25rem;
+}
+.seller-hub-page .sh-catalog-sheet {
+  max-height: 70vh; /* SHARE in gridSheet.tsx */
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  font-size: 0.85rem;
+  user-select: none;
+  touch-action: manipulation;
+}
+.seller-hub-page .sh-catalog-sheet:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.seller-hub-page .sh-catalog-sheet > div {
+  position: relative;
+}
+.seller-hub-page .sh-catalog-head,
+.seller-hub-page .sh-catalog-row {
+  display: flex;
+  width: 100%;
+}
+.seller-hub-page .sh-catalog-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.seller-hub-page .sh-catalog-row {
+  position: absolute;
+}
+.seller-hub-page .sh-catalog-row.is-editing {
+  z-index: 2;
+}
+.seller-hub-page .sh-catalog-cell {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  box-sizing: border-box;
+  padding: 0 0.5rem;
+  border-inline-end: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.seller-hub-page .sh-catalog-cell.is-frozen {
+  position: sticky;
+  z-index: 1;
+}
+.seller-hub-page .sh-catalog-head .sh-catalog-cell {
+  overflow: hidden;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.seller-hub-page .sh-catalog-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seller-hub-page .is-number .sh-catalog-text {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.seller-hub-page .sh-catalog-cell.is-fixed {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+/* Over the background of the cell: the frozen cells must not let the others shine through. */
+.seller-hub-page .sh-catalog-cell.is-marked {
+  background-image: linear-gradient(var(--primary-soft), var(--primary-soft));
+}
+.seller-hub-page .sh-catalog-cell.is-active {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+/* A corner, so that a change and a problem are not told by the colour alone. */
+.seller-hub-page .sh-catalog-cell.is-changed::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 4px solid transparent;
+  border-top-color: var(--info);
+  border-left-color: var(--info);
+}
+.seller-hub-page .sh-catalog-cell.is-bad {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--error) 16%, transparent),
+    color-mix(in srgb, var(--error) 16%, transparent)
+  );
+}
+.seller-hub-page .sh-catalog-cell.is-bad .sh-catalog-text::before {
+  content: '! ';
+  content: '! ' / ''; /* not read aloud: the cell is marked as invalid */
+  color: var(--error);
+  font-weight: 700;
+}
+.seller-hub-page .sh-catalog-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.seller-hub-page .sh-catalog-open {
+  flex: none;
+  display: inline-flex;
+  padding: 0.35rem;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.seller-hub-page .sh-catalog-open:hover {
+  background: var(--primary-soft);
+  color: var(--text-primary);
+}
+.seller-hub-page .sh-catalog-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 0.5rem;
+  border: 2px solid var(--primary);
+  border-radius: 0;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  user-select: text;
+}
+.seller-hub-page textarea.sh-catalog-editor {
+  width: min(340px, 78vw);
+  height: 8rem;
+  padding: 0.4rem 0.5rem;
+  box-shadow: var(--shadow-md);
+  resize: none;
+}
+.seller-hub-page .sh-catalog-about {
+  min-height: 1.4em;
+  margin: 0.4rem 0 0.2rem;
+  font-size: 0.88rem;
+}
+.seller-hub-page .sh-catalog-about.is-bad {
+  color: var(--error);
+  font-weight: 600;
+}
+.seller-hub-page .sh-catalog-ticks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  gap: 0.6rem;
+}
+.seller-hub-page .sh-catalog-ticks label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.seller-hub-page .sh-catalog-views {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+}
+.seller-hub-page .sh-catalog-views li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.seller-hub-page .sh-catalog-view-name {
+  flex: 1 1 200px;
+  width: auto;
+}
+/* iPhones zoom into a field with letters smaller than 16 px. */
+@media (max-width: 640px) {
+  .seller-hub-page .sh-catalog-editor {
+    font-size: 16px;
+  }
+}

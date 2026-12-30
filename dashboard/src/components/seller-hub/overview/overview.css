@@ -1,0 +1,77 @@
+.seller-hub-page .sh-overview-list {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  list-style: none;
+}
+.seller-hub-page ol.sh-overview-list {
+  margin: 0;
+}
+.seller-hub-page .sh-overview-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 0.9rem;
+  border-inline-start: 3px solid transparent;
+}
+.seller-hub-page .sh-overview-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.seller-hub-page .sh-overview-list > li.is-unread {
+  border-inline-start-color: var(--primary);
+}
+.seller-hub-page .sh-overview-list > li > :first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.seller-hub-page .sh-overview-list p + p {
+  margin-top: 0.35rem;
+}
+.seller-hub-page .sh-overview-done {
+  color: var(--success);
+}
+.seller-hub-page h2.sh-overview-title {
+  margin-bottom: 0;
+}
+.seller-hub-page .sh-overview-ready {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+.seller-hub-page .sh-overview-ready li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  font-size: 0.9rem;
+}
+.seller-hub-page .sh-overview-ready strong {
+  flex: 1 0 100%;
+}
+.seller-hub-page .sh-overview-steps {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+.seller-hub-page .sh-overview-field {
+  width: 100%;
+}
+.seller-hub-page .sh-overview-buttons {
+  margin-top: 0.75rem;
+}
+.seller-hub-page .sh-overview-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  padding: 0;
+  list-style: none;
+}

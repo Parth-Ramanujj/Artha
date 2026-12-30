@@ -1,0 +1,88 @@
+.seller-hub-page .sh-pricing-platforms {
+  margin-bottom: 0.75rem;
+}
+.seller-hub-page .sh-pricing-platforms summary {
+  cursor: pointer;
+}
+.seller-hub-page .sh-pricing-platforms .sh-row {
+  margin-top: 0.6rem;
+}
+.seller-hub-page .sh-pricing-intro,
+.seller-hub-page .sh-pricing-bulk {
+  margin-bottom: 0.75rem;
+}
+.seller-hub-page .sh-pricing-bulk {
+  min-height: 2.2rem;
+  font-size: 0.9rem;
+}
+.seller-hub-page .sh-pricing-old {
+  opacity: 0.5;
+}
+.seller-hub-page .sh-pricing-table td,
+.seller-hub-page .sh-pricing-table th {
+  vertical-align: top;
+}
+.seller-hub-page .sh-pricing-table th[scope='row'] {
+  min-width: 11rem;
+}
+.seller-hub-page .sh-pricing-mark {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+.seller-hub-page .sh-pricing-mark input {
+  margin-top: 0.2rem;
+}
+.seller-hub-page .sh-pricing-mark .sh-muted,
+.seller-hub-page .sh-pricing-lines th .sh-muted {
+  display: block;
+  font-weight: 400;
+}
+.seller-hub-page .sh-pricing-cell {
+  min-width: 14rem;
+  border-inline-start: 1px solid var(--border);
+}
+.seller-hub-page .sh-pricing-cell.is-unknown {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-pricing-price {
+  font-weight: 600;
+}
+.seller-hub-page .sh-pricing-loss,
+.seller-hub-page .sh-pricing-problem {
+  color: var(--error);
+}
+.seller-hub-page .sh-pricing-suggestion {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed var(--border);
+}
+.seller-hub-page .sh-pricing-note {
+  margin: 0;
+}
+.seller-hub-page .sh-pricing-lines caption {
+  padding-bottom: 0.25rem;
+  text-align: start;
+  font-weight: 600;
+}
+.seller-hub-page .sh-pricing-lines th {
+  font-weight: 400;
+}
+.seller-hub-page .sh-pricing-lines .is-total > * {
+  font-weight: 600;
+}
+.seller-hub-page .sh-pricing-lines .sh-num {
+  white-space: nowrap;
+  vertical-align: top;
+}
+/* The product stays in sight while the marketplaces scroll. A phone has no room for that. */
+@media (min-width: 900px) {
+  .seller-hub-page .sh-pricing-table th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--bg-card);
+  }
+}

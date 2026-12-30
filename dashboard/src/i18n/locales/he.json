@@ -73,6 +73,8 @@
     "metaAds": "Meta Ads",
     "aiAgents": "סוכני AI וקול",
     "commerce": "Shopify Commerce",
+    "sellerHub": "Seller Hub",
+    "sellerPapers": "Seller Hub: פרטי העסק ומסמכים",
     "roles": "תפקידים ו-RBAC",
     "dashboard": "דאשבורד",
     "sessions": "Sessions",
@@ -113,6 +115,7 @@
       "crm": "Contacts & Sales",
       "calling": "Calls",
       "marketing": "Marketing",
+      "sellerHub": "מכירה מקוונת",
       "ai": "AI",
       "core": "סקירה כללית",
       "messaging": "הודעות",
@@ -695,6 +698,8 @@
       "growth": "צמיחה",
       "socialAutomation": "אוטומציה לרשתות חברתיות",
       "commerce": "Shopify Commerce",
+      "sellerHub": "Seller Hub",
+      "sellerPapers": "Seller Hub: פרטי העסק ומסמכים",
       "integrations": "אינטגרציות"
     }
   },

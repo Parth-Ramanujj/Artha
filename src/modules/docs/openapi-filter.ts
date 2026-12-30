@@ -15,9 +15,9 @@ export function filterOpenApiByFeatures<T extends { paths: Record<string, unknow
   const all = Object.keys(FEATURE_CONTROLLER_PATHS) as FeatureId[];
   const hidden = prefixes(all.filter(f => !allowedFeatures.includes(f)));
   const shown = [...prefixes(all.filter(f => allowedFeatures.includes(f))), ...ALWAYS_SHOWN];
-  const under = (p: string, prefix: string) => p === prefix || p.startsWith(prefix + '/');
-  const paths = Object.fromEntries(
-    Object.entries(spec.paths).filter(([p]) => shown.some(s => under(p, s)) && !hidden.some(h => under(p, h))),
-  );
+  // The longest prefix a path is under decides: one feature's routes can sit under another's (seller-hub/documents).
+  const longest = (p: string, list: string[]) =>
+    Math.max(0, ...list.filter(prefix => p === prefix || p.startsWith(prefix + '/')).map(prefix => prefix.length));
+  const paths = Object.fromEntries(Object.entries(spec.paths).filter(([p]) => longest(p, shown) > longest(p, hidden)));
   return { ...spec, paths };
 }

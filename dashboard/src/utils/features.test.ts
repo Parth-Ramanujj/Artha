@@ -54,6 +54,20 @@ test('Meta Ads opens only for the owner, never for a customer or viewer key', ()
   assert.equal(canOpenPage('/meta-ads', 'viewer', null), false);
 });
 
+test('Seller Hub opens with either of its two permissions, and neither gives the other', () => {
+  for (const [board, papers] of [
+    ['sellerHub', 'sellerPapers'],
+    ['/seller-hub', '/seller-papers'],
+  ]) {
+    assert.equal(canOpenPage('/seller-hub', 'operator', [board]), true);
+    assert.equal(canOpenPage('/seller-hub', 'operator', [papers]), true);
+    assert.equal(canOpenPage('/seller-hub', 'viewer', [papers]), false);
+    assert.equal(isRouteAllowed('/seller-papers', [board]), false);
+    assert.equal(isRouteAllowed('/seller-hub', [papers]), false);
+  }
+  assert.equal(canOpenPage('/seller-hub', 'operator', ['campaigns']), false);
+});
+
 test('viewers do not get the pages the API refuses them; operators keep them', () => {
   for (const route of [
     '/growth',
@@ -63,6 +77,8 @@ test('viewers do not get the pages the API refuses them; operators keep them', (
     '/assignment-rules',
     '/sync',
     '/commerce',
+    '/seller-hub',
+    '/seller-papers',
   ]) {
     assert.equal(canOpenPage(route, 'viewer', null), false, route);
     assert.equal(canOpenPage(route, 'operator', null), true, route);

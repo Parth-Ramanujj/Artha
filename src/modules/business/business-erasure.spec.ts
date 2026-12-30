@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource, EntityMetadata, getMetadataArgsStorage } from 'typeorm';
 import { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
+import { StorageService } from '../../common/storage/storage.service';
 import { Session } from '../session/entities/session.entity';
 import { SessionService } from '../session/session.service';
 import { BusinessService } from './business.service';
@@ -47,6 +48,8 @@ describe('Deleting a business', () => {
   let ds: DataSource;
   let businesses: BusinessService;
   let byTable: Map<string, EntityMetadata>;
+  let files: Map<string, Buffer>;
+  let storage: Record<'isS3Available' | 'iterateFiles' | 'deleteFile', jest.Mock> & { isRemote: boolean };
 
   beforeAll(async () => {
     ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: allEntities(), synchronize: true });
@@ -58,12 +61,21 @@ describe('Deleting a business', () => {
   beforeEach(() => {
     const sessions = { delete: (id: string) => ds.getRepository(Session).delete(id) };
     const gateway = { evictApiKey: () => undefined };
+    files = new Map();
+    storage = {
+      isRemote: false,
+      isS3Available: jest.fn(() => false),
+      iterateFiles: jest.fn((prefix: string) => [...files.keys()].filter(k => k.startsWith(prefix))),
+      deleteFile: jest.fn((key: string) => Promise.resolve(void files.delete(key))),
+    };
     businesses = new BusinessService(
       ds.getRepository(Business),
       ds.getRepository(BusinessMembership),
       ds.getRepository(ApiKey),
       ds.getRepository(Session),
-      { get: (token: unknown) => (token === SessionService ? sessions : gateway) } as never,
+      {
+        get: (token: unknown) => (token === SessionService ? sessions : token === StorageService ? storage : gateway),
+      } as never,
     );
   });
 
@@ -119,6 +131,116 @@ describe('Deleting a business', () => {
     expect(await ds.getRepository(Session).countBy({ businessId: stays.id })).toBe(1);
     expect(await ds.getRepository(byTable.get('campaign_recipients')!.target).count()).toBe(0);
     expect(await ds.getRepository(Business).existsBy({ id: gone.id })).toBe(false);
+  });
+
+  const paper = (businessId: string, fileKey: string | null) =>
+    seed(byTable.get('seller_documents')!, businessId, { fileKey });
+
+  it('deletes the copies of its papers and its product photos, and no file of another business', async () => {
+    const gone = await businesses.create({ name: 'Gone with files' });
+    const stays = await businesses.create({ name: 'Stays with files' });
+    for (const b of [gone.id, stays.id]) {
+      for (const key of [
+        `seller-docs/${b}/1.bin`,
+        `seller-docs/${b}/leftover.bin`,
+        `seller-media/${b}/1.jpg`,
+        `library/${b}/photo.jpg`,
+      ])
+        files.set(key, Buffer.from('x'));
+      await paper(b, `seller-docs/${b}/1.bin`);
+    }
+
+    await businesses.remove(gone.id);
+
+    expect([...files.keys()]).toEqual([
+      `library/${gone.id}/photo.jpg`, // library files stay: an older gap
+      `seller-docs/${stays.id}/1.bin`,
+      `seller-docs/${stays.id}/leftover.bin`,
+      `seller-media/${stays.id}/1.jpg`,
+      `library/${stays.id}/photo.jpg`,
+    ]);
+    expect([await count('seller_documents', gone.id), await count('seller_documents', stays.id)]).toEqual([0, 1]);
+  });
+
+  it('keeps the rows when a file cannot be deleted, and deleting again finishes', async () => {
+    const b = await businesses.create({ name: 'Stuck file' });
+    files.set(`seller-docs/${b.id}/1.bin`, Buffer.from('x'));
+    await paper(b.id, `seller-docs/${b.id}/1.bin`);
+    storage.deleteFile.mockRejectedValueOnce(new Error('disk'));
+
+    await expect(businesses.remove(b.id)).rejects.toThrow('disk');
+    expect(await count('seller_documents', b.id)).toBe(1);
+    expect((await ds.getRepository(Business).findOneByOrFail({ id: b.id })).isActive).toBe(false);
+
+    await businesses.remove(b.id);
+    expect([files.size, await count('seller_documents', b.id)]).toEqual([0, 0]);
+    expect(await ds.getRepository(Business).existsBy({ id: b.id })).toBe(false);
+  });
+
+  it('refuses a business with copies while S3 is down, and keeps its rows', async () => {
+    const b = await businesses.create({ name: 'Has copies' });
+    await paper(b.id, `seller-docs/${b.id}/1.bin`);
+    await paper(b.id, null);
+    storage.isRemote = true;
+
+    await expect(businesses.remove(b.id)).rejects.toThrow(ServiceUnavailableException);
+    expect(storage.iterateFiles).not.toHaveBeenCalled();
+    expect(await count('seller_documents', b.id)).toBe(2);
+    expect((await ds.getRepository(Business).findOneByOrFail({ id: b.id })).isActive).toBe(false);
+
+    storage.isS3Available.mockReturnValue(true);
+    await businesses.remove(b.id);
+    expect(await count('seller_documents', b.id)).toBe(0);
+  });
+
+  it('refuses a business with product photos while S3 is down, but not one with only links to photos', async () => {
+    const products = (businessId: string, key: string | null) =>
+      seed(byTable.get('seller_products')!, businessId, { images: [{ id: '1', key, url: 'https://x.in/1.jpg' }] });
+    const own = await businesses.create({ name: 'Own photos' });
+    const links = await businesses.create({ name: 'Linked photos' });
+    await products(own.id, `seller-media/${own.id}/1.jpg`);
+    await products(links.id, null);
+    storage.isRemote = true;
+
+    await expect(businesses.remove(own.id)).rejects.toThrow(ServiceUnavailableException);
+    await businesses.remove(links.id);
+    expect([await count('seller_products', own.id), await count('seller_products', links.id)]).toEqual([1, 0]);
+  });
+
+  it('deletes a business without copies while S3 is down', async () => {
+    const other = await businesses.create({ name: 'Other with copies' });
+    await paper(other.id, `seller-docs/${other.id}/1.bin`);
+    const b = await businesses.create({ name: 'No copies' });
+    await paper(b.id, null);
+    storage.isRemote = true;
+
+    await businesses.remove(b.id);
+    expect(await ds.getRepository(Business).existsBy({ id: b.id })).toBe(false);
+    expect([await count('seller_documents', b.id), await count('seller_documents', other.id)]).toEqual([0, 1]);
+  });
+
+  it('deletes a business without copies while S3 answers with errors', async () => {
+    const b = await businesses.create({ name: 'No copies, S3 fails' });
+    await paper(b.id, null);
+    storage.isRemote = true;
+    storage.isS3Available.mockReturnValue(true); // it stays true after a good start
+    storage.iterateFiles.mockImplementation(() => {
+      throw new Error('S3 500');
+    });
+
+    await businesses.remove(b.id);
+    expect(await ds.getRepository(Business).existsBy({ id: b.id })).toBe(false);
+  });
+
+  it('deletes a copy whose upload finished while the business was being deleted', async () => {
+    const b = await businesses.create({ name: 'Late upload' });
+    storage.iterateFiles.mockImplementationOnce(() => {
+      files.set(`seller-docs/${b.id}/late.bin`, Buffer.from('x')); // stored just after the first look
+      return [];
+    });
+
+    await businesses.remove(b.id);
+    expect(files.size).toBe(0);
   });
 
   it('refuses while the wallet still holds money, and changes nothing', async () => {

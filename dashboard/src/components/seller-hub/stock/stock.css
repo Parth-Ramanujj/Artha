@@ -1,0 +1,46 @@
+.seller-hub-page .sh-stock-table th[scope='row'] {
+  min-width: 10rem;
+  max-width: 22rem;
+  overflow-wrap: anywhere;
+}
+.seller-hub-page .sh-stock-table th[scope='row'] .sh-muted {
+  display: block;
+  font-weight: 400;
+}
+.seller-hub-page .sh-stock-count {
+  width: 6rem;
+  padding: 0.4rem 0.6rem;
+  text-align: end;
+}
+.seller-hub-page .sh-stock-count.is-changed {
+  border-color: var(--primary);
+  font-weight: 700;
+}
+.seller-hub-page .sh-stock-count[aria-invalid='true'] {
+  border-color: var(--error);
+  text-decoration: underline wavy var(--error);
+}
+.seller-hub-page .sh-stock-save {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.seller-hub-page .sh-stock-places {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.seller-hub-page .sh-stock-places li > span {
+  flex: 1 1 10rem;
+}

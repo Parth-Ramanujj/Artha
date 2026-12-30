@@ -423,6 +423,7 @@ Comprehensive documentation is available in the `docs/` folder:
 | [API Spec](./docs/06-api-specification.md)              | Complete API reference       |
 | [Development](./docs/08-development-guidelines.md)      | Coding standards             |
 | [Migration Guide](./docs/14-migration-guide.md)         | Database & storage migration |
+| [Seller Hub](./docs/33-seller-hub.md)                   | Selling on marketplaces      |
 
 ---
 

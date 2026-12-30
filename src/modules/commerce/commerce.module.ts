@@ -19,5 +19,6 @@ import { ShopifyService } from './shopify.service';
   ],
   controllers: [ShopifyController, ShopifyWebhookController],
   providers: [ShopifyService],
+  exports: [ShopifyService], // the Seller Hub listens to its orders
 })
 export class CommerceModule {}

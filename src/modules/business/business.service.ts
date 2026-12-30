@@ -5,11 +5,12 @@ import {
   Injectable,
   NotFoundException,
   OnModuleInit,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ModuleRef } from '@nestjs/core';
 import { EventsGateway } from '../events/events.gateway';
-import { EntityManager, In, IsNull, MoreThan, ObjectLiteral, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, MoreThan, Not, ObjectLiteral, Raw, Repository } from 'typeorm';
 import { Business } from './entities/business.entity';
 import { BusinessMembership, BusinessRole } from './entities/business-membership.entity';
 import { CreateBusinessDto } from './dto/create-business.dto';
@@ -17,6 +18,7 @@ import { UpdateBusinessDto } from './dto/update-business.dto';
 import { AddMembershipDto, UpdateMembershipDto } from './dto/add-membership.dto';
 import { WorkforceHire } from '../ai-workforce/entities/workforce-hire.entity';
 import { createLogger } from '../../common/services/logger.service';
+import { StorageService } from '../../common/storage/storage.service';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { UserAccount } from '../auth/entities/user-account.entity';
 import { Session } from '../session/entities/session.entity';
@@ -148,6 +150,7 @@ export class BusinessService implements OnModuleInit {
    * Erases the business's own data and its WhatsApp numbers, keeps money, legal and security records
    * (lists in business-erasure.ts, FUNC-02). Access is closed first and the business switched off, so if a
    * step fails the business stays deactivated, background jobs leave it out, and deleting again resumes.
+   * Its Seller Hub files go before its rows: without the business, deleting again would not reach them.
    */
   async remove(id: string): Promise<void> {
     const business = await this.findOne(id);
@@ -193,6 +196,8 @@ export class BusinessService implements OnModuleInit {
       for (const n of numbers) await sessions.delete(n.id);
     }
 
+    await this.removeSellerFiles(id);
+
     const erased: Record<string, number> = {};
     await this.businessRepo.manager.transaction(async manager => {
       const campaigns = this.tableRepo(manager, 'campaigns');
@@ -212,9 +217,42 @@ export class BusinessService implements OnModuleInit {
       await manager.update(WorkforceHire, { customerBusinessId: id, stoppedAt: IsNull() }, { stoppedAt: new Date() });
       await manager.delete(Business, { id });
     });
+    await this.removeSellerFiles(id); // an upload that finished meanwhile
     // Counts only: no names or phone numbers in the log.
     const counts = Object.fromEntries(Object.entries(erased).filter(([, n]) => n > 0));
     this.logger.log('Business deleted', { businessId: id, numbers: numbers.length, erased: counts });
+  }
+
+  /** The copies of its papers and its product photos. Library files stay in storage: an older gap. */
+  private async removeSellerFiles(id: string): Promise<void> {
+    const storage = this.moduleRef?.get(StorageService, { strict: false });
+    if (!storage) return;
+    // While S3 is down the storage looks only in the local folder, and would report the files as deleted.
+    // A business without copies still goes: a failed sign-up removes its new business here.
+    const { manager } = this.businessRepo;
+    const hasCopies =
+      (await this.tableRepo(manager, 'seller_documents')?.existsBy({ businessId: id, fileKey: Not(IsNull()) })) ||
+      (await this.tableRepo(manager, 'seller_products')?.existsBy({
+        businessId: id,
+        images: Raw(column => `${column} LIKE '%"key":"%'`), // a photo by a link has "key":null
+      }));
+    if (hasCopies && storage.isRemote && !storage.isS3Available()) {
+      throw new ServiceUnavailableException(
+        'File storage is not reachable, so the business was switched off, not deleted. Try again later.',
+      );
+    }
+    try {
+      const files: string[] = [];
+      for (const folder of ['seller-docs', 'seller-media'])
+        for await (const file of storage.iterateFiles(`${folder}/${id}/`)) files.push(file);
+      for (const file of files) await storage.deleteFile(file);
+    } catch (err) {
+      if (hasCopies) throw err;
+      this.logger.warn('Could not look for the files of a deleted business', {
+        businessId: id,
+        error: String(err),
+      });
+    }
   }
 
   /** Money still in the wallet, or a partner whose customers still run its AI agents: settle first. */

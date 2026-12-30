@@ -48,6 +48,7 @@ function unlabeled(src: string): number[] {
   while ((m = re.exec(src))) {
     const attrs = tagAttrs(src, m.index + m[0].length);
     if (/type=["'](hidden|submit|button)["']/.test(attrs)) continue;
+    if (/\shidden\s/.test(attrs)) continue; // no screen reader comes there; the button that opens it has the name
     if (/aria-label|aria-labelledby|\bid=/.test(attrs)) continue;
     const before = src.slice(Math.max(0, m.index - 400), m.index);
     if (before.lastIndexOf('<label') > before.lastIndexOf('</label>')) continue; // wrapped in <label>
@@ -76,6 +77,7 @@ test('the scan sees a bare input and accepts the ways of naming one', () => {
   assert.deepEqual(unlabeled('<input id="name" />'), []);
   assert.deepEqual(unlabeled('<label>Name <input /></label>'), []);
   assert.deepEqual(unlabeled('<input type="hidden" />'), []);
+  assert.deepEqual(unlabeled('<input type="file" hidden accept="image/*" />'), []);
   // An arrow function's `>` does not end the tag, so a name written after it still counts.
   assert.deepEqual(unlabeled('<input onChange={e => set(e.target.value)} aria-label="Name" />'), []);
   assert.deepEqual(unlabeled('<input onChange={e => set(e.target.value)} placeholder="x" />'), [1]);

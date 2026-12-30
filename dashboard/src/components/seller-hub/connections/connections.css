@@ -1,0 +1,52 @@
+.seller-hub-page .sh-connections-intro {
+  flex: 1 1 280px;
+  max-width: 70ch;
+}
+.seller-hub-page .sh-connections-name {
+  font-size: 1.05rem;
+}
+.seller-hub-page .sh-connections-card .sh-note {
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+}
+.seller-hub-page .sh-connections-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.8rem;
+  margin: 0;
+  font-size: 0.88rem;
+}
+.seller-hub-page .sh-connections-facts dt {
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-connections-facts dd {
+  margin: 0;
+}
+.seller-hub-page .sh-connections-how {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+}
+.seller-hub-page .sh-connections-what {
+  min-width: 13rem;
+}
+.seller-hub-page .sh-connections-panel:focus {
+  outline: none;
+}
+.seller-hub-page .sh-connections-help {
+  margin-bottom: 1rem;
+}
+.seller-hub-page .sh-connections-reason {
+  min-width: 14rem;
+  margin-top: 0.3rem;
+}
+.seller-hub-page .sh-connections-url {
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+/* A long name of a connection would make the page wider than a phone. */
+.seller-hub-page .sh-connections-select {
+  max-width: min(100%, 20rem);
+}

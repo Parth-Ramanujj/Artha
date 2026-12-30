@@ -18,6 +18,8 @@ describe('a partner with very many hires', () => {
     const keys = Array.from({ length: 40_000 }, (_, i) => `key-${i}`);
     expect((await service.findAll({ apiKeyIds: keys })).total).toBe(2);
     expect((await service.findAll({ apiKeyIds: keys, severity: AuditSeverity.ERROR })).total).toBe(1);
+    // The values of a Seller Hub save: its request is counted by its own row.
+    await service.logInfo(AuditAction.SELLER_DATA_CHANGED, { apiKeyId: 'key-7' });
     expect(await service.countByKeys(keys, new Date(0))).toEqual({ requests: 2, errors: 1 });
     await ds.destroy();
   });

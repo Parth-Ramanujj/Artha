@@ -48,6 +48,10 @@
   padding: 1rem 1.1rem;
   break-inside: avoid;
 }
+/* With an odd number of agents the last card fills its row. */
+.brochure-agent:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 .brochure-agent h3 {
   margin: 0;
   font-size: 1.3rem;
@@ -125,6 +129,10 @@
   .brochure {
     padding: 0;
     max-width: none;
+    zoom: 0.82; /* seven agents on two pages */
+  }
+  .brochure > section:not(:first-of-type) {
+    break-inside: avoid;
   }
 }
 .brochure-logo {

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { UserRole } from '../types/role';
 import { canOpenPage, PAGE_IDS } from '../utils/features';
-import { allNavItems, navSections } from './navItems';
+import { navSections, pageNameKey } from './navItems';
 
 interface PagePickerProps {
   /** A viewer cannot be given the pages the API refuses to viewers. */
@@ -50,7 +50,7 @@ export function PagePicker({ role, value, onChange }: PagePickerProps) {
             <strong>{tick(s.paths, t(`nav.sections.${s.id}`))}</strong>
             {s.paths.map(p => (
               <div key={p} className="page-picker-page">
-                {tick([p], t(`nav.${allNavItems.find(i => i.to === p)?.key}`))}
+                {tick([p], t(pageNameKey(p)))}
               </div>
             ))}
           </div>

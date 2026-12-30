@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
@@ -28,7 +28,7 @@ import {
 } from './ai-workforce.dto';
 import { PartnerController } from './partner.controller';
 import { BusinessScopeGuard } from '../auth/guards/business-scope.guard';
-import { DEFAULT_CATALOG, periodPrice, wholesaleMonthly } from './workforce-catalog';
+import { DEFAULT_CATALOG, findAgent, periodPrice, wholesaleMonthly } from './workforce-catalog';
 
 const errorsOf = async (cls: new () => object, body: unknown) =>
   (await validate(plainToInstance(cls, body), { whitelist: true, forbidNonWhitelisted: true })).length;
@@ -71,25 +71,34 @@ describe('AiWorkforceService (partners)', () => {
   let ds: DataSource;
   let service: AiWorkforceService;
   let wallet: WalletService;
-  const keys = new Map<string, { expiresAt?: string; revoked?: boolean; businessId?: string }>();
+  const keys = new Map<
+    string,
+    { expiresAt?: string; revoked?: boolean; businessId?: string; allowedFeatures?: string[] | null }
+  >();
   const auth = {
     findAll: jest.fn(() =>
       Promise.resolve([...keys].map(([id, k]) => ({ id, businessId: k.businessId, isActive: !k.revoked }))),
     ),
-    createApiKey: jest.fn((dto: { expiresAt?: string; businessId?: string }) => {
+    createApiKey: jest.fn((dto: { expiresAt?: string; businessId?: string; allowedFeatures?: string[] }) => {
       const id = randomUUID();
-      keys.set(id, { expiresAt: dto.expiresAt, businessId: dto.businessId });
+      keys.set(id, { expiresAt: dto.expiresAt, businessId: dto.businessId, allowedFeatures: dto.allowedFeatures });
       return Promise.resolve({ apiKey: { id, keyPrefix: 'owa_test', ...dto }, rawKey: `raw-${id}` });
     }),
     findOne: jest.fn((id: string) => {
       const key = keys.get(id);
       return key
-        ? Promise.resolve({ id, isActive: !key.revoked })
+        ? Promise.resolve({ id, isActive: !key.revoked, allowedFeatures: key.allowedFeatures })
         : Promise.reject(new NotFoundException(`API key with id '${id}' not found`));
     }),
     delete: jest.fn((id: string) => Promise.resolve(void keys.delete(id))),
-    update: jest.fn((id: string, dto: { expiresAt?: string }) =>
-      Promise.resolve(void Object.assign(keys.get(id)!, dto)),
+    update: jest.fn((id: string, dto: { expiresAt?: string; allowedFeatures?: string[] | null }) =>
+      // The real one refuses a date that has passed.
+      dto.expiresAt && new Date(dto.expiresAt) <= new Date()
+        ? Promise.reject(new BadRequestException('expiresAt must be in the future'))
+        : Promise.resolve(void Object.assign(keys.get(id)!, dto)),
+    ),
+    restoreExpiry: jest.fn((id: string, expiresAt: Date) =>
+      Promise.resolve(void Object.assign(keys.get(id)!, { expiresAt: expiresAt.toISOString() })),
     ),
     revoke: jest.fn(async (id: string) => {
       await auth.findOne(id);
@@ -209,6 +218,24 @@ describe('AiWorkforceService (partners)', () => {
     await service.renew(hire.id, partner);
     await expect(service.renew(hire.id, partner)).rejects.toThrow();
     expect(await balanceOf(partner)).toBe(10000 - 1800 * 2);
+  });
+
+  it('a hire that ran out keeps its old end date when the wallet cannot pay for its renewal', async () => {
+    const partner = await newPartner();
+    await wallet.adjust(partner.businessId, 1800, 'Top up');
+    const customer = await service.createCustomer(partner, { name: 'Cafe' });
+    const { hire } = await service.hire(
+      { customerBusinessId: customer.businessId, agentId: 'sales', days: 30 },
+      partner,
+    );
+    const endsAt = new Date(Date.now() - 86_400_000);
+    await ds.getRepository(WorkforceHire).update(hire.id, { endsAt });
+    keys.get(hire.id)!.expiresAt = endsAt.toISOString();
+
+    await expect(service.renew(hire.id, partner, 3650)).rejects.toThrow('Not enough wallet balance');
+    expect(keys.get(hire.id)?.expiresAt).toBe(endsAt.toISOString());
+    expect((await ds.getRepository(WorkforceHire).findOneByOrFail({ id: hire.id })).endsAt).toEqual(endsAt);
+    expect(await balanceOf(partner)).toBe(0);
   });
 
   it.each([
@@ -372,6 +399,38 @@ describe('AiWorkforceService (partners)', () => {
     expect((await service.stop(hire.id, partner)).status).toBe('stopped');
     expect(keys.get(hire.id)?.revoked).toBe(true);
     await expect(service.renew(hire.id, partner)).rejects.toThrow('cannot be renewed');
+  });
+
+  describe('a renewal gives the key what its agent has gained since', () => {
+    /** Renews a hire whose key was given this list; returns the list after it and what the renewal sent. */
+    const renewWith = async (agentId: string, allowedFeatures?: string[] | null) => {
+      const { hire } = await service.hire({ customerBusinessId: randomUUID(), agentId, days: 30 }, null);
+      const key = keys.get(hire.id)!;
+      if (allowedFeatures !== undefined) key.allowedFeatures = allowedFeatures;
+      const { endsAt } = await service.renew(hire.id, null);
+      const dateOnly = [hire.id, { expiresAt: endsAt.toISOString() }];
+      return { features: key.allowedFeatures, sent: auth.update.mock.lastCall, dateOnly };
+    };
+
+    it('a team key from before the seller agent gets its features and keeps what was added by hand', async () => {
+      const old = [...findAgent('team')!.features.filter(f => !f.startsWith('seller')), 'scraping'];
+      expect((await renewWith('team', old)).features).toEqual([...old, 'sellerHub', 'sellerPapers']);
+    });
+
+    it('a key that has everything of its own agent gets a new date only', async () => {
+      const { features, sent, dateOnly } = await renewWith('sales');
+      expect(features).toEqual(['salesAgent', 'campaigns', 'followup']);
+      expect(sent).toStrictEqual(dateOnly);
+    });
+
+    it.each([
+      ['opens everything', null],
+      ['is limited to pages', ['/campaigns']],
+    ])('a key that %s keeps its list', async (_name, list) => {
+      const { features, sent, dateOnly } = await renewWith('team', list);
+      expect(features).toEqual(list);
+      expect(sent).toStrictEqual(dateOnly);
+    });
   });
 
   it('a repeated requestId returns the first hire and charges once; a running agent cannot be hired twice', async () => {

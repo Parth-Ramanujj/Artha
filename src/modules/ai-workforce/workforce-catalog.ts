@@ -45,6 +45,13 @@ const AGENTS: CatalogAgent[] = [
     monthlyPrice: 1499,
   },
   { id: 'google', name: 'Kirti', role: 'Google Business Agent', features: ['googleBusiness'], monthlyPrice: 999 },
+  {
+    id: 'seller',
+    name: 'Nidhi',
+    role: 'Marketplace Seller Agent',
+    features: ['sellerHub', 'sellerPapers'],
+    monthlyPrice: 999,
+  },
 ];
 
 export const CATALOG_AGENTS: CatalogAgent[] = [
@@ -52,7 +59,7 @@ export const CATALOG_AGENTS: CatalogAgent[] = [
   {
     id: 'team',
     name: 'Full AI Team',
-    role: 'All 6 agents',
+    role: `All ${AGENTS.length} agents`,
     features: [...new Set(AGENTS.flatMap(a => a.features))],
     monthlyPrice: 9999,
   },

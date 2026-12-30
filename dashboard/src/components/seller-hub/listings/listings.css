@@ -1,0 +1,183 @@
+.seller-hub-page .sh-listings-steps {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+@media (min-width: 1400px) {
+  .seller-hub-page .sh-listings-steps {
+    grid-template: auto auto / 1fr 1.6fr 1fr;
+    grid-auto-flow: column;
+  }
+  .seller-hub-page .sh-listings-steps > li:nth-child(3) {
+    grid-row: span 2;
+  }
+}
+.seller-hub-page .sh-listings-steps > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  position: relative;
+  padding: 0.8rem 1rem 0.8rem 3.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+}
+.seller-hub-page .sh-listings-steps > li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  inset: 0.75rem auto auto 0.9rem;
+  width: 1.6rem;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  font-weight: 600;
+  line-height: 1.6rem;
+  text-align: center;
+}
+.seller-hub-page .sh-listings-title {
+  margin: 0;
+  font-size: 1rem;
+}
+.seller-hub-page .sh-listings-tick {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.seller-hub-page .sh-listings-filters {
+  margin-bottom: 0.75rem;
+}
+.seller-hub-page .sh-listings-table {
+  min-width: 1000px;
+}
+.seller-hub-page .sh-listings-table th,
+.seller-hub-page .sh-listings-table td {
+  vertical-align: top;
+}
+.seller-hub-page .sh-listings-table td:nth-child(6) {
+  min-width: 260px;
+}
+.seller-hub-page .sh-listings-product {
+  display: flex;
+  gap: 0.6rem;
+  min-width: 190px;
+}
+.seller-hub-page .sh-listings-product img,
+.seller-hub-page .sh-listings-nophoto {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  object-fit: contain;
+}
+.seller-hub-page .sh-listings-nophoto {
+  display: grid;
+  place-items: center;
+  font-size: 0.68rem;
+  font-weight: 400;
+  text-align: center;
+}
+.seller-hub-page .sh-listings-product p {
+  font-weight: 400;
+}
+.seller-hub-page ul.sh-listings-problems {
+  display: grid;
+  gap: 0.4rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+.seller-hub-page ul.sh-note.sh-listings-problems {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+}
+.seller-hub-page .sh-listings-cells {
+  display: grid;
+  margin: 0;
+}
+.seller-hub-page .sh-listings-cells > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.seller-hub-page .sh-listings-cells dt {
+  color: var(--text-secondary);
+}
+.seller-hub-page .sh-listings-cells dd {
+  margin: 0;
+  white-space: pre-line;
+}
+.seller-hub-page ul.sh-listings-rows {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.seller-hub-page .sh-listings-category {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+/* Up to 300 rows: those out of sight are not laid out. */
+.seller-hub-page .sh-listings-column {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.seller-hub-page .sh-listings-column-main {
+  display: grid;
+  grid-template-columns: 1.4fr 1.2fr 1.2fr auto auto auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+.seller-hub-page .sh-listings-column .input {
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.88rem;
+}
+.seller-hub-page .sh-listings-column .sh-select {
+  min-width: 0;
+}
+.seller-hub-page .sh-listings-words {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.seller-hub-page .sh-listings-words .sh-row {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.seller-hub-page .sh-listings-save {
+  position: sticky;
+  bottom: 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg-light);
+}
+@media (max-width: 1150px) {
+  .seller-hub-page .sh-listings-column-main {
+    grid-template-columns: 1fr auto auto;
+  }
+  .seller-hub-page .sh-listings-column-main > .input,
+  .seller-hub-page .sh-listings-column-main > .sh-select {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .seller-hub-page .sh-listings-category {
+    grid-template-columns: 1fr;
+    gap: 0.3rem;
+  }
+}

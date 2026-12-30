@@ -72,6 +72,7 @@ const PublicBrochure = lazy(() =>
   import('./components/ai-workforce/Brochure').then(m => ({ default: m.PublicBrochure })),
 );
 const ShopifyCommerce = lazy(() => import('./pages/ShopifyCommerce').then(m => ({ default: m.ShopifyCommerce })));
+const SellerHub = lazy(() => import('./pages/SellerHub').then(m => ({ default: m.SellerHub })));
 const WaPricingRules = lazy(() => import('./pages/WaPricingRules').then(m => ({ default: m.WaPricingRules })));
 
 const queryClient = new QueryClient({
@@ -267,6 +268,7 @@ function AppContent() {
               <Route path="ai-agents" element={<AiAgents />} />
               {role === 'admin' && <Route path="ai-workforce" element={<AiWorkforce />} />}
               {canOpen('/commerce') && <Route path="commerce" element={<ShopifyCommerce />} />}
+              {canOpen('/seller-hub') && <Route path="seller-hub" element={<SellerHub />} />}
               {/* A page may only look closed until the role is known, so wait before sending anyone away. */}
               <Route path="*" element={checkedKey === savedKey ? notFound : loadingFallback} />
             </Route>

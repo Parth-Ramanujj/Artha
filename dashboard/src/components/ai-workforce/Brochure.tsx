@@ -25,7 +25,7 @@ export function Brochure({ agents, catalog }: BrochureProps) {
         <img src="/artha_logo.png" alt="Artha" className="brochure-logo" />
         <p className="brochure-kicker">Artha AI Workforce</p>
         <h1>Hire AI agents that work for your business 24×7</h1>
-        <p>Six trained specialists. No salary, no leave, no training time. Start in one day, pay monthly.</p>
+        <p>{team.length} trained specialists. No salary, no leave, no training time. Start in one day, pay monthly.</p>
       </header>
 
       <section aria-labelledby="brochure-agents">

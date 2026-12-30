@@ -48,6 +48,7 @@ import {
   Globe,
   History,
   ScanSearch,
+  Boxes,
 } from 'lucide-react';
 
 export const allNavItems = [
@@ -101,6 +102,7 @@ export const allNavItems = [
   { to: '/ai-agents', icon: Sparkles, key: 'aiAgents' as const, adminOnly: false },
   { to: '/ai-workforce', icon: BriefcaseBusiness, key: 'aiWorkforce' as const, adminOnly: true },
   { to: '/commerce', icon: ShoppingBag, key: 'commerce' as const, adminOnly: false },
+  { to: '/seller-hub', icon: Boxes, key: 'sellerHub' as const, adminOnly: false },
   { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: false },
   { to: '/username-lookup', icon: ScanSearch, key: 'usernameLookup' as const, adminOnly: false },
 ];
@@ -133,6 +135,7 @@ export const NAV_HINTS: Record<string, string> = {
   '/followup': 'Re-engage chats that went quiet',
   '/sync': 'Sync contacts with Google Sheets and CRMs',
   '/commerce': 'Shopify store, abandoned-cart reminders and volume pricing',
+  '/seller-hub': 'Sell on Amazon, Flipkart, Meesho, Myntra, Blinkit, ONDC and more: papers, fees and applications',
   '/workspaces': 'Your businesses, plans and members',
   '/logs': 'Who did what, and when',
 };
@@ -170,6 +173,7 @@ export const navSections: { id: string; paths: string[] }[] = [
     id: 'marketing',
     paths: ['/campaigns', '/growth', '/library', '/social-automation', '/meta-ads', '/google-business'],
   },
+  { id: 'sellerHub', paths: ['/seller-hub', '/seller-papers'] },
   // Rules that run by themselves.
   { id: 'automation', paths: ['/workflows', '/followup', '/assignment-rules'] },
   // /chatbot-training is the full AI assistant page; /ai edits the same settings, so only one is listed.
@@ -183,3 +187,7 @@ export const navSections: { id: string; paths: string[] }[] = [
   { id: 'research', paths: ['/username-lookup'] },
   { id: 'admin', paths: ['/workspaces', '/api-keys', '/plugins', '/infrastructure', '/logs'] },
 ];
+
+/** The name of a page that can be approved. /seller-papers has no menu item: it is two tabs of /seller-hub. */
+export const pageNameKey = (page: string) =>
+  `nav.${page === '/seller-papers' ? 'sellerPapers' : allNavItems.find(i => i.to === page)?.key}`;

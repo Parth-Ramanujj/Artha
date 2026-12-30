@@ -1,8 +1,7 @@
 import ExcelJS from 'exceljs';
-import { promisify } from 'util';
-import { inflateRaw } from 'zlib';
 import { limiter } from '../../common/utils/limiter';
 import { parseCsv } from '../../common/utils/csv';
+import { assertSafeWorkbook, cellText } from '../../common/utils/workbook';
 import { validateAnswer } from '../workflow/workflow-executor.service';
 
 export interface CallContact {
@@ -21,7 +20,6 @@ export interface ParsedContacts {
 const MAX_ROWS = 10_000;
 // A 10,000-row sheet unpacks to a few MB; the parser needs many times the unpacked size in memory.
 const MAX_UNPACKED_BYTES = 25 * 1024 * 1024;
-const inflate = promisify(inflateRaw);
 /** One workbook at a time, so several big ones together cannot fill the memory either. */
 const oneWorkbook = limiter(1, 10);
 const PHONE_HEADERS =
@@ -45,18 +43,6 @@ export { maskPhones } from '../../common/utils/mask-phones';
 /** The WhatsApp chat id for an E.164 number. */
 export function chatIdFor(e164: string): string {
   return `${e164.replace(/\D/g, '')}@c.us`;
-}
-
-function cellText(value: ExcelJS.CellValue): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'object') {
-    if ('text' in value && typeof value.text === 'string') return value.text;
-    if ('result' in value) return cellText(value.result);
-    if ('richText' in value && Array.isArray(value.richText)) return value.richText.map(r => r.text).join('');
-    if (value instanceof Date) return value.toISOString();
-    return '';
-  }
-  return typeof value === 'string' ? value : String(value);
 }
 
 /** Picks the phone and name columns from a header row, or by looking at the values when there is none. */
@@ -108,46 +94,15 @@ export function contactsFromRows(rows: string[][]): ParsedContacts {
   return { contacts, invalid, duplicates, notRead: Math.max(0, body.length - MAX_ROWS) };
 }
 
-/**
- * Refuses a workbook that unpacks to far more than a contact list needs: it would use up the memory of the
- * whole server. The parts are really unpacked, up to the limit, because the sizes a zip declares can be false.
- */
-async function assertSafeWorkbook(zip: Buffer): Promise<void> {
-  const unreadable = new Error('This is not a readable .xlsx file');
-  const end = zip.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
-  if (end < 0 || end + 22 > zip.length) throw unreadable;
-  let pos = zip.readUInt32LE(end + 16);
-  // The list of parts must end where the end record starts, so the parser reads the same parts as we do.
-  if (pos + zip.readUInt32LE(end + 12) !== end) throw unreadable;
-  let left = MAX_UNPACKED_BYTES;
-  while (pos < end) {
-    if (pos + 46 > end || zip.readUInt32LE(pos) !== 0x02014b50) throw unreadable;
-    const method = zip.readUInt16LE(pos + 10);
-    const packed = zip.readUInt32LE(pos + 20);
-    const local = zip.readUInt32LE(pos + 42);
-    if ((method !== 0 && method !== 8) || local + 30 > zip.length) throw unreadable;
-    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-    if (start + packed > zip.length) throw unreadable;
-    if (method === 0) {
-      left -= packed;
-    } else {
-      try {
-        left -= (await inflate(zip.subarray(start, start + packed), { maxOutputLength: Math.max(1, left) })).length;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ERR_BUFFER_TOO_LARGE') throw unreadable;
-        left = -1;
-      }
-    }
-    if (left < 0) throw new Error('This workbook is too large. Save only the phone and name columns, or upload a .csv');
-    pos += 46 + zip.readUInt16LE(pos + 28) + zip.readUInt16LE(pos + 30) + zip.readUInt16LE(pos + 32);
-  }
-}
-
 /** Reads numbers (and names) from an .xlsx or .csv upload. */
 export async function parseContactsFile(fileName: string, buffer: Buffer): Promise<ParsedContacts> {
   if (/\.xlsx$/i.test(fileName)) {
     return oneWorkbook(async () => {
-      await assertSafeWorkbook(buffer);
+      await assertSafeWorkbook(buffer, {
+        partBytes: MAX_UNPACKED_BYTES,
+        totalBytes: MAX_UNPACKED_BYTES,
+        message: 'This workbook is too large. Save only the phone and name columns, or upload a .csv',
+      });
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
       const sheet = workbook.worksheets[0];

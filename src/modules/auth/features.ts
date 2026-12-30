@@ -35,6 +35,22 @@ export const FEATURE_CONTROLLER_PATHS = {
   growth: ['growth', 'g'],
   socialAutomation: ['social-automation', 'social-automation/youtube'],
   commerce: ['commerce/shopify'],
+  sellerHub: [
+    'seller-hub',
+    'seller-hub/products',
+    'seller-hub/stock',
+    'seller-hub/listings',
+    'seller-hub/pricing',
+    'seller-hub/orders',
+    'seller-hub/connections',
+    'seller-hub/assist',
+    'seller-hub/insights',
+    'seller-hub/team',
+    'seller-media',
+    'seller-callback',
+  ],
+  // Apart from sellerHub: tax and bank details, and copies of papers, are not for everyone who tracks applications.
+  sellerPapers: ['seller-hub/profile', 'seller-hub/documents'],
   scraping: ['scraper'],
   integrations: ['integrations', 'sync', 'integration/instances', 'integration/plugins/:pluginId/instances', 'ingress'],
 } as const satisfies Record<string, readonly string[]>;
@@ -215,6 +231,22 @@ export const PAGE_ROUTES = {
   '/webhooks': ['webhooks/*', 'webhook-test/*', 'sessions/:sessionId/webhooks/*', 'GET sessions/:id/chats'],
   '/integrations': ['integrations/*', 'google/*'],
   '/commerce': ['commerce/*', 'GET wallet'],
+  '/seller-hub': [
+    'seller-hub/platforms/*',
+    'seller-hub/channels/*',
+    'seller-hub/readiness',
+    'seller-hub/products/*',
+    'seller-hub/stock/*',
+    'seller-hub/listings/*',
+    'seller-hub/pricing/*',
+    'seller-hub/orders/*',
+    'seller-hub/connections/*',
+    'seller-hub/assist/*',
+    'seller-hub/insights/*',
+    'seller-hub/team/*',
+  ],
+  // Not a page of its own: the Business details and Documents tabs of /seller-hub.
+  '/seller-papers': ['seller-hub/profile/*', 'seller-hub/documents/*'],
   '/sync': ['sync/*'],
 } as const satisfies Record<string, readonly string[]>;
 

@@ -26,6 +26,16 @@ describe('filterOpenApiByFeatures', () => {
     expect(has(out, '/api/sessions/{sessionId}/webhooks')).toBe(false); // webhooks feature nested under sessions
   });
 
+  it('decides by the nearest prefix when one feature sits under another', () => {
+    const papers = ['/api/seller-hub/profile', '/api/seller-hub/documents', '/api/seller-hub/documents/{id}/file'];
+    const board = ['/api/seller-hub/platforms', '/api/seller-hub/channels', '/api/seller-hub/readiness'];
+    const seen = (...features: string[]) =>
+      [...papers, ...board].filter(p => p in filterOpenApiByFeatures(spec, features).paths);
+    expect(seen('sellerPapers')).toEqual(papers);
+    expect(seen('sellerHub')).toEqual(board);
+    expect(seen('sellerHub', 'sellerPapers')).toEqual([...papers, ...board]);
+  });
+
   it('an empty approved list leaves sessions/messaging only', () => {
     const out = filterOpenApiByFeatures(spec, []);
     expect(has(out, '/api/library')).toBe(false);

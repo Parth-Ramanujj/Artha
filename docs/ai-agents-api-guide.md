@@ -155,6 +155,31 @@ most deletes.
 Until locations are picked, `sync` answers "Pick at least one location in Settings". Google only lets people
 sign in while the platform's Google app is **published** (or they are added as test users in Google Cloud).
 
+## 🛒 Nidhi — Marketplace Seller Agent (`agentId: seller`)
+
+| Step | Request |
+|---|---|
+| Marketplaces | `GET /seller-hub/platforms` |
+| Tracker | `GET /seller-hub/channels` · `PUT /seller-hub/channels/:platformId` `{ status?, appliedOn?, sellerId?, contact?, notes? }` |
+| Details | `GET /seller-hub/profile` · `PUT /seller-hub/profile` `{ legalName?, businessType?, gstin?, enrolmentId?, pan?, brandName?, trademarkNo?, bankHolder?, bankLast4?, bankIfsc?, email?, phone?, addresses?: [{ kind, line1, line2?, city, state, pincode }] }` |
+| Papers | `GET /seller-hub/documents` · `POST /seller-hub/documents` `{ type, label?, number?, expiresOn?, notes? }` · `PUT` and `DELETE /seller-hub/documents/:id` |
+| Copy of a paper | `POST /seller-hub/documents/:id/file` (multipart, field `file`; PDF, JPG or PNG, at most 5 MB; replaces the old copy) · `GET /seller-hub/documents/:id/file`. Save the paper first. 503 (also on deleting a paper that has a copy) means the server cannot store or reach copies right now; the message says why |
+| What is missing | `GET /seller-hub/readiness` (`empty`: the paper is recorded, but without a number or a copy, so it does not count) |
+
+The details and the papers need the `sellerPapers` permission, the rest `sellerHub`. Nidhi's key has both. A staff
+login made in Workspaces can get only one of them.
+
+In the details, the tracker and the papers a field you leave out keeps its value, and `null` clears it (except
+`status` and `type`). `addresses` is the whole list: send every address you want to keep. `type` is needed on
+every save of a paper.
+
+`status` is one of `not_started`, `documents_ready`, `applied`, `under_review`, `approved`, `live`, `suspended`;
+dates are `YYYY-MM-DD`. `businessType` is one of `proprietor`, `partnership`, `llp`, `company`, `huf`, `trust`,
+`other`; an address `kind` is `registered`, `pickup` or `apob` (extra warehouse on the GST registration). A
+paper's `type` is one of the `requirements` keys of `GET /seller-hub/platforms`, except `gstin`,
+`gstin_or_enrolment`, `pan`, `bank` and `pickup_address`, which belong in the details. Nidhi does not send
+products, prices or stock to a marketplace. Never send an Aadhaar number.
+
 ## 🚀 Full AI Team (`agentId: team`)
 
 One key with every route above.

@@ -36,7 +36,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { PagePicker } from '../components/PagePicker';
-import { allNavItems } from '../components/navItems';
+import { pageNameKey } from '../components/navItems';
 import { CredentialsExportModal } from '../components/CredentialsExportModal';
 import { useToast } from '../components/Toast';
 import type { UserRole } from '../types/role';
@@ -270,7 +270,7 @@ export function ApiKeys() {
                 {apiKey.allowedFeatures == null
                   ? t('apiKeys.access.allFeatures')
                   : apiKey.allowedFeatures.some(f => f.startsWith('/'))
-                    ? apiKey.allowedFeatures.map(f => t(`nav.${allNavItems.find(i => i.to === f)?.key}`)).join(', ')
+                    ? apiKey.allowedFeatures.map(f => t(pageNameKey(f))).join(', ')
                     : t('apiKeys.access.featureCount', { count: apiKey.allowedFeatures.length })}
                 {' · '}
                 {apiKey.expiresAt

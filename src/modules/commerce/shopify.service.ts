@@ -8,6 +8,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Subject } from 'rxjs';
 import { In, LessThanOrEqual, Like, MoreThan, Not, Repository } from 'typeorm';
 import { MessageService } from '../message/message.service';
 import { StudioProduct } from '../message-studio/entities/studio-product.entity';
@@ -23,11 +24,13 @@ import {
   DEFAULT_TEMPLATE,
   normalizeShopDomain,
   parseCheckout,
+  parseOrder,
   renderRecovery,
   shopifyClientToken,
   shopifyGraphql,
   shopifyHmacValid,
   WEBHOOK_TOPICS,
+  type ShopifyOrder,
 } from './shopify.api';
 
 const TICK_MS = 60_000;
@@ -37,7 +40,8 @@ const MAX_LATE_MS = 24 * 60 * 60_000;
 const MAX_RETRY_ATTEMPTS = 12;
 // shortcut: catalog sync reads at most 40 pages of 50 (2,000 products); page further if stores get bigger.
 const MAX_PRODUCT_PAGES = 40;
-const SKU_PREFIX = 'shopify-';
+/** The SKU a synced product has here: this and its Shopify product id. */
+export const SKU_PREFIX = 'shopify-';
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const money = (amount: number, currency: string) => `${currency} ${amount.toFixed(2)}`;
@@ -98,6 +102,8 @@ interface ProductNode {
 
 @Injectable()
 export class ShopifyService implements OnModuleInit, OnModuleDestroy {
+  /** Each new order of a store, before the cart recovery looks at it. The Seller Hub listens. */
+  readonly ordered = new Subject<{ businessId: string; order: ShopifyOrder }>();
   private readonly logger = new Logger(ShopifyService.name);
   private timer?: NodeJS.Timeout;
   private ticking = false;
@@ -461,7 +467,11 @@ export class ShopifyService implements OnModuleInit, OnModuleDestroy {
     if (!store || !rawBody || !shopifyHmacValid(rawBody, hmac, store.clientSecret)) return false;
     const payload = JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>;
     if (topic === 'checkouts/create' || topic === 'checkouts/update') await this.onCheckout(store, payload);
-    else if (topic === 'orders/create') await this.onOrder(store, payload);
+    else if (topic === 'orders/create') {
+      const order = parseOrder(payload);
+      if (order) this.ordered.next({ businessId: store.businessId, order });
+      await this.onOrder(store, payload);
+    }
     return true;
   }
 

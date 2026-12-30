@@ -21,6 +21,8 @@ export const FEATURE_IDS = [
   'growth',
   'socialAutomation',
   'commerce',
+  'sellerHub',
+  'sellerPapers',
   'scraping',
   'integrations',
 ] as const;
@@ -63,6 +65,9 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
   '/integrations': 'integrations',
   '/sync': 'integrations',
   '/commerce': 'commerce',
+  '/seller-hub': 'sellerHub',
+  // Not a page of its own: the Business details and Documents tabs of /seller-hub.
+  '/seller-papers': 'sellerPapers',
   '/scraping': 'scraping',
 };
 
@@ -116,12 +121,16 @@ const OPERATOR_ROUTES = new Set([
   '/google-business',
   '/sync',
   '/commerce',
+  '/seller-hub',
+  '/seller-papers',
   '/username-lookup',
 ]);
 
 /** Whether this key may open a page. The menu and the routes both use it, so they cannot disagree. */
 export function canOpenPage(route: string, role: UserRole | null, allowedFeatures: readonly string[] | null): boolean {
-  if (!isRouteAllowed(route, allowedFeatures)) return false;
+  // Seller Hub opens with either permission, and shows only the tabs that one covers.
+  const allowed = isRouteAllowed(route, allowedFeatures);
+  if (!allowed && !(route === '/seller-hub' && isRouteAllowed('/seller-papers', allowedFeatures))) return false;
   // Meta Ads spends money: the API lets only the owner connect, create, start, pause or change a budget.
   if (route === '/meta-ads') return isOwnerKey(role, allowedFeatures);
   // The lookup API takes only unscoped keys (@RequireUnscopedKey), so business-scoped keys never see it.
