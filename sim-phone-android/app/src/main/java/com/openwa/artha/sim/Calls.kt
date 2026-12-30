@@ -33,6 +33,9 @@ class LiveCall(val call: Call, val commandId: String?) {
     /** The last thing the server was told, so nothing is said twice. */
     var reported: String? = null
 
+    /** Someone talked: the call was answered at least once. */
+    var answered = false
+
     /** A joined call or a part of it. Stays so: when one person leaves, Android turns the rest into a plain call. */
     var ofJoined = false
 }
@@ -54,6 +57,9 @@ object Calls {
     /** What a person sees as calls: one joined call instead of its parts. */
     val shown get() = live.filter { it.call.parent == null }
     val watchers = mutableSetOf<() -> Unit>()
+
+    /** The last call the person on this phone talked on themselves, until they say how it went or skip it. */
+    var toNote: LiveCall? = null
     var service: CallService? = null
     var audio: CallAudioState? = null
         private set
@@ -147,6 +153,7 @@ object Calls {
             override fun onParentChanged(call: Call, parent: Call?) = tell()
         })
         changed(entry)
+        Link.askBrief(entry.number)
     }
 
     fun removed(call: Call) {
@@ -154,6 +161,8 @@ object Calls {
         entry.voice?.close()
         if (entry.reported?.startsWith("ended") != true) report(entry, "ended")
         live.remove(entry)
+        // Artha's own calls get the AI's summary instead.
+        if (entry.answered && entry.sound == null && !entry.ofJoined && entry.number.isNotEmpty()) toNote = entry
         if (!entry.ofJoined) BridgeLog.add(app.getString(R.string.log_call_ended, masked(entry.number)))
         Link.syncHistorySoon(5_000) // Android writes the call into its history a moment later
         if (live.isEmpty()) audio = null
@@ -166,6 +175,7 @@ object Calls {
     }
 
     private fun changed(entry: LiveCall) {
+        if (entry.call.state == Call.STATE_ACTIVE) entry.answered = true
         STATES[entry.call.state]?.let { report(entry, it) }
         talk(entry)
         tell()

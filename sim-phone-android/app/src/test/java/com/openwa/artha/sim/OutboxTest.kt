@@ -7,7 +7,8 @@ import org.junit.Test
 class OutboxTest {
     private var saved: String? = null
     private fun open() = Outbox(saved) { saved = it }
-    private fun event(id: String, call: String? = null) = JSONObject().put("eventId", id).put("deviceCallId", call)
+    private fun event(id: String, call: String? = null, type: String = "call") =
+        JSONObject().put("eventId", id).put("type", type).put("deviceCallId", call)
     private fun Outbox.nextIds() = next().map { it.getString("eventId") }
 
     @Test
@@ -45,6 +46,8 @@ class OutboxTest {
         outbox.add(event("1", "call-a"))
         outbox.add(event("2", "call-a"))
         outbox.add(event("3"))
+        // A note written after a call is not a call that is still open.
+        outbox.add(event("4", "call-b", type = "callNote"))
         assertEquals(setOf("call-a"), outbox.openCalls())
     }
 

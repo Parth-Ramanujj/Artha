@@ -5,6 +5,7 @@ import {
   fillTemplate,
   isBackchannel,
   parseAnalysis,
+  pastCallNote,
   SentenceSplitter,
   speakable,
   systemPrompt,
@@ -83,6 +84,34 @@ describe('call brain', () => {
       temperature: 'hot',
       extracted: { name: 'Ramesh', interest: 'insurance', pincode: '380015', callbackTime: 'tomorrow 5pm' },
     });
+  });
+
+  it('scores the lead and writes the next follow-up, except when there is nothing to follow up', () => {
+    const hot =
+      '{"outcome":"interested","temperature":"hot","extracted":{"score":"87.4","nextStep":"Send the price list and ask which day suits them."}}';
+    expect(parseAnalysis(hot, true).extracted).toMatchObject({
+      score: 87,
+      nextStep: 'Send the price list and ask which day suits them.',
+    });
+    expect(
+      parseAnalysis('{"outcome":"interested","temperature":"warm","extracted":{"score":250}}', true).extracted.score,
+    ).toBe(100);
+    // No score from the model: one from the temperature.
+    expect(parseAnalysis('{"outcome":"callback","temperature":"warm"}', true).extracted.score).toBe(50);
+    const dnc = parseAnalysis('{"outcome":"do_not_call","extracted":{"score":60,"nextStep":"Call again"}}', true);
+    expect(dnc.extracted).toMatchObject({ score: 0, nextStep: null });
+  });
+
+  it('tells the agent about the last call with the same number', () => {
+    expect(pastCallNote(null)).toBeNull();
+    expect(pastCallNote({ createdAt: new Date('2026-12-30T10:00:00Z'), summary: null, extracted: null })).toBeNull();
+    const note = pastCallNote({
+      createdAt: new Date('2026-12-30T10:00:00Z'),
+      summary: 'Wants a shop listing.',
+      extracted: { nextStep: 'Ask for the shop photo.' },
+    });
+    expect(note).toContain('2026-12-30: Wants a shop listing.');
+    expect(note).toContain('Planned for this call: Ask for the shop photo.');
   });
 
   it('never trusts a verified flag the call cannot support', () => {

@@ -2178,6 +2178,8 @@ export interface AiCall {
     city?: string | null;
     callbackTime?: string | null;
     notes?: string | null;
+    score?: number | null;
+    nextStep?: string | null;
   } | null;
   isVerifiedLead: boolean;
   leadTemperature: 'hot' | 'warm' | 'cold' | null;

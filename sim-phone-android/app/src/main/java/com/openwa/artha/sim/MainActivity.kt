@@ -24,6 +24,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 /**
  * The app's one screen: a dark header with the connection, the chosen tab, and the tabs at the bottom.
@@ -202,9 +204,34 @@ class MainActivity : Activity() {
         if (to == tab && shown != null) return
         tab = to
         shown = null
+        if (typed.aiOpen != null) openAiCall(null, redraw = false)
         if (to == Tab.CALLS) loadCalls()
+        if (to == Tab.AI) Link.askAiCalls()
         show()
         scroll.scrollTo(0, 0)
+    }
+
+    private var backCallback: Any? = null
+
+    /** Opens the page of one AI call, or with null goes back to the list. Back closes the page. */
+    fun openAiCall(id: String?, redraw: Boolean = true) {
+        typed.aiOpen = id
+        if (id != null) Link.askAiCallDetail(id)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val back = backCallback as? OnBackInvokedCallback ?: OnBackInvokedCallback { openAiCall(null) }.also { backCallback = it }
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
+            if (id != null) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
+        }
+        if (!redraw) return
+        show()
+        scroll.scrollTo(0, 0)
+    }
+
+    // Android 10-12 only: from 13 on, the callback registered in openAiCall handles back.
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Android 13+ uses the callback in openAiCall")
+    override fun onBackPressed() {
+        if (typed.aiOpen != null) openAiCall(null) else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     /** Draws the page again when what it shows has changed. */
@@ -326,6 +353,10 @@ class Typed {
     var aiBusy = false
     var aiResult: String? = null
     var aiFailed = false
+    /** 0: the list of AI calls, 1: a new AI call. */
+    var aiView = 0
+    /** The AI call whose page is open. */
+    var aiOpen: String? = null
     var pairWithKey = true
     var server = ""
     var code = ""

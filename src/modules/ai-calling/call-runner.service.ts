@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { AiCall, AiCallStatus } from './entities/ai-call.entity';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiService } from '../ai/ai.service';
@@ -8,7 +8,7 @@ import { CallSession, CallSessionResult, CallTransport, ChatMessage } from './ca
 import { CallOutcomeService } from './call-outcome.service';
 import { RecordedSession } from './recorded-session';
 import { CallTokens } from './transports';
-import { withNotice } from './call-brain';
+import { pastCallNote, withNotice } from './call-brain';
 import { sarvamSpeech, type SpeechFactory } from './sarvam';
 import { ProviderSettingsService } from './provider-settings.service';
 import { llmEndpointOf, openAiCompatibleStream, speechFactoryFor } from './speech-router';
@@ -259,7 +259,7 @@ export class CallRunnerService {
             call.greeting || activeAgent.greeting,
             agent.defaultLanguage === 'hi-IN' ? 'hi-IN' : 'gu-IN',
           ),
-          briefing: call.briefing,
+          briefing: [call.briefing, await this.pastNote(call)].filter(Boolean).join('\n\n') || null,
           sarvamApiKey: sarvamApiKey ?? '',
           speech,
           reply: (messages: ChatMessage[], signal: AbortSignal) =>
@@ -326,6 +326,18 @@ export class CallRunnerService {
     return this.engineDownUntil > now
       ? `Waiting: the voice engine failed on the last ${ENGINE_FAILURE_LIMIT} calls; trying again in a few minutes`
       : null;
+  }
+
+  /** The last analysed call with this number, so the agent goes on from it instead of starting over. */
+  private async pastNote(call: AiCall): Promise<string | null> {
+    if (call.channel !== 'phone' || typeof this.callRepo?.findOne !== 'function') return null;
+    const prev = await this.callRepo
+      .findOne({
+        where: { businessId: call.businessId, phone: call.phone, id: Not(call.id), sentiment: Not(IsNull()) },
+        order: { createdAt: 'DESC' },
+      })
+      .catch(() => null);
+    return pastCallNote(prev);
   }
 
   private async complete(callId: string, answeredAt: Date, result: CallSessionResult): Promise<void> {

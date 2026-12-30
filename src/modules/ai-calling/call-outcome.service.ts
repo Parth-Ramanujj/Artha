@@ -146,7 +146,10 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
       await this.callRepo.update(call.id, { summary: SUMMARY_PENDING });
       return;
     }
-    if (refused) Object.assign(analysis, { outcome: AiCallOutcome.DO_NOT_CALL, isVerifiedLead: false });
+    if (refused) {
+      Object.assign(analysis, { outcome: AiCallOutcome.DO_NOT_CALL, isVerifiedLead: false });
+      Object.assign(analysis.extracted, { score: 0, nextStep: null });
+    }
     call.summary = analysis.summary;
     call.sentiment = analysis.sentiment;
     call.outcome = analysis.outcome;
@@ -158,6 +161,7 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     if (!(await this.callRepo.existsBy({ id: call.id, channel: call.channel }))) return;
     await this.callRepo.save(call);
     if (call.channel !== 'phone') return;
+    if (call.telephonyProvider === 'sim') this.calling.sim?.aiCallsChanged?.(call.businessId);
 
     if (analysis.outcome === AiCallOutcome.DO_NOT_CALL && !refused) await this.markDoNotCall(call, agent);
     // From an own SIM every positive reply is a lead, not only one that meets the agent's rule.
@@ -193,11 +197,24 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
               : 'insurance',
         selectedService: 'ai_call',
         issueDescription:
-          [x.need, x.callbackTime ? `Call back: ${x.callbackTime}` : null, x.notes].filter(Boolean).join(' · ') ||
-          undefined,
+          [
+            x.need,
+            x.callbackTime ? `Call back: ${x.callbackTime}` : null,
+            x.notes,
+            x.nextStep ? `Next: ${x.nextStep}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
         pincode: x.pincode ?? '',
         city: x.city ?? undefined,
-        metadata: { source: 'ai_call', callId: call.id, agentId: agent.id, summary: analysis.summary },
+        metadata: {
+          source: 'ai_call',
+          callId: call.id,
+          agentId: agent.id,
+          summary: analysis.summary,
+          score: x.score ?? null,
+          nextStep: x.nextStep ?? null,
+        },
       });
       await this.leads.applyAutoClassification(lead.id, {
         temperature: analysis.temperature as LeadTemperature,

@@ -41,7 +41,7 @@ class Outbox(saved: String?, private val save: (String) -> Unit) {
 
     /** Calls with something the server does not know yet. */
     fun openCalls(): Set<String> =
-        events.values.mapNotNull { event -> event.optString("deviceCallId").ifEmpty { null } }.toSet()
+        events.values.filter { it.optString("type") == "call" }.mapNotNull { it.optString("deviceCallId").ifEmpty { null } }.toSet()
 
     fun clear() {
         sent.clear()

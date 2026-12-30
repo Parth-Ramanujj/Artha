@@ -51,6 +51,10 @@ export interface CallExtraction {
   city?: string | null;
   callbackTime?: string | null;
   notes?: string | null;
+  /** 0-100: how likely the person is to go ahead. */
+  score?: number | null;
+  /** What to say or ask on the next call or message, in the language of the call. */
+  nextStep?: string | null;
 }
 
 /** A call whose personal data was deleted. The row stays, because its minutes count for the plan. */
