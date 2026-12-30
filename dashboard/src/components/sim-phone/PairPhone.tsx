@@ -11,8 +11,20 @@ const SERVER = new URL(API_BASE_URL, window.location.href).origin;
 const heading: React.CSSProperties = { margin: 0, alignSelf: 'start', fontSize: 15 };
 const centre: React.CSSProperties = { display: 'grid', gap: 10, justifyItems: 'center', textAlign: 'center' };
 const hint: React.CSSProperties = { fontSize: 13, color: 'var(--text-secondary)' };
+const stepTitle: React.CSSProperties = { margin: '0 0 4px', fontSize: 15 };
 
-/** A guided flow to set up a calling phone: get the app, pair it, allow calls. Closes once the phone appears. */
+/** A left-aligned numbered step: a heading and a short explanation. */
+function Step({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h4 style={stepTitle}>{title}</h4>
+      <div style={hint}>{children}</div>
+    </section>
+  );
+}
+
+/** A guided walkthrough to set up a calling phone: get the app, pair it, allow calls, turn on AI call
+ *  sound, keep it running, and fix Offline. Closes once the phone appears. */
 export function PairPhone({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const [pair, setPair] = useState<{ code: string; qr: string; appUrl?: string; appQr?: string } | null>(null);
@@ -82,10 +94,16 @@ export function PairPhone({ onClose }: { onClose: () => void }) {
             <div style={hint}>{t('simPhone.pair.once')}</div>
           </section>
 
-          <section>
-            <h4 style={{ margin: '0 0 4px', fontSize: 15 }}>{t('simPhone.pair.allow')}</h4>
-            <div style={hint}>{t('simPhone.pair.step3')}</div>
-          </section>
+          <Step title={t('simPhone.pair.allow')}>
+            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
+              <li>{t('simPhone.callsOff')}</li>
+              <li>{t('simPhone.smsOff')}</li>
+            </ul>
+          </Step>
+
+          <Step title={t('simPhone.pair.sound')}>{t('simPhone.pair.soundBody')}</Step>
+          <Step title={t('simPhone.pair.running')}>{t('simPhone.pair.runningBody')}</Step>
+          <Step title={t('simPhone.pair.offline')}>{t('simPhone.pair.offlineBody')}</Step>
 
           <div style={{ textAlign: 'center' }}>
             <button className="btn-secondary" onClick={load}>

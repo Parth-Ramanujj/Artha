@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pair_title">આ ફોનને Artha સાથે જોડો</string>
-    <string name="pair_help">Artha ડેશબોર્ડમાં SIM ફોન ખોલી \"ફોન જોડો\" દબાવો. પછી કોડ સ્કૅન કરો અથવા અહીં લખો.</string>
+    <string name="pair_help">Artha ડેશબોર્ડમાં SIM ફોન ખોલી \"ફોન સેટઅપ કરો\" દબાવો. પછી કોડ સ્કૅન કરો અથવા અહીં લખો.</string>
     <string name="scan">કોડ સ્કૅન કરો</string>
     <string name="server">સર્વરનું સરનામું</string>
     <string name="code">કોડ</string>
@@ -144,4 +144,17 @@
     <string name="log_voice_stopped">કૉલના અવાજનું સહાયક બંધ થયું</string>
     <string name="log_synced">મોકલવાનું કહ્યું</string>
     <string name="open_dialer">ડાયલ પૅડ</string>
+    <string name="guide_open">સેટઅપ guide</string>
+    <string name="guide_title">સેટઅપ guide</string>
+    <string name="guide_close">થઈ ગયું</string>
+    <string name="guide_connect">1. આ ફોન જોડો</string>
+    <string name="guide_connect_body">Connection ટૅબમાં Artha સર્વરનું સરનામું અને તમારી API key લખો, પછી Log in દબાવો. અથવા Code / QR પસંદ કરી Artha ડૅશબોર્ડમાં દેખાતો કોડ સ્કૅન કરો.</string>
+    <string name="guide_allow">2. કૉલ અને SMS ની મંજૂરી આપો</string>
+    <string name="guide_allow_body">પીળા \"Allow these\" કાર્ડમાં Artha SIM ને ફોન ઍપ બનાવો અને SMS તથા સૂચનાઓ મંજૂર કરો. ફોન-ઍપ ભૂમિકા વગર તે કૉલ શરૂ કરી શકતી નથી.</string>
+    <string name="guide_sound">3. AI માટે કૉલ-અવાજ ચાલુ કરો</string>
+    <string name="guide_sound_body">AI આ ફોનના કૉલમાં વાત કરે એ માટે, ફોનને એક વાર USB થી કમ્પ્યુટર સાથે જોડો અને કૉલ-અવાજનું સહાયક ચાલુ કરો. પછી ફોન Wi-Fi પર હોય ત્યારે તે જાતે ચાલુ થાય છે. તૈયાર થાય ત્યારે સ્ટેટસ કાર્ડ \"Artha કૉલમાં વાત કરી શકે છે\" બતાવે છે.</string>
+    <string name="guide_running">4. જોડાયેલો રાખો</string>
+    <string name="guide_running_body">Artha SIM ને battery saving અવગણવા દો, જેથી તે background માં online રહે. ફોન રીસ્ટાર્ટ થાય તો તે જાતે ફરી જોડાય છે; કૉલ-અવાજનું સહાયક ફરી ચાલુ કરવું પડી શકે.</string>
+    <string name="guide_offline">5. Offline બતાવે તો</string>
+    <string name="guide_offline_body">ફોનમાં ઇન્ટરનેટ છે અને આ ઍપ ખુલ્લી છે એ તપાસો. મફત સર્વર પર ફોન થોડી વાર વપરાય નહીં તો Offline થઈ શકે અને થોડી સેકન્ડમાં જાતે પાછો આવે છે. ફરી જોડવા Sync now દબાવો.</string>
 </resources>

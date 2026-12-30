@@ -1540,8 +1540,8 @@
       "handedOver": "SMS transmis au téléphone"
     },
     "pair": {
-      "button": "Associer un téléphone",
-      "title": "Associer un téléphone",
+      "button": "Configurer un téléphone",
+      "title": "Configurer ce téléphone",
       "step1": "Installez l'application Artha SIM sur votre téléphone Android.",
       "step2": "Ouvrez-la et scannez ce code.",
       "step3": "Suivez les étapes de l'application pour autoriser les appels et les SMS.",
@@ -1553,7 +1553,13 @@
       "download": "Télécharger l'app",
       "scanToInstall": "Ou scannez pour la télécharger sur le téléphone",
       "openAndPair": "2. Ouvrez l'app et associez",
-      "allow": "3. Autorisez les appels et les SMS"
+      "allow": "3. Autorisez les appels et les SMS",
+      "sound": "4. Activez le son d'appel pour les appels IA",
+      "soundBody": "Pour que l'IA parle dans les appels de ce téléphone, branchez-le une fois à cet ordinateur en USB et lancez l'assistant de son d'appel dans l'app. Ensuite il démarre tout seul quand le téléphone est sur le même Wi-Fi.",
+      "running": "5. Gardez le téléphone connecté",
+      "runningBody": "Désactivez l'économie de batterie pour l'app Artha SIM afin qu'elle reste en ligne en arrière-plan. Après un redémarrage, le téléphone se reconnecte tout seul ; vous devrez peut-être relancer l'assistant de son d'appel.",
+      "offline": "6. Si le téléphone affiche Hors ligne",
+      "offlineBody": "Vérifiez que le téléphone a internet et que l'app Artha SIM est ouverte. Sur un serveur gratuit, le téléphone peut passer hors ligne après un moment d'inactivité et revient tout seul en quelques secondes."
     },
     "direction": {
       "in": "Appel entrant",

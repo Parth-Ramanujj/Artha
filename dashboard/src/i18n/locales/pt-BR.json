@@ -1540,8 +1540,8 @@
       "handedOver": "SMS entregue ao celular"
     },
     "pair": {
-      "button": "Parear um celular",
-      "title": "Parear um celular",
+      "button": "Configurar um telefone",
+      "title": "Configurar este telefone",
       "step1": "Instale o app Artha SIM no seu celular Android.",
       "step2": "Abra o app e escaneie este código.",
       "step3": "Siga os passos no app para permitir ligações e SMS.",
@@ -1553,7 +1553,13 @@
       "download": "Baixar o app",
       "scanToInstall": "Ou escaneie para baixar no celular",
       "openAndPair": "2. Abra o app e pareie",
-      "allow": "3. Permita chamadas e SMS"
+      "allow": "3. Permita chamadas e SMS",
+      "sound": "4. Ative o som da chamada para chamadas com IA",
+      "soundBody": "Para a IA falar nas chamadas deste telefone, conecte-o uma vez a este computador por USB e inicie o auxiliar de som da chamada no app. Depois ele inicia sozinho quando o telefone está na mesma rede Wi-Fi.",
+      "running": "5. Mantenha o telefone conectado",
+      "runningBody": "Desative a economia de bateria para o app Artha SIM para ele ficar online em segundo plano. Após reiniciar, o telefone reconecta sozinho; talvez você precise iniciar o auxiliar de som da chamada de novo.",
+      "offline": "6. Se o telefone mostrar Offline",
+      "offlineBody": "Verifique se o telefone tem internet e se o app Artha SIM está aberto. Em um servidor gratuito o telefone pode ficar offline após um tempo ocioso e volta sozinho em alguns segundos."
     },
     "direction": {
       "in": "Chamada recebida",

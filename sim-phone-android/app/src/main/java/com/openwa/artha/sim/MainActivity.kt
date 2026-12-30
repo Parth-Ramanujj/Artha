@@ -332,4 +332,5 @@ class Typed {
     var apiKey = ""
     var phoneName = Build.MODEL.orEmpty()
     var pairing = false
+    var guideOpen = false
 }

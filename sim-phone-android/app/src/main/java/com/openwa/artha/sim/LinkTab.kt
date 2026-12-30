@@ -15,13 +15,42 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 fun MainActivity.linkState(): String {
     val call = Calls.shown.firstOrNull()
     return "${Link.store.isPaired} ${Link.isOnline} ${Link.voiceReady} ${Link.wasRemoved} ${steps().map { it.done }} " +
-        "${typed.pairWithKey} ${typed.pairing} ${BridgeLog.lines.all.firstOrNull()} ${call?.id} ${call?.call?.state}"
+        "${typed.pairWithKey} ${typed.pairing} ${typed.guideOpen} ${BridgeLog.lines.all.firstOrNull()} ${call?.id} ${call?.call?.state}"
 }
 
 /** Pairing, the connection, the current call, what is still to be allowed, and the live activity. */
 fun LinearLayout.linkTab(screen: MainActivity) {
+    if (screen.typed.guideOpen) {
+        guide(screen)
+        return
+    }
+    action(screen.getString(R.string.guide_open), Kind.FLAT) {
+        screen.typed.guideOpen = true
+        screen.show()
+    }
     if (Link.store.isPaired) paired(screen) else pairing(screen)
     activity(screen)
+}
+
+/** The full setup walkthrough: connect, allow calls/SMS, turn on AI call sound, keep it running, fix Offline. */
+private fun LinearLayout.guide(screen: MainActivity) {
+    heading(screen.getString(R.string.guide_title), screen.getString(R.string.guide_close)) {
+        screen.typed.guideOpen = false
+        screen.show()
+    }
+    guideStep(screen, R.string.guide_connect, R.string.guide_connect_body)
+    guideStep(screen, R.string.guide_allow, R.string.guide_allow_body)
+    guideStep(screen, R.string.guide_sound, R.string.guide_sound_body)
+    guideStep(screen, R.string.guide_running, R.string.guide_running_body)
+    guideStep(screen, R.string.guide_offline, R.string.guide_offline_body)
+}
+
+private fun LinearLayout.guideStep(screen: MainActivity, title: Int, body: Int) {
+    card {
+        title(screen.getString(title), 16f)
+        gap(6)
+        note(screen.getString(body), 14f)
+    }
 }
 
 private fun LinearLayout.pairing(screen: MainActivity) {
