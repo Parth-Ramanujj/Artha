@@ -161,7 +161,12 @@ export function CallDrawer({
               {sentiment.emoji} {t(`aiCalling.sentiment.${call.sentiment}`)}
             </Pill>
           )}
-          {call.leadTemperature && <Pill color="#ef4444">{t(`aiCalling.leadTemp.${call.leadTemperature}`)}</Pill>}
+          {call.leadTemperature && (
+            <Pill color="#ef4444">
+              {t(`aiCalling.leadTemp.${call.leadTemperature}`)}
+              {typeof x.score === 'number' && ` · ${x.score}/100`}
+            </Pill>
+          )}
           {call.language && (
             <Pill color="#64748b">
               {t(call.language === 'hi-IN' ? 'aiCalling.language.hi' : 'aiCalling.language.gu')}
@@ -189,6 +194,7 @@ export function CallDrawer({
               <Fact label={t('aiCalling.drawer.place')} value={[x.city, x.pincode].filter(Boolean).join(' · ')} />
               <Fact label={t('aiCalling.drawer.callback')} value={x.callbackTime} />
               <Fact label={t('aiCalling.drawer.notes')} value={x.notes} />
+              <Fact label={t('aiCalling.drawer.nextStep')} value={x.nextStep} />
             </div>
           </div>
         )}

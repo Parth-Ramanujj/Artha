@@ -112,6 +112,24 @@ over https to ask for a pairing code and is not kept. The phone remembers which 
 expired, deleted, or loses SIM Phone logs the phone out at its next connection. The AI call tab shows only for a key with
 AI Calling that is not a viewer key; the server checks that again on every AI call (at most 20 an hour per phone).
 
+## AI calls: conversation, lead and next follow-up
+
+The AI call tab lists the newest 30 AI calls of the agents that use this phone, calls the AI answered and calls it made.
+After each call Artha's analysis writes a summary, a hot/warm/cold label, a lead score (0-100) and the next follow-up:
+what to say or ask next, in the language of the call. A positive call becomes a lead in Artha with that follow-up in its
+notes. A call's page shows the whole conversation and can start the next AI call with the follow-up as its instructions.
+The next AI call to the same number gets the last call's summary and follow-up, so the agent goes on from there.
+The phone asks with `aiCalls` and `aiCallDetail`; Artha also sends the list again when a call's analysis is done.
+
+## On the call screen
+
+When a call rings or is dialled, the call screen asks Artha (`brief`) for the last talk with the number: the AI
+call's summary, lead label and score, and what to talk about now, or the note written after the person's own last
+call. Ringing or dialling, it shows above the buttons; during the call, below them. After a call the person talked on
+themselves, the screen asks how it went (four answers and an optional note); the answer goes to Artha as `callNote`,
+in order after the call's own events, is shown at the next call with that number, and makes a lead when it went well.
+The app cannot hear the person's own calls, so only AI calls get an AI summary.
+
 ## Call history
 
 After "Allow" on the Calls tab the app reads the phone's call history, shows it, and sends it to the business's own Artha

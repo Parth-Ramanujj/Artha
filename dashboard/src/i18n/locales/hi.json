@@ -1512,6 +1512,7 @@
       "need": "ज़रूरत",
       "place": "शहर / पिनकोड",
       "callback": "दोबारा कॉल",
+      "nextStep": "अगला फ़ॉलो-अप",
       "notes": "नोट्स",
       "whatsappSent": "WhatsApp भेजा गया {{when}}",
       "sendWhatsapp": "WhatsApp फ़ॉलो-अप भेजें",

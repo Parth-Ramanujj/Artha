@@ -1471,6 +1471,7 @@
       "need": "Need",
       "place": "City / pincode",
       "callback": "Call back",
+      "nextStep": "المتابعة التالية",
       "notes": "Notes",
       "whatsappSent": "WhatsApp sent {{when}}",
       "sendWhatsapp": "Send WhatsApp follow-up",

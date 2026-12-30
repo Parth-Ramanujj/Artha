@@ -53,6 +53,8 @@ export interface SimLine {
   forget(call: AiCall, db: EntityManager): Promise<void>;
   /** An agent was saved or deleted: the business's phones get their list of agents again. */
   agentsChanged?(businessId: string): void;
+  /** A call on a paired phone was analysed: the business's phones get their list of AI calls again. */
+  aiCallsChanged?(businessId: string): void;
 }
 
 /** A provider refused or failed a request. `status` is the HTTP status (0 when it never answered). */

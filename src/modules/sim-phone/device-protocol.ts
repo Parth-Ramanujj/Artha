@@ -96,7 +96,34 @@ const history = z.object({
     .max(100),
 });
 
-const deviceMessage = z.discriminatedUnion('type', [hello, call, sms, refused, aiCall, history]);
+/** The AI call tab asks for its list of AI calls, or for one call with its whole conversation. */
+const aiCalls = z.object({ type: z.literal('aiCalls') });
+const aiCallDetail = z.object({ type: z.literal('aiCallDetail'), id: z.uuid() });
+
+/** A call is ringing or being dialled: what Artha knows of the last talk with this number. */
+const brief = z.object({ type: z.literal('brief'), number: z.string().min(1).max(30) });
+
+/** After a call a person talked on: how it went, in their words. Becomes a lead when it went well. */
+const callNote = z.object({
+  type: z.literal('callNote'),
+  eventId,
+  deviceCallId: z.string().min(1).max(64),
+  reply: z.enum(['interested', 'callback', 'not_interested', 'wrong_number', 'do_not_call']),
+  note: z.string().max(1000).optional(),
+});
+
+const deviceMessage = z.discriminatedUnion('type', [
+  hello,
+  call,
+  sms,
+  refused,
+  aiCall,
+  history,
+  aiCalls,
+  aiCallDetail,
+  brief,
+  callNote,
+]);
 export type DeviceMessage = z.infer<typeof deviceMessage>;
 export type DeviceHello = z.infer<typeof hello>;
 export type DeviceCallEvent = z.infer<typeof call>;
@@ -104,6 +131,41 @@ export type DeviceSmsEvent = z.infer<typeof sms>;
 export type DeviceRefusal = z.infer<typeof refused>;
 export type DeviceAiCall = z.infer<typeof aiCall>;
 export type DeviceHistory = z.infer<typeof history>;
+export type DeviceCallNote = z.infer<typeof callNote>;
+/** One AI call on this phone, as its list shows it. */
+export type PhoneAiCall = {
+  id: string;
+  number: string;
+  name: string | null;
+  at: number;
+  seconds: number;
+  incoming: boolean;
+  status: string;
+  outcome: string | null;
+  temperature: string | null;
+  score: number | null;
+  lead: boolean;
+  summary: string | null;
+  nextStep: string | null;
+  need: string | null;
+  callbackTime: string | null;
+};
+/** The last talk with a number, for the call screen. `lastBy`: the AI agent or the person on this phone. */
+export type PhoneBrief = {
+  name: string | null;
+  temperature: string | null;
+  score: number | null;
+  lastAt: number;
+  lastBy: 'ai' | 'you';
+  /** The AI's summary, or what the person wrote after their call. */
+  last: string | null;
+  /** How the last talk went (an AI call outcome). */
+  reply: string | null;
+  /** What to talk about now; only when the last talk was an AI call. */
+  nextStep: string | null;
+  callbackTime: string | null;
+};
+export type PhoneAiTurn = { who: 'ai' | 'person'; text: string };
 export type PhoneAgent = { id: string; name: string; language: string; greeting: string };
 
 export type ServerMessage =
@@ -122,6 +184,10 @@ export type ServerMessage =
   | { type: 'aiCallReply'; requestId: string; ok: boolean; callId?: string; error?: string }
   /** The history up to this row id is stored; the next part can come. */
   | { type: 'historyAck'; upTo: string }
+  /** The newest AI calls of the agents that use this phone. */
+  | { type: 'aiCalls'; calls: PhoneAiCall[] }
+  | { type: 'aiCallDetail'; call: (PhoneAiCall & { turns: PhoneAiTurn[] }) | null; id: string }
+  | { type: 'brief'; number: string; brief: PhoneBrief | null }
   | { type: 'invalid'; eventId?: string };
 
 /** A checked message from a phone, or why it was refused: `eventId` when at least that could be read. */

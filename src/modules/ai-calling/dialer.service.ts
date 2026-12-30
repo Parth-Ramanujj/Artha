@@ -87,7 +87,7 @@ export function withinCallingHours(
 }
 
 /** For a call the agent answers: the person called the business, not the other way round. */
-const INCOMING_BRIEFING =
+export const INCOMING_BRIEFING =
   'This person called the business on its own number; you answered the call. Ask what they need and help them. ' +
   'Do not say that you called them.';
 

@@ -149,7 +149,12 @@ describe('SimPhoneService', () => {
         queueCall,
       } as unknown as AiCallingService,
       { onSimStatus: jest.fn(), answerOnSim } as unknown as DialerService,
-      { createOrUpdateLead, applyAutoClassification } as unknown as LeadService,
+      {
+        createOrUpdateLead,
+        applyAutoClassification,
+        getLeadById: (id: string) =>
+          Promise.resolve(id === 'lead-9' ? { customerName: 'Asha Shah', temperature: 'hot' } : null),
+      } as unknown as LeadService,
       { findOneBy: ({ id }: { id: string }) => Promise.resolve(keys.get(id) ?? null) } as never,
       wallet as never,
     );
@@ -457,7 +462,7 @@ describe('SimPhoneService', () => {
   });
 
   describe('what came of the calls', () => {
-    const { INTERESTED, NOT_INTERESTED, DO_NOT_CALL } = AiCallOutcome;
+    const { INTERESTED, NOT_INTERESTED, DO_NOT_CALL, CALLBACK } = AiCallOutcome;
     const talked = async (more: object = {}) =>
       calls().save({
         businessId: 'b1',
@@ -561,6 +566,72 @@ describe('SimPhoneService', () => {
       await aiTalk(known.id, { outcome: INTERESTED, leadId: 'lead-9' });
       await service.saveReply('b1', known.id, { reply: AiCallOutcome.CALLBACK });
       expect(createOrUpdateLead).toHaveBeenCalledTimes(1); // the AI's lead is enough
+    });
+
+    it('tells the call screen about the last talk with a number: the AI call, or a newer note of the person', async () => {
+      const id = await pair();
+      const brief = async (number: string) => {
+        await service.onMessage(id, { type: 'brief', number });
+        return (sent.pop() as { brief: Record<string, unknown> | null }).brief;
+      };
+      expect(await brief('98765 43210')).toBeNull();
+      const aiDone = await aiTalk('x', {
+        phone: NUMBER,
+        channel: 'phone',
+        sentiment: 'positive',
+        outcome: INTERESTED,
+        summary: 'Wants a demo.',
+        leadId: 'lead-9',
+        leadTemperature: 'warm',
+        extracted: { score: 77, nextStep: 'Offer Tuesday 11 am.', callbackTime: 'Tuesday' },
+      });
+      expect(await brief('098765 43210')).toMatchObject({
+        name: 'Asha Shah',
+        temperature: 'hot', // the lead's, which may have changed since
+        score: 77,
+        lastBy: 'ai',
+        last: 'Wants a demo.',
+        nextStep: 'Offer Tuesday 11 am.',
+        callbackTime: 'Tuesday',
+      });
+      await aiTalk('y', {
+        businessId: 'b2',
+        phone: NUMBER,
+        channel: 'phone',
+        sentiment: 'neutral',
+        summary: 'Other business',
+      });
+      await talked({
+        phoneId: id,
+        reply: CALLBACK,
+        note: 'Call after Diwali',
+        createdAt: new Date(aiDone.createdAt.getTime() + 60_000),
+      });
+      expect(await brief(NUMBER)).toMatchObject({
+        lastBy: 'you',
+        last: 'Call after Diwali',
+        reply: CALLBACK,
+        nextStep: null,
+      });
+      expect(await brief('12')).toBeNull();
+    });
+
+    it('saves the note the app sends after a call, by the call id of the phone', async () => {
+      const id = await pair();
+      const call = await talked({ phoneId: id, deviceCallId: 'dev-7' });
+      await service.onMessage(id, {
+        type: 'callNote',
+        eventId: 'e9',
+        deviceCallId: 'dev-7',
+        reply: 'interested',
+        note: ' Wants 2 ',
+      });
+      expect(await calls().findOneByOrFail({ id: call.id })).toMatchObject({ reply: INTERESTED, note: 'Wants 2' });
+      expect(createOrUpdateLead).toHaveBeenCalledWith(
+        expect.objectContaining({ customerPhone: NUMBER, issueDescription: 'Wants 2' }),
+      );
+      // Another phone's call id, or one never reported: nothing happens.
+      await service.onMessage(id, { type: 'callNote', eventId: 'e10', deviceCallId: 'nope', reply: 'interested' });
     });
 
     it("refuses a note on another business's call, and where nobody talked", async () => {
@@ -819,7 +890,56 @@ describe('SimPhoneService', () => {
       expect(sent).toEqual([
         { type: 'access', aiCalling: true },
         { type: 'agents', agents: [{ id: AGENT, name: 'Shops', language: 'gu-IN', greeting: 'Namaste' }] },
+        { type: 'aiCalls', calls: [] },
       ]);
+    });
+
+    it("lists this phone's AI calls with the lead and next follow-up, and sends one call's conversation", async () => {
+      const id = await pair();
+      agents = [{ id: AGENT, name: 'Shops', defaultLanguage: 'gu-IN', greeting: 'x', simPhoneId: id }];
+      const repo = ds.getRepository(AiCall);
+      const base = { businessId: 'b1', phone: '+919876543210', channel: 'phone', telephonyProvider: 'sim' as const };
+      const mine = await repo.save({
+        ...base,
+        agentId: AGENT,
+        summary: 'Wants a listing.',
+        leadTemperature: 'hot',
+        isVerifiedLead: true,
+        extracted: { score: 82, nextStep: 'Ask for a shop photo.' },
+        transcript: [
+          { role: 'agent' as const, text: 'Namaste', at: '' },
+          { role: 'customer' as const, text: 'Haan', at: '' },
+        ],
+      });
+      await repo.save({ ...base, agentId: OTHER_AGENT, phone: '+919800000000' });
+      await repo.save({ ...base, agentId: AGENT, phone: '+919811111111', businessId: 'b2' });
+      sent.length = 0;
+      await service.onMessage(id, { type: 'aiCalls' });
+      const list = sent.pop() as { type: string; calls: Record<string, unknown>[] };
+      expect(list.calls).toHaveLength(1);
+      expect(list.calls[0]).toMatchObject({
+        id: mine.id,
+        temperature: 'hot',
+        score: 82,
+        lead: true,
+        nextStep: 'Ask for a shop photo.',
+      });
+      expect(list.calls[0]).not.toHaveProperty('turns');
+
+      await service.onMessage(id, { type: 'aiCallDetail', id: mine.id });
+      expect(sent.pop()).toMatchObject({
+        type: 'aiCallDetail',
+        call: {
+          id: mine.id,
+          turns: [
+            { who: 'ai', text: 'Namaste' },
+            { who: 'person', text: 'Haan' },
+          ],
+        },
+      });
+      const other = (await repo.findOneByOrFail({ agentId: OTHER_AGENT })).id;
+      await service.onMessage(id, { type: 'aiCallDetail', id: other });
+      expect(sent.pop()).toEqual({ type: 'aiCallDetail', id: other, call: null });
     });
 
     it('starts an AI call with what was typed, through the dialer queue', async () => {

@@ -143,6 +143,9 @@ object Link {
 
     fun unpair() {
         agents = emptyList()
+        aiCalls = null
+        aiTalk.clear()
+        briefs.clear()
         aiReplies.clear()
         store.outbox.clear()
         store.unpair()
@@ -244,6 +247,36 @@ object Link {
                 val list = msg.optJSONArray("agents") ?: JSONArray()
                 agents = (0 until list.length()).map { list.getJSONObject(it) }.map {
                     Agent(it.getString("id"), it.optString("name"), it.optString("language"), it.optString("greeting"))
+                }
+                notifyChanged()
+            }
+            "aiCalls" -> {
+                val list = msg.optJSONArray("calls") ?: JSONArray()
+                aiCalls = (0 until list.length()).map { aiCallOf(list.getJSONObject(it)) }
+                notifyChanged()
+            }
+            "aiCallDetail" -> {
+                val call = msg.optJSONObject("call")
+                val turns = call?.optJSONArray("turns") ?: JSONArray()
+                aiTalk[msg.optString("id")] = (0 until turns.length()).map { turns.getJSONObject(it) }.map {
+                    Turn(it.optString("who") == "ai", it.optString("text"))
+                }
+                notifyChanged()
+            }
+            "brief" -> {
+                val number = msg.optString("number")
+                briefs[digits(number)] = msg.optJSONObject("brief")?.let { b ->
+                    Brief(
+                        name = b.text("name"),
+                        temperature = b.text("temperature"),
+                        score = if (b.isNull("score")) null else b.optInt("score"),
+                        lastAt = b.optLong("lastAt"),
+                        byAi = b.optString("lastBy") == "ai",
+                        last = b.text("last"),
+                        reply = b.text("reply"),
+                        nextStep = b.text("nextStep"),
+                        callbackTime = b.text("callbackTime"),
+                    )
                 }
                 notifyChanged()
             }
@@ -378,6 +411,103 @@ object Link {
         if (briefing.isNotBlank()) msg.put("briefing", briefing.trim())
         write(msg)
         main.postDelayed({ aiReplies.remove(id)?.invoke(app.getString(R.string.ai_no_reply)) }, 15_000)
+    }
+
+    /** One AI call on this phone, as Artha analysed it. */
+    data class AiCallItem(
+        val id: String,
+        val number: String,
+        val name: String?,
+        val at: Long,
+        val seconds: Int,
+        val incoming: Boolean,
+        val status: String,
+        val temperature: String?,
+        val score: Int?,
+        val lead: Boolean,
+        val summary: String?,
+        val nextStep: String?,
+        val need: String?,
+        val callbackTime: String?,
+    )
+
+    data class Turn(val byAi: Boolean, val text: String)
+
+    /** The newest AI calls, or null until Artha sent them. */
+    var aiCalls: List<AiCallItem>? = null
+        private set
+
+    /** The conversation of each call opened, by call id. */
+    val aiTalk = HashMap<String, List<Turn>>()
+
+    private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
+
+    private fun aiCallOf(o: JSONObject) = AiCallItem(
+        id = o.getString("id"),
+        number = o.optString("number"),
+        name = o.text("name"),
+        at = o.optLong("at"),
+        seconds = o.optInt("seconds"),
+        incoming = o.optBoolean("incoming"),
+        status = o.optString("status"),
+        temperature = o.text("temperature"),
+        score = if (o.isNull("score")) null else o.optInt("score"),
+        lead = o.optBoolean("lead"),
+        summary = o.text("summary"),
+        nextStep = o.text("nextStep"),
+        need = o.text("need"),
+        callbackTime = o.text("callbackTime"),
+    )
+
+    /** What Artha knows of the last talk with a number, for the call screen. */
+    data class Brief(
+        val name: String?,
+        val temperature: String?,
+        val score: Int?,
+        val lastAt: Long,
+        val byAi: Boolean,
+        val last: String?,
+        val reply: String?,
+        val nextStep: String?,
+        val callbackTime: String?,
+    )
+
+    /** By the number's last 10 digits; null once Artha said it knows nothing. */
+    private val briefs = HashMap<String, Brief?>()
+
+    private fun digits(number: String) = number.filter(Char::isDigit).takeLast(10)
+
+    /** Asks Artha about the last talk with this number; the answer comes as a change. */
+    fun askBrief(number: String) {
+        if (digits(number).length < 10 || !isOnline) return
+        write(JSONObject().put("type", "brief").put("number", number.take(30)))
+    }
+
+    /** Artha's answer, or until it comes, the newest AI call with this number that this phone has. */
+    fun briefFor(number: String): Brief? {
+        val key = digits(number)
+        if (key.length < 10) return null
+        if (briefs.containsKey(key)) return briefs[key]
+        val call = aiCalls?.firstOrNull { digits(it.number) == key && it.summary != null } ?: return null
+        return Brief(call.name, call.temperature, call.score, call.at, true, call.summary, null, call.nextStep, call.callbackTime)
+    }
+
+    /** Artha answered that it has no talk with this number. */
+    fun knowsNothing(number: String) = digits(number).let { briefs.containsKey(it) && briefs[it] == null }
+
+    /** How a call the person talked on went, sent in turn after the call's own events. */
+    fun sendCallNote(deviceCallId: String, reply: String, note: String) {
+        val event = JSONObject().put("type", "callNote").put("deviceCallId", deviceCallId).put("reply", reply)
+        if (note.isNotBlank()) event.put("note", note.trim().take(1000))
+        report(event)
+    }
+
+    fun askAiCalls() {
+        if (isOnline && store.aiAllowed) write(JSONObject().put("type", "aiCalls"))
+    }
+
+    fun askAiCallDetail(id: String) {
+        if (isOnline) write(JSONObject().put("type", "aiCallDetail").put("id", id))
     }
 
     // ── the call history, to Artha ──

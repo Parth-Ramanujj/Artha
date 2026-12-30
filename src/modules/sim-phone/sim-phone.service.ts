@@ -17,6 +17,7 @@ import * as qrcode from 'qrcode';
 import {
   Between,
   EntityManager,
+  FindOptionsSelect,
   In,
   IsNull,
   LessThan,
@@ -32,7 +33,7 @@ import { WalletService } from '../wallet/wallet.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { dashboardStart, type DashboardDays } from '../ai-calling/call-dashboard';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
-import { DialerService, withinCallingHours } from '../ai-calling/dialer.service';
+import { DialerService, INCOMING_BRIEFING, withinCallingHours } from '../ai-calling/dialer.service';
 import { AiCall, AiCallOutcome, POSITIVE_OUTCOMES } from '../ai-calling/entities/ai-call.entity';
 import type { VoiceAgent } from '../ai-calling/entities/voice-agent.entity';
 import {
@@ -54,6 +55,7 @@ import {
   type AudioRoute,
   type CallAction,
   type DeviceAiCall,
+  type DeviceCallNote,
   type DeviceCallEvent,
   type DeviceHistory,
   type DeviceHello,
@@ -61,6 +63,8 @@ import {
   type DeviceRefusal,
   type DeviceSmsEvent,
   type PhoneAgent,
+  type PhoneAiCall,
+  type PhoneBrief,
 } from './device-protocol';
 import type {
   DialDto,
@@ -96,6 +100,45 @@ const PAUSE_BETWEEN_CALLS_MS = 20_000;
 const IS_POSITIVE = 'COALESCE(r.reply, a.outcome) IN (:...positive)';
 /** AI calls one phone may start itself in an hour: a lost phone cannot run up costs or annoy many people. */
 export const AI_CALLS_FROM_PHONE_PER_HOUR = 20;
+/** How many AI calls the phone's AI tab lists. */
+const PHONE_AI_CALLS = 30;
+// The list never shows conversations, which are long; the detail message has them.
+const AI_CALL_LIST_FIELDS: FindOptionsSelect<AiCall> = {
+  id: true,
+  phone: true,
+  contactName: true,
+  createdAt: true,
+  durationSeconds: true,
+  briefing: true,
+  status: true,
+  outcome: true,
+  leadTemperature: true,
+  isVerifiedLead: true,
+  leadId: true,
+  summary: true,
+  extracted: true,
+};
+
+export function phoneAiCall(c: AiCall): PhoneAiCall {
+  const x = c.extracted ?? {};
+  return {
+    id: c.id,
+    number: c.phone,
+    name: c.contactName,
+    at: c.createdAt.getTime(),
+    seconds: c.durationSeconds ?? 0,
+    incoming: c.briefing === INCOMING_BRIEFING,
+    status: c.status,
+    outcome: c.outcome,
+    temperature: c.leadTemperature,
+    score: typeof x.score === 'number' ? x.score : null,
+    lead: c.isVerifiedLead || !!c.leadId,
+    summary: c.summary,
+    nextStep: x.nextStep ?? null,
+    need: x.need ?? null,
+    callbackTime: x.callbackTime ?? null,
+  };
+}
 /** A call of the phone's history this close to one Artha already has, with the same number, is that call. */
 const SAME_CALL_MS = 90_000;
 const HISTORY_GAP_MS = 2_000;
@@ -736,6 +779,10 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     else if (msg.type === 'sms') await this.onSms(phone, msg);
     else if (msg.type === 'aiCall') await this.onAiCall(phone, msg);
     else if (msg.type === 'history') await this.onHistory(phone, msg);
+    else if (msg.type === 'aiCalls') await this.sendAiCalls(phone);
+    else if (msg.type === 'aiCallDetail') await this.sendAiCallDetail(phone, msg.id);
+    else if (msg.type === 'brief') await this.sendBrief(phone, msg.number);
+    else if (msg.type === 'callNote') await this.onCallNote(phone, msg);
     else await this.onRefused(phone, msg);
     return 'ok';
   }
@@ -752,7 +799,109 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     }
     const { aiCalling } = await this.access(phone.apiKeyId);
     this.gateway.send(phone.id, { type: 'access', aiCalling });
-    if (aiCalling) this.gateway.send(phone.id, { type: 'agents', agents: await this.agentsOf(phone) });
+    if (aiCalling) {
+      this.gateway.send(phone.id, { type: 'agents', agents: await this.agentsOf(phone) });
+      await this.sendAiCalls(phone);
+    }
+  }
+
+  /** AI calls on this phone: calls of the agents that use it, newest first. Empty for a key without AI calling. */
+  private async aiCallsOf(phone: SimPhone, id?: string): Promise<AiCall[]> {
+    if (!(await this.access(phone.apiKeyId)).aiCalling) return [];
+    const agentIds = (await this.agentsOf(phone)).map(a => a.id);
+    if (!agentIds.length) return [];
+    return this.phones.manager.getRepository(AiCall).find({
+      where: {
+        businessId: phone.businessId,
+        agentId: In(agentIds),
+        telephonyProvider: 'sim',
+        channel: 'phone',
+        ...(id ? { id } : {}),
+      },
+      order: { createdAt: 'DESC' },
+      take: id ? 1 : PHONE_AI_CALLS,
+      ...(id ? {} : { select: AI_CALL_LIST_FIELDS }),
+    });
+  }
+
+  private async sendAiCalls(phone: SimPhone): Promise<void> {
+    this.gateway.send(phone.id, { type: 'aiCalls', calls: (await this.aiCallsOf(phone)).map(phoneAiCall) });
+  }
+
+  private async sendAiCallDetail(phone: SimPhone, id: string): Promise<void> {
+    const [call] = await this.aiCallsOf(phone, id);
+    const turns = (call?.transcript ?? []).map(t => ({
+      who: t.role === 'agent' ? ('ai' as const) : ('person' as const),
+      text: t.text,
+    }));
+    this.gateway.send(phone.id, { type: 'aiCallDetail', id, call: call ? { ...phoneAiCall(call), turns } : null });
+  }
+
+  private async sendBrief(phone: SimPhone, raw: string): Promise<void> {
+    this.gateway.send(phone.id, { type: 'brief', number: raw, brief: await this.briefOf(phone, raw) });
+  }
+
+  /** The newest talk with this number: an analysed AI call or a call with a reply written after it. */
+  async briefOf(phone: SimPhone, raw: string): Promise<PhoneBrief | null> {
+    const number = dialable(raw);
+    if (!number || !(await this.access(phone.apiKeyId)).simPhone) return null;
+    const { businessId } = phone;
+    const ai = await this.phones.manager.getRepository(AiCall).findOne({
+      where: { businessId, phone: number, channel: 'phone', sentiment: Not(IsNull()) },
+      order: { createdAt: 'DESC' },
+    });
+    const own = await this.calls.findOne({
+      where: { businessId, number, reply: Not(IsNull()) },
+      order: { createdAt: 'DESC' },
+    });
+    if (!ai && !own) return null;
+    const leadId = own?.leadId ?? ai?.leadId;
+    const lead = leadId ? await this.leads.getLeadById(leadId).catch(() => null) : null;
+    const name = lead?.customerName || own?.contactName || ai?.contactName || (await this.nameOf(businessId, number));
+    const x = ai?.extracted ?? {};
+    const byAi = !!ai && (!own || ai.createdAt >= own.createdAt);
+    return {
+      name: name ?? null,
+      temperature: lead?.temperature ?? ai?.leadTemperature ?? null,
+      score: typeof x.score === 'number' ? x.score : null,
+      lastAt: (byAi ? ai : own!).createdAt.getTime(),
+      lastBy: byAi ? 'ai' : 'you',
+      last: byAi ? ai.summary : own!.note,
+      reply: byAi ? ai.outcome : own!.reply,
+      nextStep: byAi ? (x.nextStep ?? null) : null,
+      callbackTime: byAi ? (x.callbackTime ?? null) : null,
+    };
+  }
+
+  private async onCallNote(phone: SimPhone, msg: DeviceCallNote): Promise<void> {
+    const find = () =>
+      this.calls.findOne({
+        where: { phoneId: phone.id, deviceCallId: msg.deviceCallId },
+        select: { id: true, status: true },
+      });
+    let call = await find();
+    // Sent offline, the note can come in with the call's last events, which are stored at the same time.
+    for (let i = 0; call && call.status !== 'ended' && i < 5; i++) {
+      await new Promise(done => setTimeout(done, 400));
+      call = await find();
+    }
+    if (!call) return;
+    await this.saveReply(phone.businessId, call.id, {
+      reply: msg.reply as AiCallOutcome,
+      note: msg.note?.trim() || undefined,
+    }).catch(err =>
+      this.logger.warn(
+        `Could not save the note of call ${call.id}: ${err instanceof Error ? err.message : String(err)}`,
+      ),
+    );
+  }
+
+  aiCallsChanged(businessId: string): void {
+    void (async () => {
+      for (const phone of await this.phones.findBy({ businessId })) {
+        if (this.gateway.isOnline(phone.id)) await this.sendAiCalls(phone);
+      }
+    })().catch(err => this.logger.warn(`Could not send AI calls: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** The agents that call from this phone, for its AI call tab. */
