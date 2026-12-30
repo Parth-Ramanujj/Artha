@@ -38,11 +38,7 @@ fun LinearLayout.callsTab(screen: MainActivity) {
     val typed = screen.typed
     heading(screen.getString(R.string.calls_title), screen.getString(R.string.refresh)) { screen.loadCalls() }
     if (!CallHistory.allowed(screen)) {
-        card {
-            note(screen.getString(R.string.calls_why), 15f, Look.TEXT)
-            gap(10)
-            action(screen.getString(R.string.allow), Kind.DARK) { screen.ask(READ_CALL_LOG) }
-        }
+        banner(screen.getString(R.string.calls_allow), screen.getString(R.string.calls_why), screen.getString(R.string.allow)) { screen.ask(READ_CALL_LOG) }
         return
     }
     if (Link.store.isPaired) note(screen.getString(R.string.calls_in_artha), 13f)
@@ -54,8 +50,8 @@ fun LinearLayout.callsTab(screen: MainActivity) {
         screen.loadCalls()
         screen.show()
     }
-    val rows = typed.calls ?: return run { note(screen.getString(R.string.loading)) }
-    if (rows.isEmpty()) return run { note(screen.getString(R.string.no_calls)) }
+    val rows = typed.calls ?: return run { empty(screen.getString(R.string.loading)) }
+    if (rows.isEmpty()) return run { empty(screen.getString(R.string.no_calls)) }
     val twoSims = screen.simChoices().isNotEmpty()
     val slots = if (twoSims) Sims.accounts(screen).associate { it.id to Sims.slotOf(screen, it) } else emptyMap()
     card {
@@ -74,9 +70,14 @@ private fun callRow(screen: MainActivity, row: CallHistory.Row, slot: Int?): Lin
         Log.REJECTED_TYPE -> Triple("⊘", Look.RED, R.string.rejected)
         else -> Triple("↙", Look.RED, R.string.filter_missed)
     }
+    val soft = when (color) {
+        Look.GREEN -> Look.GREEN_SOFT
+        Look.RED -> Look.RED_SOFT
+        else -> Look.NAVY_SOFT
+    }
     val line = LinearLayout(screen)
     line.gravity = Gravity.CENTER_VERTICAL
-    line.setPadding(screen.dp(16), screen.dp(12), screen.dp(16), screen.dp(12))
+    line.setPadding(screen.dp(14), screen.dp(10), screen.dp(6), screen.dp(10))
     line.background = screen.pressable(0x00000000, 0)
     line.isClickable = true
     line.setOnClickListener {
@@ -85,10 +86,13 @@ private fun callRow(screen: MainActivity, row: CallHistory.Row, slot: Int?): Lin
     }
     val sign = TextView(screen)
     sign.text = mark
-    sign.textSize = 20f
+    sign.textSize = 22f
+    sign.setTypeface(sign.typeface, android.graphics.Typeface.BOLD)
+    sign.gravity = Gravity.CENTER
     sign.setTextColor(color)
+    sign.background = screen.rounded(soft, 20)
     sign.contentDescription = screen.getString(kind)
-    line.addView(sign, LinearLayout.LayoutParams(screen.dp(32), WRAP_CONTENT))
+    line.addView(sign, LinearLayout.LayoutParams(screen.dp(40), screen.dp(40)).apply { marginEnd = screen.dp(12) })
     val words = LinearLayout(screen)
     words.orientation = LinearLayout.VERTICAL
     words.title(row.name ?: row.number.ifEmpty { screen.getString(R.string.hidden_number) }, 16f, if (row.type == Log.MISSED_TYPE) Look.RED else Look.TEXT)
@@ -101,5 +105,15 @@ private fun callRow(screen: MainActivity, row: CallHistory.Row, slot: Int?): Lin
     )
     words.note(parts.joinToString(" · "), 13f)
     line.addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    if (row.number.isNotEmpty()) {
+        val dial = android.widget.ImageView(screen)
+        dial.setImageResource(R.drawable.ic_call)
+        dial.imageTintList = android.content.res.ColorStateList.valueOf(Look.GREEN)
+        dial.setPadding(screen.dp(12), screen.dp(12), screen.dp(12), screen.dp(12))
+        dial.background = screen.pressable(0x00000000, 24)
+        dial.contentDescription = screen.getString(R.string.call) + " " + (row.name ?: row.number)
+        dial.setOnClickListener { screen.call(row.number) }
+        line.addView(dial, LinearLayout.LayoutParams(screen.dp(48), screen.dp(48)))
+    }
     return line
 }

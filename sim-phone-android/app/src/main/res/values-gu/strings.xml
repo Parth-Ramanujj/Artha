@@ -72,7 +72,8 @@
     <string name="sim_n">SIM %1$d</string>
     <string name="calls_title">કૉલનો ઇતિહાસ</string>
     <string name="refresh">તાજું કરો</string>
-    <string name="calls_why">ફોનનો કૉલ ઇતિહાસ અહીં જોવા Artha SIM ને વાંચવાની મંજૂરી આપો. ફોન જોડાયેલો હોય તો આ ઇતિહાસ તમારા Artha માં પણ જાય છે અને ફોનના કૉલ સાથે દેખાય છે.</string>
+    <string name="calls_allow">કૉલ ઇતિહાસની મંજૂરી</string>
+    <string name="calls_why">આ ફોનના કૉલ અહીં દેખાશે. ફોન જોડાયા પછી તે તમારા Artha માં પણ જશે.</string>
     <string name="calls_in_artha">Artha માં પણ દેખાય છે.</string>
     <string name="filter_all">બધા</string>
     <string name="filter_in">આવેલા</string>

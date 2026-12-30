@@ -73,7 +73,8 @@
     <string name="sim_n">SIM %1$d</string>
     <string name="calls_title">Call history</string>
     <string name="refresh">Refresh</string>
-    <string name="calls_why">Allow Artha SIM to read the phone\'s call history to see it here. If this phone is paired, the history is also sent to your Artha, where it shows with the phone\'s calls.</string>
+    <string name="calls_allow">Allow call history</string>
+    <string name="calls_why">Shows this phone\'s calls here. Once paired, they are also sent to your Artha.</string>
     <string name="calls_in_artha">Also shown in Artha.</string>
     <string name="filter_all">All</string>
     <string name="filter_in">Incoming</string>

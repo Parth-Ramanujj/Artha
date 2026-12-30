@@ -113,7 +113,10 @@ object Look {
     const val AMBER_BG = 0xFFFEF9C3.toInt()
     const val AMBER_LINE = 0xFFFDE68A.toInt()
     const val AMBER_TEXT = 0xFF92400E.toInt()
-    const val PILL = 0xFFEDE9FE.toInt()
+    const val PILL = 0xFFD1FAE5.toInt()
+    const val GREEN_SOFT = 0xFFD1FAE5.toInt()
+    const val RED_SOFT = 0xFFFEE2E2.toInt()
+    const val NAVY_SOFT = 0xFFE2E8F0.toInt()
     const val SUBTITLE = 0xFFCBD5E1.toInt()
 }
 
@@ -160,11 +163,14 @@ fun LinearLayout.input(
     value: String,
     lines: Int = 1,
     max: Int = 200,
+    label: Boolean = false,
     onChange: (String) -> Unit,
 ): EditText {
     val view = EditText(context)
     view.id = View.generateViewId()
-    view.hint = hint
+    // With `label` the name stays above the box, so a filled-in box still says what it is.
+    if (label) note(hint, 13f, Look.TEXT).apply { labelFor = view.id; setPadding(context.dp(4), 0, 0, context.dp(6)) }
+    view.hint = if (label) "" else hint
     view.contentDescription = hint
     view.inputType = type or if (lines > 1) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
     view.filters = arrayOf(InputFilter.LengthFilter(max))
@@ -256,24 +262,24 @@ fun LinearLayout.action(label: CharSequence, kind: Kind = Kind.PRIMARY, weight: 
     return view
 }
 
-/** A dial pad of round white keys. */
+/** A dial pad of round white keys, short enough that the Call buttons stay on the screen. */
 fun LinearLayout.roundKeypad(onKey: (Char) -> Unit) = listOf("123", "456", "789", "*0#").forEach { keys ->
     val row = LinearLayout(context)
     keys.forEachIndexed { i, key ->
         val view = TextView(context)
         view.text = key.toString()
-        view.textSize = 28f
+        view.textSize = 26f
         view.gravity = Gravity.CENTER
         view.setTextColor(Look.TEXT)
         view.setTypeface(view.typeface, Typeface.BOLD)
         view.background = context.pressable(Look.WHITE, 24, Look.LINE)
         view.isClickable = true
         view.setOnClickListener { onKey(key) }
-        val params = LinearLayout.LayoutParams(0, context.dp(68), 1f)
-        if (i > 0) params.marginStart = context.dp(12)
+        val params = LinearLayout.LayoutParams(0, context.dp(58), 1f)
+        if (i > 0) params.marginStart = context.dp(10)
         row.addView(view, params)
     }
-    place(row, below = 12)
+    place(row, below = 10)
 }
 
 /** A line with text on the left and a small button on the right. */
@@ -288,4 +294,61 @@ fun LinearLayout.heading(value: CharSequence, button: CharSequence? = null, onCl
     row.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     if (button != null) row.action(button, Kind.FLAT, 0f) { onClick() }.layoutParams.width = WRAP_CONTENT
     place(row, below = 8)
+}
+
+/** A small dark button that sits at the end of a row. */
+fun Context.smallButton(label: CharSequence, onClick: () -> Unit): Button = Button(this).apply {
+    text = label
+    isAllCaps = false
+    stateListAnimator = null
+    textSize = 15f
+    setTypeface(typeface, Typeface.BOLD)
+    setTextColor(Look.WHITE)
+    background = pressable(Look.NAVY, 24)
+    minWidth = 0
+    minimumWidth = 0
+    minHeight = dp(48)
+    minimumHeight = dp(48)
+    setPadding(dp(20), 0, dp(20), 0)
+    setOnClickListener { onClick() }
+}
+
+/** Text on the left, a small button (or a tick when it is done) on the right. */
+fun LinearLayout.askRow(title: CharSequence?, why: CharSequence?, button: CharSequence, done: Boolean = false, onClick: () -> Unit) {
+    val row = LinearLayout(context)
+    row.gravity = Gravity.CENTER_VERTICAL
+    val words = LinearLayout(context)
+    words.orientation = LinearLayout.VERTICAL
+    if (title != null) words.title(title, 16f, if (done) Look.GREEN else Look.AMBER_TEXT)
+    if (why != null && !done) words.note(why, 13.5f, Look.AMBER_TEXT)
+    row.addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    val end = if (done) {
+        TextView(context).apply {
+            text = "✓"
+            textSize = 22f
+            setTextColor(Look.GREEN)
+            gravity = Gravity.CENTER
+        }
+    } else {
+        context.smallButton(button, onClick)
+    }
+    row.addView(end, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = context.dp(12) })
+    place(row)
+}
+
+/** A yellow box that asks for one thing, with its button on the same line. */
+fun LinearLayout.banner(title: CharSequence?, why: CharSequence, button: CharSequence, onClick: () -> Unit) =
+    card(Look.AMBER_BG, Look.AMBER_LINE) { askRow(title, why, button, onClick = onClick) }
+
+/** A small round coloured dot. */
+fun LinearLayout.dot(color: Int) {
+    val view = View(context)
+    view.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+    addView(view, LinearLayout.LayoutParams(context.dp(10), context.dp(10)).apply { marginEnd = context.dp(10) })
+}
+
+/** A quiet centred line for an empty or loading list. */
+fun LinearLayout.empty(value: CharSequence) = card {
+    setPadding(context.dp(16), context.dp(28), context.dp(16), context.dp(28))
+    note(value, 15f).gravity = Gravity.CENTER_HORIZONTAL
 }
