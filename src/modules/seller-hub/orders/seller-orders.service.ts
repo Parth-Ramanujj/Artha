@@ -91,7 +91,7 @@ export interface OrderImport extends IngestResult, RowErrors {
 }
 
 /** Lines of the return table: `sold` and `returned` are orders, or pieces for a SKU. */
-interface ReturnShare {
+export interface ReturnShare {
   sold: number;
   returned: number;
   ratePct: number;
