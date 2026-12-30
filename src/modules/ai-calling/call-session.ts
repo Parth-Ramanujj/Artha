@@ -71,6 +71,8 @@ export interface CallSessionResult {
   language: CallLanguage;
   reason: CallEndReason;
   customerSpoke: boolean;
+  /** A recorded voice only: how much of it was played before the call ended. */
+  heardSeconds?: number;
   error?: string;
 }
 

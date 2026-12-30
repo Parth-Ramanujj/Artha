@@ -1,4 +1,4 @@
-import type { TelephonyName } from '../telephony-types';
+import type { LineName } from '../telephony-types';
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
 import { jsonColumnType, dateColumnType } from '../../../common/utils/column-types';
@@ -28,6 +28,9 @@ export enum AiCallOutcome {
   NO_CONVERSATION = 'no_conversation',
 }
 
+/** The person wants to go on: said yes, or asked to be called again. */
+export const POSITIVE_OUTCOMES = [AiCallOutcome.INTERESTED, AiCallOutcome.CALLBACK];
+
 export type AiCallSentiment = 'positive' | 'neutral' | 'negative';
 
 export interface TranscriptTurn {
@@ -48,6 +51,10 @@ export interface CallExtraction {
   city?: string | null;
   callbackTime?: string | null;
   notes?: string | null;
+  /** 0-100: how likely the person is to go ahead. */
+  score?: number | null;
+  /** What to say or ask on the next call or message, in the language of the call. */
+  nextStep?: string | null;
 }
 
 /** A call whose personal data was deleted. The row stays, because its minutes count for the plan. */
@@ -114,7 +121,7 @@ export class AiCall {
 
   /** Which phone company placed the call; null on calls from before Plivo and Exotel (all Twilio). */
   @Column({ type: 'varchar', length: 16, nullable: true })
-  telephonyProvider: TelephonyName | null;
+  telephonyProvider: LineName | null;
 
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   startedAt: Date | null;
@@ -127,6 +134,10 @@ export class AiCall {
 
   @Column({ type: 'integer', default: 0 })
   durationSeconds: number;
+
+  /** Calls that play a recorded voice: how many seconds of it were played. */
+  @Column({ type: 'integer', nullable: true })
+  heardSeconds: number | null;
 
   @Column({ type: 'varchar', length: 10, nullable: true })
   language: string | null;

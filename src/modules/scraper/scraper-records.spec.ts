@@ -236,7 +236,12 @@ describe('rows together', () => {
 });
 
 describe('runAuto', () => {
-  const run = async (site: Record<string, string>, dto: Partial<Parameters<typeof runAuto>[1]> = {}, robots = '') => {
+  const run = async (
+    site: Record<string, string>,
+    dto: Partial<Parameters<typeof runAuto>[1]> = {},
+    robots = '',
+    keep = true,
+  ) => {
     const opened: string[] = [];
     const saved: string[][][] = [];
     const fetcher = {
@@ -248,7 +253,8 @@ describe('runAuto', () => {
           status: html ? 200 : 404,
           html: html ?? '',
           engine: 'http',
-          problem: html === 'REFUSED' ? 'blocked' : html ? null : 'gone',
+          // A page that starts with this mark is one the fetcher could not render.
+          problem: html === 'REFUSED' ? 'blocked' : html?.startsWith('<!--js-->') ? 'javascript' : html ? null : 'gone',
           tried: [],
         } as unknown as Fetched);
       },
@@ -257,10 +263,12 @@ describe('runAuto', () => {
     const job = { id: 'j', businessId: 'b', done: 0, failed: 0, found: 0 } as unknown as ScrapeJob;
     const deps: AutoDeps = {
       fetcher,
-      pages: {
-        create: (p: unknown) => p,
-        save: (p: { data: { table: string[][] } }) => (saved.push(p.data.table), Promise.resolve(p)),
-      } as unknown as Repository<ScrapePage>,
+      pages: keep
+        ? ({
+            create: (p: unknown) => p,
+            save: (p: { data: { table: string[][] } }) => (saved.push(p.data.table), Promise.resolve(p)),
+          } as unknown as Repository<ScrapePage>)
+        : undefined,
       robots: () => Promise.resolve(parseRobots(robots)),
       savedNow: () => new Date(),
       reason: err => (err as Error).message,
@@ -269,10 +277,20 @@ describe('runAuto', () => {
     await runAuto(job, { url: `${SITE}/list`, ...dto }, new AbortController().signal, deps);
     const result = job.result as { headers: string[]; rows: string[][]; total: number; note: string };
     const rows = saved.flat().map(r => Object.fromEntries(result.headers.map((h, i) => [h, r[i]])));
-    return { ...result, rows, opened };
+    return { ...result, rows, opened, preview: result.rows };
   };
   const list = (from: number, next = '') =>
     page([0, 1].map(i => card(`Member ${from + i}`, `98250111${10 + from + i}`)).join('') + next);
+
+  it('makes no row out of a page that did not render, such as a loading or bot-check screen', async () => {
+    const screen =
+      '<!--js--><html><head><title>One moment, please...</title></head><body><script src="/x.js"></script></body></html>';
+    const got = await run({ '/': screen }, { url: `${SITE}/` });
+    expect(got.rows).toEqual([]);
+    expect(got.preview).toEqual([]);
+    expect(got.note).toContain('could not be read (javascript)');
+    expect(got.note).not.toContain('No phone number or email');
+  });
 
   it('reads all pages of a list and keeps an entry that comes twice once', async () => {
     const got = await run({
@@ -282,6 +300,12 @@ describe('runAuto', () => {
     });
     expect(got.rows.map(r => r.Name)).toEqual(['Member 1', 'Member 2', 'Member 3', 'Member 4', 'Member 5']);
     expect(got.note).toBe('');
+  });
+
+  it('gives the rows in the job’s result when the caller has no place to save them', async () => {
+    const got = await run({ '/list': list(1) }, {}, '', false);
+    expect(got.rows).toEqual([]);
+    expect(got.preview.map(r => r[got.headers.indexOf('Name')])).toEqual(['Member 1', 'Member 2']);
   });
 
   it('says when it stopped at the page limit, and when a page could not be read', async () => {

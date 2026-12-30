@@ -70,6 +70,7 @@ import { MessageCostsModule } from './modules/message-costs/message-costs.module
 import { WalletModule } from './modules/wallet/wallet.module';
 import { WhatsAppLogsModule } from './modules/whatsapp-logs/whatsapp-logs.module';
 import { ChatArchiveModule } from './modules/chat-archive/chat-archive.module';
+import { SimPhoneModule } from './modules/sim-phone/sim-phone.module';
 import { WaBusinessModule } from './modules/wa-business/wa-business.module';
 import { ProvisioningModule } from './modules/provisioning/provisioning.module';
 import { PlatformsModule } from './modules/platforms/platforms.module';
@@ -276,6 +277,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             __dirname + '/modules/wallet/**/*.entity{.ts,.js}',
             __dirname + '/modules/whatsapp-logs/**/*.entity{.ts,.js}',
             __dirname + '/modules/chat-archive/**/*.entity{.ts,.js}',
+            __dirname + '/modules/sim-phone/**/*.entity{.ts,.js}',
             __dirname + '/modules/wa-business/**/*.entity{.ts,.js}',
             __dirname + '/modules/seller-hub/**/*.entity{.ts,.js}',
           ],
@@ -441,6 +443,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     GrowthModule, // Growth: QR/widget links, greetings, owner summary, compliance, voice-note actions
     WhatsAppLogsModule, // message logs: every Cloud API send and webhook, plus the delivery health check
     ChatArchiveModule, // imported old WhatsApp phone-app chat exports
+    SimPhoneModule, // calls and SMS through a paired Android phone's own SIM
     WaBusinessModule, // Click-to-WhatsApp ad leads, WhatsApp calling, quality alerts, invoices
     WalletModule, // customer prepaid wallets: Razorpay recharge, per-message charges
     MessageCostsModule, // WhatsApp message costs from Meta pricing on status webhooks

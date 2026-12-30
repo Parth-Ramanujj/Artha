@@ -87,7 +87,9 @@ jobs:
         # (brace-expansion CVE-2026-14257, js-yaml GHSA-pm4m-ph32-ghv5), so this threshold now fences
         # HIGH regressions instead of only catching criticals. Scoped to the root tree; the dashboard
         # carries its own `overrides` and its remaining HIGH pair (react-router) rides Dependabot.
-        run: npm audit --audit-level=high
+        # check:audit is that audit minus the advisories listed in scripts/check-audit.js, which
+        # have no version to move to yet. A new advisory, or a listed one that is gone, still fails.
+        run: npm run check:audit
 
   test:
     name: Test
@@ -288,6 +290,9 @@ jobs:
     name: Docker Build
     runs-on: ubuntu-latest
     needs: [build, test-postgres]
+    # Images were published from main and develop only, until CI began to run on every branch
+    # (OPS-01). Keep that: a green run on the deploy branch or a work branch publishes nothing.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     permissions:
       contents: read
       packages: write

@@ -1,10 +1,11 @@
 import { createHmac } from 'crypto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { AdminWalletDto, AdjustDto } from './wallet.controller';
+import { AdminWalletDto, AdjustDto, SimPhoneFeeDto } from './wallet.controller';
 import { DataSource, EntityManager } from 'typeorm';
 import { AddWallet1789000000000 } from '../../database/migrations/1789000000000-AddWallet';
 import { AddShopifyCommerce1790000000000 } from '../../database/migrations/1790000000000-AddShopifyCommerce';
+import { AddSimPhoneFee1794530000000 } from '../../database/migrations/1794530000000-AddSimPhoneFee';
 import { Wallet } from './entities/wallet.entity';
 import { WalletTransaction } from './entities/wallet-transaction.entity';
 import { WalletSettings } from './entities/wallet-settings.entity';
@@ -75,6 +76,7 @@ describe('wallet ledger', () => {
     await new AddWallet1789000000000().up(qr);
     await new AddWallet1789000000000().up(qr); // idempotent
     await new AddShopifyCommerce1790000000000().up(qr);
+    await new AddSimPhoneFee1794530000000().up(qr);
     service = new WalletService(
       ds.getRepository(Wallet),
       ds.getRepository(WalletTransaction),
@@ -230,6 +232,14 @@ describe('wallet ledger', () => {
     expect(await balance()).toBe(490);
   });
 
+  it('keeps the SIM phone fee apart from the message rates', async () => {
+    await service.setDefaultRates({ marketing: 100, utility: 20, authentication: 20, service: 0 });
+    expect(await service.simPhoneMonthPaise()).toBe(0);
+    await expect(service.setSimPhoneMonthPaise(29_900)).resolves.toBe(29_900);
+    expect(await service.defaultRates()).toEqual({ marketing: 100, utility: 20, authentication: 20, service: 0 });
+    expect((await service.overview('b1', false)).simPhoneMonthPaise).toBe(29_900);
+  });
+
   it('spends only what the balance covers, and nothing when the purchase fails', async () => {
     await service.adjust('b1', 1000, 'Partner top-up');
     await expect(service.spend('b1', 60_000, 'Hire Arjun', 'hire:1')).resolves.toBe(40_000);
@@ -256,5 +266,9 @@ describe('wallet admin request bodies', () => {
     expect(await check(AdjustDto, { amountInr: '', note: 'x' })).not.toHaveLength(0);
     expect(await check(AdminWalletDto, { enabled: true, blockWhenEmpty: false })).toHaveLength(0);
     expect(await check(AdjustDto, { amountInr: 250, note: 'refund' })).toHaveLength(0);
+    expect(await check(SimPhoneFeeDto, { monthPaise: 29_900 })).toHaveLength(0);
+    for (const monthPaise of [-1, 1.5, 1_000_001, '', 'free']) {
+      expect(await check(SimPhoneFeeDto, { monthPaise })).not.toHaveLength(0);
+    }
   });
 });

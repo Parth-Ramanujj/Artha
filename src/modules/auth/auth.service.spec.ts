@@ -285,6 +285,19 @@ describe('AuthService', () => {
       expect(repository.save).not.toHaveBeenCalled();
     });
 
+    it('restoreExpiry puts back a date that has passed and closes the sockets opened meanwhile', async () => {
+      const evictApiKey = jest.fn();
+      jest
+        .spyOn((service as unknown as { moduleRef: { get: (...a: unknown[]) => unknown } }).moduleRef, 'get')
+        .mockReturnValue({ evictApiKey });
+      const expiresAt = new Date('2020-01-01T00:00:00.000Z');
+
+      await service.restoreExpiry('uuid-1', expiresAt);
+
+      expect(repository.update).toHaveBeenCalledWith({ id: 'uuid-1' }, { expiresAt });
+      expect(evictApiKey).toHaveBeenCalledWith('uuid-1', 'authorization_changed');
+    });
+
     it('should update only the provided fields', async () => {
       const key = createMockApiKey();
       (repository.findOne as jest.Mock).mockResolvedValue(key);

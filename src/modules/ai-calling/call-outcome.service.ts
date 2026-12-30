@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, MoreThan, Repository } from 'typeorm';
-import { AiCall, AiCallOutcome } from './entities/ai-call.entity';
+import { AiCall, AiCallOutcome, POSITIVE_OUTCOMES } from './entities/ai-call.entity';
 import { AiCallBatch } from './entities/ai-call-batch.entity';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { Session, SessionStatus } from '../session/entities/session.entity';
@@ -35,6 +35,12 @@ const RETRY_AFTER_MS = 5 * 60_000;
 const RETRY_FOR_MS = 24 * 60 * 60_000;
 const SUMMARY_TIMEOUT_MS = 60_000;
 const SUMMARY_PENDING = 'The call happened, but the automatic summary failed. It is tried again every few minutes.';
+
+/** A recorded voice does not follow the agent's script, and what it says is not known here. */
+const goalOf = (call: AiCall, agent: VoiceAgent): VoiceAgent =>
+  call.heardSeconds == null
+    ? agent
+    : { ...agent, script: 'Play a recorded message (its words are not known) and hear what the customer answers.' };
 
 /** What happens after a call: analysis, the lead, opt-outs and the WhatsApp follow-up. */
 @Injectable()
@@ -98,7 +104,7 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     try {
       const messages: ChatMessage[] = [
         { role: 'system', content: 'You analyse sales phone calls and answer with strict JSON only.' },
-        { role: 'user', content: analysisPrompt(agent, call.transcript ?? []) },
+        { role: 'user', content: analysisPrompt(goalOf(call, agent), call.transcript ?? []) },
       ];
       // The same AI that held the conversation: a server set up without Groq would never get a summary.
       const endpoint = llmEndpointOf((await this.providers?.resolve()) ?? null, agent.model);
@@ -140,7 +146,10 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
       await this.callRepo.update(call.id, { summary: SUMMARY_PENDING });
       return;
     }
-    if (refused) Object.assign(analysis, { outcome: AiCallOutcome.DO_NOT_CALL, isVerifiedLead: false });
+    if (refused) {
+      Object.assign(analysis, { outcome: AiCallOutcome.DO_NOT_CALL, isVerifiedLead: false });
+      Object.assign(analysis.extracted, { score: 0, nextStep: null });
+    }
     call.summary = analysis.summary;
     call.sentiment = analysis.sentiment;
     call.outcome = analysis.outcome;
@@ -152,10 +161,13 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     if (!(await this.callRepo.existsBy({ id: call.id, channel: call.channel }))) return;
     await this.callRepo.save(call);
     if (call.channel !== 'phone') return;
+    if (call.telephonyProvider === 'sim') this.calling.sim?.aiCallsChanged?.(call.businessId);
 
     if (analysis.outcome === AiCallOutcome.DO_NOT_CALL && !refused) await this.markDoNotCall(call, agent);
+    // From an own SIM every positive reply is a lead, not only one that meets the agent's rule.
+    const positive = call.telephonyProvider === 'sim' && POSITIVE_OUTCOMES.includes(analysis.outcome);
+    if (analysis.isVerifiedLead || positive) await this.saveLead(call, agent, analysis);
     if (analysis.isVerifiedLead) {
-      await this.saveLead(call, agent, analysis);
       const batch = call.batchId ? await this.batchRepo.findOne({ where: { id: call.batchId } }) : null;
       if (batch?.sendWhatsapp || agent.whatsappFollowup) {
         await this.sendWhatsapp(call.businessId, call.id).catch(err =>
@@ -185,11 +197,24 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
               : 'insurance',
         selectedService: 'ai_call',
         issueDescription:
-          [x.need, x.callbackTime ? `Call back: ${x.callbackTime}` : null, x.notes].filter(Boolean).join(' · ') ||
-          undefined,
+          [
+            x.need,
+            x.callbackTime ? `Call back: ${x.callbackTime}` : null,
+            x.notes,
+            x.nextStep ? `Next: ${x.nextStep}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
         pincode: x.pincode ?? '',
         city: x.city ?? undefined,
-        metadata: { source: 'ai_call', callId: call.id, agentId: agent.id, summary: analysis.summary },
+        metadata: {
+          source: 'ai_call',
+          callId: call.id,
+          agentId: agent.id,
+          summary: analysis.summary,
+          score: x.score ?? null,
+          nextStep: x.nextStep ?? null,
+        },
       });
       await this.leads.applyAutoClassification(lead.id, {
         temperature: analysis.temperature as LeadTemperature,

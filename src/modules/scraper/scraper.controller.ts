@@ -35,6 +35,8 @@ import {
   SearchScrapeDto,
   TableScrapeDto,
   AutoScrapeDto,
+  BuildProfilesDto,
+  ProfilesQueryDto,
   TelegramQueryDto,
   XQueryDto,
   YoutubeQueryDto,
@@ -42,6 +44,7 @@ import {
 } from './dto/scraper.dto';
 import { FACEBOOK_KINDS, ScraperFacebookService } from './scraper-facebook.service';
 import { INSTAGRAM_KINDS, ScraperInstagramService } from './scraper-instagram.service';
+import { ScraperProfileService } from './scraper-profile.service';
 import { jobView } from './scraper-secrets';
 import { ScraperTelegramService } from './scraper-telegram.service';
 import { ScraperThreadsService, THREADS_KINDS } from './scraper-threads.service';
@@ -76,6 +79,11 @@ export function assertMayUseMeta(key?: ApiKey): void {
   if (key?.businessId) throw new ForbiddenException('Facebook and Threads are only for the super admin for now.');
 }
 
+/** Profiles hold other people's contact details and are the owner's own tool: only the super admin. */
+export function assertMayUseProfiles(key?: ApiKey): void {
+  if (key?.businessId) throw new ForbiddenException('Profiles are only for the super admin.');
+}
+
 /** Web scraping: business-wide (not tied to one WhatsApp number), so session-restricted keys are fenced out. */
 @ApiTags('scraper')
 @Controller('scraper')
@@ -91,6 +99,7 @@ export class ScraperController {
     private readonly xService: ScraperXService,
     private readonly facebookService: ScraperFacebookService,
     private readonly threadsService: ScraperThreadsService,
+    private readonly profileService: ScraperProfileService,
   ) {}
 
   private async businessId(apiKey?: ApiKey): Promise<string> {
@@ -298,6 +307,66 @@ export class ScraperController {
   async threads(@CurrentApiKey() apiKey: ApiKey, @Param('kind') kind: string, @Query() query: MetaQueryDto) {
     assertMayUseMeta(apiKey);
     return this.threadsService.get(await this.businessId(apiKey), kind, query.q, query.cursor);
+  }
+
+  @Post('profiles/build')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Build one saved profile per line of links: websites and link pages are read, social accounts are kept as links (super admin only)',
+  })
+  async buildProfiles(@CurrentApiKey() apiKey: ApiKey, @Body() dto: BuildProfilesDto) {
+    assertMayUseProfiles(apiKey);
+    return jobView(await this.profileService.build(await this.businessId(apiKey), dto));
+  }
+
+  @Get('profiles')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'The saved profiles, last changed first, with a search (super admin only)' })
+  async profiles(@CurrentApiKey() apiKey: ApiKey, @Query() query: ProfilesQueryDto) {
+    assertMayUseProfiles(apiKey);
+    return this.profileService.list(await this.businessId(apiKey), query.q, query.offset, query.limit);
+  }
+
+  @Get('profiles/export')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Download the saved profiles as one CSV file (super admin only)' })
+  async exportProfiles(@CurrentApiKey() apiKey: ApiKey, @Query() query: ProfilesQueryDto, @Res() res: Response) {
+    assertMayUseProfiles(apiKey);
+    const chunks = this.profileService.export(await this.businessId(apiKey), query.q);
+    // The first piece is read before any header goes out, so a failure is still a normal error.
+    let next = await chunks.next();
+    res.set({ 'Content-Type': EXPORTS.csv.type, 'Content-Disposition': 'attachment; filename="profiles.csv"' });
+    // The byte-order mark is what makes Excel read a CSV as UTF-8.
+    res.write('\uFEFF');
+    for (; !next.done; next = await chunks.next()) res.write(next.value);
+    res.end();
+  }
+
+  @Delete('profiles/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Delete a saved profile (super admin only)' })
+  async removeProfile(@CurrentApiKey() apiKey: ApiKey, @Param('id', ParseUUIDPipe) id: string) {
+    assertMayUseProfiles(apiKey);
+    await this.profileService.remove(await this.businessId(apiKey), id);
+  }
+
+  @Post('profiles/:id/brief')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({
+    summary:
+      "Ask the AI what a saved profile's business sells and who buys from it, from its own web pages (super admin only)",
+  })
+  async briefProfile(
+    @CurrentApiKey() apiKey: ApiKey,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    assertMayUseProfiles(apiKey);
+    return this.profileService.brief(await this.businessId(apiKey), id, closed(res));
   }
 
   @Get('jobs')

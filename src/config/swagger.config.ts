@@ -53,6 +53,8 @@ export const PUBLIC_PATHS = [
   // The timer of a server that sleeps (its own Bearer secret), and where Etsy sends the browser back (state + cookie).
   '/api/seller-callback/tick',
   '/api/seller-callback/etsy',
+  // Pairing an Android phone: the one-time code from the dashboard, valid 10 minutes, is the key.
+  '/api/sim-phone/pair',
 ];
 
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head', 'trace', 'search'] as const;

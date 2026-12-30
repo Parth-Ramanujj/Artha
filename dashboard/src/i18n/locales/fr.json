@@ -57,6 +57,7 @@
   },
   "nav": {
     "aiCalling": "Appels IA",
+    "simPhone": "Téléphone SIM",
     "messageStudio": "Studio de messages",
     "whatsappTemplates": "WhatsApp Templates",
     "messageCosts": "Message Costs",
@@ -681,6 +682,7 @@
       "campaigns": "Campagnes",
       "ai": "IA & agents IA",
       "aiCalling": "Appels IA",
+      "simPhone": "Téléphone SIM",
       "customerCare": "Service client",
       "salesAgent": "Agent commercial",
       "scraping": "Web scraping",
@@ -1341,7 +1343,41 @@
       "discard": "Vos modifications non enregistrées sur cet agent seront perdues. Continuer ?",
       "callFrom": "Les appels commencent à",
       "callUntil": "Les appels s'arrêtent à",
-      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty)."
+      "missingError": "Fill in every agent field before saving (the WhatsApp message may stay empty).",
+      "how": "How the calls are made",
+      "from": "Calls go out from",
+      "fromHint": "Pair your phone on the SIM Phone page to call from your own number",
+      "phoneCompany": "The phone company set up above",
+      "unknownPhone": "A phone that is no longer paired",
+      "simRules": "One call at a time, up to 100 a day. Tell your telecom company before you start: it can treat undeclared automatic or recorded calls as spam and block the number.",
+      "oneAtATime": "A SIM makes one call at a time",
+      "speaks": "Who speaks",
+      "aiSpeaks": "The AI agent",
+      "recordedSpeaks": "Your recorded voice: {{name}} ({{seconds}} s)",
+      "recordedHint": "Upload or record a voice, up to 3 minutes, and it is played on every call instead of the AI talking.",
+      "uploadVoice": "Upload a voice",
+      "recordVoice": "Record a voice",
+      "stopRecording": "Stop and save",
+      "playVoice": "Listen",
+      "stopVoice": "Stop",
+      "removeVoice": "Remove, let the AI talk",
+      "confirmRemoveVoice": "Remove this recorded voice? The AI agent will talk on the calls again.",
+      "voiceUnreadable": "This sound file could not be read",
+      "voiceLength": "The voice must be 1 second to 3 minutes long",
+      "allowMicrophone": "Allow the microphone to record a voice",
+      "myRecording": "My recording",
+      "incoming": "Calls that ring on this phone",
+      "incomingHint": "The AI agent can pick up calls coming to this SIM and talk. Needs the call sound helper running on the phone.",
+      "incomingOff": "Off: I answer my calls myself",
+      "incomingMissed": "AI answers if I don't pick up",
+      "incomingAll": "AI answers every call",
+      "incomingUnknown": "AI answers numbers that are not in my contacts",
+      "incomingAfter": "Seconds to ring before the AI answers",
+      "incomingWhen": "When",
+      "incomingAlways": "Any time",
+      "incomingInHours": "Only in the calling hours below",
+      "incomingGreeting": "First words on a call it answers",
+      "incomingGreetingHint": "Empty: a welcome with your company's name. Contacts are the ones saved in Artha."
     },
     "batches": {
       "loadFailed": "Could not load call lists",
@@ -1410,7 +1446,8 @@
       "cancelCall": "Cancel this call",
       "endCall": "Terminer cet appel maintenant",
       "confirmEnd": "Terminer cet appel maintenant ? La personne sera coupée.",
-      "loadMore": "Load more ({{count}} left)"
+      "loadMore": "Load more ({{count}} left)",
+      "heard": "Heard {{seconds}} s of the recorded voice"
     },
     "drawer": {
       "sent": "WhatsApp message sent",
@@ -1424,6 +1461,7 @@
       "need": "Need",
       "place": "City / pincode",
       "callback": "Call back",
+      "nextStep": "Prochain suivi",
       "notes": "Notes",
       "whatsappSent": "WhatsApp sent {{when}}",
       "sendWhatsapp": "Send WhatsApp follow-up",
@@ -1486,6 +1524,143 @@
         "agent": "Agent settings"
       }
     }
+  },
+  "simPhone": {
+    "subtitle": "Appelez et envoyez des SMS avec la SIM de votre propre téléphone. Tout se lance et se contrôle ici ; vous parlez sur le téléphone.",
+    "loadFailed": "Chargement impossible",
+    "actionFailed": "Cela n'a pas fonctionné",
+    "noPhone": "Aucun téléphone associé",
+    "noPhoneHint": "Associez un téléphone Android pour appeler et envoyer des SMS depuis cette page.",
+    "phone": "Téléphone",
+    "sim": "SIM",
+    "simAuto": "Laisser le téléphone choisir",
+    "number": "Numéro",
+    "keypad": "Clavier",
+    "call": "Appeler",
+    "consent": "N'appelez et n'écrivez qu'aux personnes qui ont accepté d'être contactées.",
+    "phoneOffline": "Le téléphone n'est pas connecté. Ouvrez-y l'application Artha SIM.",
+    "callsOff": "Pour appeler d'ici, faites d'Artha SIM l'application Téléphone de cet appareil.",
+    "smsOff": "Pour envoyer des SMS d'ici, autorisez les SMS dans l'application Artha SIM.",
+    "lostPhone": "Le téléphone a perdu la connexion. Ces informations peuvent être dépassées.",
+    "hidden": "Numéro masqué",
+    "useNumber": "Utiliser ce numéro",
+    "search": "Rechercher un nom ou un numéro",
+    "allResults": "Tous les résultats",
+    "nothingFound": "Aucun résultat",
+    "more": "Afficher plus",
+    "rename": "Renommer",
+    "renamePrompt": "Nouveau nom de ce téléphone",
+    "confirmRemove": "Retirer {{name}} ? Il ne pourra plus appeler d'ici. Son historique est conservé.",
+    "lastSeen": "Vu pour la dernière fois {{when}}",
+    "sms": {
+      "text": "Texte du SMS",
+      "send": "Envoyer le SMS",
+      "handedOver": "SMS transmis au téléphone"
+    },
+    "pair": {
+      "button": "Configurer un téléphone",
+      "title": "Configurer ce téléphone",
+      "step1": "Installez l'application Artha SIM sur votre téléphone Android.",
+      "step2": "Ouvrez-la et scannez ce code.",
+      "step3": "Suivez les étapes de l'application pour autoriser les appels et les SMS.",
+      "qr": "Code QR pour associer un téléphone",
+      "orType": "Ou saisissez ce code et cette adresse dans l'application :",
+      "once": "Valable une fois, pendant 10 minutes.",
+      "newCode": "Nouveau code",
+      "getApp": "1. Installez l'app sur le téléphone",
+      "download": "Télécharger l'app",
+      "scanToInstall": "Ou scannez pour la télécharger sur le téléphone",
+      "openAndPair": "2. Ouvrez l'app et associez",
+      "allow": "3. Autorisez les appels et les SMS",
+      "sound": "4. Activez le son d'appel pour les appels IA",
+      "soundBody": "Pour que l'IA parle dans les appels de ce téléphone, un petit assistant doit y tourner. Choisissez une façon : 1) installez l'app gratuite Shizuku depuis Google Play, lancez-la avec le débogage sans fil, puis touchez « Use Shizuku for AI voice » dans l'onglet Connexion de l'app (relancez Shizuku après un redémarrage du téléphone) ; ou 2) branchez le téléphone une fois à cet ordinateur en USB et lancez setup-no-cable. Ensuite l'assistant démarre tout seul quand le téléphone est en Wi-Fi.",
+      "running": "5. Gardez le téléphone connecté",
+      "runningBody": "Désactivez l'économie de batterie pour l'app Artha SIM afin qu'elle reste en ligne en arrière-plan. Après un redémarrage, le téléphone se reconnecte tout seul ; vous devrez peut-être relancer l'assistant de son d'appel.",
+      "offline": "6. Si le téléphone affiche Hors ligne",
+      "offlineBody": "Vérifiez que le téléphone a internet et que l'app Artha SIM est ouverte. Sur un serveur gratuit, le téléphone peut passer hors ligne après un moment d'inactivité et revient tout seul en quelques secondes."
+    },
+    "direction": {
+      "in": "Appel entrant",
+      "out": "Appel sortant"
+    },
+    "actions": {
+      "answer": "Répondre",
+      "reject": "Refuser",
+      "end": "Raccrocher",
+      "mute": "Couper le micro",
+      "unmute": "Rétablir le micro",
+      "hold": "Mettre en attente",
+      "unhold": "Reprendre",
+      "route": "Son"
+    },
+    "routes": {
+      "earpiece": "Écouteur du téléphone",
+      "speaker": "Haut-parleur",
+      "bluetooth": "Bluetooth",
+      "wired": "Casque filaire"
+    },
+    "status": {
+      "requested": "Démarrage",
+      "dialing": "Numérotation",
+      "ringing": "Sonne",
+      "active": "En communication",
+      "holding": "En attente",
+      "ended": "Terminé"
+    },
+    "outcome": {
+      "answered": "Répondu",
+      "missed": "Manqué",
+      "rejected": "Refusé",
+      "no_answer": "Sans réponse",
+      "busy": "Occupé",
+      "failed": "Échec"
+    },
+    "smsStatus": {
+      "requested": "Envoi en cours",
+      "sent": "Envoyé",
+      "delivered": "Distribué",
+      "failed": "Échec"
+    },
+    "columns": {
+      "who": "Qui",
+      "text": "Message",
+      "result": "Résultat",
+      "duration": "Durée",
+      "when": "Quand",
+      "phone": "Téléphone",
+      "talk": "Ce qui a été dit"
+    },
+    "tabs": {
+      "calls": "Appels",
+      "sms": "SMS",
+      "phones": "Téléphones"
+    },
+    "empty": {
+      "calls": "Aucun appel pour l'instant",
+      "sms": "Aucun SMS envoyé pour l'instant"
+    },
+    "soundOn": "Artha peut parler pendant ses appels",
+    "soundOff": "Artha ne peut pas parler pendant les appels de ce téléphone pour le moment. S'il a déjà été configuré pour cela, déverrouillez-le et connectez-le au Wi-Fi. Sinon, branchez-le en USB et lancez l'assistant de son des appels.",
+    "automatic": "Appel passé par Artha",
+    "report": {
+      "calls": "Appels",
+      "positive": "Réponses positives",
+      "leads": "Leads",
+      "talkTime": "Temps de parole",
+      "allTime": "Toute la période"
+    },
+    "lead": "Lead",
+    "seeTalk": "Voir la conversation",
+    "note": {
+      "add": "Noter ce qui a été dit",
+      "edit": "Modifier",
+      "title": "Appel avec {{name}}",
+      "reply": "Sa réponse",
+      "hint": "Si la personne est intéressée ou veut être rappelée, elle est enregistrée sur la page Leads.",
+      "save": "Enregistrer",
+      "saved": "Enregistré"
+    },
+    "feeDue": "Fee due — recharge the wallet"
   },
   "customerCare": {
     "title": "Appels manqués & assistant",

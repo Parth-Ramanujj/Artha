@@ -97,6 +97,7 @@ describe('PUBLIC_PATHS drift guard', () => {
     'src/modules/scraper/threads-login.controller.ts',
     'src/modules/seller-hub/catalog/seller-media.controller.ts',
     'src/modules/seller-hub/sync/seller-callback.controller.ts',
+    'src/modules/sim-phone/sim-phone.controller.ts',
     'src/modules/social-automation/controllers/social-webhook.controller.ts',
     'src/modules/wallet/wallet.controller.ts',
     'src/modules/webhook/webhook-test.controller.ts',

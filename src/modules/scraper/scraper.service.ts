@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   HttpException,
   HttpStatus,
@@ -16,7 +17,7 @@ import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { isSsrfProtectionEnabled, redactSsrfError, withSafeFetch } from '../../common/security/ssrf-guard';
 import { DEFAULT_DATA_DIR } from '../../config/configuration';
 import { AiLimitError, takeAiUse } from '../../common/utils/ai-daily-limit';
-import { AiService } from '../ai/ai.service';
+import { AiService, aiErrorForUser } from '../ai/ai.service';
 import { BusinessService } from '../business/business.service';
 import { parseJson } from '../sales-agent/sales-rules';
 import { exaSearch, SearchLimitError } from '../sales-agent/web-search';
@@ -31,12 +32,16 @@ import {
   SearchScrapeDto,
   TableScrapeDto,
   AutoScrapeDto,
+  BuildProfilesDto,
 } from './dto/scraper.dto';
 import { ScrapeFingerprint, ScrapeJob, ScrapeKind, ScrapePage, ScrapeStatus } from './entities/scraper.entity';
 import type { Fingerprint } from './scraper-adaptive';
 import { runAgent } from './scraper-agent';
 import type { Page } from 'puppeteer';
 import { Fetched, FetchOptions, PageAction, ScraperFetchService } from './scraper-fetch.service';
+import { ProfileDeps, runProfiles } from './scraper-profile';
+import { makeBrief } from './scraper-profile-brief';
+import type { ProfileBrief, ProfileData } from './scraper-profile-data';
 import { jobView, maskGoal, openInput, sealInput } from './scraper-secrets';
 import {
   changeSince,
@@ -528,6 +533,60 @@ export class ScraperService implements OnModuleInit {
         savedNow: () => this.savedNow(),
         reason: err => redactSsrfError(err, this.logger, 'a page read'),
         problemText: problem => PROBLEM_TEXT[problem].replace(/\.$/, ''),
+      }),
+    );
+  }
+
+  /** One saved profile per pasted line of links, built in the background; `save` stores each as soon as it is built. */
+  startProfiles(businessId: string, dto: BuildProfilesDto, save: ProfileDeps['save']): Promise<ScrapeJob> {
+    const lines = dto.lines.map(l => l.trim()).filter(Boolean);
+    if (!lines.length) throw new BadRequestException('Paste at least one link.');
+    const target = lines.length > 1 ? `${lines[0].slice(0, 300)} (+${lines.length - 1} more)` : lines[0];
+    return this.start(businessId, 'profile', target, { lines }, (job, signal) =>
+      runProfiles(job, lines, signal, {
+        fetcher: this.fetcher,
+        robots: (origin, s) => this.robots(origin, s),
+        savedNow: () => this.savedNow(),
+        reason: err => redactSsrfError(err, this.logger, 'a page read'),
+        problemText: problem => PROBLEM_TEXT[problem].replace(/\.$/, ''),
+        save,
+      }),
+    );
+  }
+
+  /** What an AI says a saved profile's business sells and who buys from it, from its own pages read again now. */
+  profileBrief(
+    businessId: string,
+    profile: { name: string; data: ProfileData },
+    signal: AbortSignal,
+  ): Promise<ProfileBrief> {
+    return this.directly(businessId, () =>
+      makeBrief(profile, signal, {
+        fetcher: this.fetcher,
+        robots: (origin, s) => this.robots(origin, s),
+        now: () => new Date(),
+        reason: err => redactSsrfError(err, this.logger, 'a page read'),
+        problemText: problem => PROBLEM_TEXT[problem].replace(/\.$/, ''),
+        ask: async (system, user) => {
+          try {
+            const { content } = await this.complete(
+              businessId,
+              [
+                { role: 'system', content: system },
+                { role: 'user', content: user },
+              ],
+              { maxTokens: 1200, temperature: 0.2, reasoningEffort: 'low' },
+            );
+            return content;
+          } catch (err) {
+            if (err instanceof AiLimitError) throw new HttpException(err.message, HttpStatus.TOO_MANY_REQUESTS);
+            // Only the reason: the question holds a business's page text.
+            this.logger.warn(
+              `The AI did not answer a profile brief: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            throw new BadGatewayException(aiErrorForUser(err));
+          }
+        },
       }),
     );
   }

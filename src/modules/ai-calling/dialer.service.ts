@@ -13,7 +13,7 @@ import { TwilioGatherService } from './twilio-gather.service';
 import { TwilioClient, parseTwilioStatus, streamTwiml } from './twilio.client';
 import { parsePlivoStatus, plivoStreamXml } from './plivo.client';
 import { parseExotelStatus } from './exotel.client';
-import { TelephonyApiError, type StatusUpdate, type TelephonyName, type TelephonyProvider } from './telephony-types';
+import { TelephonyApiError, type LineName, type StatusUpdate, type TelephonyProvider } from './telephony-types';
 import { callLinks, telephonyClient } from './telephony';
 import { aiCallingLog } from './ai-calling-log.service';
 import { createLogger } from '../../common/services/logger.service';
@@ -86,6 +86,18 @@ export function withinCallingHours(
   return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
 
+/** For a call the agent answers: the person called the business, not the other way round. */
+export const INCOMING_BRIEFING =
+  'This person called the business on its own number; you answered the call. Ask what they need and help them. ' +
+  'Do not say that you called them.';
+
+/** What the agent says first on a call it answers, when the business wrote nothing of its own. */
+export function incomingWelcome(agent: Pick<VoiceAgent, 'companyName' | 'personaName' | 'defaultLanguage'>): string {
+  return agent.defaultLanguage === 'hi-IN'
+    ? `नमस्ते! ${agent.companyName} में आपका स्वागत है. मैं ${agent.personaName}, बताइए, आपकी क्या मदद करूँ?`
+    : `નમસ્તે! ${agent.companyName} માં આપનું સ્વાગત છે. હું ${agent.personaName}, કહો, હું આપની શું મદદ કરું?`;
+}
+
 /** Final call states, in the dialer's (Twilio's) words; every phone company's adapter maps onto them. */
 const FINAL_STATUS: Record<string, AiCallStatus> = {
   busy: AiCallStatus.BUSY,
@@ -94,7 +106,7 @@ const FINAL_STATUS: Record<string, AiCallStatus> = {
   canceled: AiCallStatus.CANCELED,
 };
 
-const LABEL: Record<TelephonyName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel' };
+const LABEL: Record<LineName, string> = { twilio: 'Twilio', plivo: 'Plivo', exotel: 'Exotel', sim: 'Your phone' };
 const HANGUP_XML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
 
 const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
@@ -289,11 +301,6 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       const rows = await this.queued(agentId).orderBy('c.nextAttemptAt', 'ASC').limit(QUEUE_SCAN).getMany();
       const due = rows.filter(c => !c.nextAttemptAt || c.nextAttemptAt.getTime() <= now.getTime());
       if (due.length === 0) continue;
-      const { client, missing } = await lineFor(due[0].businessId);
-      if (missing || !client || !publicUrl) {
-        for (const call of due) await this.noteWaiting(call, missing ?? 'Waiting');
-        continue;
-      }
       const agent = await this.agentRepo.findOne({ where: { id: agentId } });
       if (!agent) {
         for (const call of due)
@@ -301,6 +308,11 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
             { id: call.id, status: AiCallStatus.QUEUED },
             { status: AiCallStatus.FAILED, error: 'Calling agent was deleted', endedAt: now },
           );
+        continue;
+      }
+      const { client, missing } = agent.simPhoneId ? await this.simLine(agent) : await lineFor(agent.businessId);
+      if (missing || !client) {
+        for (const call of due) await this.noteWaiting(call, missing ?? 'Waiting');
         continue;
       }
       if (!withinCallingHours(agent, now)) {
@@ -315,10 +327,21 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         for (const call of due) await this.noteWaiting(call, `Waiting: ${blocked}`);
         continue;
       }
-      dialled += await this.dialForAgent(client, publicUrl, agent, due, active, now);
+      dialled += await this.dialForAgent(client, publicUrl ?? '', agent, due, active, now);
     }
     await this.completeFinishedBatches();
     return dialled;
+  }
+
+  /** The SIM of the phone this agent calls from. It needs no phone company and no public address. */
+  private async simLine(agent: VoiceAgent): Promise<{ client: TelephonyProvider | null; missing: string | null }> {
+    const { sim } = this.calling;
+    if (!sim || !agent.simPhoneId) return { client: null, missing: 'Waiting: this server has no SIM phones' };
+    const reason = await sim.waitingFor(agent.businessId, agent.simPhoneId);
+    return {
+      client: sim.provider(agent.businessId, agent.simPhoneId, agent.simSlot),
+      missing: reason ? `Waiting: ${reason}` : agent.recordingSeconds ? null : this.runner.engineWait(),
+    };
   }
 
   private async dialForAgent(
@@ -333,10 +356,15 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
     // A backstop a minute after our own limit. Trial accounts refuse extra dial settings, so they go without.
     const trial = client.name === 'twilio' && (await this.resolveTwilioMode(agent.businessId)) === 'gather';
     const maxSeconds = trial ? undefined : agent.maxCallSeconds + 60;
+    const concurrency = client.name === 'sim' ? 1 : agent.concurrency;
     for (const call of due) {
-      const blocked = this.accountBlocks.get(agent.businessId);
+      const blocked = client.name === 'sim' ? undefined : this.accountBlocks.get(agent.businessId);
       if (blocked && blocked.until > now.getTime()) {
         await this.noteWaiting(call, blocked.reason);
+        continue;
+      }
+      if (trial && agent.recordingSeconds) {
+        await this.noteWaiting(call, 'Waiting: a Twilio trial account cannot play a recorded voice');
         continue;
       }
       if (!permittedCallTime(call.phone, agent.callingTimezone, now)) {
@@ -351,8 +379,8 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         await this.noteWaiting(call, `Waiting: the last calls were all refused (${refusal.message})`);
         continue;
       }
-      if ((active.get(agent.id) ?? 0) >= agent.concurrency) {
-        await this.noteWaiting(call, `Waiting: the agent is already on ${agent.concurrency} call(s)`);
+      if ((active.get(agent.id) ?? 0) >= concurrency) {
+        await this.noteWaiting(call, `Waiting: the agent is already on ${concurrency} call(s)`);
         continue;
       }
       const maxCalls = Number(process.env.AI_CALLING_MAX_CALLS) || DEFAULT_MAX_CALLS;
@@ -484,7 +512,9 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
         credsByBusiness.set(call.businessId, creds);
       }
       // Calls from before Plivo and Exotel have no provider stored; they were all Twilio.
-      const client = telephonyClient(creds, call.telephonyProvider ?? 'twilio');
+      const line = call.telephonyProvider ?? 'twilio';
+      const client =
+        line === 'sim' ? this.calling.sim?.provider(call.businessId, '', null) : telephonyClient(creds, line);
       if (!client) continue;
       this.reconciled.set(call.id, now.getTime());
       try {
@@ -672,6 +702,43 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
       call.providerCallSid = update.sid;
     }
     await this.applyStatus(call, update);
+  }
+
+  /** What a paired phone reported about the call with this id of the SIM phone module. */
+  /**
+   * A call ringing on a paired phone that `agent` answers: its record, as a call already ringing on the SIM line, and
+   * the path the phone sends the call's sound to. Throws a unique-constraint error when this number already has an
+   * open AI call.
+   */
+  async answerOnSim(input: {
+    agent: VoiceAgent;
+    simCallId: string;
+    phone: string;
+    contactName: string | null;
+  }): Promise<{ callId: string; streamUrl: string }> {
+    const { agent } = input;
+    const call = await this.callRepo.save(
+      this.callRepo.create({
+        businessId: agent.businessId,
+        agentId: agent.id,
+        phone: input.phone,
+        contactName: input.contactName,
+        channel: 'phone',
+        status: AiCallStatus.RINGING,
+        attempts: 1,
+        telephonyProvider: 'sim',
+        providerCallSid: input.simCallId,
+        startedAt: new Date(),
+        greeting: agent.incomingGreeting?.trim() || incomingWelcome(agent),
+        briefing: INCOMING_BRIEFING,
+      }),
+    );
+    return { callId: call.id, streamUrl: callLinks('sim', '', call.id, this.runner.tokens).streamUrl };
+  }
+
+  async onSimStatus(sid: string, update: StatusUpdate): Promise<void> {
+    const call = await this.callRepo.findOne({ where: { providerCallSid: sid, telephonyProvider: 'sim' } });
+    if (call) await this.applyStatus(call, update);
   }
 
   /** Moves a call on from a phone company's status, in the dialer's (Twilio's) vocabulary. */

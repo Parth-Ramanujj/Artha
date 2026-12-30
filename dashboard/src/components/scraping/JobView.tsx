@@ -5,6 +5,7 @@ import type { PageRow, ScrapedPage, ScrapeJob } from '../../types/scraping';
 import { ContactsPanel } from './ContactsPanel';
 import { saveBlob } from './form';
 import { Json, PageView } from './PageView';
+import { LINE_STATUS } from './profile';
 import { TableResult } from './TableResult';
 import { UrlList } from './UrlList';
 
@@ -37,7 +38,8 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
     const tick = async () => {
       try {
         const j = await scrapingApi.job(jobId);
-        const listed = j.kind === 'map' || j.kind === 'agent' ? null : await scrapingApi.pages(jobId);
+        // These save no pages.
+        const listed = ['map', 'agent', 'profile'].includes(j.kind) ? null : await scrapingApi.pages(jobId);
         if (!alive) return;
         setJob(j);
         if (listed) {
@@ -77,7 +79,9 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
         <span className="sa-muted">
           {job.kind === 'agent'
             ? `${job.done} step${job.done === 1 ? '' : 's'}`
-            : `${job.done} read${job.failed ? `, ${job.failed} failed` : ''}${running && job.found > read ? ` of ${job.found} found so far` : ''}`}
+            : job.kind === 'profile'
+              ? `${job.done} built${job.failed ? `, ${job.failed} not built` : ''}${running ? ` of ${job.found}` : ''}`
+              : `${job.done} read${job.failed ? `, ${job.failed} failed` : ''}${running && job.found > read ? ` of ${job.found} found so far` : ''}`}
         </span>
         {running && (
           <button
@@ -161,6 +165,23 @@ export function JobView({ jobId, onFinished }: { jobId: string; onFinished?: () 
               </li>
             ))}
           </ol>
+        </>
+      )}
+
+      {job.kind === 'profile' && job.result && (
+        <>
+          <ul className="sc-urls">
+            {job.result.lines?.map((l, i) => (
+              <li key={i}>
+                <strong>{l.name || l.line}</strong>: {LINE_STATUS[l.status]} {l.note}
+              </li>
+            ))}
+          </ul>
+          {job.result.note && (
+            <p className="sa-error" role="alert">
+              {job.result.note}
+            </p>
+          )}
         </>
       )}
 

@@ -6,6 +6,8 @@ const ECHO_TAIL_S = 0.3;
 const MIC_BUFFER = 2048;
 const MULAW_BIAS = 0x84;
 const MULAW_CLIP = 32635;
+/** More would only make the room louder. */
+const MAX_GAIN = 8;
 
 /** G.711 mu-law, the same 8 kHz phone audio Twilio uses, so the agent hears the browser like a call. */
 export function encodeMulaw(sample: number): number {
@@ -53,6 +55,40 @@ function fromBase64(text: string): Uint8Array {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
+}
+
+/** A sound file or microphone recording as the base64 mu-law of a phone call. Quiet voices are made louder. */
+export async function toPhoneSound(file: Blob): Promise<{ audio: string; seconds: number }> {
+  const ctx = new AudioContext();
+  try {
+    const sound = await ctx.decodeAudioData(await file.arrayBuffer());
+    const low = downsample(sound.getChannelData(0), sound.sampleRate);
+    const peak = low.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+    const gain = peak > 0 ? Math.min(MAX_GAIN, 0.9 / peak) : 1;
+    return {
+      audio: toBase64(Uint8Array.from(low, sample => encodeMulaw(sample * gain))),
+      seconds: low.length / PHONE_RATE,
+    };
+  } finally {
+    void ctx.close();
+  }
+}
+
+/** Plays such a sound on this computer. Returns what stops it. */
+export function playPhoneSound(audio: string, onEnd: () => void): () => void {
+  const ctx = new AudioContext();
+  const samples = Float32Array.from(fromBase64(audio), decodeMulaw);
+  const buffer = ctx.createBuffer(1, samples.length, PHONE_RATE);
+  buffer.copyToChannel(samples, 0);
+  const node = ctx.createBufferSource();
+  node.buffer = buffer;
+  node.connect(ctx.destination);
+  node.onended = () => {
+    void ctx.close();
+    onEnd();
+  };
+  node.start();
+  return () => node.stop();
 }
 
 export type BrowserCallState = 'connecting' | 'live' | 'ended' | 'error';

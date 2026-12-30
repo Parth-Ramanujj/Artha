@@ -211,6 +211,13 @@ function keyOf(attribs: Record<string, string>): string {
   return '';
 }
 
+/** Whether an element holds one element only. Stops at the second: every line asks, and a list can hold 100,000. */
+const holdsOne = (el: Element) => {
+  let held = 0;
+  for (const c of el.children) if (isTag(c) && ++held > 1) return false;
+  return held === 1;
+};
+
 function readLines($: CheerioAPI, url: string, base: string, language: string): Lines {
   const out: Lines = { lines: [], links: [], spans: new Map(), countries: countriesOf(url, language), url };
   const outsideOf = new Set($<Element, string>(OUTSIDE).toArray());
@@ -231,7 +238,7 @@ function readLines($: CheerioAPI, url: string, base: string, language: string): 
     const chain = [el];
     while (chain.length < 4) {
       const up = chain[chain.length - 1].parent;
-      if (!up || !isTag(up) || up.children.filter(isTag).length !== 1) break;
+      if (!up || !isTag(up) || !holdsOne(up)) break;
       chain.push(up);
     }
     const names = chain.map(e => `${e.attribs.class ?? ''} ${e.attribs.id ?? ''}`).join(' ');
@@ -351,7 +358,11 @@ function distinct(values: string[], max = 10): string {
 function labelsIn(lines: Line[], strict = false): Set<Line> {
   const kinds = new Map<string, Line[]>();
   for (const l of lines) {
-    if (l.first && l.text.length <= 40 && !/^h\d/.test(l.kind)) kinds.set(l.kind, [...(kinds.get(l.kind) ?? []), l]);
+    if (!l.first || l.text.length > 40 || /^h\d/.test(l.kind)) continue;
+    // Added to, not copied with each one: a page can hold 100,000 lines of one kind.
+    const same = kinds.get(l.kind);
+    if (same) same.push(l);
+    else kinds.set(l.kind, [l]);
   }
   // `strict`, for a whole page: one of them must be a "Phone" or the like, or they are the headings of its parts.
   return new Set([...kinds.values()].filter(k => k.length >= 3 && (!strict || k.some(l => labelOf(l.text)))).flat());

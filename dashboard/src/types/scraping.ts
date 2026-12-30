@@ -1,4 +1,7 @@
-export type ScrapeKind = 'scrape' | 'crawl' | 'batch' | 'search' | 'map' | 'agent' | 'research' | 'table' | 'auto';
+import type { ProfileLineResult } from './profile';
+
+export type ScrapeKind =
+  'scrape' | 'crawl' | 'batch' | 'search' | 'map' | 'agent' | 'research' | 'table' | 'auto' | 'profile';
 export type ScrapeStatus = 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
 export type EngineChoice = 'auto' | 'http' | 'browser' | 'reader';
 export type ProxyChoice = 'auto' | 'always' | 'never';
@@ -87,6 +90,8 @@ export interface ScrapeJob {
     repeated?: number;
     /** Why rows may be missing; empty when the list was read to its end. */
     note?: string;
+    /** Profiles: what each pasted line became. */
+    lines?: ProfileLineResult[];
   } | null;
 }
 

@@ -14,6 +14,7 @@ const KIND_LABEL: Record<ScrapeJob['kind'], string> = {
   map: 'Site map',
   agent: 'AI browser',
   research: 'Research',
+  profile: 'Profiles',
 };
 
 /** Past and running scrapes; the newest 100 are kept. */
@@ -76,7 +77,7 @@ export function HistoryTab() {
                     {j.status === 'running'
                       ? 'Running…'
                       : j.status === 'done'
-                        ? `${j.done} ${j.kind === 'agent' ? 'steps' : 'pages'}`
+                        ? `${j.done} ${j.kind === 'agent' ? 'steps' : j.kind === 'profile' ? 'profiles' : 'pages'}`
                         : j.status}
                     {j.error && <div className="sa-error sa-ellipsis sc-wide">{j.error}</div>}
                   </td>

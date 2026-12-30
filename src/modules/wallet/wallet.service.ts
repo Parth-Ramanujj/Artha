@@ -102,6 +102,21 @@ export class WalletService {
     return this.volumeTiers();
   }
 
+  /** The fee for each paired SIM phone per 30 days, in paise; 0 is free. */
+  async simPhoneMonthPaise(): Promise<number> {
+    const row = await this.settings.findOne({ where: { id: SETTINGS_ID } });
+    return row?.simPhoneMonthPaise ?? 0;
+  }
+
+  /** Super admin: the SIM phone fee for every business that pays through the wallet. */
+  async setSimPhoneMonthPaise(paise: number): Promise<number> {
+    const row =
+      (await this.settings.findOne({ where: { id: SETTINGS_ID } })) ?? this.settings.create({ id: SETTINGS_ID });
+    row.simPhoneMonthPaise = paise;
+    await this.settings.save(row);
+    return this.simPhoneMonthPaise();
+  }
+
   async ratesFor(wallet: Wallet): Promise<WalletRates> {
     return { ...(await this.defaultRates()), ...(wallet.ratesPaise ?? {}) };
   }
@@ -117,6 +132,7 @@ export class WalletService {
       ratesPaise: await this.ratesFor(wallet),
       volumeTiers: await this.volumeTiers(),
       monthPaidMessages: await this.monthPaidMessages(businessId),
+      simPhoneMonthPaise: await this.simPhoneMonthPaise(),
       razorpay: { configured: Boolean(cfg), keyId: cfg?.keyId ?? null },
       limits: { minRechargeInr: MIN_RECHARGE_INR, maxRechargeInr: MAX_RECHARGE_INR },
       isPlatformAdmin,

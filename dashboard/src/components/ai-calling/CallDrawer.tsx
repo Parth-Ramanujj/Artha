@@ -137,6 +137,11 @@ export function CallDrawer({
               {call.channel === 'browser' ? t('aiCalling.drawer.browserCall') : call.phone} ·{' '}
               {formatWhen(call.answeredAt ?? call.createdAt)} · {formatDuration(call.durationSeconds)}
             </div>
+            {call.heardSeconds != null && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                {t('aiCalling.calls.heard', { seconds: call.heardSeconds })}
+              </div>
+            )}
           </div>
           <button ref={closeRef} className="btn-secondary" onClick={onClose} aria-label={t('aiCalling.drawer.close')}>
             <X size={16} />
@@ -156,7 +161,12 @@ export function CallDrawer({
               {sentiment.emoji} {t(`aiCalling.sentiment.${call.sentiment}`)}
             </Pill>
           )}
-          {call.leadTemperature && <Pill color="#ef4444">{t(`aiCalling.leadTemp.${call.leadTemperature}`)}</Pill>}
+          {call.leadTemperature && (
+            <Pill color="#ef4444">
+              {t(`aiCalling.leadTemp.${call.leadTemperature}`)}
+              {typeof x.score === 'number' && ` · ${x.score}/100`}
+            </Pill>
+          )}
           {call.language && (
             <Pill color="#64748b">
               {t(call.language === 'hi-IN' ? 'aiCalling.language.hi' : 'aiCalling.language.gu')}
@@ -184,6 +194,7 @@ export function CallDrawer({
               <Fact label={t('aiCalling.drawer.place')} value={[x.city, x.pincode].filter(Boolean).join(' · ')} />
               <Fact label={t('aiCalling.drawer.callback')} value={x.callbackTime} />
               <Fact label={t('aiCalling.drawer.notes')} value={x.notes} />
+              <Fact label={t('aiCalling.drawer.nextStep')} value={x.nextStep} />
             </div>
           </div>
         )}

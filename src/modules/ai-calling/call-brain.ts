@@ -42,7 +42,17 @@ export const DEFAULT_VOICES = {
 
 export const DEFAULT_AGENT: Omit<
   VoiceAgent,
-  'id' | 'businessId' | 'createdAt' | 'updatedAt' | 'whatsappSessionId' | 'isDefault'
+  | 'id'
+  | 'businessId'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'whatsappSessionId'
+  | 'isDefault'
+  | 'simPhoneId'
+  | 'simSlot'
+  | 'recording'
+  | 'recordingName'
+  | 'recordingSeconds'
 > = {
   name: 'Insurance & Mutual Fund advisor',
   personaName: 'પૂજા',
@@ -73,6 +83,10 @@ export const DEFAULT_AGENT: Omit<
   callingEnd: '21:00',
   callingTimezone: 'Asia/Kolkata',
   whatsappFollowup: false,
+  incomingMode: 'off',
+  incomingAfterSeconds: 20,
+  incomingHours: 'always',
+  incomingGreeting: null,
   whatsappMessage:
     'નમસ્તે {name}, {company} તરફથી {persona}. આજે વાત કરવા બદલ આભાર! અમારા સલાહકાર તમને જલ્દી જ ફોન કરશે. કોઈ પ્રશ્ન હોય તો અહીં જ મેસેજ કરજો.',
 };
@@ -122,7 +136,7 @@ ${contactName ? `Name on our records: ${contactName}. Confirm it naturally; neve
 ${
   briefing
     ? `
-## Why you are calling this person (this comes first, before the usual goal above)
+## Why you are calling this person (this comes first, before the usual goal above; every rule written above still holds)
 ${briefing}
 `
     : ''
@@ -304,16 +318,41 @@ Reply with ONLY a JSON object, no other text:
     "pincode": "6 digits" or null,
     "city": string or null,
     "callbackTime": "when they want the call back, in English" or null,
-    "notes": "anything else useful for the advisor" or null
+    "notes": "anything else useful for the advisor" or null,
+    "score": 0-100, how likely they are to go ahead (0 = no chance, 100 = ready now),
+    "nextStep": "1-2 sentences: what to say or ask on the next call or message to move this person forward, built on what they said; in the language the customer spoke" or null
   }
 }
-Use "do_not_call" only if they asked not to be called again. Use "no_conversation" if the customer said nothing meaningful. Never mark a lead verified that the transcript does not support.`;
+Use "do_not_call" only if they asked not to be called again. Use "no_conversation" if the customer said nothing meaningful. Never mark a lead verified that the transcript does not support. Use null for "nextStep" when they asked not to be called, the number was wrong or nobody spoke.`;
 }
 
 const OUTCOMES = new Set<string>(Object.values(AiCallOutcome));
 const SENTIMENTS = new Set(['positive', 'neutral', 'negative']);
 const TEMPERATURES = new Set(['hot', 'warm', 'cold']);
 const INTERESTS = new Set(['insurance', 'mutual_fund', 'claim_support', 'general']);
+/** Outcomes with nothing to follow up. */
+const DEAD_ENDS = new Set<string>([
+  AiCallOutcome.DO_NOT_CALL,
+  AiCallOutcome.WRONG_NUMBER,
+  AiCallOutcome.NO_CONVERSATION,
+]);
+/** The score when the model gave none. */
+const SCORE_OF = { hot: 80, warm: 50, cold: 15 } as const;
+
+/** What the agent should know from this number's last analysed call, for the next call with it. */
+export function pastCallNote(
+  prev: { createdAt: Date; summary: string | null; extracted: CallExtraction | null } | null,
+): string | null {
+  if (!prev?.summary) return null;
+  const next = prev.extracted?.nextStep;
+  return [
+    `You spoke with this person before, on ${prev.createdAt.toISOString().slice(0, 10)}: ${prev.summary}`,
+    next ? `Planned for this call: ${next}` : null,
+    'Pick up from there and do not ask again what they already told you.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 function str(value: unknown, max = 500): string | null {
   return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
@@ -344,16 +383,24 @@ export function parseAnalysis(raw: string, customerSpoke: boolean): CallAnalysis
     outcome !== AiCallOutcome.DO_NOT_CALL &&
     outcome !== AiCallOutcome.WRONG_NUMBER &&
     outcome !== AiCallOutcome.NO_CONVERSATION;
+  const temperature: CallAnalysis['temperature'] = TEMPERATURES.has(String(data.temperature))
+    ? (data.temperature as CallAnalysis['temperature'])
+    : verified
+      ? 'warm'
+      : 'cold';
+  const closed = DEAD_ENDS.has(outcome);
+  const rawScore = typeof x.score === 'number' ? x.score : Number(x.score);
+  const score = closed
+    ? 0
+    : Number.isFinite(rawScore) && x.score !== null && x.score !== ''
+      ? Math.min(100, Math.max(0, Math.round(rawScore)))
+      : SCORE_OF[temperature];
   return {
     summary: str(data.summary, 1000) ?? (customerSpoke ? 'Call completed.' : 'The customer did not speak.'),
     sentiment: SENTIMENTS.has(String(data.sentiment)) ? (data.sentiment as AiCallSentiment) : 'neutral',
     outcome,
     isVerifiedLead: verified,
-    temperature: TEMPERATURES.has(String(data.temperature))
-      ? (data.temperature as CallAnalysis['temperature'])
-      : verified
-        ? 'warm'
-        : 'cold',
+    temperature,
     extracted: {
       name: str(x.name, 120),
       interest: INTERESTS.has(String(x.interest)) ? (x.interest as CallExtraction['interest']) : null,
@@ -362,6 +409,8 @@ export function parseAnalysis(raw: string, customerSpoke: boolean): CallAnalysis
       city: str(x.city, 80),
       callbackTime: str(x.callbackTime, 120),
       notes: str(x.notes, 500),
+      score,
+      nextStep: closed ? null : str(x.nextStep, 400),
     },
   };
 }

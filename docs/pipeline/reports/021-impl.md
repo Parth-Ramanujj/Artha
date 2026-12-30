@@ -81,6 +81,19 @@ refused on Prices.
 - Invoices follow the usual GST rules; no accountant checked them.
 - Gujarati and Hindi were not read by a native speaker.
 - On a live server photos and papers need S3 or R2, and keys need `GOOGLE_TOKEN_ENCRYPTION_KEY`.
-- Merging with `feat/deal-contact-link` at `85c65b01` gives conflicts in 7 files: `privacy-policy.html`, `features.ts`,
-  `pg-uuid-smoke.js`, `swagger.config.ts` and its spec, `ai-workforce.controller.spec.ts`, `business-erasure.ts`. Afterwards export
-  `openapi.json` again and run every test.
+
+## 6. Merged with the live branch, 2026-12-31
+
+`origin/feat/deal-contact-link` at `6ec1d67b` was merged into this branch. Seven files had conflicts, each solved by keeping both sides.
+Three separate readers compared the merge with both sides and found nothing lost or contradicting. On the merged code:
+
+```
+$ npx jest, 8 parts             8,034 passed, 2 failed (compose files, as above), 10 skipped
+$ tenant isolation e2e          7 passed
+$ (dashboard) vitest, all       254 passed        npm run test:unit   567 pass, 0 fail
+$ types, ESLint on src and dashboard, i18n:check, both builds, openapi.json compared with a new export: clean
+```
+
+A PostgreSQL database (PGlite) that had run the 113 migrations of live then ran the 4 of the Seller Hub, although their numbers are
+older. No column of live changed, the result is the same as a new database, and the old version still finds nothing to do on it.
+Not tried: the real live database, and the merged app on PostgreSQL (its steps ran on SQLite).

@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import type { Cheerio, CheerioAPI } from 'cheerio';
-import { isTag, isText } from 'domhandler';
-import type { AnyNode, Element } from 'domhandler';
+import { hasChildren, isTag, isText } from 'domhandler';
+import type { AnyNode, Element, ParentNode } from 'domhandler';
 import { findContacts } from '../sales-agent/web-search';
 import { findSimilar, fingerprint, Fingerprint, relocate } from './scraper-adaptive';
 import { normalizeUrl, urlKey } from './scraper-urls';
@@ -152,7 +152,7 @@ const NEVER = 'script, style, noscript, template, svg, canvas, iframe, object, e
 
 /** Words a bot wall, captcha or "enable JavaScript" page shows instead of the content. */
 const BLOCK_MARKERS =
-  /just a moment\.\.\.|checking your browser|verify(ing)? (that )?you are (a )?human|cf-browser-verification|_cf_chl_opt|cType:\s*['"](?:non-interactive|managed|interactive)|attention required! \| cloudflare|ddos protection by|px-captcha|perimeterx|datadome|incapsula incident|access denied|pardon our interruption|unusual traffic|are you a robot|captcha-delivery|request unsuccessful|enable javascript and cookies to continue|bot detection/i;
+  /just a moment\.\.\.|one moment,? please\.\.\.|checking your browser|verifying your browser|security checkpoint|human verification|robot challenge screen|sgcaptcha|please wait while (?:your request is being verified|we verify)|verify(ing)? (that )?you are (a )?human|cf-browser-verification|_cf_chl_opt|cType:\s*['"](?:non-interactive|managed|interactive)|attention required! \| cloudflare|ddos protection by|px-captcha|perimeterx|datadome|incapsula incident|access denied|pardon our interruption|unusual traffic|are you a robot|captcha-delivery|request unsuccessful|enable javascript and cookies to continue|bot detection/i;
 const JS_MARKERS =
   /enable javascript|javascript is (required|disabled)|requires javascript|you need to enable javascript/i;
 export const SOCIAL_HOSTS =
@@ -237,6 +237,20 @@ const BLOCKS = new Set(
   ),
 );
 
+/**
+ * The first element of this name inside `node`, in the page's order. For where `$(node).find(name)` is too slow:
+ * find() compares the children of where it starts with each other, and one element can hold 100,000.
+ */
+function firstInside(node: ParentNode, name: string): Element | undefined {
+  // A list of what is left to look at, not a call per level: a page can nest deeper than calls can.
+  const left: AnyNode[] = [node];
+  for (let at = left.pop(); at; at = left.pop()) {
+    if (at !== node && isTag(at) && at.name === name) return at;
+    if (hasChildren(at)) for (let i = at.children.length - 1; i >= 0; i--) left.push(at.children[i]);
+  }
+  return undefined;
+}
+
 /** HTML → markdown for the tags that carry meaning; everything else is just its text. */
 export function toMarkdown($: CheerioAPI, root: AnyNode[], base: string): string {
   const inline = (nodes: AnyNode[]): string => clean(nodes.map(n => walk(n, 0)).join('')).replace(/\|/g, '\\|');
@@ -269,7 +283,9 @@ export function toMarkdown($: CheerioAPI, root: AnyNode[], base: string): string
       case 'code':
         return `\`${$(el).text()}\``;
       case 'pre': {
-        const lang = /language-([\w-]+)/.exec($(el).find('code').attr('class') ?? el.attribs.class ?? '')?.[1] ?? '';
+        // A highlighted block holds an element per word.
+        const named = firstInside(el, 'code')?.attribs.class ?? el.attribs.class ?? '';
+        const lang = /language-([\w-]+)/.exec(named)?.[1] ?? '';
         return `\n\n\`\`\`${lang}\n${$(el).text().replace(/\n+$/, '')}\n\`\`\`\n\n`;
       }
       case 'a': {
@@ -342,10 +358,30 @@ export interface DataTable {
  * each, so the columns stay in line. `selector` keeps only tables that match it, hold it or sit inside it.
  */
 export function dataTables($: CheerioAPI, selector?: string): DataTable[] {
-  const picked = selector ? safely(() => $(selector), null) : $('table');
-  const tables = picked
-    ? new Set([...picked.filter('table'), ...picked.closest('table'), ...picked.find('table')])
-    : [];
+  const all = $('table').toArray();
+  const picked = (selector ? safely(() => $(selector).toArray().filter(isTag), null) : all) ?? [];
+  const chosen = new Set<AnyNode>(picked);
+  // What picked.closest('table') and picked.find('table') give. Not those calls: they compare the matches with
+  // each other, which takes minutes for a selector that takes every cell of a long table.
+  const around = (el: Element) => {
+    let up: AnyNode | null = el;
+    while (up && isTag(up) && up.name !== 'table') up = up.parent;
+    return up && isTag(up) ? [up] : [];
+  };
+  // find() looks inside a <template> only when one of the chosen has no element above it; kept as it was.
+  const templates = picked.some(el => !el.parent || !isTag(el.parent));
+  const inside = (table: Element) => {
+    for (let below: AnyNode = table, up = table.parent; up; below = up, up = up.parent) {
+      if (!isTag(below) && !templates) return false;
+      if (isTag(below) && chosen.has(up)) return true;
+    }
+    return false;
+  };
+  const tables = new Set([
+    ...picked.filter(el => el.name === 'table'),
+    ...picked.flatMap(around),
+    ...all.filter(inside),
+  ]);
   const out: DataTable[] = [];
   for (const table of tables) {
     if ($(table).find('table').length) continue;
@@ -597,9 +633,14 @@ function mainContent($: CheerioAPI): AnyNode[] {
   const before = clean(scope.text()).length;
   const strip = (list: string) => {
     const copy = scope.clone();
-    copy
-      .find(list)
-      .filter((_, el) => !$(el).is(KEEP) && !$(el).find(KEEP).length)
+    // Looked through as a page of its own, not with copy.find(): that compares the children of where it starts
+    // with each other, which takes minutes when the text is 100,000 paragraphs under one element.
+    const page = cheerio.load(copy[0]);
+    // What stays whatever the list says: the copy itself, and each element that is or holds one of KEEP.
+    const stays = new Set<AnyNode>([copy[0]]);
+    for (const el of page(KEEP)) for (let up: AnyNode | null = el; up && !stays.has(up); up = up.parent) stays.add(up);
+    page(list)
+      .filter((_, el) => !stays.has(el))
       .remove();
     return copy;
   };

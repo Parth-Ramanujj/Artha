@@ -2,7 +2,13 @@ import { TwilioClient, type TwilioConfig } from './twilio.client';
 import { PlivoClient, type PlivoConfig } from './plivo.client';
 import { ExotelClient, type ExotelConfig } from './exotel.client';
 import type { ProviderConfig, SecretName } from './provider-settings';
-import { TELEPHONY_PRIORITY, type CallLinks, type TelephonyName, type TelephonyProvider } from './telephony-types';
+import {
+  TELEPHONY_PRIORITY,
+  type CallLinks,
+  type LineName,
+  type TelephonyName,
+  type TelephonyProvider,
+} from './telephony-types';
 import type { CallTokens } from './transports';
 
 export { TelephonyApiError, TELEPHONY_PRIORITY } from './telephony-types';
@@ -59,11 +65,12 @@ export function telephonyClient(creds: TelephonyCredentials, name: TelephonyName
   return null;
 }
 
-/** Audio websocket path per company; Twilio keeps its original path so calls in flight still connect. */
-export const STREAM_PATHS: Record<TelephonyName, string> = {
+/** Audio websocket path per line; Twilio keeps its original path so calls in flight still connect. */
+export const STREAM_PATHS: Record<LineName, string> = {
   twilio: '/api/ai-calling/stream',
   plivo: '/api/ai-calling/stream/plivo',
   exotel: '/api/ai-calling/stream/exotel',
+  sim: '/api/ai-calling/stream/sim',
 };
 
 /**
@@ -71,7 +78,12 @@ export const STREAM_PATHS: Record<TelephonyName, string> = {
  * call (Twilio's status callback is checked by Twilio's signature instead), so a forged request for
  * another call, or for a call we never placed, is refused.
  */
-export function callLinks(name: TelephonyName, publicUrl: string, callId: string, tokens: CallTokens): CallLinks {
+export function callLinks(name: LineName, publicUrl: string, callId: string, tokens: CallTokens): CallLinks {
+  // The paired phone already knows this server: it only needs the path, and reports the call on its own socket.
+  if (name === 'sim') {
+    const streamUrl = `${STREAM_PATHS.sim}?token=${encodeURIComponent(tokens.issue(callId))}`;
+    return { answerUrl: '', statusUrl: '', streamUrl };
+  }
   const auth = `callId=${encodeURIComponent(callId)}&key=${tokens.callKey(callId)}`;
   const wss = `wss://${publicUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')}${STREAM_PATHS[name]}`;
   if (name === 'twilio') {

@@ -5,11 +5,13 @@ import { BusinessModule } from '../business/business.module';
 import { Integration } from '../integrations/entities/integration.entity';
 import { IntegrationModule } from '../integrations/integration.module';
 import { SocialAccount } from '../social-automation/entities/social-automation.entity';
+import { ScrapeProfile, ScrapeProfileKey } from './entities/scrape-profile.entity';
 import { ScrapeFingerprint, ScrapeJob, ScrapePage } from './entities/scraper.entity';
 import { ScraperController } from './scraper.controller';
 import { ScraperFacebookService } from './scraper-facebook.service';
 import { ScraperFetchService } from './scraper-fetch.service';
 import { ScraperInstagramService } from './scraper-instagram.service';
+import { ScraperProfileService } from './scraper-profile.service';
 import { ScraperTelegramService } from './scraper-telegram.service';
 import { ScraperThreadsService } from './scraper-threads.service';
 import { ScraperXService } from './scraper-x.service';
@@ -33,7 +35,10 @@ import { ThreadsLoginController } from './threads-login.controller';
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ScrapeJob, ScrapePage, ScrapeFingerprint, SocialAccount, Integration], 'data'),
+    TypeOrmModule.forFeature(
+      [ScrapeJob, ScrapePage, ScrapeFingerprint, ScrapeProfile, ScrapeProfileKey, SocialAccount, Integration],
+      'data',
+    ),
     AiModule,
     BusinessModule,
     IntegrationModule,
@@ -43,6 +48,7 @@ import { ThreadsLoginController } from './threads-login.controller';
     ScraperFacebookService,
     ScraperFetchService,
     ScraperInstagramService,
+    ScraperProfileService,
     ScraperTelegramService,
     ScraperThreadsService,
     ScraperXService,

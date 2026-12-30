@@ -28,6 +28,7 @@ export const FEATURE_CONTROLLER_PATHS = {
   campaigns: ['campaigns', 'campaigns/analytics', 'scheduled-messages', 'consent', 'message-costs'],
   ai: ['ai'],
   aiCalling: ['ai-calling', 'ai-calling/twilio', 'ai-calling/voice'],
+  simPhone: ['sim-phone'],
   customerCare: ['customer-care', 'assistant'],
   salesAgent: ['sales-agent', 'sales-agent/unsubscribe'],
   googleBusiness: ['google-business', 'google', 'google/oauth'],
@@ -220,6 +221,7 @@ export const PAGE_ROUTES = {
   '/chatbot-training': ['ai/config', 'ai/knowledge/*', 'ai/documents/*', 'ai/chat', 'ai/models'],
   '/ai-agents': ['ai/agents/*', 'ai/voices', 'ai/voice/*', 'ai/models'],
   '/ai-calling': ['ai-calling/*'],
+  '/sim-phone': ['sim-phone/*'],
   // The page picks which AI caller rings back a missed call.
   '/customer-care': ['customer-care/*', 'assistant/*', 'GET ai-calling/agents'],
   '/sla': ['sla/*'],

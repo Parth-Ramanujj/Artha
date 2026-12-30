@@ -1,11 +1,19 @@
-import { cloneElement, useEffect, useId, useState, type ReactElement } from 'react';
+import { cloneElement, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, Save } from 'lucide-react';
-import { aiCallingApi, sessionApi, type Session, type AiCallingSetup, type VoiceAgent } from '../../services/api';
+import {
+  aiCallingApi,
+  sessionApi,
+  type AiCallingSetup,
+  type Session,
+  type SimPhoneDevice,
+  type VoiceAgent,
+} from '../../services/api';
 import { useToast } from '../Toast';
 import { AgentPicker } from './AgentPicker';
-import { errorText, label, panel } from './callMeta';
+import { errorText, label, panel, simLabel } from './callMeta';
+import { RecordedVoice } from './RecordedVoice';
 
 // Voice labels live in the locale files under aiCalling.agent.voices.<id>.
 const GUJARATI_VOICES = ['pooja_gu_customer', 'pooja_gu_conversational', 'bhavik_gu_conversation'];
@@ -79,6 +87,12 @@ const EDITABLE: (keyof VoiceAgent)[] = [
   'whatsappFollowup',
   'whatsappMessage',
   'whatsappSessionId',
+  'simPhoneId',
+  'simSlot',
+  'incomingMode',
+  'incomingAfterSeconds',
+  'incomingHours',
+  'incomingGreeting',
 ];
 
 // The server refuses text longer than this (VoiceAgentDto), so the form stops there too.
@@ -91,8 +105,10 @@ const MAX_LENGTH = {
   verifiedLeadCriteria: 2000,
   model: 80,
   whatsappMessage: 1000,
+  incomingGreeting: 1000,
 } as const;
 const REQUIRED = ['name', 'personaName', 'companyName', 'greeting', 'script', 'verifiedLeadCriteria', 'model'] as const;
+const editable = (form: VoiceAgent) => Object.fromEntries(EDITABLE.map(key => [key, form[key]])) as Partial<VoiceAgent>;
 /** Whole numbers only: the server refuses 1.5 calls at a time. */
 const whole = (value: string) => Math.round(Number(value));
 
@@ -105,6 +121,7 @@ export function AgentTab({
   agent,
   onPick,
   overrides = {},
+  phones = [],
   onSaved,
 }: {
   agents: VoiceAgent[];
@@ -112,6 +129,8 @@ export function AgentTab({
   onPick: (id: string) => void;
   /** What the global settings decide instead of this agent; those fields are shown but cannot be changed here. */
   overrides?: AiCallingSetup['agentOverrides'];
+  /** Paired phones, whose SIM can place the calls. */
+  phones?: SimPhoneDevice[];
   onSaved: (a: VoiceAgent) => void;
 }) {
   const { t } = useTranslation();
@@ -119,7 +138,13 @@ export function AgentTab({
   const [form, setForm] = useState<VoiceAgent>(agent);
   const [saving, setSaving] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
-  useEffect(() => setForm(agent), [agent]);
+  // A recorded voice is saved at once: what else was typed here stays, unsaved.
+  const onlyVoice = useRef(false);
+  useEffect(() => {
+    const keep = onlyVoice.current;
+    onlyVoice.current = false;
+    setForm(typed => (keep ? { ...agent, ...editable(typed) } : agent));
+  }, [agent]);
   useEffect(() => {
     sessionApi
       .list()
@@ -135,6 +160,12 @@ export function AgentTab({
       ? t('aiCalling.agent.timeError')
       : null;
 
+  const recorded = form.recordingSeconds != null;
+  const phone = phones.find(p => p.id === form.simPhoneId);
+  const phoneTrouble =
+    phone &&
+    (!phone.online ? 'phoneOffline' : !phone.canControlCalls ? 'callsOff' : !phone.canCarrySound ? 'soundOff' : null);
+
   const missing = REQUIRED.some(key => !String(form[key] ?? '').trim());
 
   const setGlobally = (value?: string) =>
@@ -144,8 +175,7 @@ export function AgentTab({
     if (timeError || missing) return;
     setSaving(true);
     try {
-      const change = Object.fromEntries(EDITABLE.map(key => [key, form[key]])) as Partial<VoiceAgent>;
-      const saved = await aiCallingApi.updateAgent(form.id, change);
+      const saved = await aiCallingApi.updateAgent(form.id, editable(form));
       onSaved(saved);
       toast.success(t('aiCalling.agent.saved'));
     } catch (err) {
@@ -165,6 +195,120 @@ export function AgentTab({
           if (!dirty || window.confirm(t('aiCalling.agent.discard'))) onPick(id);
         }}
       />
+      <div style={panel}>
+        <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.how')}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 18 }}>
+          <div>
+            <Field
+              title={t('aiCalling.agent.from')}
+              hint={form.simPhoneId ? t('aiCalling.agent.simRules') : t('aiCalling.agent.fromHint')}
+            >
+              <select
+                className="input"
+                style={full}
+                value={form.simPhoneId ? `${form.simPhoneId}/${form.simSlot ?? ''}` : ''}
+                onChange={e => {
+                  const [id, slot] = e.target.value.split('/');
+                  set('simPhoneId', id || null);
+                  set('simSlot', slot ? Number(slot) : null);
+                }}
+              >
+                <option value="">{t('aiCalling.agent.phoneCompany')}</option>
+                {phones.flatMap(p =>
+                  [null, ...p.sims.map(s => s.slot)].map(slot => (
+                    <option key={`${p.id}/${slot}`} value={`${p.id}/${slot ?? ''}`}>
+                      {slot === null ? `${p.name} · ${t('simPhone.simAuto')}` : simLabel(p, slot)}
+                    </option>
+                  )),
+                )}
+                {form.simPhoneId && !phone?.sims.some(s => s.slot === form.simSlot) && form.simSlot != null && (
+                  <option value={`${form.simPhoneId}/${form.simSlot}`}>
+                    {phone ? `${phone.name} · SIM ${form.simSlot + 1}` : t('aiCalling.agent.unknownPhone')}
+                  </option>
+                )}
+                {form.simPhoneId && !phone && form.simSlot == null && (
+                  <option value={`${form.simPhoneId}/`}>{t('aiCalling.agent.unknownPhone')}</option>
+                )}
+              </select>
+            </Field>
+            {phoneTrouble && (
+              <div role="alert" style={{ fontSize: 12.5, color: '#f59e0b', marginTop: 6 }}>
+                {t(`simPhone.${phoneTrouble}`)}
+              </div>
+            )}
+            {form.simPhoneId && (
+              <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+                <Field title={t('aiCalling.agent.incoming')} hint={t('aiCalling.agent.incomingHint')}>
+                  <select
+                    className="input"
+                    style={full}
+                    value={form.incomingMode ?? 'off'}
+                    onChange={e => set('incomingMode', e.target.value as VoiceAgent['incomingMode'])}
+                  >
+                    <option value="off">{t('aiCalling.agent.incomingOff')}</option>
+                    <option value="missed">{t('aiCalling.agent.incomingMissed')}</option>
+                    <option value="all">{t('aiCalling.agent.incomingAll')}</option>
+                    <option value="unknown">{t('aiCalling.agent.incomingUnknown')}</option>
+                  </select>
+                </Field>
+                {form.incomingMode && form.incomingMode !== 'off' && (
+                  <>
+                    {form.incomingMode === 'missed' && (
+                      <Field title={t('aiCalling.agent.incomingAfter')}>
+                        <input
+                          className="input"
+                          type="number"
+                          min={5}
+                          max={60}
+                          style={full}
+                          value={form.incomingAfterSeconds ?? 20}
+                          onChange={e => set('incomingAfterSeconds', Math.min(60, Math.max(5, whole(e.target.value))))}
+                        />
+                      </Field>
+                    )}
+                    <Field title={t('aiCalling.agent.incomingWhen')}>
+                      <select
+                        className="input"
+                        style={full}
+                        value={form.incomingHours ?? 'always'}
+                        onChange={e => set('incomingHours', e.target.value as VoiceAgent['incomingHours'])}
+                      >
+                        <option value="always">{t('aiCalling.agent.incomingAlways')}</option>
+                        <option value="agent">{t('aiCalling.agent.incomingInHours')}</option>
+                      </select>
+                    </Field>
+                    <Field
+                      title={t('aiCalling.agent.incomingGreeting')}
+                      hint={t('aiCalling.agent.incomingGreetingHint')}
+                    >
+                      <textarea
+                        className="input"
+                        rows={2}
+                        style={full}
+                        value={form.incomingGreeting ?? ''}
+                        maxLength={MAX_LENGTH.incomingGreeting}
+                        onChange={e => set('incomingGreeting', e.target.value || null)}
+                      />
+                    </Field>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <div role="group" aria-label={t('aiCalling.agent.speaks')}>
+            <div style={label}>{t('aiCalling.agent.speaks')}</div>
+            <RecordedVoice
+              key={agent.id}
+              agent={agent}
+              onSaved={saved => {
+                onlyVoice.current = true;
+                onSaved(saved);
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
       <div style={panel}>
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.who')}</div>
         <div style={grid}>
@@ -207,18 +351,20 @@ export function AgentTab({
             </select>
           </Field>
         </div>
-        <div style={{ marginTop: 14 }}>
-          <Field title={t('aiCalling.agent.greeting')} hint={t('aiCalling.agent.greetingHint')}>
-            <textarea
-              className="input"
-              rows={3}
-              style={full}
-              value={form.greeting}
-              maxLength={MAX_LENGTH.greeting}
-              onChange={e => set('greeting', e.target.value)}
-            />
-          </Field>
-        </div>
+        {!recorded && (
+          <div style={{ marginTop: 14 }}>
+            <Field title={t('aiCalling.agent.greeting')} hint={t('aiCalling.agent.greetingHint')}>
+              <textarea
+                className="input"
+                rows={3}
+                style={full}
+                value={form.greeting}
+                maxLength={MAX_LENGTH.greeting}
+                onChange={e => set('greeting', e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
       </div>
 
       <div style={panel}>
@@ -247,7 +393,7 @@ export function AgentTab({
         </div>
       </div>
 
-      <div style={panel}>
+      <div style={{ ...panel, display: recorded ? 'none' : undefined }}>
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.voice')}</div>
         <div style={grid}>
           <Field title={t('aiCalling.agent.gujaratiVoice')} hint={setGlobally(overrides.gujaratiVoice)}>
@@ -342,14 +488,18 @@ export function AgentTab({
               <option key={zone} value={zone} />
             ))}
           </datalist>
-          <Field title={t('aiCalling.agent.concurrency')} hint={t('aiCalling.agent.concurrencyHint')}>
+          <Field
+            title={t('aiCalling.agent.concurrency')}
+            hint={t(form.simPhoneId ? 'aiCalling.agent.oneAtATime' : 'aiCalling.agent.concurrencyHint')}
+          >
             <input
               type="number"
               min={1}
               max={10}
               className="input"
               style={full}
-              value={form.concurrency}
+              value={form.simPhoneId ? 1 : form.concurrency}
+              disabled={Boolean(form.simPhoneId)}
               onChange={e => set('concurrency', whole(e.target.value))}
             />
           </Field>

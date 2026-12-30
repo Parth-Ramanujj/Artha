@@ -5,18 +5,23 @@ import {
   ArrayMinSize,
   Equals,
   IsArray,
+  IsBase64,
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
+import { INCOMING_HOURS, INCOMING_MODES, type IncomingHours, type IncomingMode } from '../entities/voice-agent.entity';
 
 export class VoiceAgentDto {
   @IsOptional() @IsString() @MaxLength(100) name?: string;
@@ -40,6 +45,20 @@ export class VoiceAgentDto {
   @IsOptional() @ToStrictBoolean() @IsBoolean() whatsappFollowup?: boolean;
   @IsOptional() @IsString() @MaxLength(1000) whatsappMessage?: string | null;
   @IsOptional() @IsString() @MaxLength(36) whatsappSessionId?: string | null;
+  /** Makes the calls from the SIM of this paired phone. */
+  @IsOptional() @IsUUID() simPhoneId?: string | null;
+  @IsOptional() @ToStrictNumber() @IsInt() @Min(0) @Max(3) simSlot?: number | null;
+  /** Answering calls that ring on that phone. */
+  @IsOptional() @IsIn(INCOMING_MODES) incomingMode?: IncomingMode;
+  @IsOptional() @ToStrictNumber() @IsInt() @Min(5) @Max(60) incomingAfterSeconds?: number;
+  @IsOptional() @IsIn(INCOMING_HOURS) incomingHours?: IncomingHours;
+  @IsOptional() @IsString() @MaxLength(1000) incomingGreeting?: string | null;
+}
+
+/** 8 kHz mu-law, which the dashboard makes of any sound file or microphone. Three minutes are 1.92 million letters. */
+export class RecordingDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) name: string;
+  @IsBase64() @MaxLength(1_950_000) audio: string;
 }
 
 export class QueueCallDto {

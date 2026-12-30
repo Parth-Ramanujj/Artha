@@ -55,6 +55,7 @@ const dataEntities = [
   sourceGlob('..', 'modules', 'wallet', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'whatsapp-logs', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'chat-archive', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'sim-phone', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'wa-business', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'seller-hub', '**', '*.entity{.ts,.js}'),
 ];

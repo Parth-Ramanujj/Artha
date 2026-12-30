@@ -13,6 +13,7 @@ export const SCRAPE_KINDS = [
   'research',
   'table',
   'auto',
+  'profile',
 ] as const;
 export type ScrapeKind = (typeof SCRAPE_KINDS)[number];
 /** interrupted: the server restarted while it ran; what it had saved is kept. */

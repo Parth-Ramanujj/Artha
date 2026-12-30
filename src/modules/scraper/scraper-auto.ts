@@ -30,7 +30,8 @@ const CONTACT_PATH = /contact|reach-?us|about|imprint|impressum|संपर्�
 
 export interface AutoDeps {
   fetcher: ScraperFetchService;
-  pages: Repository<ScrapePage>;
+  /** Where the rows are saved; left out by a caller that only reads `job.result`. */
+  pages?: Repository<ScrapePage>;
   robots: (origin: string, signal: AbortSignal) => Promise<Robots>;
   savedNow: () => Date;
   /** A failure in words that are safe to show. */
@@ -44,6 +45,8 @@ interface Read {
   engine: Fetched['engine'];
   gone: boolean;
   blocked: boolean;
+  /** What still looked wrong with the page (it needs JavaScript, it is empty), if anything. */
+  problem?: Fetched['problem'];
 }
 
 /** The tab that reads this address better, if there is one. */
@@ -108,7 +111,14 @@ export async function runAuto(job: ScrapeJob, dto: AutoScrapeDto, signal: AbortS
         ? await pageParser.run('recordsText', got.markdown, got.url, got.title)
         : await pageParser.run('recordsPage', got.html, got.url, shape);
     if (got.problem) notes.add(`${url} could not be read (${deps.problemText(got.problem)}).`);
-    return { page, url: got.url, engine: got.engine, gone: got.problem === 'gone', blocked: got.problem === 'blocked' };
+    return {
+      page,
+      url: got.url,
+      engine: got.engine,
+      gone: got.problem === 'gone',
+      blocked: got.problem === 'blocked',
+      problem: got.problem,
+    };
   };
   const read = async (url: string, how = engine, shape?: string): Promise<Read | null> => {
     try {
@@ -291,6 +301,8 @@ export async function runAuto(job: ScrapeJob, dto: AutoScrapeDto, signal: AbortS
       mayStart();
     }
     if (first.gone || first.blocked) return; // the note says which
+    // A page that did not render gives its title and nothing else: no row named after a loading or bot-check screen.
+    if (first.problem && !first.page.list && !reach(first.page.site) && !reach(first.page.subject)) return;
     const { list, subject, site } = first.page;
     const path = new URL(start).pathname;
     const about = path === '/' || CONTACT_PATH.test(path);
@@ -331,9 +343,10 @@ export async function runAuto(job: ScrapeJob, dto: AutoScrapeDto, signal: AbortS
     show();
     const grid = toGrid(records);
     Object.assign(table, { headers: grid.headers, rows: grid.rows.slice(0, PREVIEW_ROWS) });
-    for (let i = 0; i < grid.rows.length; i += SAVE_CHUNK) {
-      await deps.pages.save(
-        deps.pages.create({
+    const pages = deps.pages;
+    for (let i = 0; pages && i < grid.rows.length; i += SAVE_CHUNK) {
+      await pages.save(
+        pages.create({
           jobId: job.id,
           businessId: job.businessId,
           url: start.slice(0, 2000),

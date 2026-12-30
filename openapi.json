@@ -4673,6 +4673,31 @@
         ]
       }
     },
+    "/api/wallet/admin/sim-phone-fee": {
+      "put": {
+        "operationId": "WalletController_setSimPhoneFee",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimPhoneFeeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Set the fee per paired SIM phone per 30 days (platform admin)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/api/whatsapp-logs": {
       "get": {
         "operationId": "WhatsAppLogsController_list",
@@ -13702,6 +13727,84 @@
         ]
       }
     },
+    "/api/ai-calling/agents/{id}/recording": {
+      "get": {
+        "operationId": "AiCallingController_getRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The recorded voice this agent plays, as base64 of 8 kHz mu-law",
+        "tags": [
+          "ai-calling"
+        ]
+      },
+      "put": {
+        "operationId": "AiCallingController_setRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Play this recorded voice on the calls of an agent instead of the AI talking",
+        "tags": [
+          "ai-calling"
+        ]
+      },
+      "delete": {
+        "operationId": "AiCallingController_deleteRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Remove the recorded voice; the AI talks again",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
     "/api/ai-calling/calls": {
       "post": {
         "operationId": "AiCallingController_queueCall",
@@ -16759,6 +16862,413 @@
         ]
       }
     },
+    "/api/sim-phone/pair-codes": {
+      "post": {
+        "operationId": "SimPhoneController_createPairCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePairCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "A code to pair one Android phone with; works once, for 10 minutes",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/pair": {
+      "post": {
+        "operationId": "SimPhoneController_pair",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairPhoneDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Called by the Android app with the code; returns the token the phone logs in with, once",
+        "tags": [
+          "sim-phone"
+        ],
+        "security": []
+      }
+    },
+    "/api/sim-phone/phones/{id}": {
+      "patch": {
+        "operationId": "SimPhoneController_renamePhone",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePhoneDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Rename a phone",
+        "tags": [
+          "sim-phone"
+        ]
+      },
+      "delete": {
+        "operationId": "SimPhoneController_removePhone",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Remove a phone; it is logged out at once and its history stays",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/live": {
+      "get": {
+        "operationId": "SimPhoneController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The paired phones, whether they are connected, and the calls going on",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/calls": {
+      "post": {
+        "operationId": "SimPhoneController_dial",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Call a number with a phone's SIM; the talking happens on the phone",
+        "tags": [
+          "sim-phone"
+        ]
+      },
+      "get": {
+        "operationId": "SimPhoneController_listCalls",
+        "parameters": [
+          {
+            "name": "phoneId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Part of the number or the name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "outcome",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "answered",
+                "missed",
+                "rejected",
+                "no_answer",
+                "busy",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "only",
+            "required": false,
+            "in": "query",
+            "description": "Only calls with a positive reply, or that gave a lead",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "positive",
+                "lead"
+              ]
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "description": "Only today, or the last 7 or 30 days",
+            "schema": {
+              "type": "number",
+              "enum": [
+                1,
+                7,
+                30
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Call history, newest first",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/calls/{id}/action": {
+      "post": {
+        "operationId": "SimPhoneController_callAction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallActionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Answer, reject, end, hold, mute, press keys or change where the sound goes",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/calls/{id}": {
+      "patch": {
+        "operationId": "SimPhoneController_saveReply",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReplyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Write down or correct what came of a call; a positive reply becomes a lead",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/report": {
+      "get": {
+        "operationId": "SimPhoneController_report",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "description": "Only today, or the last 7 or 30 days",
+            "schema": {
+              "type": "number",
+              "enum": [
+                1,
+                7,
+                30
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "How many calls, answers, positive replies and leads",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/sms": {
+      "post": {
+        "operationId": "SimPhoneController_sendSms",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendSimSmsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Send one SMS with a phone's SIM",
+        "tags": [
+          "sim-phone"
+        ]
+      },
+      "get": {
+        "operationId": "SimPhoneController_listMessages",
+        "parameters": [
+          {
+            "name": "phoneId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Part of the number or the name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "SMS sent through the phones, newest first",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
     "/api/social-automation/overview": {
       "get": {
         "operationId": "SocialAutomationController_getOverview",
@@ -19654,6 +20164,171 @@
           }
         },
         "summary": "Public Threads data from Meta's API: a profile, its posts, a word search (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles/build": {
+      "post": {
+        "operationId": "ScraperController_buildProfiles",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildProfilesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Build one saved profile per line of links: websites and link pages are read, social accounts are kept as links (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles": {
+      "get": {
+        "operationId": "ScraperController_profiles",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "A name, phone, email or word to search the saved profiles by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The saved profiles, last changed first, with a search (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles/export": {
+      "get": {
+        "operationId": "ScraperController_exportProfiles",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "A name, phone, email or word to search the saved profiles by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Download the saved profiles as one CSV file (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles/{id}": {
+      "delete": {
+        "operationId": "ScraperController_removeProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a saved profile (super admin only)",
+        "tags": [
+          "scraper"
+        ]
+      }
+    },
+    "/api/scraper/profiles/{id}/brief": {
+      "post": {
+        "operationId": "ScraperController_briefProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Ask the AI what a saved profile's business sells and who buys from it, from its own web pages (super admin only)",
         "tags": [
           "scraper"
         ]
@@ -24927,6 +25602,7 @@
                 "campaigns",
                 "ai",
                 "aiCalling",
+                "simPhone",
                 "customerCare",
                 "salesAgent",
                 "googleBusiness",
@@ -24970,6 +25646,7 @@
                 "/chatbot-training",
                 "/ai-agents",
                 "/ai-calling",
+                "/sim-phone",
                 "/customer-care",
                 "/sla",
                 "/advisor-alerts",
@@ -25045,6 +25722,7 @@
                 "campaigns",
                 "ai",
                 "aiCalling",
+                "simPhone",
                 "customerCare",
                 "salesAgent",
                 "googleBusiness",
@@ -25088,6 +25766,7 @@
                 "/chatbot-training",
                 "/ai-agents",
                 "/ai-calling",
+                "/sim-phone",
                 "/customer-care",
                 "/sla",
                 "/advisor-alerts",
@@ -25193,6 +25872,7 @@
                 "campaigns",
                 "ai",
                 "aiCalling",
+                "simPhone",
                 "customerCare",
                 "salesAgent",
                 "googleBusiness",
@@ -25236,6 +25916,7 @@
                 "/chatbot-training",
                 "/ai-agents",
                 "/ai-calling",
+                "/sim-phone",
                 "/customer-care",
                 "/sla",
                 "/advisor-alerts",
@@ -25327,6 +26008,7 @@
                 "campaigns",
                 "ai",
                 "aiCalling",
+                "simPhone",
                 "customerCare",
                 "salesAgent",
                 "googleBusiness",
@@ -25370,6 +26052,7 @@
                 "/chatbot-training",
                 "/ai-agents",
                 "/ai-calling",
+                "/sim-phone",
                 "/customer-care",
                 "/sla",
                 "/advisor-alerts",
@@ -25467,6 +26150,7 @@
                 "campaigns",
                 "ai",
                 "aiCalling",
+                "simPhone",
                 "customerCare",
                 "salesAgent",
                 "googleBusiness",
@@ -25518,6 +26202,7 @@
                 "campaigns",
                 "ai",
                 "aiCalling",
+                "simPhone",
                 "customerCare",
                 "salesAgent",
                 "googleBusiness",
@@ -26513,6 +27198,10 @@
         "properties": {}
       },
       "RatesDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SimPhoneFeeDto": {
         "type": "object",
         "properties": {}
       },
@@ -28791,6 +29480,10 @@
         "type": "object",
         "properties": {}
       },
+      "RecordingDto": {
+        "type": "object",
+        "properties": {}
+      },
       "QueueCallDto": {
         "type": "object",
         "properties": {
@@ -29577,6 +30270,148 @@
             "pattern": "^\\d{8,15}$"
           }
         }
+      },
+      "CreatePairCodeDto": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string",
+            "example": "https://artha.example.com",
+            "description": "The address the phone reaches this server at; with it the answer has a QR code for the app"
+          }
+        }
+      },
+      "PairPhoneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "ABCDE-FGHJK",
+            "description": "The code the dashboard shows"
+          },
+          "name": {
+            "type": "string",
+            "example": "Shop phone"
+          },
+          "model": {
+            "type": "string"
+          },
+          "androidVersion": {
+            "type": "string"
+          },
+          "appVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      },
+      "RenamePhoneDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "DialDto": {
+        "type": "object",
+        "properties": {
+          "phoneId": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "example": "98765 43210"
+          },
+          "simSlot": {
+            "type": "number",
+            "description": "Which SIM of the phone; its own choice without it"
+          }
+        },
+        "required": [
+          "phoneId",
+          "number"
+        ]
+      },
+      "CallActionDto": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "answer",
+              "reject",
+              "end",
+              "hold",
+              "unhold",
+              "mute",
+              "unmute",
+              "dtmf",
+              "route"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "dtmf: the keys to press; route: earpiece, speaker, bluetooth or wired"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "SaveReplyDto": {
+        "type": "object",
+        "properties": {
+          "reply": {
+            "type": "string",
+            "enum": [
+              "interested",
+              "callback",
+              "not_interested",
+              "wrong_number",
+              "do_not_call",
+              "no_conversation"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "What was said, in your own words"
+          }
+        },
+        "required": [
+          "reply"
+        ]
+      },
+      "SendSimSmsDto": {
+        "type": "object",
+        "properties": {
+          "phoneId": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "example": "98765 43210"
+          },
+          "simSlot": {
+            "type": "number",
+            "description": "Which SIM of the phone; its own choice without it"
+          },
+          "body": {
+            "type": "string",
+            "example": "Your order is ready"
+          }
+        },
+        "required": [
+          "phoneId",
+          "number",
+          "body"
+        ]
       },
       "CreateSocialAccountDto": {
         "type": "object",
@@ -31351,6 +32186,24 @@
         "required": [
           "accountId",
           "channelId"
+        ]
+      },
+      "BuildProfilesDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "example": [
+              "https://example.in https://www.instagram.com/example"
+            ],
+            "description": "One profile per line: the links of one business or person, separated by spaces",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "lines"
         ]
       },
       "ConnectShopifyDto": {
@@ -33656,6 +34509,7 @@
                 "/chatbot-training",
                 "/ai-agents",
                 "/ai-calling",
+                "/sim-phone",
                 "/customer-care",
                 "/sla",
                 "/advisor-alerts",

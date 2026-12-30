@@ -1,6 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserCall } from './browserCall.ts';
+import { BrowserCall, decodeMulaw, toPhoneSound } from './browserCall.ts';
+
+test('a quiet voice file becomes a clear 8 kHz phone sound of the same length', async () => {
+  const rate = 48000;
+  const quiet = Float32Array.from({ length: rate * 2 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 300 * i) / rate));
+  class FakeContext {
+    decodeAudioData = async () => ({ sampleRate: rate, getChannelData: () => quiet });
+    close = async () => undefined;
+  }
+  Object.assign(globalThis, { AudioContext: FakeContext });
+  const { audio, seconds } = await toPhoneSound(new Blob(['x']));
+  const heard = Array.from(atob(audio), char => decodeMulaw(char.charCodeAt(0)));
+  assert.equal(seconds, 2);
+  assert.equal(heard.length, 16000);
+  const peak = Math.max(...heard);
+  assert.ok(peak > 0.85 && peak <= 0.95, `peak ${peak}`);
+});
 
 test('a call left while the microphone question is open never starts', async () => {
   let allow!: (stream: unknown) => void;

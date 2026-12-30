@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
@@ -13,9 +13,9 @@ import {
   RefreshCw,
   Settings2,
 } from 'lucide-react';
-import { aiCallingApi, type AiCallingSetup, type VoiceAgent } from '../services/api';
+import { aiCallingApi, simPhoneApi, type AiCallingSetup, type SimPhoneDevice, type VoiceAgent } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
-import { errorText } from '../components/ai-calling/callMeta';
+import { canCall, errorText } from '../components/ai-calling/callMeta';
 import { SetupPanel } from '../components/ai-calling/SetupPanel';
 import { CallsTab } from '../components/ai-calling/CallsTab';
 import { BatchesTab } from '../components/ai-calling/BatchesTab';
@@ -82,7 +82,8 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry: () => void }
 export function AiCalling() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>('dashboard');
-  const [setup, setSetup] = useState<AiCallingSetup | null>(null);
+  const [loadedSetup, setSetup] = useState<AiCallingSetup | null>(null);
+  const [phones, setPhones] = useState<SimPhoneDevice[]>([]);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [agents, setAgents] = useState<VoiceAgent[]>([]);
   const [agentId, setAgentId] = useState<string>();
@@ -112,6 +113,10 @@ export function AiCalling() {
           if (!list.length) setAgentError(t('aiCalling.noAgent'));
         })
         .catch(err => setAgentError(errorText(err, t('aiCalling.agentLoadFailed'))));
+      simPhoneApi
+        .live()
+        .then(live => setPhones(live.phones))
+        .catch(() => undefined); // this key may not see the phones; the phone company stays the choice
       loadStats();
     },
     [loadStats, t],
@@ -126,7 +131,13 @@ export function AiCalling() {
     setRefreshKey(k => k + 1);
   };
 
-  const agent = agents.find(a => a.id === agentId) ?? agents.find(a => a.isDefault) ?? agents[0];
+  // Calls and lists use the default agent; it decides what must be set up before they can start.
+  const caller = agents.find(a => a.isDefault) ?? agents[0];
+  const agent = agents.find(a => a.id === agentId) ?? caller;
+  const setup = useMemo(
+    () => loadedSetup && { ...loadedSetup, readyForPhoneCalls: canCall(loadedSetup, caller) },
+    [loadedSetup, caller],
+  );
   const talked = stats.completed ?? 0;
   const pending = (stats.queued ?? 0) + (stats.dialing ?? 0) + (stats.ringing ?? 0) + (stats.in_progress ?? 0);
   const unanswered = (stats.no_answer ?? 0) + (stats.busy ?? 0);
@@ -213,7 +224,9 @@ export function AiCalling() {
         )}
         {tab === 'calls' && <CallsTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
         {tab === 'verified' && <CallsTab verifiedOnly setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
-        {tab === 'lists' && <BatchesTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
+        {tab === 'lists' && (
+          <BatchesTab agent={caller} phones={phones} setup={setup} refreshKey={refreshKey} onActivity={loadStats} />
+        )}
         {tab === 'agent' &&
           (agent ? (
             <AgentTab
@@ -221,6 +234,7 @@ export function AiCalling() {
               agent={agent}
               onPick={setAgentId}
               overrides={setup?.agentOverrides}
+              phones={phones}
               onSaved={saved => setAgents(list => list.map(a => (a.id === saved.id ? saved : a)))}
             />
           ) : agentError ? (

@@ -14,6 +14,7 @@ export const FEATURE_IDS = [
   'campaigns',
   'ai',
   'aiCalling',
+  'simPhone',
   'customerCare',
   'salesAgent',
   'googleBusiness',
@@ -55,6 +56,7 @@ export const ROUTE_FEATURE: Record<string, FeatureId> = {
   '/ai-agents': 'ai',
   '/chatbot-training': 'ai',
   '/ai-calling': 'aiCalling',
+  '/sim-phone': 'simPhone',
   '/customer-care': 'customerCare',
   '/sales-agent': 'salesAgent',
   '/google-business': 'googleBusiness',
@@ -123,6 +125,7 @@ const OPERATOR_ROUTES = new Set([
   '/commerce',
   '/seller-hub',
   '/seller-papers',
+  '/sim-phone',
   '/username-lookup',
 ]);
 
