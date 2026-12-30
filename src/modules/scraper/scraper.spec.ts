@@ -156,6 +156,15 @@ describe('scraper html', () => {
   it('says why a fetched page is not good enough', () => {
     const wall = '<html><head><title>Just a moment...</title></head><body><script>x</script>Checking</body></html>';
     expect(pageProblem(200, wall)).toBe('blocked');
+    for (const title of [
+      'One moment, please...',
+      'Vercel Security Checkpoint',
+      'Robot Challenge Screen',
+      'Human Verification',
+    ])
+      expect(pageProblem(200, `<html><head><title>${title}</title></head><body><script>x</script></body></html>`)).toBe(
+        'blocked',
+      );
     expect(pageProblem(403, ARTICLE)).toBe('blocked');
     expect(pageProblem(404, ARTICLE)).toBe('gone');
     expect(pageProblem(500, ARTICLE)).toBe('error');

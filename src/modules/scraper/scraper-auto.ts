@@ -45,6 +45,8 @@ interface Read {
   engine: Fetched['engine'];
   gone: boolean;
   blocked: boolean;
+  /** What still looked wrong with the page (it needs JavaScript, it is empty), if anything. */
+  problem?: Fetched['problem'];
 }
 
 /** The tab that reads this address better, if there is one. */
@@ -109,7 +111,14 @@ export async function runAuto(job: ScrapeJob, dto: AutoScrapeDto, signal: AbortS
         ? await pageParser.run('recordsText', got.markdown, got.url, got.title)
         : await pageParser.run('recordsPage', got.html, got.url, shape);
     if (got.problem) notes.add(`${url} could not be read (${deps.problemText(got.problem)}).`);
-    return { page, url: got.url, engine: got.engine, gone: got.problem === 'gone', blocked: got.problem === 'blocked' };
+    return {
+      page,
+      url: got.url,
+      engine: got.engine,
+      gone: got.problem === 'gone',
+      blocked: got.problem === 'blocked',
+      problem: got.problem,
+    };
   };
   const read = async (url: string, how = engine, shape?: string): Promise<Read | null> => {
     try {
@@ -292,6 +301,8 @@ export async function runAuto(job: ScrapeJob, dto: AutoScrapeDto, signal: AbortS
       mayStart();
     }
     if (first.gone || first.blocked) return; // the note says which
+    // A page that did not render gives its title and nothing else: no row named after a loading or bot-check screen.
+    if (first.problem && !first.page.list && !reach(first.page.site) && !reach(first.page.subject)) return;
     const { list, subject, site } = first.page;
     const path = new URL(start).pathname;
     const about = path === '/' || CONTACT_PATH.test(path);

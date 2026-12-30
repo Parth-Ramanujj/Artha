@@ -152,7 +152,7 @@ const NEVER = 'script, style, noscript, template, svg, canvas, iframe, object, e
 
 /** Words a bot wall, captcha or "enable JavaScript" page shows instead of the content. */
 const BLOCK_MARKERS =
-  /just a moment\.\.\.|checking your browser|verify(ing)? (that )?you are (a )?human|cf-browser-verification|_cf_chl_opt|cType:\s*['"](?:non-interactive|managed|interactive)|attention required! \| cloudflare|ddos protection by|px-captcha|perimeterx|datadome|incapsula incident|access denied|pardon our interruption|unusual traffic|are you a robot|captcha-delivery|request unsuccessful|enable javascript and cookies to continue|bot detection/i;
+  /just a moment\.\.\.|one moment,? please\.\.\.|checking your browser|verifying your browser|security checkpoint|human verification|robot challenge screen|sgcaptcha|please wait while (?:your request is being verified|we verify)|verify(ing)? (that )?you are (a )?human|cf-browser-verification|_cf_chl_opt|cType:\s*['"](?:non-interactive|managed|interactive)|attention required! \| cloudflare|ddos protection by|px-captcha|perimeterx|datadome|incapsula incident|access denied|pardon our interruption|unusual traffic|are you a robot|captcha-delivery|request unsuccessful|enable javascript and cookies to continue|bot detection/i;
 const JS_MARKERS =
   /enable javascript|javascript is (required|disabled)|requires javascript|you need to enable javascript/i;
 export const SOCIAL_HOSTS =

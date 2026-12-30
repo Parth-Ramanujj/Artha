@@ -253,7 +253,8 @@ describe('runAuto', () => {
           status: html ? 200 : 404,
           html: html ?? '',
           engine: 'http',
-          problem: html === 'REFUSED' ? 'blocked' : html ? null : 'gone',
+          // A page that starts with this mark is one the fetcher could not render.
+          problem: html === 'REFUSED' ? 'blocked' : html?.startsWith('<!--js-->') ? 'javascript' : html ? null : 'gone',
           tried: [],
         } as unknown as Fetched);
       },
@@ -280,6 +281,16 @@ describe('runAuto', () => {
   };
   const list = (from: number, next = '') =>
     page([0, 1].map(i => card(`Member ${from + i}`, `98250111${10 + from + i}`)).join('') + next);
+
+  it('makes no row out of a page that did not render, such as a loading or bot-check screen', async () => {
+    const screen =
+      '<!--js--><html><head><title>One moment, please...</title></head><body><script src="/x.js"></script></body></html>';
+    const got = await run({ '/': screen }, { url: `${SITE}/` });
+    expect(got.rows).toEqual([]);
+    expect(got.preview).toEqual([]);
+    expect(got.note).toContain('could not be read (javascript)');
+    expect(got.note).not.toContain('No phone number or email');
+  });
 
   it('reads all pages of a list and keeps an entry that comes twice once', async () => {
     const got = await run({
