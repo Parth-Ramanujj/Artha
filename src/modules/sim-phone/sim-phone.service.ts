@@ -191,7 +191,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     businessId: string,
     server?: string,
     apiKeyId: string | null = null,
-  ): Promise<{ code: string; expiresAt: Date; qr?: string }> {
+  ): Promise<{ code: string; expiresAt: Date; qr?: string; appUrl?: string; appQr?: string }> {
     await this.assertRoom(businessId);
     for (const [code, pending] of this.codes) {
       if (pending.businessId === businessId || pending.expiresAt < Date.now()) this.codes.delete(code);
@@ -200,7 +200,15 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     const expiresAt = Date.now() + PAIR_CODE_MS;
     this.codes.set(code, { businessId, apiKeyId, expiresAt });
     const link = server && `artha-sim://pair?${new URLSearchParams({ server, code }).toString()}`;
-    return { code, expiresAt: new Date(expiresAt), qr: link && (await qrcode.toDataURL(link, { width: 240 })) };
+    // The app the customer installs on the phone; the server serves the dashboard (and this file) statically.
+    const appUrl = server ? `${server.replace(/\/+$/, '')}/assets/artha-sim.apk` : undefined;
+    return {
+      code,
+      expiresAt: new Date(expiresAt),
+      qr: link ? await qrcode.toDataURL(link, { width: 240 }) : undefined,
+      appUrl,
+      appQr: appUrl ? await qrcode.toDataURL(appUrl, { width: 240 }) : undefined,
+    };
   }
 
   /** The phone's side: a code from the dashboard becomes the token it logs in with from now on. */

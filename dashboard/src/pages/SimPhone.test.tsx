@@ -75,7 +75,12 @@ describe('SimPhone', () => {
         const body = input.endsWith('/live')
           ? { phones, calls }
           : input.endsWith('/pair-codes')
-            ? { code: 'ABCDEFGHJK', qr: 'data:image/png;base64,x' }
+            ? {
+                code: 'ABCDEFGHJK',
+                qr: 'data:image/png;base64,x',
+                appUrl: 'https://x.test/assets/artha-sim.apk',
+                appQr: 'data:image/png;base64,y',
+              }
             : input.includes('/report')
               ? { calls: 12, answered: 7, talkSeconds: 95, positive: 3, leads: 2 }
               : input.includes('/ai-calling/calls/')
@@ -141,6 +146,11 @@ describe('SimPhone', () => {
     expect((await screen.findByAltText(texts.pair.qr)).getAttribute('src')).toContain('data:image/png');
     expect(screen.getByText('ABCDE-FGHJK')).toBeTruthy();
     expect(sent).toEqual([{ path: '/api/sim-phone/pair-codes', body: { server: window.location.origin } }]);
+    // The wizard also lets the customer get the app: a download link and a QR to scan on the phone.
+    expect(screen.getByRole<HTMLAnchorElement>('link', { name: texts.pair.download }).getAttribute('href')).toBe(
+      'https://x.test/assets/artha-sim.apk',
+    );
+    expect(screen.getByAltText(texts.pair.scanToInstall).getAttribute('src')).toContain('data:image/png');
   });
 
   it('shows what an AI call gave and opens its conversation', async () => {

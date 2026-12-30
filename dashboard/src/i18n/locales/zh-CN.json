@@ -1548,7 +1548,12 @@
       "qr": "用于配对手机的二维码",
       "orType": "或在应用中输入此代码和地址：",
       "once": "只能使用一次，10 分钟内有效。",
-      "newCode": "新代码"
+      "newCode": "新代码",
+      "getApp": "1. 在手机上安装应用",
+      "download": "下载应用",
+      "scanToInstall": "或扫码在手机上下载",
+      "openAndPair": "2. 打开应用并配对",
+      "allow": "3. 允许通话和短信"
     },
     "direction": {
       "in": "来电",

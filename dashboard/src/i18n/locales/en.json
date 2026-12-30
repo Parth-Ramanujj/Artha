@@ -1548,7 +1548,12 @@
       "qr": "QR code to pair a phone",
       "orType": "Or type this code and address in the app:",
       "once": "Works once, for 10 minutes.",
-      "newCode": "New code"
+      "newCode": "New code",
+      "getApp": "1. Get the app on the phone",
+      "download": "Download the app",
+      "scanToInstall": "Or scan to download on the phone",
+      "openAndPair": "2. Open the app and pair",
+      "allow": "3. Allow calls and SMS"
     },
     "direction": {
       "in": "Incoming call",

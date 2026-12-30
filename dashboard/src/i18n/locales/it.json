@@ -1548,7 +1548,12 @@
       "qr": "Codice QR per associare un telefono",
       "orType": "Oppure scrivi questo codice e l'indirizzo nell'app:",
       "once": "Vale una volta sola, per 10 minuti.",
-      "newCode": "Nuovo codice"
+      "newCode": "Nuovo codice",
+      "getApp": "1. Installa l'app sul telefono",
+      "download": "Scarica l'app",
+      "scanToInstall": "Oppure scansiona per scaricarla sul telefono",
+      "openAndPair": "2. Apri l'app e abbina",
+      "allow": "3. Consenti chiamate e SMS"
     },
     "direction": {
       "in": "Chiamata in arrivo",

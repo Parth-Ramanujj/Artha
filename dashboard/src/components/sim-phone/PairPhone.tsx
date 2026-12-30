@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { API_BASE_URL, simPhoneApi } from '../../services/api';
 import { errorText } from '../ai-calling/callMeta';
 import { Modal } from '../Modal';
@@ -8,10 +8,14 @@ import { Modal } from '../Modal';
 /** The address the phone uses for this server: where the API is, seen from outside. */
 const SERVER = new URL(API_BASE_URL, window.location.href).origin;
 
-/** Shows a one-time code; the page closes this as soon as a new phone appears. */
+const heading: React.CSSProperties = { margin: 0, alignSelf: 'start', fontSize: 15 };
+const centre: React.CSSProperties = { display: 'grid', gap: 10, justifyItems: 'center', textAlign: 'center' };
+const hint: React.CSSProperties = { fontSize: 13, color: 'var(--text-secondary)' };
+
+/** A guided flow to set up a calling phone: get the app, pair it, allow calls. Closes once the phone appears. */
 export function PairPhone({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const [pair, setPair] = useState<{ code: string; qr: string } | null>(null);
+  const [pair, setPair] = useState<{ code: string; qr: string; appUrl?: string; appQr?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -33,35 +37,67 @@ export function PairPhone({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal onClose={onClose} title={t('simPhone.pair.title')} closeLabel={t('common.close')}>
-      <ol style={{ margin: '0 0 16px', paddingInlineStart: 20, lineHeight: 1.7 }}>
-        <li>{t('simPhone.pair.step1')}</li>
-        <li>{t('simPhone.pair.step2')}</li>
-        <li>{t('simPhone.pair.step3')}</li>
-      </ol>
       {error ? (
         <p role="alert" style={{ color: '#ef4444' }}>
           {error}
         </p>
       ) : pair ? (
-        <div style={{ textAlign: 'center', display: 'grid', gap: 10, justifyItems: 'center' }}>
-          <img src={pair.qr} alt={t('simPhone.pair.qr')} width={240} height={240} style={{ borderRadius: 8 }} />
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t('simPhone.pair.orType')}</div>
-          <code style={{ fontSize: 22, letterSpacing: 2 }}>
-            {pair.code.slice(0, 5)}-{pair.code.slice(5)}
-          </code>
-          <code style={{ fontSize: 13 }}>{SERVER}</code>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t('simPhone.pair.once')}</div>
+        <div style={{ display: 'grid', gap: 22 }}>
+          {pair.appUrl && (
+            <section style={centre}>
+              <h4 style={heading}>{t('simPhone.pair.getApp')}</h4>
+              <a
+                className="btn-primary"
+                href={pair.appUrl}
+                target="_blank"
+                rel="noreferrer"
+                download
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}
+              >
+                <Download size={16} /> {t('simPhone.pair.download')}
+              </a>
+              {pair.appQr && (
+                <>
+                  <div style={hint}>{t('simPhone.pair.scanToInstall')}</div>
+                  <img
+                    src={pair.appQr}
+                    alt={t('simPhone.pair.scanToInstall')}
+                    width={160}
+                    height={160}
+                    style={{ borderRadius: 8 }}
+                  />
+                </>
+              )}
+            </section>
+          )}
+
+          <section style={centre}>
+            <h4 style={heading}>{t('simPhone.pair.openAndPair')}</h4>
+            <img src={pair.qr} alt={t('simPhone.pair.qr')} width={240} height={240} style={{ borderRadius: 8 }} />
+            <div style={hint}>{t('simPhone.pair.orType')}</div>
+            <code style={{ fontSize: 22, letterSpacing: 2 }}>
+              {pair.code.slice(0, 5)}-{pair.code.slice(5)}
+            </code>
+            <code style={{ fontSize: 13 }}>{SERVER}</code>
+            <div style={hint}>{t('simPhone.pair.once')}</div>
+          </section>
+
+          <section>
+            <h4 style={{ margin: '0 0 4px', fontSize: 15 }}>{t('simPhone.pair.allow')}</h4>
+            <div style={hint}>{t('simPhone.pair.step3')}</div>
+          </section>
+
+          <div style={{ textAlign: 'center' }}>
+            <button className="btn-secondary" onClick={load}>
+              {t('simPhone.pair.newCode')}
+            </button>
+          </div>
         </div>
       ) : (
         <div style={{ textAlign: 'center', padding: 40 }}>
           <Loader2 size={24} className="animate-spin" />
         </div>
       )}
-      <div style={{ textAlign: 'center', marginTop: 14 }}>
-        <button className="btn-secondary" onClick={load}>
-          {t('simPhone.pair.newCode')}
-        </button>
-      </div>
     </Modal>
   );
 }

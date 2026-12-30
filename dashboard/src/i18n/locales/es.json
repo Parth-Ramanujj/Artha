@@ -1548,7 +1548,12 @@
       "qr": "Código QR para vincular un teléfono",
       "orType": "O escribe este código y esta dirección en la app:",
       "once": "Sirve una vez, durante 10 minutos.",
-      "newCode": "Código nuevo"
+      "newCode": "Código nuevo",
+      "getApp": "1. Instala la app en el teléfono",
+      "download": "Descargar la app",
+      "scanToInstall": "O escanea para descargarla en el teléfono",
+      "openAndPair": "2. Abre la app y vincula",
+      "allow": "3. Permite llamadas y SMS"
     },
     "direction": {
       "in": "Llamada entrante",

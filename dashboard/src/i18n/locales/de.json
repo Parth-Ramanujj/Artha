@@ -1548,7 +1548,12 @@
       "qr": "QR-Code zum Koppeln eines Handys",
       "orType": "Oder gib diesen Code und die Adresse in der App ein:",
       "once": "Gilt einmal, für 10 Minuten.",
-      "newCode": "Neuer Code"
+      "newCode": "Neuer Code",
+      "getApp": "1. App auf dem Handy installieren",
+      "download": "App herunterladen",
+      "scanToInstall": "Oder scannen, um sie auf dem Handy zu laden",
+      "openAndPair": "2. App öffnen und koppeln",
+      "allow": "3. Anrufe und SMS erlauben"
     },
     "direction": {
       "in": "Eingehender Anruf",

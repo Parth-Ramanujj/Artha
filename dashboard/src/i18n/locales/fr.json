@@ -1548,7 +1548,12 @@
       "qr": "Code QR pour associer un téléphone",
       "orType": "Ou saisissez ce code et cette adresse dans l'application :",
       "once": "Valable une fois, pendant 10 minutes.",
-      "newCode": "Nouveau code"
+      "newCode": "Nouveau code",
+      "getApp": "1. Installez l'app sur le téléphone",
+      "download": "Télécharger l'app",
+      "scanToInstall": "Ou scannez pour la télécharger sur le téléphone",
+      "openAndPair": "2. Ouvrez l'app et associez",
+      "allow": "3. Autorisez les appels et les SMS"
     },
     "direction": {
       "in": "Appel entrant",

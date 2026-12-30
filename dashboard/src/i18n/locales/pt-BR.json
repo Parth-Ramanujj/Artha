@@ -1548,7 +1548,12 @@
       "qr": "Código QR para parear um celular",
       "orType": "Ou digite este código e endereço no app:",
       "once": "Vale uma vez, por 10 minutos.",
-      "newCode": "Novo código"
+      "newCode": "Novo código",
+      "getApp": "1. Instale o app no celular",
+      "download": "Baixar o app",
+      "scanToInstall": "Ou escaneie para baixar no celular",
+      "openAndPair": "2. Abra o app e pareie",
+      "allow": "3. Permita chamadas e SMS"
     },
     "direction": {
       "in": "Chamada recebida",
