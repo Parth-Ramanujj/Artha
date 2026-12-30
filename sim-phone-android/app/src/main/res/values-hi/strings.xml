@@ -140,6 +140,7 @@
     <string name="log_call_out">%1$s को कॉल</string>
     <string name="log_call_ended">%1$s के साथ कॉल खत्म</string>
     <string name="log_ai_queued">AI कॉल कतार में</string>
+    <string name="log_ai_answers">AI agent यह कॉल उठा रहा है</string>
     <string name="log_ai_refused">AI कॉल नहीं हुआ: %1$s</string>
     <string name="log_voice_ready">Artha कॉल में बात कर सकता है</string>
     <string name="log_voice_stopped">कॉल की आवाज़ का सहायक बंद हुआ</string>

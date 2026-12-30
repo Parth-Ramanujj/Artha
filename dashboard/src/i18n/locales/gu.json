@@ -1416,7 +1416,19 @@
       "voiceUnreadable": "આ અવાજની ફાઇલ વાંચી શકાઈ નહીં",
       "voiceLength": "અવાજ 1 સેકન્ડથી 3 મિનિટ સુધીનો હોવો જોઈએ",
       "allowMicrophone": "અવાજ રેકોર્ડ કરવા માઇક્રોફોનની પરવાનગી આપો",
-      "myRecording": "મારું રેકોર્ડિંગ"
+      "myRecording": "મારું રેકોર્ડિંગ",
+      "incoming": "આ ફોન પર આવતા કૉલ",
+      "incomingHint": "AI agent આ SIM પર આવતા કૉલ ઉપાડીને વાત કરી શકે છે. ફોન પર કૉલ-અવાજનું helper ચાલુ હોવું જોઈએ.",
+      "incomingOff": "બંધ: મારા કૉલ હું જાતે ઉપાડીશ",
+      "incomingMissed": "હું ન ઉપાડું તો AI ઉપાડે",
+      "incomingAll": "દરેક કૉલ AI ઉપાડે",
+      "incomingUnknown": "મારા contacts માં ન હોય એવા નંબર AI ઉપાડે",
+      "incomingAfter": "AI ઉપાડે તે પહેલાં કેટલી સેકન્ડ રિંગ વાગે",
+      "incomingWhen": "ક્યારે",
+      "incomingAlways": "ગમે ત્યારે",
+      "incomingInHours": "ફક્ત નીચેના calling સમયમાં",
+      "incomingGreeting": "ઉપાડેલા કૉલ પર પહેલા શબ્દો",
+      "incomingGreetingHint": "ખાલી રાખો તો તમારી કંપનીના નામ સાથે સ્વાગત. Contacts એટલે Artha માં સાચવેલા."
     },
     "batches": {
       "loadFailed": "કૉલ લિસ્ટ લોડ થઈ શક્યા નહીં",

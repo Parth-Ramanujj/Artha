@@ -89,6 +89,10 @@ const EDITABLE: (keyof VoiceAgent)[] = [
   'whatsappSessionId',
   'simPhoneId',
   'simSlot',
+  'incomingMode',
+  'incomingAfterSeconds',
+  'incomingHours',
+  'incomingGreeting',
 ];
 
 // The server refuses text longer than this (VoiceAgentDto), so the form stops there too.
@@ -101,6 +105,7 @@ const MAX_LENGTH = {
   verifiedLeadCriteria: 2000,
   model: 80,
   whatsappMessage: 1000,
+  incomingGreeting: 1000,
 } as const;
 const REQUIRED = ['name', 'personaName', 'companyName', 'greeting', 'script', 'verifiedLeadCriteria', 'model'] as const;
 const editable = (form: VoiceAgent) => Object.fromEntries(EDITABLE.map(key => [key, form[key]])) as Partial<VoiceAgent>;
@@ -229,6 +234,64 @@ export function AgentTab({
             {phoneTrouble && (
               <div role="alert" style={{ fontSize: 12.5, color: '#f59e0b', marginTop: 6 }}>
                 {t(`simPhone.${phoneTrouble}`)}
+              </div>
+            )}
+            {form.simPhoneId && (
+              <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+                <Field title={t('aiCalling.agent.incoming')} hint={t('aiCalling.agent.incomingHint')}>
+                  <select
+                    className="input"
+                    style={full}
+                    value={form.incomingMode ?? 'off'}
+                    onChange={e => set('incomingMode', e.target.value as VoiceAgent['incomingMode'])}
+                  >
+                    <option value="off">{t('aiCalling.agent.incomingOff')}</option>
+                    <option value="missed">{t('aiCalling.agent.incomingMissed')}</option>
+                    <option value="all">{t('aiCalling.agent.incomingAll')}</option>
+                    <option value="unknown">{t('aiCalling.agent.incomingUnknown')}</option>
+                  </select>
+                </Field>
+                {form.incomingMode && form.incomingMode !== 'off' && (
+                  <>
+                    {form.incomingMode === 'missed' && (
+                      <Field title={t('aiCalling.agent.incomingAfter')}>
+                        <input
+                          className="input"
+                          type="number"
+                          min={5}
+                          max={60}
+                          style={full}
+                          value={form.incomingAfterSeconds ?? 20}
+                          onChange={e => set('incomingAfterSeconds', Math.min(60, Math.max(5, whole(e.target.value))))}
+                        />
+                      </Field>
+                    )}
+                    <Field title={t('aiCalling.agent.incomingWhen')}>
+                      <select
+                        className="input"
+                        style={full}
+                        value={form.incomingHours ?? 'always'}
+                        onChange={e => set('incomingHours', e.target.value as VoiceAgent['incomingHours'])}
+                      >
+                        <option value="always">{t('aiCalling.agent.incomingAlways')}</option>
+                        <option value="agent">{t('aiCalling.agent.incomingInHours')}</option>
+                      </select>
+                    </Field>
+                    <Field
+                      title={t('aiCalling.agent.incomingGreeting')}
+                      hint={t('aiCalling.agent.incomingGreetingHint')}
+                    >
+                      <textarea
+                        className="input"
+                        rows={2}
+                        style={full}
+                        value={form.incomingGreeting ?? ''}
+                        maxLength={MAX_LENGTH.incomingGreeting}
+                        onChange={e => set('incomingGreeting', e.target.value || null)}
+                      />
+                    </Field>
+                  </>
+                )}
               </div>
             )}
           </div>

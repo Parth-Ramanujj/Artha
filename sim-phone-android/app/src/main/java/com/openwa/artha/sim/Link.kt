@@ -268,7 +268,9 @@ object Link {
                 Sms.send(app, it, msg.getString("number"), msg.getString("body"), slot(msg), fromDashboard = true)
             }
             "call-action" -> command(msg) {
-                Calls.act(msg.getString("deviceCallId"), msg.getString("action"), msg.optString("value"))
+                val sound = msg.optString("sound").ifEmpty { null }
+                if (sound != null) BridgeLog.add(app.getString(R.string.log_ai_answers))
+                Calls.act(msg.getString("deviceCallId"), msg.getString("action"), msg.optString("value"), sound)
             }
         }
     }

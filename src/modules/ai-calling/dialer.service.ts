@@ -86,6 +86,18 @@ export function withinCallingHours(
   return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
 
+/** For a call the agent answers: the person called the business, not the other way round. */
+const INCOMING_BRIEFING =
+  'This person called the business on its own number; you answered the call. Ask what they need and help them. ' +
+  'Do not say that you called them.';
+
+/** What the agent says first on a call it answers, when the business wrote nothing of its own. */
+export function incomingWelcome(agent: Pick<VoiceAgent, 'companyName' | 'personaName' | 'defaultLanguage'>): string {
+  return agent.defaultLanguage === 'hi-IN'
+    ? `नमस्ते! ${agent.companyName} में आपका स्वागत है. मैं ${agent.personaName}, बताइए, आपकी क्या मदद करूँ?`
+    : `નમસ્તે! ${agent.companyName} માં આપનું સ્વાગત છે. હું ${agent.personaName}, કહો, હું આપની શું મદદ કરું?`;
+}
+
 /** Final call states, in the dialer's (Twilio's) words; every phone company's adapter maps onto them. */
 const FINAL_STATUS: Record<string, AiCallStatus> = {
   busy: AiCallStatus.BUSY,
@@ -693,6 +705,37 @@ export class DialerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** What a paired phone reported about the call with this id of the SIM phone module. */
+  /**
+   * A call ringing on a paired phone that `agent` answers: its record, as a call already ringing on the SIM line, and
+   * the path the phone sends the call's sound to. Throws a unique-constraint error when this number already has an
+   * open AI call.
+   */
+  async answerOnSim(input: {
+    agent: VoiceAgent;
+    simCallId: string;
+    phone: string;
+    contactName: string | null;
+  }): Promise<{ callId: string; streamUrl: string }> {
+    const { agent } = input;
+    const call = await this.callRepo.save(
+      this.callRepo.create({
+        businessId: agent.businessId,
+        agentId: agent.id,
+        phone: input.phone,
+        contactName: input.contactName,
+        channel: 'phone',
+        status: AiCallStatus.RINGING,
+        attempts: 1,
+        telephonyProvider: 'sim',
+        providerCallSid: input.simCallId,
+        startedAt: new Date(),
+        greeting: agent.incomingGreeting?.trim() || incomingWelcome(agent),
+        briefing: INCOMING_BRIEFING,
+      }),
+    );
+    return { callId: call.id, streamUrl: callLinks('sim', '', call.id, this.runner.tokens).streamUrl };
+  }
+
   async onSimStatus(sid: string, update: StatusUpdate): Promise<void> {
     const call = await this.callRepo.findOne({ where: { providerCallSid: sid, telephonyProvider: 'sim' } });
     if (call) await this.applyStatus(call, update);

@@ -32,8 +32,9 @@ import { WalletService } from '../wallet/wallet.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
 import { dashboardStart, type DashboardDays } from '../ai-calling/call-dashboard';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
-import { DialerService } from '../ai-calling/dialer.service';
+import { DialerService, withinCallingHours } from '../ai-calling/dialer.service';
 import { AiCall, AiCallOutcome, POSITIVE_OUTCOMES } from '../ai-calling/entities/ai-call.entity';
+import type { VoiceAgent } from '../ai-calling/entities/voice-agent.entity';
 import {
   TelephonyApiError,
   type SimLine,
@@ -171,6 +172,8 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
   /** When each phone last sent part of its call history. */
   private readonly lastHistory = new Map<string, number>();
   private hourly?: NodeJS.Timeout;
+  /** Calls an agent answers if nobody picks them up first, by call id. */
+  private readonly answerLater = new Map<string, NodeJS.Timeout>();
   /** Phones whose business was told this period's fee could not be paid. */
   private readonly feeNoticeSent = new Set<string>();
 
@@ -306,6 +309,8 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
 
   onModuleDestroy(): void {
     clearInterval(this.hourly);
+    for (const timer of this.answerLater.values()) clearTimeout(timer);
+    this.answerLater.clear();
     for (const timer of this.waiting.values()) clearTimeout(timer);
     this.waiting.clear();
   }
@@ -895,12 +900,95 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     call.error = null; // of a button that did not work; the call has moved on
     call.simSlot = event.simSlot ?? call.simSlot ?? null;
     if (call.id) this.stopWaiting(call.id);
+    if (call.id && event.state !== 'ringing' && this.answerLater.has(call.id)) {
+      clearTimeout(this.answerLater.get(call.id)); // somebody picked it up, or it ended
+      this.answerLater.delete(call.id);
+    }
     if (event.state === 'active') call.answeredAt ??= at;
     if (event.state === 'ended') return this.finish(call, outcomeOf(call, event.endReason), at);
+    const startsRinging = call.direction === 'in' && event.state === 'ringing' && call.status !== 'ringing';
     call.status = event.state;
     const { id } = await this.calls.save(call);
     this.sound.set(id, { muted: event.muted ?? false, route: event.route ?? null });
     await this.tellDialer(call);
+    if (startsRinging) await this.maybeAnswer(phone, call);
+  }
+
+  // ── an agent answers calls that ring on the phone ──
+
+  /** Whether an agent answers this ringing call now, later (if nobody picks it up), or not at all. */
+  private async maybeAnswer(phone: SimPhone, call: SimCall): Promise<void> {
+    const agent = (await this.aiCalling.listAgents(phone.businessId)).find(
+      a => a.simPhoneId === phone.id && a.incomingMode && a.incomingMode !== 'off',
+    );
+    if (!agent) return;
+    if (agent.incomingHours === 'agent' && !withinCallingHours(agent, new Date())) return;
+    if (agent.incomingMode === 'unknown' && call.contactName) return;
+    if (agent.incomingMode !== 'missed') return this.answer(phone, call.id, agent);
+    const timer = setTimeout(() => {
+      this.answerLater.delete(call.id);
+      void this.answer(phone, call.id, agent).catch(err =>
+        this.logger.warn(`Could not answer call ${call.id}: ${String(err)}`),
+      );
+    }, agent.incomingAfterSeconds * 1000);
+    timer.unref();
+    this.answerLater.set(call.id, timer);
+  }
+
+  /** Answers a call still ringing, with the agent talking. Leaves it ringing whenever that cannot be done. */
+  private async answer(phone: SimPhone, simCallId: string, agent: VoiceAgent): Promise<void> {
+    const call = await this.calls.findOneBy({ id: simCallId });
+    if (!call || call.status !== 'ringing' || !call.deviceCallId) return; // picked up, or gone
+    const why = await this.whyNotAnswer(phone, call);
+    if (why) {
+      this.logger.log(`Call ${call.id} not answered by ${agent.name}: ${why}`);
+      return;
+    }
+    let ai: { callId: string; streamUrl: string };
+    try {
+      ai = await this.dialer.answerOnSim({
+        agent,
+        simCallId: call.id,
+        phone: toE164(call.number) ?? call.number,
+        contactName: call.contactName,
+      });
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+      this.logger.log(`Call ${call.id} not answered: an AI call with this number is already open`);
+      return;
+    }
+    await this.calls.update(call.id, { automatic: true });
+    const sent = this.gateway.send(phone.id, {
+      type: 'call-action',
+      commandId: call.id,
+      deviceCallId: call.deviceCallId,
+      action: 'answer',
+      sound: ai.streamUrl,
+    });
+    if (!sent) await this.giveBackToPerson(call, 'The phone went offline');
+  }
+
+  /** The agent could not answer after all: its AI call fails, and the ringing call is the person's again. */
+  private async giveBackToPerson(call: SimCall, error: string): Promise<void> {
+    await this.dialer.onSimStatus(call.id, { status: 'failed', duration: 0, error });
+    await this.calls.update(call.id, { automatic: false });
+  }
+
+  /** Null when the agent can answer this call on this phone now. */
+  private async whyNotAnswer(phone: SimPhone, call: SimCall): Promise<string | null> {
+    const hello = this.gateway.hello(phone.id);
+    if (!hello) return 'the phone is offline';
+    if (!hello.canCarrySound) return 'the call sound helper is not running on the phone';
+    if (!(await this.access(phone.apiKeyId)).aiCalling) return 'the key this phone uses may not make AI calls';
+    if (await this.calls.existsBy({ phoneId: phone.id, status: Not('ended'), id: Not(call.id) })) {
+      return 'the phone is in another call';
+    }
+    try {
+      await this.assertPaid(phone);
+    } catch {
+      return "the phone's monthly fee is due";
+    }
+    return null;
   }
 
   private async finish(call: SimCall, outcome: SimCallOutcome, at: Date, extra: { error?: string } = {}) {
@@ -934,6 +1022,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     this.stopWaiting(commandId);
     const call = await this.calls.findOneBy({ id: commandId, phoneId: phone.id });
     if (!call) return this.failSms(commandId, error, phone.id);
+    if (call.direction === 'in' && call.automatic) return this.giveBackToPerson(call, error);
     if (call.deviceCallId) await this.calls.update({ id: commandId }, { error });
     else await this.failCall(commandId, error);
   }
