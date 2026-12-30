@@ -83,6 +83,10 @@ export const DEFAULT_AGENT: Omit<
   callingEnd: '21:00',
   callingTimezone: 'Asia/Kolkata',
   whatsappFollowup: false,
+  incomingMode: 'off',
+  incomingAfterSeconds: 20,
+  incomingHours: 'always',
+  incomingGreeting: null,
   whatsappMessage:
     'નમસ્તે {name}, {company} તરફથી {persona}. આજે વાત કરવા બદલ આભાર! અમારા સલાહકાર તમને જલ્દી જ ફોન કરશે. કોઈ પ્રશ્ન હોય તો અહીં જ મેસેજ કરજો.',
 };

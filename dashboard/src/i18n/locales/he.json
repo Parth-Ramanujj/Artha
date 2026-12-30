@@ -1369,7 +1369,19 @@
       "voiceUnreadable": "This sound file could not be read",
       "voiceLength": "The voice must be 1 second to 3 minutes long",
       "allowMicrophone": "Allow the microphone to record a voice",
-      "myRecording": "My recording"
+      "myRecording": "My recording",
+      "incoming": "Calls that ring on this phone",
+      "incomingHint": "The AI agent can pick up calls coming to this SIM and talk. Needs the call sound helper running on the phone.",
+      "incomingOff": "Off: I answer my calls myself",
+      "incomingMissed": "AI answers if I don't pick up",
+      "incomingAll": "AI answers every call",
+      "incomingUnknown": "AI answers numbers that are not in my contacts",
+      "incomingAfter": "Seconds to ring before the AI answers",
+      "incomingWhen": "When",
+      "incomingAlways": "Any time",
+      "incomingInHours": "Only in the calling hours below",
+      "incomingGreeting": "First words on a call it answers",
+      "incomingGreetingHint": "Empty: a welcome with your company's name. Contacts are the ones saved in Artha."
     },
     "batches": {
       "loadFailed": "Could not load call lists",

@@ -1416,7 +1416,19 @@
       "voiceUnreadable": "यह आवाज़ की फ़ाइल पढ़ी नहीं जा सकी",
       "voiceLength": "आवाज़ 1 सेकंड से 3 मिनट तक की होनी चाहिए",
       "allowMicrophone": "आवाज़ रिकॉर्ड करने के लिए माइक्रोफ़ोन की अनुमति दें",
-      "myRecording": "मेरी रिकॉर्डिंग"
+      "myRecording": "मेरी रिकॉर्डिंग",
+      "incoming": "इस फ़ोन पर आने वाले कॉल",
+      "incomingHint": "AI agent इस SIM पर आने वाले कॉल उठाकर बात कर सकता है. फ़ोन पर कॉल-आवाज़ का helper चालू होना चाहिए.",
+      "incomingOff": "बंद: मेरे कॉल मैं खुद उठाऊँगा",
+      "incomingMissed": "मैं न उठाऊँ तो AI उठाए",
+      "incomingAll": "हर कॉल AI उठाए",
+      "incomingUnknown": "जो नंबर मेरे contacts में नहीं, वे AI उठाए",
+      "incomingAfter": "AI उठाने से पहले कितने सेकंड रिंग बजे",
+      "incomingWhen": "कब",
+      "incomingAlways": "कभी भी",
+      "incomingInHours": "सिर्फ़ नीचे दिए calling समय में",
+      "incomingGreeting": "उठाए गए कॉल पर पहले शब्द",
+      "incomingGreetingHint": "खाली रखें तो आपकी कंपनी के नाम के साथ स्वागत. Contacts यानी Artha में सहेजे गए."
     },
     "batches": {
       "loadFailed": "कॉल लिस्ट लोड नहीं हो सकीं",

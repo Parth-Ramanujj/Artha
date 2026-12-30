@@ -77,6 +77,28 @@ describe('AgentTab with the own SIM and a recorded voice', () => {
     expect(JSON.parse(init!.body as string)).toMatchObject({ simPhoneId: 'p1', simSlot: 1 });
   });
 
+  it('lets the AI answer calls ringing on the phone, set up in the agent', async () => {
+    const fetch = vi.fn((input: string, init?: RequestInit) =>
+      Promise.resolve(new Response(input.includes('/agents/') ? (init?.body as string) : '[]', { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetch);
+    render(<Page start={AGENT} />);
+    expect(screen.queryByLabelText(en.aiCalling.agent.incoming)).toBeNull(); // only with a phone of its own
+    fireEvent.change(screen.getByLabelText(en.aiCalling.agent.from), { target: { value: 'p1/0' } });
+    fireEvent.change(screen.getByLabelText(en.aiCalling.agent.incoming), { target: { value: 'missed' } });
+    fireEvent.change(screen.getByLabelText(en.aiCalling.agent.incomingAfter), { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText(en.aiCalling.agent.incomingWhen), { target: { value: 'agent' } });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(en.aiCalling.agent.saveChanges) }));
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes('/ai-calling/agents/a1'))).toBe(true));
+    const [, init] = fetch.mock.calls.find(([url]) => url.includes('/ai-calling/agents/a1'))!;
+    expect(JSON.parse(init!.body as string)).toMatchObject({
+      simPhoneId: 'p1',
+      incomingMode: 'missed',
+      incomingAfterSeconds: 60, // the most the server takes
+      incomingHours: 'agent',
+    });
+  });
+
   it('keeps what was typed when the recorded voice is removed', async () => {
     vi.stubGlobal('confirm', () => true);
     vi.stubGlobal('fetch', (input: string) =>

@@ -141,6 +141,7 @@
     <string name="log_call_out">Calling %1$s</string>
     <string name="log_call_ended">Call with %1$s ended</string>
     <string name="log_ai_queued">AI call queued</string>
+    <string name="log_ai_answers">The AI agent answers this call</string>
     <string name="log_ai_refused">AI call refused: %1$s</string>
     <string name="log_voice_ready">Artha can talk on calls</string>
     <string name="log_voice_stopped">Call sound helper stopped</string>

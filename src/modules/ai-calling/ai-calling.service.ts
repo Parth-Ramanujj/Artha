@@ -34,7 +34,7 @@ const BROWSER_CONNECT_MS = 60_000;
 
 const MAX_RECORDING_SECONDS = 180;
 /** Agent settings that may be empty. */
-const MAY_BE_EMPTY = new Set(['whatsappMessage', 'whatsappSessionId', 'simPhoneId', 'simSlot']);
+const MAY_BE_EMPTY = new Set(['whatsappMessage', 'whatsappSessionId', 'simPhoneId', 'simSlot', 'incomingGreeting']);
 
 export type AgentInput = Partial<
   Omit<

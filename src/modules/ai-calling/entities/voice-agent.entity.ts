@@ -1,5 +1,10 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
+export const INCOMING_MODES = ['off', 'all', 'missed', 'unknown'] as const;
+export type IncomingMode = (typeof INCOMING_MODES)[number];
+export const INCOMING_HOURS = ['always', 'agent'] as const;
+export type IncomingHours = (typeof INCOMING_HOURS)[number];
+
 /** How an AI calling agent introduces itself, what it is after, and when it may call. */
 @Entity('voice_agents')
 export class VoiceAgent {
@@ -91,6 +96,24 @@ export class VoiceAgent {
   /** Which SIM of that phone; the phone's own choice when empty. */
   @Column({ type: 'integer', nullable: true })
   simSlot: number | null;
+
+  /**
+   * Calls ringing on that phone the agent answers itself: never, every one, ones nobody picked up within
+   * `incomingAfterSeconds`, or only numbers that are not a contact.
+   */
+  @Column({ type: 'varchar', length: 10, default: 'off' })
+  incomingMode: IncomingMode;
+
+  @Column({ type: 'integer', default: 20 })
+  incomingAfterSeconds: number;
+
+  /** 'always', or only within the agent's calling hours. */
+  @Column({ type: 'varchar', length: 10, default: 'always' })
+  incomingHours: IncomingHours;
+
+  /** What the agent says first on a call it answers; a welcome made of the company's name when empty. */
+  @Column({ type: 'text', nullable: true })
+  incomingGreeting: string | null;
 
   /** The business's own voice, played instead of the AI talking: base64 of 8 kHz mu-law. In the database, as the
    * server's disk does not survive a restart; never part of an agent's normal data. */

@@ -21,6 +21,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
+import { INCOMING_HOURS, INCOMING_MODES, type IncomingHours, type IncomingMode } from '../entities/voice-agent.entity';
 
 export class VoiceAgentDto {
   @IsOptional() @IsString() @MaxLength(100) name?: string;
@@ -47,6 +48,11 @@ export class VoiceAgentDto {
   /** Makes the calls from the SIM of this paired phone. */
   @IsOptional() @IsUUID() simPhoneId?: string | null;
   @IsOptional() @ToStrictNumber() @IsInt() @Min(0) @Max(3) simSlot?: number | null;
+  /** Answering calls that ring on that phone. */
+  @IsOptional() @IsIn(INCOMING_MODES) incomingMode?: IncomingMode;
+  @IsOptional() @ToStrictNumber() @IsInt() @Min(5) @Max(60) incomingAfterSeconds?: number;
+  @IsOptional() @IsIn(INCOMING_HOURS) incomingHours?: IncomingHours;
+  @IsOptional() @IsString() @MaxLength(1000) incomingGreeting?: string | null;
 }
 
 /** 8 kHz mu-law, which the dashboard makes of any sound file or microphone. Three minutes are 1.92 million letters. */

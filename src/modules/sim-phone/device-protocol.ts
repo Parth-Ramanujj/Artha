@@ -111,7 +111,8 @@ export type ServerMessage =
   | { type: 'unpaired' }
   /** `sound`: Artha talks on this call. Once it is answered, the app connects its sound to this path. */
   | { type: 'dial'; commandId: string; number: string; simSlot?: SimSlot['slot']; sound?: string }
-  | { type: 'call-action'; commandId: string; deviceCallId: string; action: CallAction; value?: string }
+  /** `sound` with 'answer': Artha answers the call and talks on it, like `sound` of 'dial'. */
+  | { type: 'call-action'; commandId: string; deviceCallId: string; action: CallAction; value?: string; sound?: string }
   | { type: 'send-sms'; commandId: string; number: string; body: string; simSlot?: SimSlot['slot'] }
   | { type: 'ack'; eventId: string }
   /** What the key that paired this phone allows; sent after each hello. */

@@ -3,6 +3,7 @@ import { AddSimPhone1794500000000 } from './migrations/1794500000000-AddSimPhone
 import { AddSimCalling1794510000000 } from './migrations/1794510000000-AddSimCalling';
 import { AddSimPhoneApiKey1794520000000 } from './migrations/1794520000000-AddSimPhoneApiKey';
 import { AddSimPhoneFee1794530000000 } from './migrations/1794530000000-AddSimPhoneFee';
+import { AddSimIncomingAnswer1794540000000 } from './migrations/1794540000000-AddSimIncomingAnswer';
 import { SimCall } from '../modules/sim-phone/entities/sim-call.entity';
 import { SimMessage } from '../modules/sim-phone/entities/sim-message.entity';
 import { SimPhone } from '../modules/sim-phone/entities/sim-phone.entity';
@@ -25,6 +26,12 @@ describe('AddSimPhone migration', () => {
     await qr.query(`INSERT INTO wallet_settings (id) VALUES ('default')`);
     await new AddSimPhoneFee1794530000000().up(qr);
     await new AddSimPhoneFee1794530000000().up(qr); // idempotent
+    await new AddSimIncomingAnswer1794540000000().up(qr);
+    await new AddSimIncomingAnswer1794540000000().up(qr); // idempotent
+    await qr.query(`INSERT INTO voice_agents (id) VALUES ('a1')`);
+    expect(
+      await qr.query(`SELECT incomingMode, incomingAfterSeconds, incomingHours, incomingGreeting FROM voice_agents`),
+    ).toEqual([{ incomingMode: 'off', incomingAfterSeconds: 20, incomingHours: 'always', incomingGreeting: null }]);
     expect(await qr.query(`SELECT simPhoneMonthPaise FROM wallet_settings`)).toEqual([{ simPhoneMonthPaise: 0 }]);
 
     const phone = await ds
@@ -58,6 +65,8 @@ describe('AddSimPhone migration', () => {
     expect(await ds.getRepository(SimMessage).count()).toBe(1);
 
     expect((await ds.getRepository(SimPhone).findOneByOrFail({ id: phone.id })).paidUntil).toBeNull();
+    await new AddSimIncomingAnswer1794540000000().down(qr);
+    expect(await qr.hasColumn('voice_agents', 'incomingMode')).toBe(false);
     await new AddSimPhoneFee1794530000000().down(qr);
     expect(await qr.hasColumn('sim_phones', 'paidUntil')).toBe(false);
     expect(await qr.hasColumn('wallet_settings', 'simPhoneMonthPaise')).toBe(false);

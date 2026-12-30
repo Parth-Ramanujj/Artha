@@ -92,10 +92,19 @@ object Calls {
         app.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), extras)
     }
 
-    fun act(id: String, action: String, value: String): String? {
-        val call = live.find { it.id == id }?.call ?: return "This call has ended"
+    /** `sound` with "answer": Artha answers and talks on the call, as on a call it dials (see talk). */
+    fun act(id: String, action: String, value: String, sound: String? = null): String? {
+        val entry = live.find { it.id == id } ?: return "This call has ended"
+        val call = entry.call
         when (action) {
-            "answer" -> call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            "answer" -> {
+                if (sound != null) {
+                    if (call.state != Call.STATE_RINGING) return "This call is no longer ringing"
+                    if (!Link.voiceReady) return "The call sound helper is not running on the phone"
+                    entry.sound = sound
+                }
+                call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            }
             "reject" -> call.reject(false, null)
             "end" -> call.disconnect()
             "hold" -> call.hold()

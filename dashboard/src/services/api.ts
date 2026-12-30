@@ -2215,6 +2215,12 @@ export interface VoiceAgent {
   /** The paired phone whose SIM places the calls; null for the phone company. */
   simPhoneId?: string | null;
   simSlot?: number | null;
+  /** Calls ringing on that phone the agent answers: never, all, ones nobody picked up in time, or non-contacts. */
+  incomingMode?: 'off' | 'all' | 'missed' | 'unknown';
+  incomingAfterSeconds?: number;
+  /** 'always', or only within the calling hours. */
+  incomingHours?: 'always' | 'agent';
+  incomingGreeting?: string | null;
   /** Set when a recorded voice is played instead of the AI talking. */
   recordingName?: string | null;
   recordingSeconds?: number | null;

@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import type { AiCallingService } from '../ai-calling/ai-calling.service';
 import type { DialerService } from '../ai-calling/dialer.service';
 import { AiCall, AiCallOutcome } from '../ai-calling/entities/ai-call.entity';
+import type { VoiceAgent } from '../ai-calling/entities/voice-agent.entity';
 import { Contact } from '../conversation/entities/contact.entity';
 import type { LeadService } from '../workflow/lead.service';
 import type { DeviceGatewayService } from './device-gateway.service';
@@ -53,7 +54,19 @@ describe('SimPhoneService', () => {
   const createOrUpdateLead = jest.fn();
   const applyAutoClassification = jest.fn();
   const queueCall = jest.fn();
-  let agents: { id: string; name: string; defaultLanguage: string; greeting: string; simPhoneId: string | null }[];
+  let agents: ({
+    id: string;
+    name: string;
+    defaultLanguage: string;
+    greeting: string;
+    simPhoneId: string | null;
+  } & Partial<
+    Pick<
+      VoiceAgent,
+      'incomingMode' | 'incomingAfterSeconds' | 'incomingHours' | 'callingStart' | 'callingEnd' | 'callingTimezone'
+    >
+  >)[];
+  const answerOnSim = jest.fn();
   let keys: Map<string, Partial<ApiKey>>;
   /** A wallet with the same rules as the real one: a balance, and each reference charged once. */
   const wallet = {
@@ -109,6 +122,7 @@ describe('SimPhoneService', () => {
     queueCall.mockReset().mockResolvedValue({ id: 'ai-call-1' });
     agents = [];
     keys = new Map();
+    answerOnSim.mockReset().mockResolvedValue({ callId: 'ai-1', streamUrl: '/api/ai-calling/stream/sim?token=t' });
     Object.assign(wallet, { fee: 0, onWallet: true, balance: 0, refs: [] });
     wallet.notify.mockReset();
     markOptedOut.mockReset();
@@ -134,7 +148,7 @@ describe('SimPhoneService', () => {
         listAgents: () => Promise.resolve(agents),
         queueCall,
       } as unknown as AiCallingService,
-      { onSimStatus: jest.fn() } as unknown as DialerService,
+      { onSimStatus: jest.fn(), answerOnSim } as unknown as DialerService,
       { createOrUpdateLead, applyAutoClassification } as unknown as LeadService,
       { findOneBy: ({ id }: { id: string }) => Promise.resolve(keys.get(id) ?? null) } as never,
       wallet as never,
@@ -553,6 +567,115 @@ describe('SimPhoneService', () => {
       const reply = { reply: INTERESTED };
       await expect(service.saveReply('b2', (await talked()).id, reply)).rejects.toThrow('Call not found');
       await expect(service.saveReply('b1', (await talked({ outcome: 'missed' })).id, reply)).rejects.toThrow(/Nobody/);
+    });
+  });
+
+  describe('an agent answers calls ringing on the phone', () => {
+    const ANSWERER = '33333333-3333-4333-8333-333333333333';
+    const answered = () => sent.filter(m => m.type === 'call-action' && m.action === 'answer');
+    const setUp = async (more: Partial<VoiceAgent> = {}) => {
+      const id = await pair();
+      agents = [
+        {
+          id: ANSWERER,
+          name: 'Front desk',
+          defaultLanguage: 'gu-IN',
+          greeting: 'Namaste',
+          simPhoneId: id,
+          incomingMode: 'all',
+          incomingAfterSeconds: 20,
+          incomingHours: 'always',
+          ...more,
+        },
+      ];
+      return id;
+    };
+    const ring = (id: string) => event(id, 'ringing', { direction: 'in', deviceCallId: 'in1' });
+
+    it('answers every call when set to, with the AI talking', async () => {
+      const id = await setUp();
+      await ring(id);
+      expect(answered()).toEqual([
+        expect.objectContaining({ deviceCallId: 'in1', sound: '/api/ai-calling/stream/sim?token=t' }),
+      ]);
+      const call = await calls().findOneByOrFail({ deviceCallId: 'in1' });
+      const [[input]] = answerOnSim.mock.calls as [[{ simCallId: string; phone: string; agent: { id: string } }]];
+      expect(input).toMatchObject({ simCallId: call.id, phone: NUMBER, agent: { id: ANSWERER } });
+      expect(call.automatic).toBe(true);
+    });
+
+    it('leaves the call to the person when off, or set on another phone', async () => {
+      const id = await setUp({ incomingMode: 'off' });
+      await ring(id);
+      agents[0] = { ...agents[0], incomingMode: 'all', simPhoneId: 'another-phone' };
+      await event(id, 'ringing', { direction: 'in', deviceCallId: 'in2' });
+      expect(answered()).toEqual([]);
+      expect(answerOnSim).not.toHaveBeenCalled();
+    });
+
+    it('answers a call nobody picked up in time, and not one the person picked up', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'Date'] });
+      const id = await setUp({ incomingMode: 'missed', incomingAfterSeconds: 15 });
+      await ring(id);
+      await jest.advanceTimersByTimeAsync(14_000);
+      expect(answered()).toEqual([]);
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(answered()).toHaveLength(1);
+
+      await event(id, 'ended', { direction: 'in', deviceCallId: 'in1', endReason: 'remote' });
+      await event(id, 'ringing', { direction: 'in', deviceCallId: 'in2' });
+      await event(id, 'active', { direction: 'in', deviceCallId: 'in2' });
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(answered()).toHaveLength(1);
+    });
+
+    it('answers only numbers that are not a contact, when set so', async () => {
+      const id = await setUp({ incomingMode: 'unknown' });
+      await ds.getRepository(Contact).save({ businessId: 'b1', waContactId: '919876543210@c.us', name: 'Asha' });
+      await ring(id);
+      expect(answered()).toEqual([]);
+      await event(id, 'ended', { direction: 'in', deviceCallId: 'in1', endReason: 'remote' });
+      await event(id, 'ringing', { direction: 'in', deviceCallId: 'in2', number: '+919811122233' });
+      expect(answered()).toEqual([expect.objectContaining({ deviceCallId: 'in2' })]);
+    });
+
+    it('gives the call back to the person when the phone cannot answer it', async () => {
+      const id = await setUp();
+      await ring(id);
+      const call = await calls().findOneByOrFail({ deviceCallId: 'in1' });
+      const { onSimStatus } = (service as unknown as { dialer: { onSimStatus: jest.Mock } }).dialer;
+      await service.onMessage(id, {
+        type: 'refused',
+        commandId: call.id,
+        error: 'The call sound helper is not running',
+      });
+      expect(onSimStatus).toHaveBeenCalledWith(call.id, expect.objectContaining({ status: 'failed' }));
+      expect((await calls().findOneByOrFail({ id: call.id })).automatic).toBe(false);
+    });
+
+    it('keeps to the calling hours when set so', async () => {
+      const id = await setUp({
+        incomingHours: 'agent',
+        callingStart: '00:00',
+        callingEnd: '00:00',
+        callingTimezone: 'Asia/Kolkata',
+      });
+      await ring(id);
+      expect(answered()).toEqual([]);
+    });
+
+    it('does not answer without the call sound helper, or when the number has an open AI call', async () => {
+      const id = await setUp();
+      hello = { ...HELLO, canCarrySound: false };
+      await ring(id);
+      expect(answered()).toEqual([]);
+      hello = HELLO;
+      await event(id, 'ended', { direction: 'in', deviceCallId: 'in1', endReason: 'remote' });
+      answerOnSim.mockRejectedValueOnce(
+        Object.assign(new Error('UNIQUE constraint failed'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }),
+      );
+      await expect(event(id, 'ringing', { direction: 'in', deviceCallId: 'in2' })).resolves.toBeDefined();
+      expect(answered()).toEqual([]);
     });
   });
 
