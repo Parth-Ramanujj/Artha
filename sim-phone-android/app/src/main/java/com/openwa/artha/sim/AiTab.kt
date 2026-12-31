@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 fun MainActivity.aiState() =
-    "${Link.store.isPaired} ${Link.isOnline} ${Link.agents.joinToString { it.id + it.name }} ${typed.aiAgent} ${typed.aiBusy} ${typed.aiResult} " +
+    "${Link.store.isPaired} ${Link.isOnline} ${Access.canControlCalls(this)} ${Link.voiceReady} ${Link.agents.joinToString { it.id + it.name }} ${typed.aiAgent} ${typed.aiBusy} ${typed.aiResult} " +
         "${typed.aiView} ${typed.aiOpen} ${Link.aiCalls?.hashCode()} ${typed.aiOpen?.let { Link.aiTalk[it]?.size }}"
 /**
  * The AI calls on this phone: each with its summary, lead score and the next follow-up the AI wrote, and a page per
@@ -33,6 +33,7 @@ fun LinearLayout.aiTab(screen: MainActivity) {
         }
         return
     }
+    val ready = setupProblems(screen)
     val agents = Link.agents
     if (agents.isEmpty()) {
         card { note(screen.getString(R.string.ai_no_agents), 15f, Look.TEXT) }
@@ -72,10 +73,29 @@ fun LinearLayout.aiTab(screen: MainActivity) {
         input(screen.getString(R.string.ai_briefing), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, typed.aiBriefing, lines = 4, max = 1000) {
             typed.aiBriefing = it
         }
-        action(screen.getString(if (typed.aiBusy) R.string.ai_starting else R.string.ai_start)) { start(screen) }.isEnabled = !typed.aiBusy
+        action(screen.getString(if (typed.aiBusy) R.string.ai_starting else R.string.ai_start)) { start(screen) }.isEnabled = !typed.aiBusy && ready
+        if (!ready) note(screen.getString(R.string.ai_fix_first), 14f, Look.RED)
         typed.aiResult?.let { note(it, 14f, if (typed.aiFailed) Look.RED else Look.GREEN) }
         action(screen.getString(R.string.ai_call_myself), Kind.FLAT) { screen.call(typed.aiNumber) }
     }
+}
+
+/** Shows what stops an AI call on this phone, each with its fix. True when nothing does. */
+private fun LinearLayout.setupProblems(screen: MainActivity): Boolean {
+    var ready = true
+    if (!Access.canControlCalls(screen)) {
+        ready = false
+        banner(screen.getString(R.string.make_phone_app), screen.getString(R.string.ai_needs_phone_app), screen.getString(R.string.allow)) {
+            screen.askPhoneApp()
+        }
+    }
+    if (!Link.voiceReady) {
+        ready = false
+        val why = screen.getString(if (HelperStart.isSetUp(screen)) R.string.voice_waits else R.string.voice_off)
+        banner(screen.getString(R.string.ai_needs_helper), why, screen.getString(R.string.tab_link)) { screen.go(Tab.LINK) }
+    }
+    if (!ready) gap(12)
+    return ready
 }
 
 private fun start(screen: MainActivity) {

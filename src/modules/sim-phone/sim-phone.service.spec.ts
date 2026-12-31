@@ -971,6 +971,21 @@ describe('SimPhoneService', () => {
       expect(replies()).toEqual([{ type: 'aiCallReply', requestId: 'r1', ok: true, callId: 'ai-call-1' }]);
     });
 
+    it('does not queue an AI call the phone cannot carry, and says what to set up', async () => {
+      const id = await pair();
+      agents = [{ id: AGENT, name: 'Shops', defaultLanguage: 'gu-IN', greeting: 'x', simPhoneId: id }];
+      hello = { ...HELLO, canCarrySound: false };
+      await aiCall(id);
+      expect(replies().pop()).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('call sound helper') as string,
+      });
+      hello = { ...HELLO, canControlCalls: false };
+      await aiCall(id);
+      expect(replies().pop()).toMatchObject({ ok: false, error: expect.stringContaining('phone app') as string });
+      expect(queueCall).not.toHaveBeenCalled();
+    });
+
     it('refuses an agent of another phone or business, too many calls, and gives back why the queue said no', async () => {
       const id = await pair();
       agents = [{ id: AGENT, name: 'Shops', defaultLanguage: 'gu-IN', greeting: 'x', simPhoneId: 'another-phone' }];

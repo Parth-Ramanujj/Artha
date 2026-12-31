@@ -141,6 +141,9 @@
     <string name="log_call_out">Calling %1$s</string>
     <string name="log_call_ended">Call with %1$s ended</string>
     <string name="log_ai_queued">AI call queued</string>
+    <string name="ai_needs_phone_app">Make Artha SIM the phone app, so it can place and answer the AI calls.</string>
+    <string name="ai_needs_helper">Start the call sound helper</string>
+    <string name="ai_fix_first">AI calls start once the problems above are fixed.</string>
     <string name="log_ai_answers">The AI agent answers this call</string>
     <string name="log_ai_refused">AI call refused: %1$s</string>
     <string name="log_voice_ready">Artha can talk on calls</string>

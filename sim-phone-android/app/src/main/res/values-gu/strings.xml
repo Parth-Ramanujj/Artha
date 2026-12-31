@@ -140,6 +140,9 @@
     <string name="log_call_out">%1$s ને કૉલ</string>
     <string name="log_call_ended">%1$s સાથેનો કૉલ પૂરો</string>
     <string name="log_ai_queued">AI કૉલ કતારમાં</string>
+    <string name="ai_needs_phone_app">AI કૉલ કરવા અને ઉપાડવા Artha SIM ને ફોન app બનાવો.</string>
+    <string name="ai_needs_helper">કૉલ-અવાજનું helper ચાલુ કરો</string>
+    <string name="ai_fix_first">ઉપરની ખામીઓ સુધારો પછી જ AI કૉલ થશે.</string>
     <string name="log_ai_answers">AI agent આ કૉલ ઉપાડે છે</string>
     <string name="log_ai_refused">AI કૉલ ન થયો: %1$s</string>
     <string name="log_voice_ready">Artha કૉલમાં વાત કરી શકે છે</string>
