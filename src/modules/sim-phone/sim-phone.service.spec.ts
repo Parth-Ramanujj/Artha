@@ -763,6 +763,31 @@ describe('SimPhoneService', () => {
       await expect(event(id, 'ringing', { direction: 'in', deviceCallId: 'in2' })).resolves.toBeDefined();
       expect(answered()).toEqual([]);
     });
+
+    it('keeps on the call why the agent did not answer it, also once it ended', async () => {
+      const id = await setUp();
+      hello = { ...HELLO, canCarrySound: false };
+      await ring(id);
+      hello = HELLO;
+      await event(id, 'ended', { direction: 'in', deviceCallId: 'in1', endReason: 'missed' });
+      expect((await calls().findOneByOrFail({ deviceCallId: 'in1' })).error).toBe(
+        'The AI did not answer: the call sound helper is not running on the phone',
+      );
+    });
+
+    it('is not kept from answering by a dial the phone never took up', async () => {
+      const id = await setUp();
+      await calls().save({
+        businessId: 'b1',
+        phoneId: id,
+        direction: 'out',
+        number: NUMBER,
+        status: 'requested',
+        startedAt: new Date(),
+      });
+      await ring(id);
+      expect(answered()).toHaveLength(1);
+    });
   });
 
   describe('monthly fee (plan 024)', () => {
