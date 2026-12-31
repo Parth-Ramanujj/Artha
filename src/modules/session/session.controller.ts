@@ -11,6 +11,7 @@ import {
   RequestPairingCodeDto,
   PairingCodeResponseDto,
   ChatSummaryDto,
+  RefreshAccessTokenDto,
 } from './dto';
 import { Session } from './entities/session.entity';
 import { ChatSummary } from '../../engine/interfaces/whatsapp-engine.interface';
@@ -298,7 +299,7 @@ export class SessionController {
   @ApiResponse({ status: 404, description: 'Session not found' })
   async refreshToken(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { accessToken: string },
+    @Body() body: RefreshAccessTokenDto,
   ): Promise<{ success: boolean; message: string }> {
     const result = await this.sessionService.updateAccessToken(id, body.accessToken);
     await this.auditService.logInfo(AuditAction.SESSION_TOKEN_REFRESHED, {

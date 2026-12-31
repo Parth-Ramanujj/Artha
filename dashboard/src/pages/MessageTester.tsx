@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Send, CheckCircle, XCircle, Loader2, Upload, X, Plus } from 'lucide-react';
 import {
   messageApi,
   contactApi,
+  messageStudioApi,
   type SendMediaPayload,
   type MessageResponse,
   type BatchStatus,
@@ -14,6 +16,8 @@ import { useRole } from '../hooks/useRole';
 import { useSessionsQuery, useSessionGroupsQuery, useTemplatesQuery } from '../hooks/queries';
 import { parseBulkRecipients, BULK_MAX_RECIPIENTS } from '../utils/bulkRecipients';
 import { PageHeader } from '../components/PageHeader';
+import { PastBulkSends } from '../components/PastBulkSends';
+import { CampaignTemplatePicker, type CampaignMetaTemplate } from '../components/CampaignTemplatePicker';
 import './MessageTester.css';
 
 interface ApiResponse {
@@ -27,6 +31,8 @@ interface ApiResponse {
   // request was made (the recipient pre-check below short-circuits) — the panel then shows the
   // outcome without a code rather than inventing one.
   status?: number;
+  /** How the send differed from what was asked, e.g. a big video that went as a document. */
+  note?: string;
 }
 
 const messageTypes = [
@@ -85,6 +91,12 @@ const fallbackMime: Record<(typeof messageTypes)[number], string> = {
 // clear 413 instead of the tab OOMing on a multi-hundred-MB pick before the request is even sent. The
 // backend's MEDIA_DOWNLOAD_MAX_BYTES (default 50 MiB) stays authoritative for URL sends (fetched server-side).
 const MEDIA_UPLOAD_MAX_BYTES = 18 * 1024 * 1024;
+// Bigger image/video/audio/document picks go as a multipart upload (send-file), up to WhatsApp's 100 MB.
+const FILE_UPLOAD_MAX_MB = 100;
+const MAX_UPLOAD_MB_KEY = 'messageTester.maxUploadMb';
+// Meta's own video/audio cap on official numbers; bigger ones are sent as a document by the server.
+const OFFICIAL_VIDEO_MAX_BYTES = 16 * 1024 * 1024;
+const clampMb = (n: number) => (Number.isFinite(n) ? Math.min(FILE_UPLOAD_MAX_MB, Math.max(1, Math.round(n))) : FILE_UPLOAD_MAX_MB);
 
 // Batch statuses that stop the progress polling (mirrors the backend BatchStatus enum).
 const TERMINAL_BATCH_STATUSES: readonly BatchStatus[] = ['completed', 'cancelled', 'failed'];
@@ -104,7 +116,12 @@ export function MessageTester() {
   const [mediaUrl, setMediaUrl] = useState('');
   // A locally-picked media file, read as raw base64 (the engine contract — NOT a data: URI). Mutually
   // exclusive with mediaUrl: picking a file clears the URL field; typing a URL drops the file.
-  const [mediaFile, setMediaFile] = useState<{ base64: string; mimetype: string; filename: string } | null>(null);
+  // `file` is set instead of `base64` for a pick too big for the JSON body; it is uploaded as multipart.
+  const [mediaFile, setMediaFile] = useState<{ base64: string; mimetype: string; filename: string; file?: File } | null>(
+    null,
+  );
+  // The largest file this person lets themselves pick (MB), kept in this browser.
+  const [maxUploadMb, setMaxUploadMb] = useState(() => clampMb(Number(localStorage.getItem(MAX_UPLOAD_MB_KEY) ?? FILE_UPLOAD_MAX_MB)));
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Monotonic token invalidating an in-flight FileReader: a second pick, a URL edit, a removal,
   // or an unmount before `onload` fires must win over the late-arriving bytes — otherwise the
@@ -149,6 +166,14 @@ export function MessageTester() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [templateVars, setTemplateVars] = useState<Record<string, string>>({});
   const { data: templates = [], isLoading: loadingTemplates } = useTemplatesQuery(session, messageType === 'template' && !!session);
+
+  // Official numbers can also send a template Meta approved, which is the only way to reach someone who has
+  // not written in the last 24 hours.
+  const officialNumber = sessions.find(s => s.id === session)?.engineType === 'cloud-api';
+  const [metaTemplate, setMetaTemplate] = useState<CampaignMetaTemplate | null>(null);
+  const [metaTemplateChosen, setMetaTemplateChosen] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const usesMetaTemplate = officialNumber && metaTemplateChosen;
 
   const activeTemplate = templates.find(t => t.id === selectedTemplateId) || templates[0];
   const templatePlaceholders = useMemo(() => {
@@ -211,6 +236,14 @@ export function MessageTester() {
     }, 2000);
   };
 
+  const watchBatch = (batchSessionId: string, batch: BatchStatusResponse) => {
+    batchSessionRef.current = batchSessionId;
+    setBatchError(null);
+    setResponse({ success: true, timestamp: new Date().toISOString(), batchId: batch.batchId });
+    setBatchStatus(batch);
+    startBatchPolling(batchSessionId, batch.batchId);
+  };
+
   const handleCancelBatch = async () => {
     if (!batchStatus || !batchSessionRef.current) return;
     setBatchCancelling(true);
@@ -232,11 +265,24 @@ export function MessageTester() {
     if (!file) return;
     // Reject before base64-encoding so an oversized pick surfaces a clear error instead of OOMing the tab
     // (the backend 413 cap only applies after the whole body is uploaded).
-    if (file.size > MEDIA_UPLOAD_MAX_BYTES) {
-      setResponse({ success: false, timestamp: new Date().toISOString(), error: t('messageTester.fileTooLarge') });
+    const asUpload = messageType !== 'sticker' && file.size > MEDIA_UPLOAD_MAX_BYTES;
+    const maxMb = messageType === 'sticker' ? MEDIA_UPLOAD_MAX_BYTES / 1024 / 1024 : maxUploadMb;
+    if (file.size > maxMb * 1024 * 1024) {
+      setResponse({
+        success: false,
+        timestamp: new Date().toISOString(),
+        error: t('messageTester.fileTooLarge', { max: maxMb }),
+      });
       return;
     }
     const myRead = ++mediaReadSeq.current;
+    if (asUpload) {
+      // Not read into memory as base64: the browser streams it when it is sent.
+      setMediaFile({ base64: '', mimetype: file.type || fallbackMime[messageType], filename: file.name, file });
+      setMediaUrl('');
+      if (messageType === 'document') setContent(file.name);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       // A newer pick, a URL edit, a removal, or an unmount since the read started supersedes
@@ -285,7 +331,7 @@ export function MessageTester() {
       bulkRecipientList.length <= BULK_MAX_RECIPIENTS &&
       (delayMs === undefined || (!Number.isNaN(delayMs) && delayMs >= 1000 && delayMs <= 60000));
   } else if (messageType === 'template') {
-    formValid = !!activeTemplate;
+    formValid = usesMetaTemplate ? !!metaTemplate && recipientType === 'personal' : !!activeTemplate;
   }
 
   const isSendDisabled =
@@ -333,14 +379,11 @@ export function MessageTester() {
           })),
           ...(delayMs !== undefined ? { options: { delayBetweenMessages: delayMs } } : {}),
         });
-        batchSessionRef.current = session;
-        setResponse({ success: true, timestamp: new Date().toISOString(), batchId: batch.batchId });
-        setBatchStatus({
+        watchBatch(session, {
           batchId: batch.batchId,
           status: 'pending',
           progress: { total: batch.totalMessages, sent: 0, failed: 0, pending: batch.totalMessages, cancelled: 0 },
         });
-        startBatchPolling(session, batch.batchId);
         return;
       }
 
@@ -350,6 +393,16 @@ export function MessageTester() {
           result = await messageApi.sendText(session, chatId, content);
           break;
         case 'template': {
+          if (usesMetaTemplate) {
+            const sent = await messageStudioApi.sendTemplate({
+              sessionId: session,
+              phone: chatId.split('@')[0],
+              ...(templateName.trim() ? { contactName: templateName.trim() } : {}),
+              metaTemplate: metaTemplate!,
+            });
+            result = { messageId: sent.messageId, timestamp: Math.floor(Date.now() / 1000) };
+            break;
+          }
           if (!activeTemplate) throw new Error('No template selected');
           result = await messageApi.sendTemplate(session, {
             chatId,
@@ -363,6 +416,11 @@ export function MessageTester() {
         case 'video':
         case 'audio':
         case 'document': {
+          if (mediaFile?.file) {
+            const named = messageType === 'document' && content ? new File([mediaFile.file], content, { type: mediaFile.mimetype }) : mediaFile.file;
+            result = await messageApi.sendFile(session, chatId, named, messageType === 'document' ? undefined : content || undefined);
+            break;
+          }
           // sendMedia unifies URL and base64 (local file) sends; base64 wins when a file is picked. The
           // backend accepts url XOR base64 and requires a mimetype for base64 (always provided here).
           const payload: SendMediaPayload = mediaFile
@@ -435,6 +493,7 @@ export function MessageTester() {
       setResponse({
         success: !!result.messageId,
         messageId: result.messageId,
+        note: result.shrunk ? t('messageTester.sentAsDocument') : undefined,
         timestamp: result.timestamp ? new Date(result.timestamp * 1000).toISOString() : new Date().toISOString(),
       });
     } catch (err) {
@@ -458,6 +517,8 @@ export function MessageTester() {
         )
       : 0;
 
+  const batchOptedOut = batchStatus?.results?.filter(r => r.error?.code === 'OPTED_OUT').length ?? 0;
+
   if (loadingSessions) {
     return (
       <div
@@ -478,8 +539,8 @@ export function MessageTester() {
           <h2 className="eyebrow">{t('messageTester.compose')}</h2>
 
           <div className="form-group">
-            <label>{t('messageTester.session')}</label>
-            <select value={session} onChange={e => setSession(e.target.value)}>
+            <label htmlFor="mt-session">{t('messageTester.session')}</label>
+            <select id="mt-session" value={session} onChange={e => setSession(e.target.value)}>
               {sessions.length === 0 && <option value="">{t('messageTester.noReadySessions')}</option>}
               {sessions.map(s => (
                 <option key={s.id} value={s.id}>
@@ -494,14 +555,16 @@ export function MessageTester() {
             <>
               <div className="form-group">
                 <label>{t('messageTester.recipientType')}</label>
-                <div className="toggle-group">
+                <div className="toggle-group" role="group" aria-label={t('messageTester.recipientType')}>
                   <button
+                    aria-pressed={recipientType === 'personal'}
                     className={recipientType === 'personal' ? 'active' : ''}
                     onClick={() => setRecipientType('personal')}
                   >
                     {t('messageTester.personal')}
                   </button>
                   <button
+                    aria-pressed={recipientType === 'group'}
                     className={recipientType === 'group' ? 'active' : ''}
                     onClick={() => setRecipientType('group')}
                   >
@@ -511,12 +574,12 @@ export function MessageTester() {
               </div>
 
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-recipient">
                   {recipientType === 'group' ? t('messageTester.selectGroup') : t('messageTester.recipientPhone')}
                 </label>
                 {recipientType === 'group' ? (
                   <>
-                    <select
+                    <select id="mt-recipient"
                       value={selectedGroup}
                       onChange={e => setSelectedGroup(e.target.value)}
                       disabled={loadingGroups || groups.length === 0}
@@ -536,6 +599,7 @@ export function MessageTester() {
                 ) : (
                   <>
                     <input
+                      id="mt-recipient"
                       type="text"
                       value={recipient}
                       onChange={e => setRecipient(e.target.value)}
@@ -550,10 +614,11 @@ export function MessageTester() {
 
           <div className="form-group">
             <label>{t('messageTester.messageType')}</label>
-            <div className="toggle-group toggle-group-wrap">
+            <div className="toggle-group toggle-group-wrap" role="group" aria-label={t('messageTester.messageType')}>
               {messageTypes.map(type => (
                 <button
                   key={type}
+                  aria-pressed={messageType === type}
                   className={messageType === type ? 'active' : ''}
                   onClick={() => {
                     // A picked file's mimetype is bound to the category active at pick time, so dropping the
@@ -570,8 +635,8 @@ export function MessageTester() {
 
           {messageType === 'text' && (
             <div className="form-group">
-              <label>{t('messageTester.messageContent')}</label>
-              <textarea
+              <label htmlFor="mt-content">{t('messageTester.messageContent')}</label>
+              <textarea id="mt-content"
                 value={content}
                 onChange={e => setContent(e.target.value)}
                 placeholder={t('messageTester.messagePlaceholder')}
@@ -580,20 +645,45 @@ export function MessageTester() {
             </div>
           )}
 
-          {messageType === 'template' && (
+          {messageType === 'template' && officialNumber && (
+            <>
+              <CampaignTemplatePicker
+                sessionId={session}
+                recipientsCount={1}
+                onChange={(template, chosen) => {
+                  setMetaTemplate(template);
+                  setMetaTemplateChosen(chosen);
+                }}
+              />
+              {usesMetaTemplate && (
+                <div className="form-group">
+                  <label htmlFor="meta-template-name">Their name (fills {'{{name}}'})</label>
+                  <input
+                    id="meta-template-name"
+                    type="text"
+                    value={templateName}
+                    onChange={e => setTemplateName(e.target.value)}
+                    placeholder="Ravi"
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {messageType === 'template' && !usesMetaTemplate && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.types.template') || 'Template'}</label>
+                <label htmlFor="mt-selectedTemplateId">{t('messageTester.types.template') || 'Template'}</label>
                 {loadingTemplates ? (
                   <div className="hint" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
                     <Loader2 className="animate-spin" size={16} /> Loading templates...
                   </div>
                 ) : templates.length === 0 ? (
                   <div className="hint" style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                    No templates saved for this session. Please create one on the <a href="/templates" style={{ color: 'var(--primary)' }}>Templates</a> page first.
+                    No templates saved for this session. Please create one on the <Link to="/templates" style={{ color: 'var(--primary)' }}>Saved Messages</Link> page first.
                   </div>
                 ) : (
-                  <select
+                  <select id="mt-selectedTemplateId"
                     value={selectedTemplateId || (activeTemplate?.id ?? '')}
                     onChange={e => {
                       setSelectedTemplateId(e.target.value);
@@ -619,6 +709,7 @@ export function MessageTester() {
                           {`{{${placeholder}}}`}
                         </span>
                         <input
+                          aria-label={`Value for ${placeholder}`}
                           type="text"
                           value={templateVars[placeholder] || ''}
                           onChange={e =>
@@ -660,8 +751,8 @@ export function MessageTester() {
           {isMediaMessageType && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.mediaUrl')}</label>
-                <input
+                <label htmlFor="mt-mediaUrl">{t('messageTester.mediaUrl')}</label>
+                <input id="mt-mediaUrl"
                   type="text"
                   value={mediaUrl}
                   onChange={e => {
@@ -692,20 +783,48 @@ export function MessageTester() {
                   </button>
                 )}
                 <input
+                  aria-label={t('messageTester.uploadFile')}
                   ref={fileInputRef}
                   type="file"
                   style={{ display: 'none' }}
                   accept={mediaAccept[messageType]}
                   onChange={handleFileChange}
                 />
+                {messageType !== 'sticker' && (
+                  <span className="hint">
+                    {officialNumber && (messageType === 'video' || messageType === 'audio')
+                      ? t('messageTester.officialVideoHint')
+                      : t('messageTester.uploadHint', { max: maxUploadMb })}
+                  </span>
+                )}
+                {mediaFile?.file && officialNumber && messageType === 'video' && mediaFile.file.size > OFFICIAL_VIDEO_MAX_BYTES && (
+                  <span className="hint">{t('messageTester.willSendAsDocument')}</span>
+                )}
               </div>
+              {messageType !== 'sticker' && (
+                <div className="form-group">
+                  <label htmlFor="mt-maxUploadMb">{t('messageTester.maxUploadMb')}</label>
+                  <input
+                    id="mt-maxUploadMb"
+                    type="number"
+                    min={1}
+                    max={FILE_UPLOAD_MAX_MB}
+                    value={maxUploadMb}
+                    onChange={e => {
+                      const mb = clampMb(Number(e.target.value));
+                      setMaxUploadMb(mb);
+                      localStorage.setItem(MAX_UPLOAD_MB_KEY, String(mb));
+                    }}
+                  />
+                </div>
+              )}
               {messageType !== 'audio' && messageType !== 'sticker' && (
                 <div className="form-group">
-                  <label>
+                  <label htmlFor="mt-content-caption">
                     {messageType === 'document' ? t('messageTester.filename') : t('messageTester.caption')} (
                     {t('common.optional')})
                   </label>
-                  <input
+                  <input id="mt-content-caption"
                     type="text"
                     value={content}
                     onChange={e => setContent(e.target.value)}
@@ -724,8 +843,8 @@ export function MessageTester() {
             <>
               <div className="form-row">
                 <div className="form-group">
-                  <label>{t('messageTester.locationLatitude')}</label>
-                  <input
+                  <label htmlFor="mt-latitude">{t('messageTester.locationLatitude')}</label>
+                  <input id="mt-latitude"
                     type="number"
                     step="any"
                     min={-90}
@@ -736,8 +855,8 @@ export function MessageTester() {
                   />
                 </div>
                 <div className="form-group">
-                  <label>{t('messageTester.locationLongitude')}</label>
-                  <input
+                  <label htmlFor="mt-longitude">{t('messageTester.locationLongitude')}</label>
+                  <input id="mt-longitude"
                     type="number"
                     step="any"
                     min={-180}
@@ -749,16 +868,16 @@ export function MessageTester() {
                 </div>
               </div>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-locationDescription">
                   {t('messageTester.locationDescription')} ({t('common.optional')})
                 </label>
-                <input type="text" value={locationDescription} onChange={e => setLocationDescription(e.target.value)} />
+                <input id="mt-locationDescription" type="text" value={locationDescription} onChange={e => setLocationDescription(e.target.value)} />
               </div>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-locationAddress">
                   {t('messageTester.locationAddress')} ({t('common.optional')})
                 </label>
-                <input type="text" value={locationAddress} onChange={e => setLocationAddress(e.target.value)} />
+                <input id="mt-locationAddress" type="text" value={locationAddress} onChange={e => setLocationAddress(e.target.value)} />
               </div>
             </>
           )}
@@ -766,8 +885,8 @@ export function MessageTester() {
           {messageType === 'contact' && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.contactName')}</label>
-                <input
+                <label htmlFor="mt-contactName">{t('messageTester.contactName')}</label>
+                <input id="mt-contactName"
                   type="text"
                   value={contactName}
                   onChange={e => setContactName(e.target.value)}
@@ -775,8 +894,8 @@ export function MessageTester() {
                 />
               </div>
               <div className="form-group">
-                <label>{t('messageTester.contactNumber')}</label>
-                <input
+                <label htmlFor="mt-contactNumber">{t('messageTester.contactNumber')}</label>
+                <input id="mt-contactNumber"
                   type="text"
                   value={contactNumber}
                   onChange={e => setContactNumber(e.target.value)}
@@ -789,8 +908,8 @@ export function MessageTester() {
           {messageType === 'poll' && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.pollQuestion')}</label>
-                <input
+                <label htmlFor="mt-pollQuestion">{t('messageTester.pollQuestion')}</label>
+                <input id="mt-pollQuestion"
                   type="text"
                   value={pollQuestion}
                   onChange={e => setPollQuestion(e.target.value)}
@@ -802,6 +921,7 @@ export function MessageTester() {
                 {pollOptions.map((option, index) => (
                   <div className="poll-option-row" key={index}>
                     <input
+                      aria-label={t('messageTester.pollOptionPlaceholder', { index: index + 1 })}
                       type="text"
                       value={option}
                       onChange={e => setPollOptions(prev => prev.map((o, i) => (i === index ? e.target.value : o)))}
@@ -844,10 +964,10 @@ export function MessageTester() {
           {messageType === 'forward' && (
             <>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-forwardFrom">
                   {t('messageTester.forwardFromChatId')} ({t('common.optional')})
                 </label>
-                <input
+                <input id="mt-forwardFrom"
                   type="text"
                   value={forwardFrom}
                   onChange={e => setForwardFrom(e.target.value)}
@@ -858,8 +978,8 @@ export function MessageTester() {
                 <span className="hint">{t('messageTester.forwardFromHint')}</span>
               </div>
               <div className="form-group">
-                <label>{t('messageTester.forwardToChatId')}</label>
-                <input
+                <label htmlFor="mt-forwardTo">{t('messageTester.forwardToChatId')}</label>
+                <input id="mt-forwardTo"
                   type="text"
                   value={forwardTo}
                   onChange={e => setForwardTo(e.target.value)}
@@ -867,8 +987,8 @@ export function MessageTester() {
                 />
               </div>
               <div className="form-group">
-                <label>{t('messageTester.forwardMessageId')}</label>
-                <input type="text" value={forwardMessageId} onChange={e => setForwardMessageId(e.target.value)} />
+                <label htmlFor="mt-forwardMessageId">{t('messageTester.forwardMessageId')}</label>
+                <input id="mt-forwardMessageId" type="text" value={forwardMessageId} onChange={e => setForwardMessageId(e.target.value)} />
                 <span className="hint">{t('messageTester.forwardMessageIdHint')}</span>
               </div>
             </>
@@ -877,8 +997,8 @@ export function MessageTester() {
           {messageType === 'bulk' && (
             <>
               <div className="form-group">
-                <label>{t('messageTester.bulkRecipients')}</label>
-                <textarea
+                <label htmlFor="mt-bulkRecipients">{t('messageTester.bulkRecipients')}</label>
+                <textarea id="mt-bulkRecipients"
                   value={bulkRecipients}
                   onChange={e => setBulkRecipients(e.target.value)}
                   placeholder={t('messageTester.bulkRecipientsPlaceholder')}
@@ -890,8 +1010,8 @@ export function MessageTester() {
                 </span>
               </div>
               <div className="form-group">
-                <label>{t('messageTester.messageContent')}</label>
-                <textarea
+                <label htmlFor="mt-content-bulk">{t('messageTester.messageContent')}</label>
+                <textarea id="mt-content-bulk"
                   value={content}
                   onChange={e => setContent(e.target.value)}
                   placeholder={t('messageTester.messagePlaceholder')}
@@ -899,10 +1019,10 @@ export function MessageTester() {
                 />
               </div>
               <div className="form-group">
-                <label>
+                <label htmlFor="mt-bulkDelay">
                   {t('messageTester.bulkDelay')} ({t('common.optional')})
                 </label>
-                <input
+                <input id="mt-bulkDelay"
                   type="number"
                   min={1000}
                   max={60000}
@@ -913,6 +1033,7 @@ export function MessageTester() {
                 />
                 <span className="hint">{t('messageTester.bulkDelayHint')}</span>
               </div>
+              {session && <PastBulkSends sessionId={session} canWrite={canWrite} onStarted={watchBatch} />}
             </>
           )}
 
@@ -963,6 +1084,11 @@ export function MessageTester() {
                     <span className="detail-value mono">{response.batchId}</span>
                   </div>
                 )}
+                {response.note && (
+                  <div className="detail-row">
+                    <span className="detail-value">{response.note}</span>
+                  </div>
+                )}
                 {response.error && (
                   <div className="detail-row">
                     <span className="detail-label">{t('messageTester.response.error')}</span>
@@ -1001,6 +1127,11 @@ export function MessageTester() {
                       total: batchStatus.progress.total,
                     })}
                   </div>
+                  {batchOptedOut > 0 && (
+                    <div className="batch-progress-line">
+                      {t('messageTester.batch.optedOut', { skipped: batchOptedOut })}
+                    </div>
+                  )}
                   {batchError && <div className="batch-error">{batchError}</div>}
                 </div>
               )}

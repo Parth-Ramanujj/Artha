@@ -1,18 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  LayoutDashboard,
-  Smartphone,
-  MessageSquare,
-  Webhook,
-  Key,
-  FileText,
-  ClipboardList,
   LogOut,
-  Send,
-  Server,
-  Puzzle,
   Sun,
   Moon,
   Monitor,
@@ -22,127 +12,36 @@ import {
   ChevronRight,
   ChevronDown,
   Languages,
-  Inbox,
-  GitBranch,
-  Megaphone,
-  Bot,
-  Building2,
-  MessageSquareDashed,
-  Bell,
-  Users,
-  UserCheck,
-  Timer,
-  FlaskConical,
-  Plug,
-  GraduationCap,
-  BarChart3,
-  Activity,
-  BellRing,
-  Star,
-  RefreshCw,
-  UserSearch,
-  TrendingUp,
-  Target,
-  PhoneCall,
-  Sparkles,
-  ShoppingBag,
-  ShieldAlert,
+  Search,
 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { type UserRole } from '../hooks/useRole';
 import { languageOptions, resolveSupportedLanguage, rtlLanguages, type SupportedLanguage } from '../i18n';
 import { healthApi } from '../services/api';
 import { TopConnectionBar } from './TopConnectionBar';
+import { DbSwitchBanner } from './DbSwitchBanner';
+import { ChangePassword } from './ChangePassword';
+import { canOpenPage } from '../utils/features';
+import { allNavItems, NAV_HINTS, navSections, type NavItemDef } from './navItems';
 import './Layout.css';
 
 interface LayoutProps {
+  /** Shown for a page this key may not open. */
+  closed: ReactNode;
+  /** The server confirmed the page list; the saved one may be from a key used in another tab. */
+  checked: boolean;
   onLogout: () => void;
   userRole: UserRole | null;
+  allowedFeatures: string[] | null;
+  /** True when the user logged in with an ID and password, so they can change it. */
+  isAccount?: boolean;
 }
-
-const allNavItems = [
-  { to: '/', icon: LayoutDashboard, key: 'dashboard' as const, adminOnly: false },
-  { to: '/sessions', icon: Smartphone, key: 'sessions' as const, adminOnly: false },
-  { to: '/chats', icon: MessageSquare, key: 'chats' as const, adminOnly: false },
-  { to: '/webhooks', icon: Webhook, key: 'webhooks' as const, adminOnly: false },
-  { to: '/templates', icon: ClipboardList, key: 'templates' as const, adminOnly: false },
-  { to: '/conversations', icon: Inbox, key: 'conversations' as const, adminOnly: false },
-  { to: '/workflows', icon: GitBranch, key: 'workflows' as const, adminOnly: false },
-  { to: '/campaigns', icon: Megaphone, key: 'campaigns' as const, adminOnly: false },
-  { to: '/ai', icon: Bot, key: 'ai' as const, adminOnly: false },
-  { to: '/workspaces', icon: Building2, key: 'workspaces' as const, adminOnly: true },
-  { to: '/api-keys', icon: Key, key: 'apiKeys' as const, adminOnly: true },
-  { to: '/message-tester', icon: Send, key: 'messageTester' as const, adminOnly: false },
-  // Backend /infra/* is ADMIN-only; hide the nav item from non-admins (UX + defense-in-depth).
-  { to: '/infrastructure', icon: Server, key: 'infrastructure' as const, adminOnly: true },
-  { to: '/plugins', icon: Puzzle, key: 'plugins' as const, adminOnly: true },
-  { to: '/canned-responses', icon: MessageSquareDashed, key: 'cannedResponses' as const, adminOnly: false },
-  { to: '/notifications', icon: Bell, key: 'notifications' as const, adminOnly: false },
-  { to: '/contact-segments', icon: Users, key: 'contactSegments' as const, adminOnly: false },
-  { to: '/assignment-rules', icon: UserCheck, key: 'assignmentRules' as const, adminOnly: false },
-  { to: '/sla', icon: Timer, key: 'sla' as const, adminOnly: false },
-  { to: '/ab-testing', icon: FlaskConical, key: 'abTesting' as const, adminOnly: false },
-  { to: '/integrations', icon: Plug, key: 'integrations' as const, adminOnly: true },
-  { to: '/chatbot-training', icon: GraduationCap, key: 'chatbotTraining' as const, adminOnly: false },
-  { to: '/campaign-analytics', icon: BarChart3, key: 'campaignAnalytics' as const, adminOnly: false },
-  { to: '/workflow-analytics', icon: Activity, key: 'workflowAnalytics' as const, adminOnly: false },
-  { to: '/advisor-alerts', icon: BellRing, key: 'advisorAlerts' as const, adminOnly: false },
-  { to: '/feedback', icon: Star, key: 'feedback' as const, adminOnly: false },
-  { to: '/sync', icon: RefreshCw, key: 'sync' as const, adminOnly: true },
-  { to: '/followup', icon: UserSearch, key: 'followup' as const, adminOnly: false },
-  { to: '/sales-pipeline', icon: TrendingUp, key: 'salesPipeline' as const, adminOnly: false },
-  { to: '/leads', icon: Target, key: 'leads' as const, adminOnly: false },
-  { to: '/ai-calling', icon: PhoneCall, key: 'aiCalling' as const, adminOnly: false },
-  { to: '/ai-agents', icon: Sparkles, key: 'aiAgents' as const, adminOnly: false },
-  { to: '/commerce', icon: ShoppingBag, key: 'commerce' as const, adminOnly: false },
-  { to: '/roles', icon: ShieldAlert, key: 'roles' as const, adminOnly: true },
-  { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: false },
-];
-
-type NavItemDef = (typeof allNavItems)[number];
-
-const navSections: { id: string; paths: string[] }[] = [
-  { id: 'core', paths: ['/', '/sessions'] },
-  {
-    id: 'messaging',
-    paths: [
-      '/chats',
-      '/leads',
-
-      '/ai-calling',
-      '/sales-pipeline',
-      '/conversations',
-      '/canned-responses',
-      '/templates',
-      '/message-tester',
-      '/notifications',
-      '/contact-segments',
-    ],
-  },
-  {
-    id: 'automation',
-    paths: [
-      '/workflows',
-      '/campaigns',
-      '/ai',
-      '/ai-agents',
-      '/chatbot-training',
-      '/assignment-rules',
-      '/followup',
-      '/ab-testing',
-    ],
-  },
-  { id: 'support', paths: ['/sla', '/advisor-alerts', '/feedback'] },
-  { id: 'analytics', paths: ['/campaign-analytics', '/workflow-analytics'] },
-  { id: 'integrations', paths: ['/webhooks', '/integrations', '/commerce', '/sync'] },
-  { id: 'admin', paths: ['/workspaces', '/api-keys', '/roles', '/plugins', '/infrastructure', '/logs'] },
-];
 
 const OPEN_SECTIONS_KEY = 'sidebar-open-sections';
 
 const themeIcons = { light: Sun, dark: Moon, system: Monitor };
 
-export function Layout({ onLogout, userRole }: LayoutProps) {
+export function Layout({ closed, checked, onLogout, userRole, allowedFeatures, isAccount = false }: LayoutProps) {
   const { t, i18n } = useTranslation();
   const { theme, setTheme, resolvedTheme } = useTheme();
   const ThemeIcon = themeIcons[theme];
@@ -160,7 +59,9 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
   const isActivePath = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
   const activeSectionId = navSections.find(s => s.paths.some(isActivePath))?.id;
-  const isSectionOpen = (id: string) => openSections[id] ?? id === activeSectionId;
+  // A key limited to pages shows all it was given at once; "core" has no header to open it with.
+  const showAll = !!allowedFeatures?.some(f => f.startsWith('/'));
+  const isSectionOpen = (id: string) => id === 'core' || (openSections[id] ?? (showAll || id === activeSectionId));
 
   const toggleSection = (id: string) => {
     const next = { ...openSections, [id]: !isSectionOpen(id) };
@@ -172,14 +73,48 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
     }
   };
 
+  const canOpen = (route: string) => canOpenPage(route, userRole, allowedFeatures);
+  const page = `/${location.pathname.split('/')[1]}`;
+
   const navGroups = navSections
     .map(section => ({
       ...section,
       items: section.paths
         .map(path => allNavItems.find(item => item.to === path))
-        .filter((item): item is NavItemDef => !!item && (!item.adminOnly || userRole === 'admin')),
+        .filter((item): item is NavItemDef => !!item && (!item.adminOnly || userRole === 'admin') && canOpen(item.to)),
     }))
     .filter(group => group.items.length > 0);
+
+  // A key without the dashboard starts on its first page.
+  const home = navGroups[0]?.items[0]?.to;
+  const closedPage = page === '/' && home && checked ? <Navigate to={home} replace /> : closed;
+
+  // Menu search: matches page name, hover hint and section name, so "invoice" finds WA Tools.
+  const [navQuery, setNavQuery] = useState('');
+  const query = navQuery.trim().toLowerCase();
+  const visibleGroups = query
+    ? navGroups
+        .map(group => ({
+          ...group,
+          items: group.items.filter(item =>
+            `${t(`nav.${item.key}`)} ${NAV_HINTS[item.to] ?? ''} ${t(`nav.sections.${group.id}`)}`
+              .toLowerCase()
+              .includes(query),
+          ),
+        }))
+        .filter(group => group.items.length > 0)
+    : navGroups;
+
+  // Landing on a page (e.g. from global search) inside a closed section opens that section.
+  useEffect(() => {
+    if (!activeSectionId) return;
+    setOpenSections(s => (s[activeSectionId] === false ? { ...s, [activeSectionId]: true } : s));
+  }, [activeSectionId]);
+
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest' });
+  }, [location.pathname]);
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -216,6 +151,7 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
   }, []);
 
   const handleNavClick = () => {
+    setNavQuery('');
     if (isMobile) setIsMobileOpen(false);
   };
 
@@ -308,21 +244,54 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
           </button>
         )}
 
-        <nav className="sidebar-nav">
-          {navGroups.map(group => {
+        {!isCollapsed && (
+          <div className="sidebar-search">
+            <Search size={15} className="sidebar-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              value={navQuery}
+              onChange={e => setNavQuery(e.target.value)}
+              onKeyDown={e => e.key === 'Escape' && setNavQuery('')}
+              placeholder={t('nav.searchPlaceholder', 'Find a page…')}
+              aria-label={t('nav.searchPlaceholder', 'Find a page…')}
+            />
+            {navQuery && (
+              <button
+                type="button"
+                className="sidebar-search-clear"
+                onClick={() => setNavQuery('')}
+                aria-label={t('common.clear', 'Clear')}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
+        <nav className="sidebar-nav" ref={navRef}>
+          {query && visibleGroups.length === 0 && (
+            <p className="nav-empty">{t('nav.noMatches', 'No page matches “{{query}}”', { query: navQuery.trim() })}</p>
+          )}
+          {visibleGroups.map(group => {
             const isCore = group.id === 'core';
-            const open = isCollapsed || isSectionOpen(group.id);
+            const open = isCollapsed || !!query || isSectionOpen(group.id);
+            const hasActive = group.items.some(item => isActivePath(item.to));
             return (
               <div key={group.id} className="nav-section">
                 {!isCore && !isCollapsed && (
                   <button
                     type="button"
-                    className="nav-section-header"
+                    className={`nav-section-header${hasActive ? ' has-active' : ''}`}
                     onClick={() => toggleSection(group.id)}
                     aria-expanded={open}
+                    disabled={!!query}
                   >
                     <span>{t(`nav.sections.${group.id}`)}</span>
-                    <ChevronDown size={14} className={`nav-section-chevron${open ? ' open' : ''}`} />
+                    <span className="nav-section-meta">
+                      {!open && hasActive && <span className="nav-section-dot" aria-hidden="true" />}
+                      {!open && <span className="nav-section-count">{group.items.length}</span>}
+                      {!query && <ChevronDown size={14} className={`nav-section-chevron${open ? ' open' : ''}`} />}
+                    </span>
                   </button>
                 )}
                 {!isCore && isCollapsed && <div className="nav-section-divider" />}
@@ -336,10 +305,10 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
                         className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                         end={to === '/'}
                         onClick={handleNavClick}
-                        title={isCollapsed ? label : undefined}
+                        title={isCollapsed ? label : NAV_HINTS[to]}
                       >
-                        <Icon size={20} />
-                        {!isCollapsed && <span>{label}</span>}
+                        <Icon size={18} />
+                        {!isCollapsed && <span className="nav-item-label">{label}</span>}
                       </NavLink>
                     );
                   })}
@@ -390,6 +359,7 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
               {!isCollapsed && <span>{themeLabel}</span>}
             </button>
           </div>
+          {isAccount && <ChangePassword collapsed={isCollapsed} />}
           <button className="logout-btn" onClick={onLogout} title={isCollapsed ? t('common.logout') : undefined}>
             <LogOut size={20} />
             {!isCollapsed && <span>{t('common.logout')}</span>}
@@ -398,8 +368,9 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
       </aside>
 
       <main className={`main-content ${isCollapsed ? 'expanded' : ''} ${isMobile ? 'mobile' : ''}`}>
-        <TopConnectionBar />
-        <Outlet />
+        {canOpen('/sessions') && <TopConnectionBar />}
+        {userRole === 'admin' && <DbSwitchBanner />}
+        {canOpen(page) ? <Outlet /> : closedPage}
       </main>
     </div>
   );

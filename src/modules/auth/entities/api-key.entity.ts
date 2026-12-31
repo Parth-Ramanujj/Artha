@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import { mainDateColumnType } from '../../../common/utils/column-types';
 
 export enum ApiKeyRole {
   ADMIN = 'admin',
@@ -36,16 +37,28 @@ export class ApiKey {
   @Column({ type: 'simple-array', nullable: true })
   allowedSessions: string[] | null;
 
+  /** Not stored: set per request by ApiKeyGuard when it narrows allowedSessions (see numberLimit()). */
+  numberLimit?: string[] | null;
+
   @Column({ type: 'varchar', length: 36, nullable: true })
   businessId: string | null;
+
+  // Approved feature ids (see features.ts). null = every feature; [] = core only.
+  @Column({ type: 'simple-array', nullable: true })
+  allowedFeatures: string[] | null;
+
+  /** Set on the short-lived key a login issues (UserAccount.id); null for ordinary API keys. */
+  @Index('IDX_api_keys_accountId')
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  accountId: string | null;
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ type: mainDateColumnType(), nullable: true })
   expiresAt: Date | null;
 
-  @Column({ type: 'datetime', nullable: true })
+  @Column({ type: mainDateColumnType(), nullable: true })
   lastUsedAt: Date | null;
 
   @Column({ type: 'int', default: 0 })

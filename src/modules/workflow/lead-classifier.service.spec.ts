@@ -19,6 +19,14 @@ describe('classifyByRules', () => {
   ])('%j → %s / %s', (message, temperature, interest) => {
     expect(classifyByRules(message)).toMatchObject({ temperature, interest, classifiedBy: LeadClassifiedBy.RULES });
   });
+
+  it('judges a long repeated greeting at once', () => {
+    const started = Date.now();
+    // 27 repeats already took seconds when two alternatives could match the same 'hii'.
+    expect(classifyByRules('hii'.repeat(27) + 'x').reason).toBe('No buying signal');
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(classifyByRules('hiii hii hi').reason).toBe('Greeting only');
+  });
 });
 
 describe('parseAiClassification', () => {

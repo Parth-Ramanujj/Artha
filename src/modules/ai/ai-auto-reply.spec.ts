@@ -1,4 +1,5 @@
 import { AiService } from './ai.service';
+import * as ssrfGuard from '../../common/security/ssrf-guard';
 import { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 
 describe('AiService.autoReply', () => {
@@ -99,6 +100,27 @@ describe('AiService.autoReply', () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 429 }).mockResolvedValueOnce(groqReply('ok'));
     await expect(service.autoReply('sess', 'biz', msg('hello'))).resolves.toBe('replied');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses a chosen custom endpoint with its key even when Groq keys exist', async () => {
+    Object.assign(config, { provider: 'custom', apiEndpoint: 'https://integrate.api.nvidia.com/v1/chat/completions' });
+    process.env.AI_CUSTOM_API_KEY = 'nvapi-test';
+    const safeFetch = jest
+      .spyOn(ssrfGuard, 'withSafeFetch')
+      .mockImplementation(async (url, init, use) => use((await fetchMock(url, init)) as never));
+    try {
+      const body = JSON.stringify({ choices: [{ message: { content: 'Namaste!' } }] });
+      fetchMock.mockResolvedValue({ ok: true, status: 200, text: () => Promise.resolve(body) });
+      await expect(service.autoReply('sess', 'biz', msg('hello'))).resolves.toBe('replied');
+      const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
+      expect(url).toBe('https://integrate.api.nvidia.com/v1/chat/completions');
+      expect(init.headers.Authorization).toBe('Bearer nvapi-test');
+      expect(sentPrompt()[0].content).toContain('Be helpful');
+      expect(sendTextMessage).toHaveBeenCalledWith('919876543210@c.us', 'Namaste!');
+    } finally {
+      delete process.env.AI_CUSTOM_API_KEY;
+      safeFetch.mockRestore();
+    }
   });
 
   it('apologises at most once a day per chat when the AI keeps failing', async () => {

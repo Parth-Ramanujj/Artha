@@ -1,9 +1,33 @@
-import { Controller, Post, Get, Param, Body, Query, Res, HttpCode, HttpStatus, UseInterceptors } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Param,
+  Body,
+  Query,
+  Res,
+  HttpCode,
+  HttpStatus,
+  UseInterceptors,
+  ParseUUIDPipe,
+  StreamableFile,
+  UploadedFile,
+  BadRequestException,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { MAX_FILE_UPLOAD_BYTES } from '../../config/inflight-body-budget';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery, ApiHeader } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { MessageService } from './message.service';
 import { BulkMessageService } from './bulk-message.service';
-import { SendTextMessageDto, SendMediaMessageDto, SendAudioMessageDto, MessageResponseDto } from './dto';
+import {
+  SendTextMessageDto,
+  SendMediaMessageDto,
+  SendAudioMessageDto,
+  SendInteractiveMessageDto,
+  MessageResponseDto,
+} from './dto';
 import { SendTemplateMessageDto } from './dto/send-template.dto';
 import { SendBulkMessageDto, BulkMessageResponseDto } from './dto/bulk-message.dto';
 import {
@@ -19,6 +43,21 @@ import {
 import { RequireRole } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { IdempotencyInterceptor } from '../../common/interceptors/idempotency.interceptor';
+
+const INLINE_MEDIA_TYPE = /^(image\/(?!svg)|audio\/|video\/)/i;
+
+/** The text fields that come with a multipart file upload. */
+class SendFileDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  chatId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  caption?: string;
+}
 
 @ApiTags('messages')
 @Controller('sessions/:sessionId/messages')
@@ -46,6 +85,14 @@ export class MessageController {
   })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Max messages to return (default 50)' })
   @ApiQuery({ name: 'offset', required: false, type: Number, description: 'Offset for pagination' })
+  @ApiQuery({
+    name: 'omitMedia',
+    required: false,
+    type: Boolean,
+    description:
+      'When true, inline base64 attachments are replaced by `metadata.media.url` (GET …/messages/{messageId}/media) ' +
+      'and `metadata.media.sizeBytes`. Default false: attachments stay inline as before.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Message history',
@@ -56,13 +103,52 @@ export class MessageController {
     @Query('from') from?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('omitMedia') omitMedia?: string,
   ) {
     return this.messageService.getMessages(sessionId, {
       chatId,
       from,
       limit: limit ? parseInt(limit, 10) : undefined,
       offset: offset ? parseInt(offset, 10) : undefined,
+      omitMedia: omitMedia === 'true' || omitMedia === '1',
     });
+  }
+
+  @Get('export')
+  @ApiOperation({ summary: 'Download every stored message of this number as one Excel (.xlsx) file' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  async exportMessages(@Param('sessionId') sessionId: string, @Res() res: Response) {
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="whatsapp-chats-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    });
+    await this.messageService.exportMessagesXlsx(sessionId, res);
+  }
+
+  // Two segments with a literal tail: never collides with `:chatId/history` or `batch/:batchId`.
+  @Get(':messageId/media')
+  @ApiOperation({ summary: 'Download a stored message attachment' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiParam({ name: 'messageId', description: 'Stored message id (the `id` from GET …/messages)' })
+  @ApiResponse({ status: 200, description: 'The attachment bytes.' })
+  @ApiResponse({ status: 404, description: 'The message has no stored attachment.' })
+  async getMessageMedia(
+    @Param('sessionId') sessionId: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { buffer, mimetype } = await this.messageService.getMessageMedia(sessionId, messageId);
+    res.set({
+      // Only media types render inline; anything else (incl. SVG/HTML from a sender) is an opaque download.
+      'Content-Type': INLINE_MEDIA_TYPE.test(mimetype) ? mimetype : 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      // A message's attachment never changes, so the viewer's browser may reuse it. `private` keeps it
+      // out of shared caches; Vary scopes the cached copy to the API key that fetched it.
+      'Cache-Control': 'private, max-age=604800',
+      Vary: 'X-API-Key, Authorization',
+    });
+    return new StreamableFile(buffer);
   }
 
   @Post('send-text')
@@ -81,6 +167,19 @@ export class MessageController {
   @ApiResponse({ status: 404, description: 'Session not found' })
   async sendText(@Param('sessionId') sessionId: string, @Body() dto: SendTextMessageDto): Promise<MessageResponseDto> {
     return this.messageService.sendText(sessionId, dto);
+  }
+
+  @Post('send-interactive')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Send reply buttons, a list or a WhatsApp form (official Cloud API numbers only)' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiResponse({ status: 201, description: 'Message sent', type: MessageResponseDto })
+  @ApiResponse({ status: 400, description: 'Session not active, or this number cannot send interactive messages' })
+  async sendInteractive(
+    @Param('sessionId') sessionId: string,
+    @Body() dto: SendInteractiveMessageDto,
+  ): Promise<MessageResponseDto> {
+    return this.messageService.sendInteractive(sessionId, dto);
   }
 
   @Post('send-template')
@@ -142,6 +241,27 @@ export class MessageController {
     @Body() dto: SendMediaMessageDto,
   ): Promise<MessageResponseDto> {
     return this.messageService.sendVideo(sessionId, dto);
+  }
+
+  @Post('send-file')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_UPLOAD_BYTES, files: 1 } }))
+  @ApiOperation({
+    summary: 'Send an uploaded file (multipart, up to 100 MB) as an image, video, audio or document',
+    description:
+      "Fields: file, chatId, caption. On official numbers a video over 16 MB is re-encoded to fit Meta's cap " +
+      '(`shrunk: true`); a photo over 5 MB or audio over 16 MB is refused with 400.',
+  })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiResponse({ status: 201, description: 'Sent' })
+  @ApiResponse({ status: 413, description: 'The file is larger than 100 MB' })
+  async sendFile(
+    @Param('sessionId') sessionId: string,
+    @Body() dto: SendFileDto,
+    @UploadedFile() file?: { buffer?: Buffer; mimetype: string; originalname: string },
+  ) {
+    if (!file?.buffer?.length) throw new BadRequestException('Attach a file in the "file" field');
+    return this.messageService.sendUploadedFile(sessionId, dto, { ...file, buffer: file.buffer });
   }
 
   @Post('send-audio')
@@ -434,6 +554,26 @@ export class MessageController {
       estimatedCompletionTime: estimatedTime.toISOString(),
       statusUrl: `/api/sessions/${sessionId}/messages/batch/${batch.batchId}`,
     };
+  }
+
+  @Get('batches')
+  @ApiOperation({ summary: 'Latest bulk sends of this number, with how many recipients were never tried' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  async listBatches(@Param('sessionId') sessionId: string) {
+    return this.bulkMessageService.listBatches(sessionId);
+  }
+
+  @Post('batch/:batchId/send-rest')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Send a stopped batch to the recipients it never tried, as a new batch' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiParam({ name: 'batchId', description: 'Batch ID' })
+  @ApiResponse({ status: 202, description: 'New batch created and processing started' })
+  @ApiResponse({ status: 400, description: 'Nothing is left to send' })
+  async sendRest(@Param('sessionId') sessionId: string, @Param('batchId') batchId: string) {
+    const batch = await this.bulkMessageService.sendRest(sessionId, batchId);
+    return { batchId: batch.batchId, status: batch.status, progress: batch.progress };
   }
 
   @Get('batch/:batchId')

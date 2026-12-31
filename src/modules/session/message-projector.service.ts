@@ -17,6 +17,7 @@ import type { StatusUpdate } from '../status-store/entities/status-update.entity
 import {
   IWhatsAppEngine,
   DeliveryStatus,
+  MessageAckDetails,
   IncomingMessage,
   ReactionEvent,
   EditedMessage,
@@ -26,6 +27,8 @@ import { createLogger } from '../../common/services/logger.service';
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { ConversationService } from '../conversation/conversation.service';
+import { SlaService } from '../conversation/sla.service';
+import { MessageCostsService } from '../message-costs/message-costs.service';
 import { HookManager } from '../../core/hooks';
 import {
   deliveryStatusToMessageStatus,
@@ -67,6 +70,8 @@ export class MessageProjector {
     this.logger.error(`Unexpected failure applying message mutation: ${key}`, String(err));
   });
 
+  private readonly groupNames = new Map<string, string>();
+
   constructor(
     @InjectRepository(Message, 'data')
     private readonly messageRepository: Repository<Message>,
@@ -82,6 +87,10 @@ export class MessageProjector {
     private readonly configService?: ConfigService,
     @Optional()
     private readonly conversationService?: ConversationService,
+    @Optional()
+    private readonly messageCosts?: MessageCostsService,
+    @Optional()
+    private readonly sla?: SlaService,
   ) {}
 
   /** Engine callback body, lifted out of initializeEngine so the wiring table stays readable. */
@@ -380,8 +389,24 @@ export class MessageProjector {
   }
 
   /** Engine callback body, lifted out of initializeEngine so the wiring table stays readable. */
-  handleMessageAck(id: string, engine: IWhatsAppEngine, messageId: string, status: DeliveryStatus): void {
+  handleMessageAck(
+    id: string,
+    engine: IWhatsAppEngine,
+    messageId: string,
+    status: DeliveryStatus,
+    details?: MessageAckDetails,
+  ): void {
     if (!this.engines.isLive(id, engine)) return;
+    // Cloud API acks carry Meta's price for the message; record it (and campaign delivery) off the hot path.
+    if (details && this.messageCosts) {
+      void this.messageCosts.recordStatus(id, messageId, status, details.chatId, {
+        billable: details.billable,
+        category: details.category,
+        type: details.pricingType,
+        errorCode: details.errorCode,
+        errorTitle: details.errorTitle,
+      });
+    }
     this.logger.debug(`Message ack: ${messageId} -> ${status}`, {
       sessionId: id,
       messageId,
@@ -680,6 +705,19 @@ export class MessageProjector {
    * whose `events` array includes `status.received`, so no extra gating is needed here. No media
    * bytes are included in the payload — consumers fetch media via the status media endpoint.
    */
+  /** Asked of WhatsApp until it answers, then kept for this run; '' when it could not be read. */
+  private async groupName(sessionId: string, chatId: string): Promise<string> {
+    const key = `${sessionId}:${chatId}`;
+    let name = this.groupNames.get(key);
+    if (name === undefined) {
+      name = await Promise.resolve(this.engines.get(sessionId)?.getGroupInfo?.(chatId))
+        .then(g => g?.name ?? '')
+        .catch(() => '');
+      if (name) this.groupNames.set(key, name);
+    }
+    return name;
+  }
+
   private async projectConversation(sessionId: string, message: IncomingMessage): Promise<void> {
     const session = await this.sessionRepository.findOne({
       where: { id: sessionId },
@@ -687,13 +725,24 @@ export class MessageProjector {
     });
     if (!session) return;
 
-    const businessId = session.businessId ?? 'default';
     const chatName = message.contact?.pushName ?? message.contact?.name ?? undefined;
-    await this.conversationService!.getOrCreateConversation(businessId, sessionId, message.chatId, chatName);
+    const conv = await this.conversationService!.getOrCreateConversation(
+      session.businessId,
+      sessionId,
+      message.chatId,
+      chatName,
+    );
+    if (message.chatId.endsWith('@g.us')) {
+      await this.conversationService!.setGroupName(conv, await this.groupName(sessionId, message.chatId));
+    }
+    if (!message.fromMe) await this.conversationService!.reopenOnReply(conv, message.body);
 
     const preview = message.body?.substring(0, 200) ?? message.type ?? '';
     const timestamp = message.timestamp ? new Date(message.timestamp * 1000) : new Date();
     await this.conversationService!.updateLastMessage(sessionId, message.chatId, preview, timestamp, !!message.fromMe);
+    await this.sla
+      ?.onMessage(conv, !!message.fromMe, timestamp)
+      .catch(err => this.logger.warn('SLA tracking failed', { sessionId, error: String(err) }));
 
     if (!message.fromMe) {
       await this.conversationService!.incrementUnread(sessionId, message.chatId);

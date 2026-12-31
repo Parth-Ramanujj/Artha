@@ -17,6 +17,12 @@ export function resolveListWindow(limit?: number, offset?: number): { limit: num
   return { limit: normalizedLimit, offset: normalizedOffset };
 }
 
+/** The window for `?limit=&offset=` as they arrive: text that is not a number counts as not given. */
+export function queryWindow(limit?: string, offset?: string, defaultLimit = 50): { limit: number; offset: number } {
+  const n = limit ? parseInt(limit, 10) : NaN;
+  return resolveListWindow(Number.isFinite(n) ? n : defaultLimit, offset ? parseInt(offset, 10) : 0);
+}
+
 /**
  * Bound an in-memory list for an HTTP response.
  *

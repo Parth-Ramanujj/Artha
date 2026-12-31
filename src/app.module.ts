@@ -1,8 +1,10 @@
 import { Module, DynamicModule, Type } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { isMainPostgres } from './common/utils/column-types';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { ServerResponse } from 'http';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
@@ -31,6 +33,7 @@ import { CacheModule } from './common/cache';
 import { StorageModule } from './common/storage/storage.module';
 import { StatsModule } from './modules/stats/stats.module';
 import { MetricsModule } from './modules/metrics/metrics.module';
+import { DocsModule } from './modules/docs/docs.module';
 import { StatusModule } from './modules/status/status.module';
 import { StatusStoreModule } from './modules/status-store/status-store.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
@@ -47,7 +50,29 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
 import { AiModule } from './modules/ai/ai.module';
 import { CampaignModule } from './modules/campaign/campaign.module';
 import { AiCallingModule } from './modules/ai-calling/ai-calling.module';
+import { MessageStudioModule } from './modules/message-studio/message-studio.module';
+import { WhatsAppFormModule } from './modules/whatsapp-form/whatsapp-form.module';
+import { UsernameLookupModule } from './modules/username-lookup/username-lookup.module';
 import { IntegrationModule as IntegrationsModule } from './modules/integrations/integration.module';
+import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
+import { GoogleBusinessModule } from './modules/google-business/google-business.module';
+import { LibraryModule } from './modules/library/library.module';
+import { CustomerCareModule } from './modules/customer-care/customer-care.module';
+import { PrivacyModule } from './modules/privacy/privacy.module';
+import { GrowthModule } from './modules/growth/growth.module';
+import { SocialAutomationModule } from './modules/social-automation/social-automation.module';
+import { ScraperModule } from './modules/scraper/scraper.module';
+import { CommerceModule } from './modules/commerce/commerce.module';
+import { AiWorkforceModule } from './modules/ai-workforce/ai-workforce.module';
+import { TrialModule } from './modules/trial/trial.module';
+import { MessageCostsModule } from './modules/message-costs/message-costs.module';
+import { WalletModule } from './modules/wallet/wallet.module';
+import { WhatsAppLogsModule } from './modules/whatsapp-logs/whatsapp-logs.module';
+import { ChatArchiveModule } from './modules/chat-archive/chat-archive.module';
+import { SimPhoneModule } from './modules/sim-phone/sim-phone.module';
+import { WaBusinessModule } from './modules/wa-business/wa-business.module';
+import { ProvisioningModule } from './modules/provisioning/provisioning.module';
+import { PlatformsModule } from './modules/platforms/platforms.module';
 
 // Only import QueueModule if explicitly enabled to avoid Redis connection errors
 const queueModules: Array<Type | DynamicModule> = [];
@@ -65,6 +90,19 @@ if (process.env.QUEUE_ENABLED === 'true') {
 const searchModules: Array<Type | DynamicModule> = [];
 if (process.env.SEARCH_ENABLED !== 'false') {
   searchModules.push(SearchModule);
+}
+
+// Autonomous sales agent (Harvey port). Opt-out via SALES_AGENT_ENABLED=false; its email channel alone
+// via SALES_AGENT_EMAIL_ENABLED=false (see sales-agent.module.ts). Its tables exist either way.
+const salesAgentModules: Array<Type | DynamicModule> = [];
+if (process.env.SALES_AGENT_ENABLED !== 'false') {
+  salesAgentModules.push(SalesAgentModule.register());
+}
+
+// Google Business Profile reviews/replies/posts. Opt-out via GOOGLE_BUSINESS_ENABLED=false; its tables exist either way.
+const googleBusinessModules: Array<Type | DynamicModule> = [];
+if (process.env.GOOGLE_BUSINESS_ENABLED !== 'false') {
+  googleBusinessModules.push(GoogleBusinessModule);
 }
 
 // Only mount the MCP server if explicitly enabled to avoid startup cost and
@@ -113,6 +151,16 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
       // ServeStaticModule has no explicit off switch, so this is a renderPath literal that no
       // real request can match.
       renderPath: '/__openwa_spa_fallback_owned_by_main_ts__',
+      // Vite content-hashes every file under assets/, so a changed file always gets a new URL: browsers
+      // can keep these forever instead of re-validating each chunk on every visit. index.html stays
+      // no-store (main.ts), so new deploys are still picked up immediately.
+      serveStaticOptions: {
+        setHeaders: (res: ServerResponse, filePath: string) => {
+          if (filePath.startsWith(path.join(DASHBOARD_DIST, 'assets') + path.sep)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      },
     }),
   );
 }
@@ -136,20 +184,56 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
         // (MAIN_DATABASE_SYNCHRONIZE=false), the main-owned migrations create the
         // api_keys/audit_logs schema instead — never both at once.
         const synchronize = configService.get<boolean>('database.synchronize', true);
+        const mainEntities = [
+          __dirname + '/modules/auth/**/*.entity{.ts,.js}',
+          __dirname + '/modules/audit/**/*.entity{.ts,.js}',
+        ];
+        // Opt-in (MAIN_DATABASE_TYPE=postgres): keep api_keys/audit_logs in the data Postgres so they
+        // survive hosts that wipe ./data on restart (Render). Two small tables, so synchronize manages
+        // them; the main migrations are SQLite-only and are not run here.
+        if (isMainPostgres()) {
+          const schema = configService.get<string>('dataDatabase.schema', 'public');
+          return {
+            name: 'main',
+            type: 'postgres' as const,
+            schema,
+            host: configService.get<string>('dataDatabase.host'),
+            port: configService.get<number>('dataDatabase.port'),
+            username: configService.get<string>('dataDatabase.username'),
+            password: configService.get<string>('dataDatabase.password'),
+            database: configService.get<string>('dataDatabase.name', 'openwa'),
+            ssl: configService.get<boolean>('dataDatabase.ssl', false)
+              ? {
+                  rejectUnauthorized: configService.get<boolean>('dataDatabase.sslRejectUnauthorized', true),
+                  ca: configService.get<string>('dataDatabase.sslCa'),
+                }
+              : false,
+            entities: mainEntities,
+            synchronize: true,
+            migrationsRun: false,
+            logging: configService.get<boolean>('database.logging', false),
+            extra: {
+              max: 3,
+              ...(schema && schema !== 'public' ? { options: `-c search_path=${schema},public` } : {}),
+            },
+          };
+        }
         return {
           name: 'main',
           type: 'better-sqlite3' as const,
           database: configService.get<string>('database.database', './data/main.sqlite'),
-          entities: [
-            __dirname + '/modules/auth/**/*.entity{.ts,.js}',
-            __dirname + '/modules/audit/**/*.entity{.ts,.js}',
-          ],
+          entities: mainEntities,
           // Dedicated migrations dir for the main connection only (must NOT run the
           // data-connection migrations, which target session/webhook/message tables).
           migrations: [__dirname + '/database/migrations-main/*{.ts,.js}'],
           synchronize,
           migrationsRun: !synchronize,
           logging: configService.get<boolean>('database.logging', false),
+          // Same pragmas as the data connection: audit rows are written per request here.
+          prepareDatabase: (db: { pragma: (sql: string) => unknown }) => {
+            db.pragma('journal_mode = WAL');
+            db.pragma('synchronous = NORMAL');
+          },
         };
       },
     }),
@@ -177,6 +261,23 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             __dirname + '/modules/campaign/**/*.entity{.ts,.js}',
             __dirname + '/modules/integrations/**/*.entity{.ts,.js}',
             __dirname + '/modules/ai-calling/**/*.entity{.ts,.js}',
+            __dirname + '/modules/message-studio/**/*.entity{.ts,.js}',
+            __dirname + '/modules/whatsapp-form/**/*.entity{.ts,.js}',
+            __dirname + '/modules/sales-agent/**/*.entity{.ts,.js}',
+            __dirname + '/modules/google-business/**/*.entity{.ts,.js}',
+            __dirname + '/modules/library/**/*.entity{.ts,.js}',
+            __dirname + '/modules/customer-care/**/*.entity{.ts,.js}',
+            __dirname + '/modules/growth/**/*.entity{.ts,.js}',
+            __dirname + '/modules/social-automation/**/*.entity{.ts,.js}',
+            __dirname + '/modules/scraper/**/*.entity{.ts,.js}',
+            __dirname + '/modules/commerce/**/*.entity{.ts,.js}',
+            __dirname + '/modules/ai-workforce/**/*.entity{.ts,.js}',
+            __dirname + '/modules/message-costs/**/*.entity{.ts,.js}',
+            __dirname + '/modules/wallet/**/*.entity{.ts,.js}',
+            __dirname + '/modules/whatsapp-logs/**/*.entity{.ts,.js}',
+            __dirname + '/modules/chat-archive/**/*.entity{.ts,.js}',
+            __dirname + '/modules/sim-phone/**/*.entity{.ts,.js}',
+            __dirname + '/modules/wa-business/**/*.entity{.ts,.js}',
           ],
           migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
           logging: configService.get<boolean>('dataDatabase.logging', false),
@@ -205,6 +306,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
             ssl: configService.get<boolean>('dataDatabase.ssl', false)
               ? {
                   rejectUnauthorized: configService.get<boolean>('dataDatabase.sslRejectUnauthorized', true),
+                  ca: configService.get<string>('dataDatabase.sslCa'),
                 }
               : false,
 
@@ -241,6 +343,12 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
           database: configService.get<string>('dataDatabase.database', './data/openwa.sqlite'),
           synchronize,
           migrationsRun: !synchronize,
+          // WAL lets reads run during writes and NORMAL skips an fsync per commit (still crash-safe
+          // for the app; only an OS/power loss can drop the last few commits). Big win for chat bursts.
+          prepareDatabase: (db: { pragma: (sql: string) => unknown }) => {
+            db.pragma('journal_mode = WAL');
+            db.pragma('synchronous = NORMAL');
+          },
         };
       },
     }),
@@ -256,17 +364,17 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
           {
             name: 'short',
             ttl: configService.get<number>('api.rateLimit.shortTtl', 1000),
-            limit: configService.get<number>('api.rateLimit.shortLimit', 10),
+            limit: configService.get<number>('api.rateLimit.shortLimit', 50),
           },
           {
             name: 'medium',
             ttl: configService.get<number>('api.rateLimit.mediumTtl', 60000),
-            limit: configService.get<number>('api.rateLimit.mediumLimit', 100),
+            limit: configService.get<number>('api.rateLimit.mediumLimit', 1200),
           },
           {
             name: 'long',
             ttl: configService.get<number>('api.rateLimit.longTtl', 3600000),
-            limit: configService.get<number>('api.rateLimit.longLimit', 1000),
+            limit: configService.get<number>('api.rateLimit.longLimit', 30000),
           },
         ];
         // Fail-open on Redis error (see RedisThrottlerStorage), so a Redis outage never blocks the
@@ -296,6 +404,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     TemplateModule,
     WebhookModule,
     HealthModule,
+    DocsModule, // Per-key API reference behind /api/docs
     SettingsModule,
     InfraModule,
     ContactModule,
@@ -318,9 +427,32 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     AiModule, // Phase 8: AI chatbot and knowledge base
     CampaignModule, // Phase 9: Scheduled messages, campaigns, consent
     AiCallingModule, // AI voice calls to leads (Twilio + Sarvam + Groq)
+    MessageStudioModule, // Visual WhatsApp message builder, product catalog, test sends
+    WhatsAppFormModule, // WhatsApp Forms: visual builder for Meta WhatsApp Flows
+    UsernameLookupModule, // Username existence check on priority platforms (tools/sherlock)
     IntegrationsModule, // CRM, e-commerce, and calendar integration stubs
     CloudApiWebhookModule, // Official WhatsApp Cloud API webhook receiver
     ...searchModules, // Global message search (opt-out via SEARCH_ENABLED=false; default ON)
+    ...salesAgentModules, // Sales agent: prospecting + WhatsApp/email outreach (opt-out via SALES_AGENT_ENABLED=false)
+    ...googleBusinessModules, // Google Business Profile: review replies, alerts, review requests, posts
+    LibraryModule, // Library: reusable posts, scheduled/recurring WhatsApp Status posts and messages
+    CustomerCareModule, // Missed-call WhatsApp + AI call follow-up, and the WhatsApp → web AI assistant link
+    PrivacyModule, // Erases everything stored about one person
+    GrowthModule, // Growth: QR/widget links, greetings, owner summary, compliance, voice-note actions
+    WhatsAppLogsModule, // message logs: every Cloud API send and webhook, plus the delivery health check
+    ChatArchiveModule, // imported old WhatsApp phone-app chat exports
+    SimPhoneModule, // calls and SMS through a paired Android phone's own SIM
+    WaBusinessModule, // Click-to-WhatsApp ad leads, WhatsApp calling, quality alerts, invoices
+    WalletModule, // customer prepaid wallets: Razorpay recharge, per-message charges
+    MessageCostsModule, // WhatsApp message costs from Meta pricing on status webhooks
+    SocialAutomationModule,
+    // Scraping section (opt-out via SCRAPER_ENABLED=false). Its tables exist either way.
+    ...(process.env.SCRAPER_ENABLED !== 'false' ? [ScraperModule] : []),
+    CommerceModule, // Shopify: store connection, catalog sync, abandoned-cart WhatsApp reminders // Instagram & Facebook: scheduled posts, comment auto-reply/like/DM via Meta webhook
+    AiWorkforceModule, // AI Workforce: editable price list for the agents sold to customers
+    TrialModule, // Trials: a key for chosen pages in a new empty workspace that closes by itself
+    ProvisioningModule, // Multi-tenant provisioning API for partner integrations
+    PlatformsModule, // Unified platform connection API (WhatsApp Cloud, Meta, Google)
     ...mcpModules, // MCP Streamable-HTTP server (opt-in via MCP_ENABLED=true)
     ...serveStaticModules, // Bundled dashboard SPA (production single-port setup)
   ],

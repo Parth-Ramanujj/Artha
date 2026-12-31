@@ -20,11 +20,14 @@
  *   - Outbound conversations outside the 24-hour window require approved templates
  */
 
+import { HttpException, HttpStatus } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import * as https from 'https';
 import * as http from 'http';
+import { randomUUID } from 'crypto';
 import { createLogger } from '../../common/services/logger.service';
 import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
+import { explainDeliveryError } from '../../modules/message-costs/delivery-errors';
 import {
   IWhatsAppEngine,
   EngineStatus,
@@ -53,12 +56,40 @@ import {
   ChatSummary,
   ChatState,
   DeliveryStatus,
+  MessageAckDetails,
   MessageType,
   ReactionEvent,
 } from '../interfaces/whatsapp-engine.interface';
-import type { ChatKind } from '../identity/wa-id';
+import { CATALOG_MAX, formatPrice } from './catalog-format';
+import { scalarToString } from '../../common/utils/scalar-string';
 
 const GRAPH_API_VERSION = 'v21.0';
+
+/**
+ * A WhatsApp Form submission (`nfm_reply`): "field: value" lines for the inbox, plus the flow token
+ * and answers for code that tracks submissions. A reply with unreadable JSON keeps Meta's own text.
+ */
+export function parseFlowResponse(reply: Record<string, unknown> | undefined): {
+  body: string;
+  flowReply?: { flowToken: string; formId?: string; answers: Record<string, unknown> };
+} {
+  const fallback = typeof reply?.body === 'string' ? reply.body : '';
+  try {
+    const raw = typeof reply?.response_json === 'string' ? reply.response_json : '';
+    const { flow_token, artha_form_id, ...answers } = JSON.parse(raw) as Record<string, unknown>;
+    const flowToken = typeof flow_token === 'string' ? flow_token : '';
+    const formId = typeof artha_form_id === 'string' ? artha_form_id : undefined;
+    const lines = Object.entries(answers).map(
+      ([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`,
+    );
+    return {
+      body: lines.length ? lines.join('\n') : fallback,
+      ...(flowToken || formId ? { flowReply: { flowToken, ...(formId ? { formId } : {}), answers } } : {}),
+    };
+  } catch {
+    return { body: fallback };
+  }
+}
 
 export interface CloudApiAdapterConfig {
   sessionId: string;
@@ -71,9 +102,82 @@ export interface CloudApiAdapterConfig {
   graphApiVersion?: string;
 }
 
-export class TokenExpiredError extends Error {
+/** Meta's codes for "too many calls, wait": the token and number are fine, only the pace is not. */
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80007, 80008, 130429]);
+/** Templates change rarely; one list per few minutes keeps every send from asking Meta again (error 80008). */
+const TEMPLATE_CACHE_MS = 5 * 60_000;
+// shortcut: 10 pages of 200 templates; raise it if an account has more.
+const TEMPLATE_MAX_PAGES = 10;
+/** After Meta throttles template calls, wait this long: every call made while blocked pushes the unblock later. */
+export const TEMPLATE_COOLDOWN_MS = 15 * 60_000;
+
+/**
+ * Something Meta refused. `message` keeps Meta's own words for the logs; a client gets `plain`, through
+ * Nest's built-in handler like {@link EngineNotSupportedError}. Never a 401/403: those would read as a
+ * problem with the caller's API key.
+ */
+export class MetaError extends HttpException {
+  constructor(
+    message: string,
+    readonly plain: string,
+    status: HttpStatus,
+  ) {
+    super({ statusCode: status, message: plain, error: 'WhatsApp refused the request' }, status);
+    this.message = message;
+  }
+}
+
+function plainRefusal(message: string, code: number): [plain: string, status: HttpStatus] {
+  if (RATE_LIMIT_CODES.has(code))
+    return [
+      'Meta is limiting this WhatsApp account right now. Wait a few minutes and try again.',
+      HttpStatus.TOO_MANY_REQUESTS,
+    ];
+  if (SERVER_BUSY_CODES.has(code))
+    return [
+      'WhatsApp is having a temporary problem at Meta. Try again in a few minutes.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    ];
+  const { why, fix } = explainDeliveryError(code, message.replace(/^Graph API error \d+: /, ''));
+  return [`${why.replace(/\.?$/, '.')} ${fix}`, HttpStatus.BAD_REQUEST];
+}
+
+export class GraphApiError extends MetaError {
+  constructor(
+    message: string,
+    readonly code: number,
+  ) {
+    super(message, ...plainRefusal(message, code));
+  }
+}
+
+export class RateLimitError extends GraphApiError {}
+
+/**
+ * Only an error a person must fix stops the number: a dead token, an unknown number id, a missing
+ * permission. Anything else (network, Meta outage, throttling) passes on its own, so the session stays up.
+ */
+/** Meta's "something went wrong / service unavailable": it answered, so the request was not carried out. */
+const SERVER_BUSY_CODES = new Set([1, 2, 131000, 131016, 133004]);
+
+/** A send Meta refused only for now (busy or throttled): it did not go out, so it is safe to try later. */
+export function retryLater(error: unknown): boolean {
+  return error instanceof GraphApiError && (SERVER_BUSY_CODES.has(error.code) || RATE_LIMIT_CODES.has(error.code));
+}
+
+export function needsPerson(error: unknown): boolean {
+  if (error instanceof TokenExpiredError) return true;
+  if (!(error instanceof GraphApiError)) return false;
+  return error.code === 10 || error.code === 33 || error.code === 100 || (error.code >= 200 && error.code < 300);
+}
+
+export class TokenExpiredError extends MetaError {
   constructor(message: string) {
-    super(message);
+    super(
+      message,
+      'The WhatsApp access token of this number has expired. Connect the number again with a new token.',
+      HttpStatus.CONFLICT,
+    );
     this.name = 'TokenExpiredError';
   }
 }
@@ -83,6 +187,31 @@ interface GraphApiResponse {
   contacts?: Array<{ input: string; wa_id: string }>;
   messages?: Array<{ id: string }>;
   error?: { message: string; type: string; code: number; fbtrace_id: string };
+}
+
+/** Meta's pricing block and first error on a status webhook, in the engine-neutral ack shape. */
+export function cloudAckDetails(
+  st: Record<string, unknown>,
+  toChatId: (phone: string) => string,
+): MessageAckDetails | undefined {
+  const pricing = st.pricing as { billable?: unknown; category?: unknown; type?: unknown } | undefined;
+  const error = Array.isArray(st.errors)
+    ? (st.errors[0] as
+        { code?: unknown; title?: unknown; message?: unknown; error_data?: { details?: unknown } } | undefined)
+    : undefined;
+  const errorText = [error?.title ?? error?.message, error?.error_data?.details]
+    .filter((s): s is string => typeof s === 'string' && s.length > 0)
+    .join(' — ')
+    .slice(0, 300);
+  const details: MessageAckDetails = {
+    ...(typeof st.recipient_id === 'string' ? { chatId: toChatId(st.recipient_id) } : {}),
+    ...(typeof pricing?.billable === 'boolean' ? { billable: pricing.billable } : {}),
+    ...(typeof pricing?.category === 'string' ? { category: pricing.category } : {}),
+    ...(typeof pricing?.type === 'string' ? { pricingType: pricing.type } : {}),
+    ...(typeof error?.code === 'number' ? { errorCode: error.code } : {}),
+    ...(errorText ? { errorTitle: errorText } : {}),
+  };
+  return Object.keys(details).length ? details : undefined;
 }
 
 export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
@@ -99,10 +228,20 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   private displayName: string | null = null;
   private readonly lastMessageIdByChat = new Map<string, string>();
   private tokenExchangeAttempted = false;
+  /** First wait before trying a busy Graph call again; it triples each time. */
+  retryDelayMs = 1000;
+  private templateCache: { at: number; list: ReturnType<CloudApiAdapter['fetchMessageTemplates']> } | null = null;
+  /** The last list Meta gave, served while template calls cool down. */
+  private lastTemplates: Awaited<ReturnType<CloudApiAdapter['fetchMessageTemplates']>> | null = null;
+  private templatesBlockedUntil = 0;
   readonly sessionId: string;
 
   getPhoneNumberId(): string {
     return this.phoneNumberId;
+  }
+
+  getWabaId(): string {
+    return this.wabaId;
   }
 
   constructor(config: CloudApiAdapterConfig) {
@@ -127,7 +266,30 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     }
   }
 
+  /**
+   * Tries a call twice more when Meta was only busy, and a read also after a network drop. A send that
+   * lost its connection is never repeated: it may have gone out, and the lead would get it twice.
+   */
   private async graphRequest<T = unknown>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.graphRequestOnce<T>(method, path, body);
+      } catch (error) {
+        const again =
+          error instanceof GraphApiError
+            ? SERVER_BUSY_CODES.has(error.code)
+            : method === 'GET' && !(error instanceof TokenExpiredError);
+        if (!again || attempt >= 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, this.retryDelayMs * 3 ** attempt));
+      }
+    }
+  }
+
+  private async graphRequestOnce<T = unknown>(
+    method: string,
+    path: string,
+    body?: Record<string, unknown>,
+  ): Promise<T> {
     try {
       return await this.graphRequestRaw<T>(method, path, body);
     } catch (error) {
@@ -142,7 +304,6 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   }
 
   private graphRequestRaw<T = unknown>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
-    const url = `${this.graphBase}${path}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.accessToken}`,
     };
@@ -151,6 +312,44 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
       headers['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
     }
+    return this.graphSend<T>(method, path, headers, payload);
+  }
+
+  /** Multipart upload for the Graph endpoints that take a file (Flow JSON assets). */
+  private graphMultipart<T = unknown>(
+    path: string,
+    fields: Record<string, string>,
+    file: { filename: string; contentType: string; data: Buffer },
+  ): Promise<T> {
+    const boundary = `----artha${randomUUID()}`;
+    const crlf = '\r\n';
+    const parts: Uint8Array[] = Object.entries(fields).map(([name, value]) =>
+      Buffer.from(`--${boundary}${crlf}Content-Disposition: form-data; name="${name}"${crlf}${crlf}${value}${crlf}`),
+    );
+    parts.push(
+      Buffer.from(
+        `--${boundary}${crlf}Content-Disposition: form-data; name="file"; filename="${file.filename}"${crlf}` +
+          `Content-Type: ${file.contentType}${crlf}${crlf}`,
+      ),
+      file.data,
+      Buffer.from(`${crlf}--${boundary}--${crlf}`),
+    );
+    return this.graphSend<T>(
+      'POST',
+      path,
+      { Authorization: `Bearer ${this.accessToken}`, 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+      Buffer.concat(parts),
+    );
+  }
+
+  private graphSend<T = unknown>(
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    payload?: string | Uint8Array,
+  ): Promise<T> {
+    const url = `${this.graphBase}${path}`;
+    if (payload) headers['Content-Length'] = String(Buffer.byteLength(payload));
 
     return new Promise<T>((resolve, reject) => {
       const parsedUrl = new URL(url);
@@ -179,7 +378,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
                   ),
                 );
               } else {
-                reject(new Error(`Graph API error ${err.code}: ${err.message}`));
+                const Kind = RATE_LIMIT_CODES.has(err.code) ? RateLimitError : GraphApiError;
+                reject(new Kind(`Graph API error ${err.code}: ${err.message}`, err.code));
               }
             } else {
               resolve(data as T);
@@ -205,14 +405,38 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
 
   private async sendMessage(to: string, messageBody: Record<string, unknown>): Promise<MessageResult> {
     this.ensureReady();
-    const response = await this.graphRequest<GraphApiResponse>('POST', `/${this.phoneNumberId}/messages`, {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to,
-      ...messageBody,
-    });
+    const what =
+      messageBody.type === 'template'
+        ? `template “${scalarToString((messageBody.template as Record<string, unknown> | undefined)?.name)}”`
+        : scalarToString(messageBody.type, 'message');
+    let response: GraphApiResponse;
+    try {
+      response = await this.graphRequest<GraphApiResponse>('POST', `/${this.phoneNumberId}/messages`, {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        ...messageBody,
+      });
+    } catch (error) {
+      this.callbacks.onApiEvent?.({
+        kind: 'send.rejected',
+        level: 'error',
+        phone: to,
+        summary: `Meta refused the ${what} to ${to}: ${error instanceof Error ? error.message : String(error)}`,
+        details: { request: messageBody },
+      });
+      throw error;
+    }
 
     const messageId = response.messages?.[0]?.id ?? `cloud_${Date.now()}`;
+    this.callbacks.onApiEvent?.({
+      kind: 'send.accepted',
+      level: 'info',
+      phone: to,
+      waMessageId: messageId,
+      summary: `Sent ${what} to ${to} — Meta accepted it (delivery comes by webhook)`,
+      details: { request: messageBody, contacts: response.contacts },
+    });
     return { id: messageId, timestamp: Math.floor(Date.now() / 1000) };
   }
 
@@ -308,13 +532,25 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
         displayName: this.displayName,
       });
     } catch (error) {
+      // A passing problem (network, Meta outage, throttling) must not stop the number: FAILED is terminal
+      // and would leave it down until someone starts it by hand. Sends simply work again once Meta answers.
+      if (!needsPerson(error)) {
+        this.status = EngineStatus.READY;
+        callbacks.onStateChanged?.(this.status);
+        callbacks.onReady?.(this.phoneNumber ?? this.phoneNumberId, this.displayName ?? 'Cloud API');
+        this.logger.warn(
+          'Meta did not answer the number check; connected anyway',
+          error instanceof Error ? error.message : String(error),
+        );
+        return;
+      }
       this.status = EngineStatus.FAILED;
       callbacks.onStateChanged?.(this.status);
       const reason = error instanceof Error ? error.message : String(error);
 
       if (error instanceof TokenExpiredError) {
         callbacks.onError?.(
-          `Token expired. ${this.appId && this.appSecret ? 'Auto-refresh was attempted but the original token is no longer valid for exchange.' : 'To fix: generate a new long-lived token at https://developers.facebook.com → your app → WhatsApp → API Setup, then update CLOUD_API_ACCESS_TOKEN and restart the session.'}`,
+          `Token expired. ${this.appId && this.appSecret ? 'Auto-refresh was attempted but the original token is no longer valid for exchange.' : 'Meta no longer accepts this access token (a temporary token from API Setup ends after 24 hours). Make a permanent one in Meta Business Settings → System users → Generate token, with whatsapp_business_messaging and whatsapp_business_management, then connect the number again with it.'}`,
         );
         this.logger.error('Cloud API token expired', reason);
       } else {
@@ -356,8 +592,9 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     try {
       await this.graphRequest('GET', `/${this.phoneNumberId}?fields=id`);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Slow, throttled or briefly down is not dead: reconnecting would only add calls and risk stopping it.
+      return !needsPerson(error);
     }
   }
 
@@ -381,6 +618,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   // Webhook payload dispatch (called by CloudApiWebhookController)
   // ============================================================================
 
+  /** Expects one entry: CloudApiWebhookService splits a batched delivery before routing it. */
   dispatchWebhookPayload(body: Record<string, unknown>): void {
     try {
       const entry = (body.entry as Array<Record<string, unknown>>)?.[0];
@@ -390,6 +628,10 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
       if (!changes) return;
 
       for (const change of changes) {
+        if (change.field === 'calls') {
+          this.emitMissedCalls(change.value as Record<string, unknown>);
+          continue;
+        }
         if (change.field !== 'messages') continue;
         const value = change.value as Record<string, unknown>;
         if (!value) continue;
@@ -405,6 +647,8 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
             const incoming = this.mapIncomingMessage(msg, contactInfo, metadata);
             if (incoming) {
               this.lastMessageIdByChat.set(incoming.chatId, incoming.id);
+              // Blue ticks + "typing…" right away, so the customer sees activity while the bot builds its reply.
+              void this.sendChatState(incoming.chatId, 'typing').catch(() => undefined);
               this.callbacks.onMessage?.(incoming);
             }
           }
@@ -449,7 +693,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
       timestamp,
       fromMe: false,
       isGroup: false,
-      kind: 'user' as ChatKind,
+      kind: 'individual',
       contact: contactInfo
         ? {
             id: from,
@@ -534,6 +778,10 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
           const listReply = interactive?.list_reply as Record<string, unknown>;
           const listId = (listReply?.id as string) ?? '';
           base.body = (listId || (listReply?.title as string)) ?? '';
+        } else if (interactiveType === 'nfm_reply') {
+          const parsed = parseFlowResponse(interactive?.nfm_reply as Record<string, unknown> | undefined);
+          base.body = parsed.body;
+          if (parsed.flowReply) base.flowReply = parsed.flowReply;
         }
         break;
       }
@@ -580,7 +828,7 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     };
     const status = statusMap[st.status as string];
     if (status && st.id) {
-      this.callbacks.onMessageAck?.(st.id as string, status);
+      this.callbacks.onMessageAck?.(st.id as string, status, cloudAckDetails(st, this.toNeutralJid.bind(this)));
     }
   }
 
@@ -651,11 +899,20 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
           res.on('data', (c: Buffer) => chunks.push(c));
           res.on('end', () => {
             try {
-              const data = JSON.parse(Buffer.concat(chunks).toString()) as { id?: string; error?: { message: string } };
+              const data = JSON.parse(Buffer.concat(chunks).toString()) as {
+                id?: string;
+                error?: { message: string; code?: number };
+              };
               if (data.id) {
                 resolve(data.id);
+              } else if (data.error) {
+                // Meta's reason, as a 4xx the caller can read (a plain Error surfaced as a bare 500).
+                const code = data.error.code ?? 0;
+                reject(
+                  new GraphApiError(`Graph API error ${code}: Meta did not take the file: ${data.error.message}`, code),
+                );
               } else {
-                reject(new Error(data.error?.message ?? 'Media upload failed'));
+                reject(new Error(`Media upload failed (HTTP ${res.statusCode})`));
               }
             } catch (e) {
               reject(e instanceof Error ? e : new Error(String(e)));
@@ -890,8 +1147,12 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     throw new EngineNotSupportedError('checkNumberExists');
   }
 
-  async getNumberId(_number: string): Promise<string | null> {
-    throw new EngineNotSupportedError('getNumberId');
+  // shortcut: Cloud API has no "is on WhatsApp" lookup, so any valid E.164 number resolves; an
+  // unreachable recipient surfaces later as a failed-delivery status webhook (error 131026).
+  async getNumberId(number: string): Promise<string | null> {
+    const digits = this.toE164(number).replace(/\D/g, '');
+    // Meta cannot tell who has WhatsApp; a country code and number are at least 8 digits.
+    return /^\d{8,15}$/.test(digits) ? this.toNeutralJid(digits) : null;
   }
 
   async resolveContactPhone(contactId: string): Promise<string | null> {
@@ -1109,24 +1370,120 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   // Catalog
   // ============================================================================
 
+  /**
+   * The Commerce Manager catalog connected to this WhatsApp Business account. Needs the WABA id and a
+   * token with catalog_management; null when the account has no catalog.
+   */
   async getCatalog(): Promise<Catalog | null> {
-    throw new EngineNotSupportedError('getCatalog');
+    const catalog = await this.commerceCatalog();
+    if (!catalog) return null;
+    return {
+      id: catalog.id,
+      name: catalog.name ?? 'Catalog',
+      productCount: catalog.product_count ?? (await this.loadCatalogProducts(catalog.id)).length,
+      url: `https://wa.me/c/${(this.phoneNumber ?? '').replace(/\D/g, '')}`,
+    };
   }
 
-  async getProducts(_options?: ProductQueryOptions): Promise<PaginatedProducts> {
-    throw new EngineNotSupportedError('getProducts');
+  async getProducts(options?: ProductQueryOptions): Promise<PaginatedProducts> {
+    const catalog = await this.commerceCatalog();
+    const all = catalog ? await this.loadCatalogProducts(catalog.id) : [];
+    const limit = Math.min(100, Math.max(1, options?.limit ?? 20));
+    const page = Math.max(1, options?.page ?? 1);
+    return {
+      products: all.slice((page - 1) * limit, page * limit),
+      pagination: { page, limit, total: all.length, totalPages: Math.ceil(all.length / limit) },
+    };
   }
 
-  async getProduct(_productId: string): Promise<Product | null> {
-    throw new EngineNotSupportedError('getProduct');
+  async getProduct(productId: string): Promise<Product | null> {
+    const catalog = await this.commerceCatalog();
+    if (!catalog) return null;
+    return (
+      (await this.loadCatalogProducts(catalog.id)).find(p => p.id === productId || p.retailerId === productId) ?? null
+    );
   }
 
-  async sendProduct(_chatId: string, _productId: string, _body?: string): Promise<MessageResult> {
-    throw new EngineNotSupportedError('sendProduct');
+  /** Single-product message; Meta identifies the product by its retailer id (content id) in the catalog. */
+  async sendProduct(chatId: string, productId: string, body?: string): Promise<MessageResult> {
+    const catalog = await this.commerceCatalog();
+    if (!catalog) throw new Error('This WhatsApp Business account has no catalog connected');
+    const product = await this.getProduct(productId);
+    if (!product?.retailerId) throw new Error(`Product ${productId} is not in the connected catalog`);
+    return this.sendInteractiveMessage(chatId, {
+      type: 'product',
+      ...(body ? { body: { text: body } } : {}),
+      action: { catalog_id: catalog.id, product_retailer_id: product.retailerId },
+    });
   }
 
-  async sendCatalog(_chatId: string, _body?: string): Promise<MessageResult> {
-    throw new EngineNotSupportedError('sendCatalog');
+  /** Catalog message: a "View catalog" button that opens the business's catalog in WhatsApp. */
+  async sendCatalog(chatId: string, body?: string): Promise<MessageResult> {
+    return this.sendInteractiveMessage(chatId, {
+      type: 'catalog_message',
+      body: { text: body?.trim() || 'Browse our catalog' },
+      action: { name: 'catalog_message' },
+    });
+  }
+
+  private catalogInfo?: { id: string; name?: string; product_count?: number } | null;
+
+  private async commerceCatalog(): Promise<{ id: string; name?: string; product_count?: number } | null> {
+    this.ensureReady();
+    if (this.catalogInfo !== undefined) return this.catalogInfo;
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is needed to read the catalog');
+    const res = await this.graphRequest<{ data?: Array<{ id: string; name?: string; product_count?: number }> }>(
+      'GET',
+      `/${this.wabaId}/product_catalogs?fields=id,name,product_count`,
+    );
+    this.catalogInfo = res.data?.[0] ?? null;
+    return this.catalogInfo;
+  }
+
+  // shortcut: reads the whole catalog (up to CATALOG_MAX) on every call; cache it if catalogs get large.
+  private async loadCatalogProducts(catalogId: string): Promise<Product[]> {
+    type GraphProduct = {
+      id: string;
+      name?: string;
+      description?: string;
+      price?: string;
+      currency?: string;
+      image_url?: string;
+      url?: string;
+      availability?: string;
+      retailer_id?: string;
+    };
+    const fields = 'id,name,description,price,currency,image_url,url,availability,retailer_id';
+    const out: Product[] = [];
+    let after: string | undefined;
+    do {
+      const page = await this.graphRequest<{
+        data?: GraphProduct[];
+        paging?: { cursors?: { after?: string }; next?: string };
+      }>(
+        'GET',
+        `/${catalogId}/products?fields=${fields}&limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+      );
+      for (const p of page.data ?? []) {
+        // Graph returns the price already formatted ("₹1,499.00"); the number is read back out of it.
+        const price = Number((p.price ?? '').replace(/[^\d.]/g, '')) || 0;
+        const currency = p.currency ?? '';
+        out.push({
+          id: p.id,
+          name: p.name ?? p.retailer_id ?? p.id,
+          ...(p.description ? { description: p.description } : {}),
+          price,
+          currency,
+          priceFormatted: p.price ?? formatPrice(price, currency),
+          ...(p.image_url ? { imageUrl: p.image_url } : {}),
+          url: p.url ?? '',
+          isAvailable: (p.availability ?? 'in stock') === 'in stock',
+          ...(p.retailer_id ? { retailerId: p.retailer_id } : {}),
+        });
+      }
+      after = page.paging?.next ? page.paging.cursors?.after : undefined;
+    } while (after && out.length < CATALOG_MAX);
+    return out;
   }
 
   // ============================================================================
@@ -1160,8 +1517,21 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     throw new EngineNotSupportedError('deleteChat');
   }
 
-  async sendChatState(_chatId: string, _state: ChatState): Promise<void> {
-    // Cloud API does not support typing indicators — no-op
+  /**
+   * Cloud API has no presence/"paused"; its typing indicator rides on a read receipt for the customer's
+   * last message and Meta clears it after 25s or when our next message is delivered.
+   */
+  async sendChatState(chatId: string, state: ChatState): Promise<void> {
+    if (state !== 'typing') return;
+    this.ensureReady();
+    const messageId = this.lastMessageIdByChat.get(chatId);
+    if (!messageId) return;
+    await this.graphRequest('POST', `/${this.phoneNumberId}/messages`, {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: messageId,
+      typing_indicator: { type: 'text' },
+    });
   }
 
   // ============================================================================
@@ -1185,6 +1555,12 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
     return this.sendMessage(to, { type: 'template', template });
   }
 
+  /** Puts an emoji reaction on a customer's message (the message id is the one the webhook gave us). */
+  async sendReaction(chatId: string, messageId: string, emoji: string): Promise<MessageResult> {
+    const to = this.toE164(chatId);
+    return this.sendMessage(to, { type: 'reaction', reaction: { message_id: messageId, emoji } });
+  }
+
   // ============================================================================
   // Interactive Messages (Cloud API specific)
   // ============================================================================
@@ -1192,6 +1568,311 @@ export class CloudApiAdapter extends EventEmitter implements IWhatsAppEngine {
   async sendInteractiveMessage(chatId: string, interactive: Record<string, unknown>): Promise<MessageResult> {
     const to = this.toE164(chatId);
     return this.sendMessage(to, { type: 'interactive', interactive });
+  }
+
+  /**
+   * The message templates of this WhatsApp Business account, with Meta's approval status. Needs the
+   * WABA id (CLOUD_API_WABA_ID); without it Meta has no account to list.
+   */
+  listMessageTemplates() {
+    if (Date.now() < this.templatesBlockedUntil && this.lastTemplates) return Promise.resolve(this.lastTemplates);
+    if (!this.templateCache || Date.now() - this.templateCache.at > TEMPLATE_CACHE_MS) {
+      const list = this.fetchMessageTemplates();
+      this.templateCache = { at: Date.now(), list };
+      // A failed fetch is not kept: the next caller asks again (after the cool-down, if Meta throttled us).
+      list.then(
+        l => (this.lastTemplates = l),
+        () => {
+          if (this.templateCache?.list === list) this.templateCache = null;
+        },
+      );
+    }
+    return this.templateCache.list;
+  }
+
+  /** A call on the account's templates; none goes to Meta while it throttles them (error 80008). */
+  private async templateCall<T>(call: () => Promise<T>): Promise<T> {
+    if (Date.now() < this.templatesBlockedUntil) {
+      const at = new Date(this.templatesBlockedUntil).toISOString().slice(11, 16);
+      throw new RateLimitError(
+        `Meta is limiting template calls for this account (error 80008); try again after ${at} UTC`,
+        80008,
+      );
+    }
+    try {
+      return await call();
+    } catch (err) {
+      if (err instanceof RateLimitError) this.templatesBlockedUntil = Date.now() + TEMPLATE_COOLDOWN_MS;
+      throw err;
+    }
+  }
+
+  private async fetchMessageTemplates(): Promise<
+    Array<{
+      id: string;
+      name: string;
+      language: string;
+      status: string;
+      category: string;
+      components: Array<Record<string, unknown>>;
+    }>
+  > {
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
+    const rows: Array<Record<string, unknown>> = [];
+    let after: string | undefined;
+    for (let page = 0; page < TEMPLATE_MAX_PAGES; page++) {
+      const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
+      const res = await this.templateCall(() =>
+        this.graphRequest<{
+          data?: Array<Record<string, unknown>>;
+          paging?: { cursors?: { after?: string }; next?: string };
+        }>(
+          'GET',
+          `/${this.wabaId}/message_templates?fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=200${cursor}`,
+        ),
+      );
+      rows.push(...(res.data ?? []));
+      after = res.paging?.next ? res.paging.cursors?.after : undefined;
+      if (!after) break;
+    }
+    return rows.map(t => ({
+      id: scalarToString(t.id),
+      name: scalarToString(t.name),
+      language: scalarToString(t.language),
+      status: scalarToString(t.status),
+      category: scalarToString(t.category),
+      components: Array.isArray(t.components) ? (t.components as Array<Record<string, unknown>>) : [],
+      rejectedReason: scalarToString(t.rejected_reason) || undefined,
+      parameterFormat: scalarToString(t.parameter_format) || undefined,
+    }));
+  }
+
+  /**
+   * Uploads a template's sample header image through Meta's resumable upload API and returns the
+   * handle the template's HEADER example needs. Meta ties these uploads to the app, so it needs the app id.
+   */
+  async uploadTemplateSample(data: Buffer, mimetype: string, filename: string): Promise<string> {
+    if (!this.appId) throw new Error('Set CLOUD_API_APP_ID: Meta needs the app id to upload a template image');
+    const query = new URLSearchParams({ file_name: filename, file_length: String(data.length), file_type: mimetype });
+    const upload = await this.graphRequest<{ id: string }>('POST', `/${this.appId}/uploads?${query.toString()}`);
+    const res = await this.graphSend<{ h?: string }>(
+      'POST',
+      `/${upload.id}`,
+      { Authorization: `OAuth ${this.accessToken}`, file_offset: '0', 'Content-Type': mimetype },
+      data,
+    );
+    if (!res.h) throw new Error('Meta did not return a handle for the uploaded image');
+    return res.h;
+  }
+
+  /** Uploads media to this number and returns its Meta media id (usable in sends for 30 days). */
+  async uploadMediaId(media: MediaInput): Promise<string> {
+    return this.uploadMedia(media);
+  }
+
+  /**
+   * Meta's own bill for this WhatsApp Business account: message volume and cost per pricing category
+   * and type between two unix times (pricing_analytics). Cost is in the account's currency.
+   */
+  async getPricingAnalytics(
+    startUnix: number,
+    endUnix: number,
+  ): Promise<Array<{ category: string; type: string; volume: number; cost: number }>> {
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
+    const field =
+      `pricing_analytics.start(${startUnix}).end(${endUnix}).granularity(DAILY)` +
+      `.dimensions(["PRICING_CATEGORY","PRICING_TYPE"])`;
+    const res = await this.graphRequest<{
+      pricing_analytics?: { data?: Array<{ data_points?: Array<Record<string, unknown>> }> };
+    }>('GET', `/${this.wabaId}?fields=${encodeURIComponent(field)}`);
+    const totals = new Map<string, { category: string; type: string; volume: number; cost: number }>();
+    for (const block of res.pricing_analytics?.data ?? []) {
+      for (const p of block.data_points ?? []) {
+        const category = scalarToString(p.pricing_category, 'UNKNOWN');
+        const type = scalarToString(p.pricing_type, 'UNKNOWN');
+        const key = `${category}|${type}`;
+        const t = totals.get(key) ?? { category, type, volume: 0, cost: 0 };
+        t.volume += Number(p.volume) || 0;
+        t.cost += Number(p.cost) || 0;
+        totals.set(key, t);
+      }
+    }
+    return [...totals.values()];
+  }
+
+  getAppId(): string {
+    return this.appId;
+  }
+
+  /** Apps receiving this WhatsApp Business account's webhooks. Meta sends nothing to an app not listed. */
+  async getSubscribedApps(): Promise<Array<{ id: string; name: string }>> {
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
+    const res = await this.graphRequest<{
+      data?: Array<{ whatsapp_business_api_data?: { id?: unknown; name?: unknown } }>;
+    }>('GET', `/${this.wabaId}/subscribed_apps`);
+    return (res.data ?? []).map(d => ({
+      id: scalarToString(d.whatsapp_business_api_data?.id),
+      name: scalarToString(d.whatsapp_business_api_data?.name),
+    }));
+  }
+
+  /**
+   * A customer's WhatsApp call that nobody answered reaches the app as a missed `call` message, the
+   * same shape the other engines use, so the missed-call follow-up works on official numbers too.
+   */
+  private emitMissedCalls(value: Record<string, unknown> | undefined): void {
+    const calls = Array.isArray(value?.calls) ? (value.calls as Array<Record<string, unknown>>) : [];
+    for (const c of calls) {
+      const answered = scalarToString(c.status).toUpperCase() === 'COMPLETED' && Number(c.duration) > 0;
+      if (c.event !== 'terminate' || answered || (c.direction && c.direction !== 'USER_INITIATED')) continue;
+      const from = this.toNeutralJid(scalarToString(c.from));
+      this.callbacks.onMessage?.({
+        id: scalarToString(c.id),
+        from,
+        to: this.toNeutralJid(this.phoneNumber ?? ''),
+        chatId: from,
+        body: '',
+        type: 'call',
+        timestamp: parseInt(scalarToString(c.timestamp), 10) || Math.floor(Date.now() / 1000),
+        fromMe: false,
+        isGroup: false,
+        kind: 'individual',
+        call: { video: false, missed: true },
+      });
+    }
+  }
+
+  /** WhatsApp Calling settings of this number (call button on/off, icon visibility). */
+  async getCallingSettings(): Promise<Record<string, unknown>> {
+    const res = await this.graphRequest<{ calling?: Record<string, unknown> }>(
+      'GET',
+      `/${this.phoneNumberId}/settings`,
+    );
+    return res.calling ?? {};
+  }
+
+  /** Turns WhatsApp Calling on or off and shows / hides the call button in the chat. */
+  async setCallingSettings(enabled: boolean, showCallButton: boolean): Promise<boolean> {
+    const res = await this.graphRequest<{ success?: boolean }>('POST', `/${this.phoneNumberId}/settings`, {
+      calling: {
+        status: enabled ? 'ENABLED' : 'DISABLED',
+        call_icon_visibility: showCallButton ? 'DEFAULT' : 'DISABLE_ALL',
+      },
+    });
+    return res.success === true;
+  }
+
+  /** Asks a customer for permission to call them (needed before a business-initiated call). */
+  async sendCallPermissionRequest(chatId: string, text: string): Promise<MessageResult> {
+    return this.sendMessage(this.toE164(chatId), {
+      type: 'interactive',
+      interactive: {
+        type: 'call_permission_request',
+        action: { name: 'call_permission_request' },
+        body: { text },
+      },
+    });
+  }
+
+  /** Subscribes the token's app to this WhatsApp Business account so Meta starts sending webhooks. */
+  async subscribeApp(): Promise<boolean> {
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
+    const res = await this.graphRequest<{ success?: boolean }>('POST', `/${this.wabaId}/subscribed_apps`);
+    return res.success === true;
+  }
+
+  /**
+   * Registers the number with the Cloud API (fixes error 133010). `pin` is the number's two-step PIN, or
+   * becomes it when none is set. Sent once, never retried: Meta allows 10 attempts in 72 hours.
+   */
+  async registerNumber(pin: string): Promise<boolean> {
+    const res = await this.graphRequestOnce<{ success?: boolean }>('POST', `/${this.phoneNumberId}/register`, {
+      messaging_product: 'whatsapp',
+      pin,
+    });
+    return res.success === true;
+  }
+
+  /**
+   * Whether the number is also used in the WhatsApp Business app (coexistence). Meta refuses /register for
+   * those. Asked on its own because older API versions may reject the field; null when Meta does not say.
+   */
+  async isOnBizApp(): Promise<boolean | null> {
+    try {
+      const r = await this.graphRequestOnce<{ is_on_biz_app?: unknown }>(
+        'GET',
+        `/${this.phoneNumberId}?fields=is_on_biz_app`,
+      );
+      return typeof r.is_on_biz_app === 'boolean' ? r.is_on_biz_app : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The phone number as Meta sees it: name, quality, whether it is connected and live. */
+  async getPhoneNumberStatus(): Promise<Record<string, unknown>> {
+    const full =
+      'display_phone_number,verified_name,quality_rating,code_verification_status,name_status,status,platform_type,account_mode,messaging_limit_tier,throughput';
+    try {
+      return await this.graphRequest<Record<string, unknown>>('GET', `/${this.phoneNumberId}?fields=${full}`);
+    } catch {
+      // Older API versions reject some fields; the basics are enough to show something useful.
+      return this.graphRequest<Record<string, unknown>>(
+        'GET',
+        `/${this.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
+      );
+    }
+  }
+
+  /**
+   * Edits an existing template (name and language stay); Meta reviews it again and keeps sending the
+   * last approved version until the edit is approved.
+   */
+  async editMessageTemplate(templateId: string, payload: Record<string, unknown>): Promise<{ success: boolean }> {
+    if (!/^\d+$/.test(templateId)) throw new Error('Unknown template');
+    const res = await this.templateCall(() =>
+      this.graphRequest<{ success?: boolean }>('POST', `/${templateId}`, payload),
+    );
+    this.templateCache = null;
+    return { success: res.success !== false };
+  }
+
+  /** Submits a template to this WhatsApp Business account for Meta's review. */
+  async createMessageTemplate(payload: Record<string, unknown>): Promise<{ id: string; status: string }> {
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
+    const res = await this.templateCall(() =>
+      this.graphRequest<{ id: string; status?: string }>('POST', `/${this.wabaId}/message_templates`, payload),
+    );
+    this.templateCache = null;
+    return { id: res.id, status: res.status ?? 'PENDING' };
+  }
+
+  // ============================================================================
+  // WhatsApp Flows (WhatsApp Forms)
+  // ============================================================================
+
+  /** Creates an empty draft flow on this WhatsApp Business account. Returns its id. */
+  async createFlow(name: string, categories: string[]): Promise<string> {
+    if (!this.wabaId) throw new Error('The WhatsApp Business account id (WABA id) is not configured');
+    const res = await this.graphRequest<{ id: string }>('POST', `/${this.wabaId}/flows`, { name, categories });
+    return res.id;
+  }
+
+  /** Uploads a flow's JSON. Returns Meta's validation errors; an empty list means the JSON was accepted. */
+  async uploadFlowJson(
+    flowId: string,
+    flowJson: Record<string, unknown>,
+  ): Promise<Array<{ error?: string; message?: string }>> {
+    const res = await this.graphMultipart<{ validation_errors?: Array<{ error?: string; message?: string }> }>(
+      `/${flowId}/assets`,
+      { name: 'flow.json', asset_type: 'FLOW_JSON' },
+      { filename: 'flow.json', contentType: 'application/json', data: Buffer.from(JSON.stringify(flowJson)) },
+    );
+    return res.validation_errors ?? [];
+  }
+
+  async publishFlow(flowId: string): Promise<void> {
+    await this.graphRequest('POST', `/${flowId}/publish`);
   }
 
   // ============================================================================

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Loader2,
@@ -22,6 +22,8 @@ import {
   ChevronUp,
   ChevronDown,
   Tag,
+  Download,
+  Upload,
 } from 'lucide-react';
 import { workflowApi, type WorkflowDefinition, type WorkflowRun } from '../services/api';
 import { useSessionsQuery, useTemplatesQuery } from '../hooks/queries';
@@ -30,30 +32,52 @@ import { Modal } from '../components/Modal';
 import { useRole } from '../hooks/useRole';
 import { useToast } from '../components/Toast';
 import { VisualWorkflowBuilder } from '../components/workflow-builder/VisualWorkflowBuilder';
+import { parseWorkflowFile, toWorkflowFile, workflowFileName } from '../utils/workflowShare';
+import { WorkflowRunLog } from '../components/workflows/WorkflowRunLog';
+import { CampaignTemplatePicker } from '../components/CampaignTemplatePicker';
+import type { NodeConfig } from '../components/workflow-builder/types';
 import './Workflows.css';
 
 type ActionStep = {
   id: string;
   type: 'send_message' | 'send_template' | 'wait' | 'webhook_call' | 'handoff_to_human' | 'add_tag';
-  config: Record<string, any>;
+  config: NodeConfig;
 };
+
+/** The parts of a stored workflow definition this list view reads (legacy step pipeline or visual graph). */
+interface StoredDefinition {
+  trigger?: { type?: string; config?: { keyword?: string } };
+  actions?: Array<{ id?: string; type?: string }>;
+  nodes?: unknown[];
+}
+
+interface TestStep {
+  status?: string;
+  actionType?: string;
+  output?: unknown;
+  error?: string;
+}
 
 export function Workflows() {
   const { t } = useTranslation();
   const { isAdmin, canWrite } = useRole();
   const toast = useToast();
+  const importInput = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<'workflows' | 'runs'>('workflows');
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([]);
-  const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadingRuns, setLoadingRuns] = useState(false);
 
   // Sessions for template lookup & testing
   const { data: sessions = [] } = useSessionsQuery();
   const activeSessionId = sessions[0]?.id || '';
   const [selectedSessionId, setSelectedSessionId] = useState(activeSessionId);
-  const { data: templates = [] } = useTemplatesQuery(selectedSessionId || activeSessionId, Boolean(selectedSessionId || activeSessionId));
+  const { data: templates = [] } = useTemplatesQuery(
+    selectedSessionId || activeSessionId,
+    Boolean(selectedSessionId || activeSessionId),
+  );
+  // Approved Meta templates belong to the WhatsApp account, so any official number lists them.
+  const cloudSessionId = sessions.find(s => s.engineType === 'cloud-api')?.id ?? '';
 
   // Builder Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -79,7 +103,6 @@ export function Workflows() {
   const [testResult, setTestResult] = useState<WorkflowRun | null>(null);
 
   // Run Inspector Modal State
-  const [inspectRun, setInspectRun] = useState<WorkflowRun | null>(null);
 
   useEffect(() => {
     if (sessions.length > 0 && !selectedSessionId) {
@@ -87,55 +110,74 @@ export function Workflows() {
     }
   }, [sessions, selectedSessionId]);
 
+  const handleExport = (wf: WorkflowDefinition) => {
+    const blob = new Blob([JSON.stringify(toWorkflowFile(wf), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = workflowFileName(wf.name);
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const shared = parseWorkflowFile(await file.text());
+      await workflowApi.create({
+        name: `${shared.name} (imported)`.slice(0, 200),
+        description: shared.description ?? undefined,
+        definition: shared.definition,
+      } as Partial<WorkflowDefinition>);
+      toast.success(
+        t('workflows.imported', 'Workflow Imported'),
+        t('workflows.importedDesc', 'Saved as a draft. Open it in the builder to connect your accounts, then publish.'),
+      );
+      loadWorkflows();
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), err instanceof Error ? err.message : 'Failed to import workflow');
+    }
+  };
+
   const loadWorkflows = () => {
     setLoading(true);
     workflowApi
       .list({ limit: 50 })
       .then(setWorkflows)
       .catch(err => {
-        toast.error(t('common.error', 'Error'), err?.message || 'Failed to load workflows');
+        toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to load workflows');
         setWorkflows([]);
       })
       .finally(() => setLoading(false));
   };
 
-  const loadRuns = () => {
-    setLoadingRuns(true);
-    workflowApi
-      .listRuns({ limit: 50 })
-      .then(setRuns)
-      .catch(err => {
-        toast.error(t('common.error', 'Error'), err?.message || 'Failed to load execution runs');
-        setRuns([]);
-      })
-      .finally(() => setLoadingRuns(false));
-  };
-
   useEffect(() => {
-    if (activeTab === 'workflows') {
-      loadWorkflows();
-    } else {
-      loadRuns();
-    }
+    if (activeTab === 'workflows') loadWorkflows();
   }, [activeTab]);
 
   const handlePublish = async (id: string) => {
     try {
       await workflowApi.publish(id);
-      toast.success(t('workflows.published', 'Workflow Published'), t('workflows.publishedDesc', 'Workflow is now active and listening.'));
+      toast.success(
+        t('workflows.published', 'Workflow Published'),
+        t('workflows.publishedDesc', 'Workflow is now active and listening.'),
+      );
       loadWorkflows();
-    } catch (err: any) {
-      toast.error(t('common.error', 'Error'), err?.message || 'Failed to publish workflow');
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to publish workflow');
     }
   };
 
   const handleDisable = async (id: string) => {
     try {
       await workflowApi.disable(id);
-      toast.info(t('workflows.disabled', 'Workflow Disabled'), t('workflows.disabledDesc', 'Workflow execution is paused.'));
+      toast.info(
+        t('workflows.disabled', 'Workflow Disabled'),
+        t('workflows.disabledDesc', 'Workflow execution is paused.'),
+      );
       loadWorkflows();
-    } catch (err: any) {
-      toast.error(t('common.error', 'Error'), err?.message || 'Failed to disable workflow');
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to disable workflow');
     }
   };
 
@@ -145,8 +187,8 @@ export function Workflows() {
       await workflowApi.delete(id);
       toast.success(t('workflows.deleted', 'Workflow Deleted'), t('workflows.deletedDesc', 'Workflow was deleted.'));
       loadWorkflows();
-    } catch (err: any) {
-      toast.error(t('common.error', 'Error'), err?.message || 'Failed to delete workflow');
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to delete workflow');
     }
   };
 
@@ -172,9 +214,9 @@ export function Workflows() {
 
   const updateActionType = (index: number, newType: ActionStep['type']) => {
     const updated = [...actions];
-    let config: Record<string, any> = {};
+    let config: NodeConfig = {};
     if (newType === 'send_message') config = { message: '' };
-    else if (newType === 'send_template') config = { templateName: templates[0]?.name || '', vars: {} };
+    else if (newType === 'send_template') config = { templateName: '', vars: {} };
     else if (newType === 'wait') config = { seconds: 5 };
     else if (newType === 'webhook_call') config = { url: '', method: 'POST' };
     else if (newType === 'handoff_to_human') config = { assignedTo: '' };
@@ -183,7 +225,25 @@ export function Workflows() {
     setActions(updated);
   };
 
-  const updateActionConfig = (index: number, key: string, value: any) => {
+  const patchActionConfig = (index: number, patch: NodeConfig) =>
+    setActions(list => list.map((a, i) => (i === index ? { ...a, config: { ...a.config, ...patch } } : a)));
+
+  /** What would make this pipeline do nothing or fail at run time; null when it is ready to save. */
+  const pipelineProblem = (): string | null => {
+    if (triggerType === 'keyword_match' && !keywords.trim()) return 'Enter at least one keyword for the trigger.';
+    for (const [i, a] of actions.entries()) {
+      const step = `Step ${i + 1}`;
+      if (a.type === 'send_message' && !String(a.config.message ?? '').trim()) return `${step}: write the message.`;
+      if (a.type === 'send_template' && !a.config.templateName)
+        return `${step}: choose a template and fill all its variables.`;
+      if (a.type === 'webhook_call' && !/^https?:\/\//i.test(String(a.config.url ?? '')))
+        return `${step}: enter a webhook URL starting with https://`;
+      if (a.type === 'add_tag' && !String(a.config.tag ?? '').trim()) return `${step}: enter the tag name.`;
+    }
+    return null;
+  };
+
+  const updateActionConfig = (index: number, key: string, value: unknown) => {
     const updated = [...actions];
     updated[index] = {
       ...updated[index],
@@ -194,10 +254,15 @@ export function Workflows() {
 
   const handleCreateWorkflow = async () => {
     if (!name.trim() || saving) return;
+    const problem = pipelineProblem();
+    if (problem) {
+      toast.error(t('common.error', 'Error'), problem);
+      return;
+    }
     setSaving(true);
     try {
       const triggerConfig = triggerType === 'keyword_match' && keywords.trim() ? { keyword: keywords.trim() } : {};
-      const conditions: any[] = [];
+      const conditions: Array<{ type: string; config: Record<string, unknown> }> = [];
       if (workingHoursOnly) {
         conditions.push({
           type: 'working_hours',
@@ -222,7 +287,10 @@ export function Workflows() {
       };
 
       await workflowApi.create(data);
-      toast.success(t('workflows.created', 'Workflow Created'), t('workflows.createdDesc', 'New workflow draft created successfully.'));
+      toast.success(
+        t('workflows.created', 'Workflow Created'),
+        t('workflows.createdDesc', 'New workflow draft created successfully.'),
+      );
       setShowCreateModal(false);
       setName('');
       setDescription('');
@@ -231,8 +299,8 @@ export function Workflows() {
       setWorkingHoursOnly(false);
       setActions([{ id: 'step-1', type: 'send_message', config: { message: 'Hello!' } }]);
       loadWorkflows();
-    } catch (err: any) {
-      toast.error(t('common.error', 'Error'), err?.message || 'Failed to create workflow');
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to create workflow');
     } finally {
       setSaving(false);
     }
@@ -261,8 +329,8 @@ export function Workflows() {
       } else {
         toast.error(t('workflows.testFailed', 'Test Stopped'), result.failureReason || 'One or more steps failed');
       }
-    } catch (err: any) {
-      toast.error(t('common.error', 'Error'), err?.message || 'Failed to execute test run');
+    } catch (err) {
+      toast.error(t('common.error', 'Error'), (err instanceof Error && err.message) || 'Failed to execute test run');
     } finally {
       setTesting(false);
     }
@@ -277,6 +345,21 @@ export function Workflows() {
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             {(isAdmin || canWrite) && (
               <>
+                <button className="btn-secondary" onClick={() => importInput.current?.click()}>
+                  <Upload size={16} />
+                  {t('workflows.import', 'Import')}
+                </button>
+                <input
+                  ref={importInput}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  aria-label={t('workflows.import', 'Import')}
+                  onChange={e => {
+                    void handleImport(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
                 <button className="btn-secondary" onClick={() => setShowCreateModal(true)}>
                   <Plus size={16} />
                   {t('workflows.create', 'Quick Form')}
@@ -306,10 +389,7 @@ export function Workflows() {
           <Layers size={16} />
           {t('workflows.allWorkflows', 'Workflows')} ({workflows.length})
         </button>
-        <button
-          className={`tab-btn ${activeTab === 'runs' ? 'active' : ''}`}
-          onClick={() => setActiveTab('runs')}
-        >
+        <button className={`tab-btn ${activeTab === 'runs' ? 'active' : ''}`} onClick={() => setActiveTab('runs')}>
           <History size={16} />
           {t('workflows.runsHistory', 'Execution History')}
         </button>
@@ -354,7 +434,7 @@ export function Workflows() {
               </thead>
               <tbody>
                 {workflows.map(wf => {
-                  const def = wf.definition as any;
+                  const def = wf.definition as StoredDefinition;
                   const trigger = def?.trigger;
                   const actionsList = def?.actions || [];
 
@@ -364,7 +444,8 @@ export function Workflows() {
                         <div className="workflow-name">{wf.name}</div>
                         {wf.description && <div className="workflow-desc">{wf.description}</div>}
                         <div style={{ marginTop: '4px' }}>
-                          <span className="slug-badge">{wf.slug}</span> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>v{wf.version}</span>
+                          <span className="slug-badge">{wf.slug}</span>{' '}
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>v{wf.version}</span>
                         </div>
                       </td>
                       <td>
@@ -400,7 +481,7 @@ export function Workflows() {
                           </span>
                         ) : (
                           <div className="pipeline-steps-preview">
-                            {actionsList.map((step: any, idx: number) => (
+                            {actionsList.map((step, idx) => (
                               <span key={step.id || idx} className="pipeline-chip">
                                 {step.type === 'send_message' && <MessageSquare size={13} />}
                                 {step.type === 'send_template' && <FileText size={13} />}
@@ -416,9 +497,7 @@ export function Workflows() {
                         )}
                       </td>
                       <td>
-                        <span className={`workflow-badge ${wf.status}`}>
-                          {wf.status}
-                        </span>
+                        <span className={`workflow-badge ${wf.status}`}>{wf.status}</span>
                       </td>
                       <td>{new Date(wf.updatedAt).toLocaleDateString()}</td>
                       {(isAdmin || canWrite) && (
@@ -433,6 +512,14 @@ export function Workflows() {
                               }}
                             >
                               <GitBranch size={16} />
+                            </button>
+                            <button
+                              className="btn-icon btn-ghost"
+                              title={t('workflows.export', 'Export (share as file)')}
+                              aria-label={t('workflows.export', 'Export (share as file)')}
+                              onClick={() => handleExport(wf)}
+                            >
+                              <Download size={16} />
                             </button>
                             <button
                               className="btn-icon btn-ghost btn-test"
@@ -479,60 +566,7 @@ export function Workflows() {
           </div>
         )
       ) : (
-        /* Runs Tab */
-        loadingRuns ? (
-          <div className="loading-state">
-            <Loader2 className="animate-spin" size={24} />
-          </div>
-        ) : runs.length === 0 ? (
-          <div className="empty-state">
-            <History size={48} strokeWidth={1} />
-            <p>No execution runs recorded yet</p>
-          </div>
-        ) : (
-          <div className="table-container">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Run ID</th>
-                  <th>Status</th>
-                  <th>Steps Run</th>
-                  <th>Executed At</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.map(run => (
-                  <tr key={run.id}>
-                    <td>
-                      <span className="slug-badge">{run.id.slice(0, 8)}...</span>
-                    </td>
-                    <td>
-                      <span className={`run-status-badge ${run.status}`}>
-                        {run.status === 'completed' && <CheckCircle2 size={13} />}
-                        {run.status === 'failed' && <XCircle size={13} />}
-                        {run.status === 'running' && <Loader2 size={13} className="animate-spin" />}
-                        {run.status}
-                      </span>
-                    </td>
-                    <td>
-                      {run.steps?.length || 0} steps
-                    </td>
-                    <td>{new Date(run.createdAt).toLocaleString()}</td>
-                    <td>
-                      <button
-                        className="btn-secondary btn-sm"
-                        onClick={() => setInspectRun(run)}
-                      >
-                        Inspect Steps
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
+        <WorkflowRunLog />
       )}
 
       {/* Advanced Multi-Step Workflow Builder Modal */}
@@ -547,11 +581,7 @@ export function Workflows() {
               <button className="btn-secondary" onClick={() => setShowCreateModal(false)}>
                 {t('common.cancel', 'Cancel')}
               </button>
-              <button
-                className="btn-primary"
-                onClick={handleCreateWorkflow}
-                disabled={saving || !name.trim()}
-              >
+              <button className="btn-primary" onClick={handleCreateWorkflow} disabled={saving || !name.trim()}>
                 {saving ? <Loader2 className="animate-spin" size={16} /> : t('common.create', 'Save & Create Draft')}
               </button>
             </>
@@ -564,6 +594,7 @@ export function Workflows() {
               <div className="form-group">
                 <label className="form-label">Workflow Name *</label>
                 <input
+                  aria-label="Workflow Name"
                   className="form-input"
                   type="text"
                   placeholder="e.g. Price Inquiry Bot, Welcome Auto-Reply"
@@ -574,6 +605,7 @@ export function Workflows() {
               <div className="form-group" style={{ marginTop: '0.6rem' }}>
                 <label className="form-label">Description (Optional)</label>
                 <input
+                  aria-label="Description (Optional)"
                   className="form-input"
                   type="text"
                   placeholder="Brief description of when this workflow executes"
@@ -589,9 +621,10 @@ export function Workflows() {
               <div className="form-group">
                 <label className="form-label">Trigger Condition</label>
                 <select
+                  aria-label="Trigger Condition"
                   className="form-select"
                   value={triggerType}
-                  onChange={e => setTriggerType(e.target.value as any)}
+                  onChange={e => setTriggerType(e.target.value as typeof triggerType)}
                 >
                   <option value="message_received">Any Incoming Message</option>
                   <option value="keyword_match">Keyword Match (Specific words in customer message)</option>
@@ -602,6 +635,7 @@ export function Workflows() {
                 <div className="form-group" style={{ marginTop: '0.6rem' }}>
                   <label className="form-label">Match Keywords (comma separated) *</label>
                   <input
+                    aria-label="Match Keywords (comma separated)"
                     className="form-input"
                     type="text"
                     placeholder="e.g. price, cost, offer, help, menu"
@@ -621,7 +655,7 @@ export function Workflows() {
                     checked={workingHoursOnly}
                     onChange={e => setWorkingHoursOnly(e.target.checked)}
                   />
-                  <span>Only execute during working hours (9:00 AM - 6:00 PM)</span>
+                  <span>Only run during working hours (Mon–Sat, 9:00 AM – 6:00 PM IST)</span>
                 </label>
               </div>
             </div>
@@ -629,7 +663,9 @@ export function Workflows() {
             {/* Actions Pipeline */}
             <div className="form-section">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h4 className="section-title" style={{ margin: 0 }}>3. Action Pipeline Steps</h4>
+                <h4 className="section-title" style={{ margin: 0 }}>
+                  3. Action Pipeline Steps
+                </h4>
                 <button type="button" className="btn-secondary btn-sm" onClick={addActionStep}>
                   <Plus size={14} /> Add Next Step
                 </button>
@@ -641,9 +677,10 @@ export function Workflows() {
                     <div className="step-header">
                       <span className="step-num-badge">Step {index + 1}</span>
                       <select
+                        aria-label={`Step ${index + 1} action type`}
                         className="form-select step-type-select"
                         value={act.type}
-                        onChange={e => updateActionType(index, e.target.value as any)}
+                        onChange={e => updateActionType(index, e.target.value as ActionStep['type'])}
                       >
                         <option value="send_message">💬 Send Text Message</option>
                         <option value="send_template">📑 Send Template Message</option>
@@ -689,6 +726,7 @@ export function Workflows() {
                         <div className="form-group">
                           <label className="form-label">Message Content</label>
                           <textarea
+                            aria-label="Message Content"
                             className="form-textarea"
                             rows={3}
                             placeholder="Hello {{sender}}, thank you for reaching out! We received: '{{message}}'"
@@ -725,11 +763,29 @@ export function Workflows() {
                         </div>
                       )}
 
-                      {act.type === 'send_template' && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      {act.type === 'send_template' &&
+                        (cloudSessionId ? (
+                          <CampaignTemplatePicker
+                            sessionId={cloudSessionId}
+                            recipientsCount={1}
+                            initialKey={
+                              act.config.metaTemplate
+                                ? `${act.config.metaTemplate.name}|${act.config.metaTemplate.language}`
+                                : undefined
+                            }
+                            onChange={tpl =>
+                              patchActionConfig(index, {
+                                templateName: tpl?.name ?? '',
+                                language: tpl?.language,
+                                metaTemplate: tpl ?? undefined,
+                              })
+                            }
+                          />
+                        ) : (
                           <div className="form-group">
                             <label className="form-label">Select Template</label>
                             <select
+                              aria-label="Select Template"
                               className="form-select"
                               value={act.config.templateName || ''}
                               onChange={e => updateActionConfig(index, 'templateName', e.target.value)}
@@ -741,14 +797,19 @@ export function Workflows() {
                                 </option>
                               ))}
                             </select>
+                            <span className="field-hint">
+                              {templates.length
+                                ? 'Saved message templates of this number.'
+                                : 'No saved templates yet. Connect an official (Cloud API) number to use approved WhatsApp templates.'}
+                            </span>
                           </div>
-                        </div>
-                      )}
+                        ))}
 
                       {act.type === 'wait' && (
                         <div className="form-group">
                           <label className="form-label">Delay Duration (Seconds)</label>
                           <input
+                            aria-label="Delay Duration (Seconds)"
                             type="number"
                             className="form-input"
                             min={1}
@@ -765,6 +826,7 @@ export function Workflows() {
                           <div className="form-group">
                             <label className="form-label">Webhook URL</label>
                             <input
+                              aria-label="Webhook URL"
                               type="url"
                               className="form-input"
                               placeholder="https://your-crm.com/api/lead-capture"
@@ -775,6 +837,7 @@ export function Workflows() {
                           <div className="form-group">
                             <label className="form-label">Method</label>
                             <select
+                              aria-label="Method"
                               className="form-select"
                               value={act.config.method || 'POST'}
                               onChange={e => updateActionConfig(index, 'method', e.target.value)}
@@ -789,7 +852,8 @@ export function Workflows() {
                       {act.type === 'handoff_to_human' && (
                         <div className="form-group">
                           <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                            Automatically changes conversation status to <strong>Open</strong> and notifies team agents in the inbox.
+                            Automatically changes conversation status to <strong>Open</strong> and notifies team agents
+                            in the inbox.
                           </p>
                         </div>
                       )}
@@ -798,6 +862,7 @@ export function Workflows() {
                         <div className="form-group">
                           <label className="form-label">Tag Name</label>
                           <input
+                            aria-label="Tag Name"
                             type="text"
                             className="form-input"
                             placeholder="e.g. VIP, lead, support"
@@ -835,12 +900,14 @@ export function Workflows() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-              Simulate an incoming message to execute this workflow immediately. You will see every step run and inspect the results.
+              Simulate an incoming message to execute this workflow immediately. You will see every step run and inspect
+              the results.
             </p>
 
             <div className="form-group">
               <label className="form-label">WhatsApp Session</label>
               <select
+                aria-label="WhatsApp Session"
                 className="form-select"
                 value={testSessionId}
                 onChange={e => setTestSessionId(e.target.value)}
@@ -856,6 +923,7 @@ export function Workflows() {
             <div className="form-group">
               <label className="form-label">Simulated Customer Phone</label>
               <input
+                aria-label="Simulated Customer Phone"
                 className="form-input"
                 type="text"
                 placeholder="919876543210"
@@ -867,6 +935,7 @@ export function Workflows() {
             <div className="form-group">
               <label className="form-label">Simulated Message Body</label>
               <input
+                aria-label="Simulated Message Body"
                 className="form-input"
                 type="text"
                 placeholder="Message that triggers this flow (e.g. price, help)"
@@ -888,7 +957,7 @@ export function Workflows() {
                   </div>
                 )}
                 <div className="test-steps-list">
-                  {((testResult.steps as any[]) || []).map((st: any, i: number) => (
+                  {((testResult.steps as TestStep[]) || []).map((st, i) => (
                     <div key={i} className="test-step-item">
                       <div className="step-item-title">
                         {st.status === 'success' ? (
@@ -900,7 +969,7 @@ export function Workflows() {
                           Step {i + 1}: <strong>{st.actionType}</strong>
                         </span>
                       </div>
-                      {st.output && (
+                      {Boolean(st.output) && (
                         <pre className="step-output-json">{JSON.stringify(st.output, null, 2)}</pre>
                       )}
                       {st.error && <p className="step-error-msg">{st.error}</p>}
@@ -909,66 +978,6 @@ export function Workflows() {
                 </div>
               </div>
             )}
-          </div>
-        </Modal>
-      )}
-
-      {/* Inspect Past Run Modal */}
-      {inspectRun && (
-        <Modal
-          open
-          onClose={() => setInspectRun(null)}
-          title={`Execution Run Details: ${inspectRun.id.slice(0, 8)}`}
-          closeLabel="Close"
-          footer={
-            <button className="btn-secondary" onClick={() => setInspectRun(null)}>
-              Close
-            </button>
-          }
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <strong>Status:</strong>{' '}
-                <span className={`run-status-badge ${inspectRun.status}`}>{inspectRun.status}</span>
-              </div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Started: {new Date(inspectRun.createdAt).toLocaleString()}
-              </div>
-            </div>
-
-            {inspectRun.failureReason && (
-              <div className="test-error-banner">
-                <AlertCircle size={15} />
-                <span>{inspectRun.failureReason}</span>
-              </div>
-            )}
-
-            <h4 style={{ margin: '0.5rem 0 0 0', fontSize: '0.9rem' }}>Executed Steps:</h4>
-            <div className="test-steps-list">
-              {((inspectRun.steps as any[]) || []).length === 0 ? (
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>No steps recorded.</p>
-              ) : (
-                ((inspectRun.steps as any[]) || []).map((st: any, i: number) => (
-                  <div key={i} className="test-step-item">
-                    <div className="step-item-title">
-                      {st.status === 'success' ? (
-                        <CheckCircle2 size={15} className="step-icon-success" />
-                      ) : (
-                        <XCircle size={15} className="step-icon-error" />
-                      )}
-                      <span>
-                        Step {i + 1}: <strong>{st.actionType}</strong>
-                      </span>
-                    </div>
-                    {st.output && (
-                      <pre className="step-output-json">{JSON.stringify(st.output, null, 2)}</pre>
-                    )}
-                    {st.error && <p className="step-error-msg">{st.error}</p>}
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </Modal>
       )}

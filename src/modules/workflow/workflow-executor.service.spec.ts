@@ -42,6 +42,12 @@ import {
 import { WorkflowRun, RunStatus } from './entities/workflow-run.entity';
 import { ConversationStatus } from '../conversation/entities/conversation.entity';
 
+// steps is nullable on the entity; assert it was populated before reading it.
+function stepsOf(run: WorkflowRun): NonNullable<WorkflowRun['steps']> {
+  expect(run.steps).not.toBeNull();
+  return run.steps ?? [];
+}
+
 describe('WorkflowExecutor', () => {
   let executor: WorkflowExecutor;
   let workflowService: jest.Mocked<Partial<WorkflowService>>;
@@ -75,6 +81,7 @@ describe('WorkflowExecutor', () => {
 
     conversationService = {
       updateConversation: jest.fn().mockResolvedValue({} as any),
+      holdForPerson: jest.fn().mockResolvedValue(undefined),
       findOneConversation: jest.fn().mockResolvedValue({ id: 'conv-1', tags: ['vip'] } as any),
       getOrCreateContact: jest.fn().mockResolvedValue({ id: 'contact-1' } as any),
       findContactByWaId: jest.fn().mockResolvedValue({ id: 'contact-1' } as any),
@@ -266,6 +273,75 @@ describe('WorkflowExecutor', () => {
       });
     });
 
+    it('sends an approved Meta template with its language, named variables and the name fallback', async () => {
+      const wf: WorkflowDefinition = {
+        id: 'wf-1',
+        businessId: 'biz-1',
+        name: 'Template WF',
+        slug: 'tmpl',
+        description: null,
+        status: WorkflowStatus.PUBLISHED,
+        version: 1,
+        definition: {
+          trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
+          conditions: [],
+          actions: [
+            {
+              id: 'a1',
+              type: ActionType.SEND_TEMPLATE,
+              config: {
+                templateName: 'welcome_template',
+                language: 'en',
+                metaTemplate: {
+                  name: 'welcome_template',
+                  language: 'en',
+                  bodyParams: ['{{name}}', 'order for {{message}}'],
+                  paramNames: ['first_name', 'item'],
+                  nameFallback: 'Sir/Madam',
+                },
+              },
+            },
+          ],
+        },
+        maxActionsPerRun: 10,
+        maxExecutionSeconds: 30,
+        maxRetries: 0,
+        maxConcurrentRuns: 5,
+        publishedBy: null,
+        publishedAt: null,
+        createdBy: null,
+        updatedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const ctx: TriggerContext = {
+        businessId: 'biz-1',
+        sessionId: 'sess-1',
+        chatId: '919876543210@c.us',
+        metadata: {},
+        messageBody: 'shoes',
+      };
+
+      await executor.execute(wf, { ...mockRun }, ctx);
+
+      expect(messageService.sendTemplate).toHaveBeenCalledWith('sess-1', {
+        chatId: '919876543210@c.us',
+        templateName: 'welcome_template',
+        templateId: undefined,
+        language: 'en',
+        components: [
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: 'Sir/Madam', parameter_name: 'first_name' },
+              { type: 'text', text: 'order for shoes', parameter_name: 'item' },
+            ],
+          },
+        ],
+      });
+    });
+
     it('executes WEBHOOK_CALL action with payload', async () => {
       const originalFetch = global.fetch;
       const mockFetch = jest.fn().mockResolvedValue({
@@ -273,7 +349,7 @@ describe('WorkflowExecutor', () => {
         status: 200,
         json: () => Promise.resolve({ received: true }),
       });
-      global.fetch = mockFetch as any;
+      global.fetch = mockFetch;
 
       try {
         const wf: WorkflowDefinition = {
@@ -320,10 +396,11 @@ describe('WorkflowExecutor', () => {
           'https://example.com/api/lead',
           expect.objectContaining({
             method: 'POST',
-            headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+            headers: expect.objectContaining({ 'Content-Type': 'application/json' }) as unknown,
           }),
         );
       } finally {
+        global.fetch = originalFetch;
       }
     });
 
@@ -335,7 +412,7 @@ describe('WorkflowExecutor', () => {
         headers: new Headers({ 'content-type': 'application/json' }),
         json: () => Promise.resolve({ data: { orderId: 'ORD-999', status: 'approved' } }),
       });
-      global.fetch = mockFetch as any;
+      global.fetch = mockFetch;
 
       try {
         const wf: WorkflowDefinition = {
@@ -395,7 +472,7 @@ describe('WorkflowExecutor', () => {
             capturedVariables: expect.objectContaining({
               order_id: 'ORD-999',
               lastHttpStatus: 200,
-            }),
+            }) as unknown,
           }),
         );
       } finally {
@@ -411,7 +488,7 @@ describe('WorkflowExecutor', () => {
         headers: new Headers({ 'content-type': 'application/json' }),
         json: () => Promise.resolve({ ok: true, echo: '919876543210' }),
       });
-      global.fetch = mockFetch as any;
+      global.fetch = mockFetch;
 
       try {
         const result = await executor.testWebhookCall({
@@ -471,9 +548,7 @@ describe('WorkflowExecutor', () => {
 
       await executor.execute(wf, { ...mockRun }, ctx);
 
-      expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', {
-        status: ConversationStatus.PENDING,
-      });
+      expect(conversationService.holdForPerson).toHaveBeenCalledWith('conv-1', 'biz-1');
     });
 
     it('executes CREATE_CONTACT and UPDATE_CONTACT actions', async () => {
@@ -577,7 +652,7 @@ describe('WorkflowExecutor', () => {
         businessId: 'biz-1',
         sessionId: 'sess-1',
         chatId: '919876543210@c.us',
-        messageBody: 'Hello OpenWA',
+        messageBody: 'Hello Artha',
         metadata: { contactName: 'Parth' },
       };
 
@@ -600,7 +675,7 @@ describe('WorkflowExecutor', () => {
 
       // 5. Trigger scope: {{trigger.*}}
       const text5 = 'Sender: {{trigger.phone}}, Message: {{trigger.message}}';
-      expect(executor.interpolateVariables(text5, ctx, run)).toBe('Sender: 919876543210, Message: Hello OpenWA');
+      expect(executor.interpolateVariables(text5, ctx, run)).toBe('Sender: 919876543210, Message: Hello Artha');
     });
 
     it('passes data from Action 1 (API call) directly into Action 2 (Send Message)', async () => {
@@ -617,7 +692,7 @@ describe('WorkflowExecutor', () => {
         status: 200,
         statusText: 'OK',
         headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => apiResponse,
+        json: () => Promise.resolve(apiResponse),
       } as any);
 
       try {
@@ -739,8 +814,12 @@ describe('WorkflowExecutor', () => {
       await executor.execute(wf, runState, ctx);
 
       // Verify capturedVariables were updated
-      expect((runState.triggerData as any)?.capturedVariables?.customerTier).toBe('VIP-Gold');
-      expect((runState.triggerData as any)?.capturedVariables?.leadScore).toBe('95');
+      expect(
+        (runState.triggerData?.['capturedVariables'] as Record<string, unknown> | undefined)?.['customerTier'],
+      ).toBe('VIP-Gold');
+      expect((runState.triggerData?.['capturedVariables'] as Record<string, unknown> | undefined)?.['leadScore']).toBe(
+        '95',
+      );
 
       // Verify message was interpolated with captured variables
       expect(messageService.sendText).toHaveBeenCalledWith('sess-1', {
@@ -808,7 +887,7 @@ describe('WorkflowExecutor', () => {
         'run-1',
         RunStatus.COMPLETED,
         expect.objectContaining({
-          failureReason: expect.stringContaining('Workflow filtered at node step_filter'),
+          failureReason: expect.stringContaining('Workflow filtered at node step_filter') as unknown,
         }),
       );
     });
@@ -871,7 +950,7 @@ describe('WorkflowExecutor', () => {
         expect.objectContaining({
           failureReason: expect.stringContaining(
             'Workflow terminated at node step_stop: Customer requested human handover immediately',
-          ),
+          ) as unknown,
         }),
       );
     });
@@ -942,15 +1021,15 @@ describe('WorkflowExecutor', () => {
       expect(messageService.sendText).not.toHaveBeenCalled();
 
       // Verify all steps completed in simulated dry-run mode
-      const sendStep = runState.steps.find(s => s.actionId === 'step_send');
+      const sendStep = stepsOf(runState).find(s => s.actionId === 'step_send');
       expect(sendStep?.output?.['simulated']).toBe(true);
       expect(sendStep?.output?.['dryRun']).toBe(true);
 
-      const mediaStep = runState.steps.find(s => s.actionId === 'step_media');
+      const mediaStep = stepsOf(runState).find(s => s.actionId === 'step_media');
       expect(mediaStep?.output?.['simulated']).toBe(true);
       expect(mediaStep?.output?.['dryRun']).toBe(true);
 
-      const sheetsStep = runState.steps.find(s => s.actionId === 'step_sheets');
+      const sheetsStep = stepsOf(runState).find(s => s.actionId === 'step_sheets');
       expect(sheetsStep?.output?.['simulated']).toBe(true);
       expect(sheetsStep?.output?.['dryRun']).toBe(true);
     });
@@ -961,7 +1040,9 @@ describe('WorkflowExecutor', () => {
         businessId: 'biz-1',
         name: 'VCard Test',
         description: null,
-        status: WorkflowStatus.ACTIVE,
+        slug: 'vcard-test',
+        version: 1,
+        status: WorkflowStatus.PUBLISHED,
         definition: {
           trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
           conditions: [],
@@ -999,7 +1080,7 @@ describe('WorkflowExecutor', () => {
       };
 
       await executor.execute(wf, runState, ctx);
-      const step = runState.steps.find(s => s.actionId === 'step_vcard');
+      const step = stepsOf(runState).find(s => s.actionId === 'step_vcard');
       expect(step?.status).toBe('success');
       expect(step?.output?.['sent']).toBe(true);
       expect(step?.output?.['displayName']).toBe('Alpeshkumar Patel');
@@ -1012,7 +1093,9 @@ describe('WorkflowExecutor', () => {
         businessId: 'biz-1',
         name: 'Working Hours Test',
         description: null,
-        status: WorkflowStatus.ACTIVE,
+        slug: 'vcard-test',
+        version: 1,
+        status: WorkflowStatus.PUBLISHED,
         definition: {
           trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
           conditions: [],
@@ -1050,7 +1133,7 @@ describe('WorkflowExecutor', () => {
       };
 
       await executor.execute(wf, runState, ctx);
-      const step = runState.steps.find(s => s.actionId === 'step_hours');
+      const step = stepsOf(runState).find(s => s.actionId === 'step_hours');
       expect(step?.status).toBe('success');
       expect(step?.output?.['branch']).toBe('open');
       expect(step?.output?.['isOpen']).toBe(true);
@@ -1062,7 +1145,9 @@ describe('WorkflowExecutor', () => {
         businessId: 'biz-1',
         name: 'SIP Calc Test',
         description: null,
-        status: WorkflowStatus.ACTIVE,
+        slug: 'vcard-test',
+        version: 1,
+        status: WorkflowStatus.PUBLISHED,
         definition: {
           trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
           conditions: [],
@@ -1100,7 +1185,7 @@ describe('WorkflowExecutor', () => {
       };
 
       await executor.execute(wf, runState, ctx);
-      const step = runState.steps.find(s => s.actionId === 'step_calc');
+      const step = stepsOf(runState).find(s => s.actionId === 'step_calc');
       expect(step?.status).toBe('success');
       expect(step?.output?.['investedAmount']).toBe(900000); // 5000 * 180 months
       expect(Number(step?.output?.['futureValue'])).toBeGreaterThan(2000000);
@@ -1113,7 +1198,9 @@ describe('WorkflowExecutor', () => {
         businessId: 'biz-1',
         name: 'Payment Test',
         description: null,
-        status: WorkflowStatus.ACTIVE,
+        slug: 'vcard-test',
+        version: 1,
+        status: WorkflowStatus.PUBLISHED,
         definition: {
           trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
           conditions: [],
@@ -1152,7 +1239,7 @@ describe('WorkflowExecutor', () => {
       };
 
       await executor.execute(wf, runState, ctx);
-      const step = runState.steps.find(s => s.actionId === 'step_pay');
+      const step = stepsOf(runState).find(s => s.actionId === 'step_pay');
       expect(step?.status).toBe('success');
       expect(step?.output?.['upiLink']).toContain('upi://pay?pa=consultant%40upi');
       expect(step?.output?.['amount']).toBe(499);
@@ -1164,7 +1251,9 @@ describe('WorkflowExecutor', () => {
         businessId: 'biz-1',
         name: 'DND Test',
         description: null,
-        status: WorkflowStatus.ACTIVE,
+        slug: 'vcard-test',
+        version: 1,
+        status: WorkflowStatus.PUBLISHED,
         definition: {
           trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
           conditions: [],
@@ -1199,10 +1288,87 @@ describe('WorkflowExecutor', () => {
       };
 
       await executor.execute(wf, runState, ctx);
-      const step = runState.steps.find(s => s.actionId === 'step_dnd');
+      const step = stepsOf(runState).find(s => s.actionId === 'step_dnd');
       expect(step?.status).toBe('success');
       expect(step?.output?.['optedOut']).toBe(true);
       expect(step?.output?.['stopped']).toBe(true);
+    });
+  });
+
+  describe('AI_ASSISTANT usage counting', () => {
+    const aiWf: WorkflowDefinition = {
+      id: 'wf-ai',
+      businessId: 'biz-1',
+      name: 'AI Test',
+      description: null,
+      slug: 'ai-test',
+      version: 1,
+      status: WorkflowStatus.PUBLISHED,
+      definition: {
+        trigger: { type: TriggerType.MESSAGE_RECEIVED, config: {} },
+        conditions: [],
+        actions: [{ id: 'step_ai', type: ActionType.AI_ASSISTANT, config: { prompt: '{{message}}' } }],
+      },
+      maxActionsPerRun: 5,
+      maxExecutionSeconds: 10,
+      maxRetries: 0,
+      maxConcurrentRuns: 5,
+      publishedBy: null,
+      publishedAt: null,
+      createdBy: null,
+      updatedBy: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    it('counts a normal AI answer once after sending, and never counts a dry run', async () => {
+      const aiService = {
+        chat: jest.fn().mockResolvedValue({ reply: 'Hello!', handoff: false, confidence: 'high', answered: true }),
+        complete: jest.fn(),
+        replyCap: jest.fn().mockResolvedValue(null),
+        takeDailyAnswer: jest.fn().mockResolvedValue(true),
+        countReply: jest.fn().mockResolvedValue(undefined),
+      };
+      const aiExecutor = new WorkflowExecutor(
+        workflowService as never,
+        conversationService as never,
+        messageService as never,
+        aiService as never,
+      );
+
+      await aiExecutor.execute(
+        aiWf,
+        { ...mockRun, steps: [] },
+        { businessId: 'biz-1', sessionId: 'sess-1', chatId: '919876543210@c.us', messageBody: 'hi' },
+      );
+      expect(messageService.sendText).toHaveBeenCalledTimes(1);
+      expect(aiService.countReply).toHaveBeenCalledTimes(1);
+      expect(aiService.countReply).toHaveBeenCalledWith('biz-1', '919876543210@c.us');
+
+      aiService.countReply.mockClear();
+      (messageService.sendText as jest.Mock).mockClear();
+      await aiExecutor.execute(
+        aiWf,
+        { ...mockRun, steps: [] },
+        {
+          businessId: 'biz-1',
+          sessionId: 'sess-1',
+          chatId: '919876543210@c.us',
+          messageBody: 'hi',
+          metadata: { isTest: true },
+        },
+      );
+      expect(messageService.sendText).not.toHaveBeenCalled();
+      expect(aiService.countReply).not.toHaveBeenCalled();
+
+      aiService.chat.mockResolvedValueOnce({ reply: 'Fallback', handoff: true, confidence: 'low' });
+      await aiExecutor.execute(
+        aiWf,
+        { ...mockRun, steps: [] },
+        { businessId: 'biz-1', sessionId: 'sess-1', chatId: '919876543210@c.us', messageBody: 'hi' },
+      );
+      expect(messageService.sendText).toHaveBeenCalledTimes(1);
+      expect(aiService.countReply).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,5 +1,6 @@
-import { IsEnum, IsOptional, IsString, IsArray, MaxLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, IsArray, Matches, MaxLength } from 'class-validator';
 import { ConversationStatus } from '../entities/conversation.entity';
+import { ToStrictBoolean } from '../../../common/utils/strict-boolean';
 
 export class UpdateConversationDto {
   @IsOptional()
@@ -20,6 +21,12 @@ export class UpdateConversationDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  /** When closing: false = do not send the customer the rating question. */
+  @IsOptional()
+  @ToStrictBoolean()
+  @IsBoolean()
+  askRating?: boolean;
 }
 
 export class CreateContactDto {
@@ -73,4 +80,18 @@ export class UpdateContactDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  /** MM-DD, or null to clear. */
+  @IsOptional()
+  @Matches(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, { message: 'birthday must be MM-DD' })
+  birthday?: string | null;
+
+  @IsOptional()
+  @Matches(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, { message: 'anniversary must be MM-DD' })
+  anniversary?: string | null;
+}
+
+export class ImportContactsDto {
+  @IsString()
+  csv: string;
 }

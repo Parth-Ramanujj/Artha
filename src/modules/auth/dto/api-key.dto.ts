@@ -1,13 +1,29 @@
-import { IsString, IsOptional, IsEnum, IsArray, IsDateString, MinLength, MaxLength, Validate } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsString,
+  IsOptional,
+  IsEnum,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsUUID,
+  MinLength,
+  MaxLength,
+  Validate,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ApiKeyRole } from '../entities/api-key.entity';
 import { IsIpOrCidrConstraint } from './is-ip-or-cidr.validator';
+import { FEATURE_IDS, PAGE_IDS } from '../features';
+
+const ALLOWED = [...FEATURE_IDS, ...PAGE_IDS];
 
 export class CreateApiKeyDto {
   @ApiProperty({
     description: 'Friendly name for the API key',
     example: 'Production Bot',
   })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(3)
   @MaxLength(100)
@@ -48,6 +64,24 @@ export class CreateApiKeyDto {
   @IsOptional()
   @IsDateString()
   expiresAt?: string;
+
+  @ApiPropertyOptional({
+    description: 'Customer business this key belongs to (super admin only; never with role admin)',
+  })
+  @IsOptional()
+  @IsUUID()
+  businessId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Approved features (omit for all; [] = core only: sessions and messaging), or dashboard pages like "/chats": then only those pages work, and nothing else',
+    enum: ALLOWED,
+    isArray: true,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsIn(ALLOWED, { each: true })
+  allowedFeatures?: string[];
 }
 
 export class ApiKeyResponseDto {
@@ -70,6 +104,12 @@ export class ApiKeyResponseDto {
 
   @ApiPropertyOptional()
   allowedSessions?: string[];
+
+  @ApiPropertyOptional({ nullable: true })
+  businessId?: string | null;
+
+  @ApiPropertyOptional({ enum: ALLOWED, isArray: true, nullable: true })
+  allowedFeatures?: string[] | null;
 
   @ApiProperty()
   isActive: boolean;
@@ -98,6 +138,7 @@ export class ApiKeyCreatedResponseDto extends ApiKeyResponseDto {
 export class UpdateApiKeyDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(3)
   @MaxLength(100)
@@ -125,4 +166,15 @@ export class UpdateApiKeyDto {
   @IsOptional()
   @IsDateString()
   expiresAt?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Approved features (omit for all; [] = core only: sessions and messaging), or dashboard pages like "/chats": then only those pages work, and nothing else',
+    enum: ALLOWED,
+    isArray: true,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsIn(ALLOWED, { each: true })
+  allowedFeatures?: string[];
 }

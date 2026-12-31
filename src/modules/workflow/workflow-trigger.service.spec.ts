@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { WorkflowTriggerService } from './workflow-trigger.service';
+import { AiAgentService } from '../ai/ai-agent.service';
 import { WorkflowService } from './workflow.service';
 import { WorkflowExecutor } from './workflow-executor.service';
 import { HookManager } from '../../core/hooks';
@@ -21,8 +22,9 @@ describe('WorkflowTriggerService', () => {
   let businessService: jest.Mocked<Partial<BusinessService>>;
   let conversationService: jest.Mocked<Partial<ConversationService>>;
   let aiService: { autoReply: jest.Mock };
+  let aiAgents: { autoReply: jest.Mock };
 
-  let registeredHookCallback: ((ctx: any) => Promise<any>) | undefined;
+  let registeredHookCallback: ((ctx: unknown) => Promise<unknown>) | undefined;
 
   const mockWorkflow: WorkflowDefinition = {
     id: 'wf-1',
@@ -70,10 +72,12 @@ describe('WorkflowTriggerService', () => {
 
   beforeEach(async () => {
     hookManager = {
-      register: jest.fn().mockImplementation((name, event, cb) => {
-        registeredHookCallback = cb;
-        return 'hook-id-1';
-      }),
+      register: jest
+        .fn()
+        .mockImplementation((_name: string, _event: string, cb: (ctx: unknown) => Promise<unknown>) => {
+          registeredHookCallback = cb;
+          return 'hook-id-1';
+        }),
       unregister: jest.fn(),
     };
 
@@ -91,6 +95,7 @@ describe('WorkflowTriggerService', () => {
       evaluateConditions: jest.fn().mockReturnValue(true),
     };
     aiService = { autoReply: jest.fn().mockResolvedValue('replied') };
+    aiAgents = { autoReply: jest.fn().mockResolvedValue('skipped') };
 
     sessionRepo = {
       findOne: jest.fn().mockResolvedValue({ id: 'sess-1', businessId: 'biz-1' } as any),
@@ -98,11 +103,13 @@ describe('WorkflowTriggerService', () => {
 
     businessService = {
       getOrCreateDefaultBusiness: jest.fn().mockResolvedValue({ id: 'biz-1' } as any),
+      suspendedIds: jest.fn().mockResolvedValue([]),
     };
 
     conversationService = {
       getOrCreateConversation: jest.fn().mockResolvedValue({ id: 'conv-1', status: 'open', tags: [] } as any),
       updateConversation: jest.fn().mockResolvedValue({}),
+      holdForPerson: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -115,10 +122,12 @@ describe('WorkflowTriggerService', () => {
         { provide: BusinessService, useValue: businessService },
         { provide: ConversationService, useValue: conversationService },
         { provide: AiService, useValue: aiService },
+        { provide: AiAgentService, useValue: aiAgents },
       ],
     }).compile();
 
     triggerService = module.get<WorkflowTriggerService>(WorkflowTriggerService);
+    Object.assign(triggerService, { replyWaitMs: 0 });
   });
 
   it('registers and unregisters hook lifecycle correctly', () => {
@@ -146,6 +155,41 @@ describe('WorkflowTriggerService', () => {
     expect(workflowService.createRun).not.toHaveBeenCalled();
   });
 
+  it("stays quiet once Saarthi's hire has ended: no workflow, no AI agent, no assistant", async () => {
+    const planEnded = jest.fn().mockResolvedValue(true);
+    Object.assign(triggerService, { limits: { planEnded } });
+    triggerService.onModuleInit();
+    const receive = async (id: string) => {
+      await registeredHookCallback?.({
+        sessionId: 'sess-1',
+        data: {
+          fromMe: false,
+          id,
+          chatId: '919876543210@c.us',
+          from: '919876543210@c.us',
+          to: 'bot@c.us',
+          body: 'Hello bot',
+          type: 'text',
+          kind: 'individual',
+          timestamp: Math.floor(Date.now() / 1000),
+        },
+      });
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    await receive('ended-1');
+    (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+    await receive('ended-2');
+    expect(planEnded).toHaveBeenCalledWith('biz-1', 'whatsapp');
+    expect(conversationService.getOrCreateConversation).toHaveBeenCalledTimes(2); // the chat is still kept
+    expect(workflowService.createRun).not.toHaveBeenCalled();
+    expect(aiAgents.autoReply).not.toHaveBeenCalled();
+    expect(aiService.autoReply).not.toHaveBeenCalled();
+
+    planEnded.mockResolvedValue(false);
+    await receive('running-1');
+    expect(aiService.autoReply).toHaveBeenCalledTimes(1);
+  });
+
   it('triggers published workflows on incoming message', async () => {
     triggerService.onModuleInit();
 
@@ -169,12 +213,31 @@ describe('WorkflowTriggerService', () => {
 
     expect(workflowService.createRun).toHaveBeenCalledWith(
       mockWorkflow,
-      expect.any(Object),
+      expect.objectContaining({ messageBody: expect.any(String) as string }),
       'sess-1',
       expect.any(String),
       '919876543210@c.us',
     );
     expect(executor.execute).toHaveBeenCalled();
+  });
+
+  it('answers a message only once when the same message arrives twice (Meta retry / number connected twice)', async () => {
+    triggerService.onModuleInit();
+    const msg = {
+      fromMe: false,
+      id: 'wamid.same',
+      chatId: '919876543210@c.us',
+      from: '919876543210@c.us',
+      body: 'Hello bot',
+      type: 'text',
+      kind: 'individual',
+      timestamp: Math.floor(Date.now() / 1000),
+    };
+    await registeredHookCallback?.({ sessionId: 'sess-1', data: { ...msg } });
+    await registeredHookCallback?.({ sessionId: 'sess-2', data: { ...msg } });
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(workflowService.createRun).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -234,7 +297,7 @@ describe('WorkflowTriggerService', () => {
       status: RunStatus.PAUSED,
       triggerData: { chatId: '919876543210@c.us', waitingForInput: true },
     };
-    workflowService.findActivePausedRun?.mockResolvedValue(pausedRun);
+    (workflowService.findActivePausedRun as jest.Mock).mockResolvedValue(pausedRun);
 
     triggerService.onModuleInit();
 
@@ -256,7 +319,7 @@ describe('WorkflowTriggerService', () => {
 
     expect(executor.resume).toHaveBeenCalledWith(mockWorkflow, pausedRun, expect.any(Object), '1', {
       id: 'msg-reply-1',
-      timestamp: expect.any(Number),
+      timestamp: expect.any(Number) as number,
     });
     expect(workflowService.createRun).not.toHaveBeenCalled();
   });
@@ -348,6 +411,14 @@ describe('WorkflowTriggerService', () => {
       await new Promise(resolve => setImmediate(resolve));
     };
 
+    it('does nothing for a deactivated business: no workflow, no AI', async () => {
+      (businessService.suspendedIds as jest.Mock).mockResolvedValue(['biz-1']);
+      await deliver();
+      expect(executor.execute).not.toHaveBeenCalled();
+      expect(aiAgents.autoReply).not.toHaveBeenCalled();
+      expect(aiService.autoReply).not.toHaveBeenCalled();
+    });
+
     it('stays quiet when a workflow takes the message', async () => {
       await deliver();
       expect(executor.execute).toHaveBeenCalled();
@@ -384,11 +455,162 @@ describe('WorkflowTriggerService', () => {
       expect(aiService.autoReply).not.toHaveBeenCalled();
     });
 
-    it.each(['failed', 'handoff'])('hands the conversation to the team when the AI %s', async outcome => {
+    it.each(['assistant', 'agent'])('keeps the chat for a person after a handoff by the %s', async who => {
       (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
-      aiService.autoReply.mockResolvedValue(outcome);
+      (who === 'agent' ? aiAgents : aiService).autoReply.mockResolvedValue('handoff');
+      await deliver();
+      expect(conversationService.holdForPerson).toHaveBeenCalledWith('conv-1', 'biz-1');
+    });
+
+    it.each([
+      [1, 0],
+      [25, 1],
+    ])('%s hours after a handoff the AI answers %s times', async (hours, answers) => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      (conversationService.getOrCreateConversation as jest.Mock).mockResolvedValue({
+        id: 'conv-1',
+        status: 'open',
+        assignedTo: null,
+        tags: [],
+        metadata: { heldForPersonAt: new Date(Date.now() - hours * 3600_000).toISOString() },
+      });
+      await deliver();
+      expect(aiAgents.autoReply).toHaveBeenCalledTimes(answers);
+      expect(aiService.autoReply).toHaveBeenCalledTimes(answers);
+    });
+
+    it('hands the conversation to the team when the AI fails', async () => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      aiService.autoReply.mockResolvedValue('failed');
       await deliver();
       expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', { status: 'pending' });
+    });
+
+    it('lets a business agent answer instead of the general assistant, never both', async () => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      aiAgents.autoReply.mockResolvedValue('replied');
+      await deliver();
+      expect(aiAgents.autoReply).toHaveBeenCalledWith(
+        'sess-1',
+        'biz-1',
+        expect.objectContaining({ body: 'what are your plans?' }),
+      );
+      expect(aiService.autoReply).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['image', 1],
+      ['voice', 1],
+      ['document', 1],
+      ['sticker', 0],
+      ['unknown', 0],
+    ])('a %s without text is left for the team %s times', async (type, times) => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      aiService.autoReply.mockResolvedValue('no_text');
+      triggerService.onModuleInit();
+      await registeredHookCallback?.({
+        sessionId: 'sess-1',
+        data: {
+          fromMe: false,
+          id: `media-${type}`,
+          chatId: '919876543210@c.us',
+          from: '919876543210@c.us',
+          body: '',
+          type,
+          kind: 'individual',
+          timestamp: Math.floor(Date.now() / 1000),
+        },
+      });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(conversationService.updateConversation).toHaveBeenCalledTimes(times);
+      if (times) {
+        expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', { status: 'pending' });
+      }
+    });
+
+    it('hands the chat to the team when the business agent fails', async () => {
+      (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+      aiAgents.autoReply.mockResolvedValue('failed');
+      await deliver();
+      expect(aiService.autoReply).not.toHaveBeenCalled();
+      expect(conversationService.updateConversation).toHaveBeenCalledWith('conv-1', 'biz-1', { status: 'pending' });
+    });
+
+    describe('several quick messages', () => {
+      const send = (id: string, body: string, chatId = '919876543210@c.us') =>
+        registeredHookCallback?.({
+          sessionId: 'sess-1',
+          data: {
+            fromMe: false,
+            id,
+            chatId,
+            from: chatId,
+            body,
+            type: 'text',
+            kind: 'individual',
+            timestamp: Math.floor(Date.now() / 1000),
+          },
+        });
+      const questions = () =>
+        aiService.autoReply.mock.calls.map(([, , m]: [string, string, { body: string }]) => m.body);
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        Object.assign(triggerService, { replyWaitMs: 2500 });
+        (workflowService.getPublishedWorkflowsForTrigger as jest.Mock).mockResolvedValue([]);
+        triggerService.onModuleInit();
+      });
+      afterEach(() => jest.useRealTimers());
+
+      it('get one answer to all of them, and another chat gets its own', async () => {
+        await send('1', 'hi');
+        await send('2', 'I want a price');
+        await send('3', '');
+        await send('4', 'for 2 people');
+        await send('5', 'hello', '911111111111@c.us');
+        await jest.advanceTimersByTimeAsync(2400);
+        expect(questions()).toEqual([]);
+        await jest.advanceTimersByTimeAsync(200);
+        expect(questions()).toEqual(['hi\nI want a price\nfor 2 people', 'hello']);
+      });
+
+      it('wait for the answer that is being written, so answers keep their order', async () => {
+        let finish: (outcome: string) => void = () => {};
+        aiService.autoReply.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+        await send('1', 'first');
+        await jest.advanceTimersByTimeAsync(2600);
+        await send('2', 'second');
+        await jest.advanceTimersByTimeAsync(5000);
+        await send('3', 'third');
+        expect(questions()).toEqual(['first']);
+        finish('replied');
+        await jest.advanceTimersByTimeAsync(0);
+        expect(questions()).toEqual(['first', 'second\nthird']);
+      });
+
+      it('still get an answer when the one before them failed or hangs', async () => {
+        aiService.autoReply.mockRejectedValueOnce(new Error('boom')).mockReturnValueOnce(new Promise(() => {}));
+        await send('1', 'a');
+        await jest.advanceTimersByTimeAsync(2600);
+        await send('2', 'b');
+        await jest.advanceTimersByTimeAsync(2600);
+        await send('3', 'c');
+        await jest.advanceTimersByTimeAsync(130_000);
+        expect(questions()).toEqual(['a', 'b', 'c']);
+      });
+
+      it('stay with a person who took the chat in the meantime', async () => {
+        await send('1', 'hi');
+        await jest.advanceTimersByTimeAsync(1000);
+        (conversationService.getOrCreateConversation as jest.Mock).mockResolvedValue({
+          id: 'conv-1',
+          status: 'open',
+          assignedTo: 'team-1',
+          tags: [],
+        });
+        await jest.advanceTimersByTimeAsync(2000);
+        expect(aiService.autoReply).not.toHaveBeenCalled();
+      });
     });
 
     it('does not change the conversation after a normal AI reply', async () => {

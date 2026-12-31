@@ -18,6 +18,15 @@
 const isPostgres = (): boolean => process.env.DATABASE_TYPE === 'postgres';
 
 /**
+ * MAIN connection (auth/audit) only: 'datetime' on its default SQLite, 'timestamp' when
+ * MAIN_DATABASE_TYPE=postgres moves api_keys/audit_logs onto the data Postgres (see app.module.ts).
+ * Keeps the SQLite column type unchanged so existing main.sqlite files are not altered.
+ */
+export const isMainPostgres = (): boolean =>
+  process.env.MAIN_DATABASE_TYPE === 'postgres' && process.env.DATABASE_TYPE === 'postgres';
+export const mainDateColumnType = (): 'timestamp' | 'datetime' => (isMainPostgres() ? 'timestamp' : 'datetime');
+
+/**
  * Always 'simple-json' (TypeORM JSON.stringify/parse over a `text` column), on BOTH dialects.
  *
  * The baseline migration created these columns as `text` on Postgres too (never `jsonb`). The pg

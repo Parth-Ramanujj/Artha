@@ -4,12 +4,19 @@ import { Repository } from 'typeorm';
 import { NotificationType } from './entities/notification.entity';
 import { AdvisorAlertConfig } from './entities/advisor-alert-config.entity';
 import { NotificationService } from './notification.service';
+import { BusinessService } from '../business/business.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 
 export interface AlertConfig {
   sessionId: string;
   advisorChatId: string;
   advisorName?: string;
+}
+
+/** `sent`: WhatsApp took the message. It may still not reach the phone. */
+export interface AlertResult extends AlertConfig {
+  sent: boolean;
+  reason?: string;
 }
 
 @Injectable()
@@ -20,6 +27,7 @@ export class AdvisorAlertService {
     @InjectRepository(AdvisorAlertConfig, 'data')
     private readonly configRepo: Repository<AdvisorAlertConfig>,
     private readonly notificationService: NotificationService,
+    private readonly businessService: BusinessService,
     @Optional() private readonly engineRegistry?: EngineRegistry,
   ) {}
 
@@ -57,22 +65,28 @@ export class AdvisorAlertService {
     title: string,
     message: string,
     data?: Record<string, unknown>,
-  ) {
+  ): Promise<AlertResult[]> {
     await this.notificationService.notify(businessId, type, title, message, data);
 
-    const advisors = await this.getAdvisors(businessId);
-    for (const advisor of advisors) {
+    const results: AlertResult[] = [];
+    for (const advisor of await this.getAdvisors(businessId)) {
+      let reason: string | undefined;
       try {
-        const engine = this.engineRegistry?.get(advisor.sessionId);
-        if (engine) {
-          const alertText = `🚨 *${title}*\n\n${message}`;
-          await engine.sendTextMessage(advisor.advisorChatId, alertText);
-          this.logger.log(`Alert sent to advisor ${advisor.advisorName || advisor.advisorChatId}`);
+        // '' is the platform admin, who may use any number.
+        if (businessId && !(await this.businessService.mayUseSession(businessId, advisor.sessionId))) {
+          reason = 'This business may not use the WhatsApp number of this advisor. Register the advisor again.';
+        } else {
+          const engine = this.engineRegistry?.get(advisor.sessionId);
+          if (engine) await engine.sendTextMessage(advisor.advisorChatId, `🚨 *${title}*\n\n${message}`);
+          else reason = 'The WhatsApp number that sends to this advisor is not connected.';
         }
       } catch (error) {
-        this.logger.error(`Failed to send alert to ${advisor.advisorChatId}: ${error}`);
+        reason = (error instanceof Error ? error.message : String(error)).slice(0, 300) || 'Unknown error';
       }
+      if (reason) this.logger.warn(`Advisor alert not sent from session ${advisor.sessionId}: ${reason}`);
+      results.push({ ...advisor, sent: !reason, ...(reason ? { reason } : {}) });
     }
+    return results;
   }
 
   async alertConversationAssigned(
@@ -80,23 +94,30 @@ export class AdvisorAlertService {
     conversationId: string,
     customerName: string,
     assignedTo: string,
+    sessionId: string,
   ) {
     await this.sendAlert(
       businessId,
       NotificationType.CONVERSATION_ASSIGNED,
       'New Conversation Assigned',
       `Customer *${customerName}* has been assigned to agent *${assignedTo}*.\nConversation ID: ${conversationId}`,
-      { conversationId, customerName, assignedTo },
+      { conversationId, customerName, assignedTo, sessionId },
     );
   }
 
-  async alertSlaBreach(businessId: string, conversationId: string, policyName: string, minutesOverdue: number) {
+  async alertSlaBreach(
+    businessId: string,
+    chat: { conversationId: string; sessionId: string; name: string },
+    policyName: string,
+    target: 'first response' | 'resolution',
+    minutesOverdue: number,
+  ) {
     await this.sendAlert(
       businessId,
       NotificationType.SLA_BREACH,
-      'SLA Breach Alert',
-      `⚠️ SLA policy *${policyName}* breached!\nConversation: ${conversationId}\nOverdue by: ${minutesOverdue} minutes`,
-      { conversationId, policyName, minutesOverdue },
+      `SLA breached: ${chat.name}`,
+      `⚠️ *${chat.name}* is past the ${target} time of SLA policy *${policyName}*, by ${minutesOverdue} minute(s).`,
+      { conversationId: chat.conversationId, sessionId: chat.sessionId, policyName, target, minutesOverdue },
     );
   }
 

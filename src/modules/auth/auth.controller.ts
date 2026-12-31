@@ -1,11 +1,28 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Req, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Req,
+  HttpCode,
+  HttpStatus,
+  Optional,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
+import { CredentialsExportService, type CredentialsExportResult } from './credentials-export.service';
+import { CredentialsImportService } from './credentials-import.service';
 import { CreateApiKeyDto, UpdateApiKeyDto, ApiKeyResponseDto, ApiKeyCreatedResponseDto } from './dto';
 import { RequireRole, CurrentApiKey, RequireUnscopedKey } from './decorators/auth.decorators';
 import { type ApiKey, ApiKeyRole } from './entities/api-key.entity';
 import { AuditService } from '../audit/audit.service';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import { AuditAction } from './../audit/entities/audit-log.entity';
 
 @ApiTags('auth')
@@ -17,7 +34,20 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly auditService: AuditService,
+    @Optional()
+    private readonly credentialsExportService?: CredentialsExportService,
+    @Optional()
+    private readonly credentialsImportService?: CredentialsImportService,
+    @Optional()
+    private readonly workforceLimits?: WorkforceLimitsService,
   ) {}
+
+  /** Taking away a hired agent's key here would leave its hire "active" without a key. Stopping the hire revokes it. */
+  private async assertNotHired(id: string): Promise<void> {
+    if (await this.workforceLimits?.isRunningHireKey(id)) {
+      throw new ConflictException('This key belongs to a hired agent. Stop it in Sell AI Agents > Hired instead.');
+    }
+  }
 
   // Build the request-context block for an API-key lifecycle audit entry: who did it (the admin key from
   // the guard), the resolved client IP, and the HTTP method/path.
@@ -58,6 +88,8 @@ export class AuthController {
       role: apiKey.role,
       allowedIps: apiKey.allowedIps || undefined,
       allowedSessions: apiKey.allowedSessions || undefined,
+      businessId: apiKey.businessId,
+      allowedFeatures: apiKey.allowedFeatures,
       isActive: apiKey.isActive,
       expiresAt: apiKey.expiresAt || undefined,
       lastUsedAt: apiKey.lastUsedAt || undefined,
@@ -84,12 +116,55 @@ export class AuthController {
       role: k.role,
       allowedIps: k.allowedIps || undefined,
       allowedSessions: k.allowedSessions || undefined,
+      businessId: k.businessId,
+      allowedFeatures: k.allowedFeatures,
       isActive: k.isActive,
       expiresAt: k.expiresAt || undefined,
       lastUsedAt: k.lastUsedAt || undefined,
       usageCount: k.usageCount,
       createdAt: k.createdAt,
     }));
+  }
+
+  @Get('export-all')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Export / extract all credentials, API keys, and connected accounts (admin only)' })
+  @ApiResponse({
+    status: 200,
+    description: 'All system credentials, API keys, and connected account secrets',
+  })
+  async exportAll(@Req() req: Request, @CurrentApiKey() actor?: ApiKey) {
+    const result = await this.credentialsExportService?.exportAll();
+    await this.auditService.logInfo(AuditAction.INFRA_DATA_EXPORTED, {
+      ...this.auditContext(req, actor),
+      metadata: {
+        action: 'credentials_exported',
+        sessionsCount: result?.summary.totalSessions,
+        integrationsCount: result?.summary.totalIntegrations,
+        socialAccountsCount: result?.summary.totalSocialAccounts,
+        keysCount: result?.summary.totalSystemApiKeys,
+      },
+    });
+    return result;
+  }
+
+  @Post('import-all')
+  @HttpCode(HttpStatus.OK)
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Restore social accounts, integrations and AI keys from an export-all file (admin only)' })
+  async importAll(@Body() body: CredentialsExportResult, @Req() req: Request, @CurrentApiKey() actor?: ApiKey) {
+    if (!this.credentialsImportService) throw new BadRequestException('Import is not available');
+    const result = await this.credentialsImportService.importAll(body);
+    await this.auditService.logInfo(AuditAction.INFRA_DATA_IMPORTED, {
+      ...this.auditContext(req, actor),
+      metadata: {
+        action: 'credentials_imported',
+        socialAccountsCount: result.socialAccounts,
+        integrationsCount: result.integrations,
+        aiSecrets: result.aiSecrets,
+      },
+    });
+    return result;
   }
 
   @Get(':id')
@@ -109,6 +184,8 @@ export class AuthController {
       role: k.role,
       allowedIps: k.allowedIps || undefined,
       allowedSessions: k.allowedSessions || undefined,
+      businessId: k.businessId,
+      allowedFeatures: k.allowedFeatures,
       isActive: k.isActive,
       expiresAt: k.expiresAt || undefined,
       lastUsedAt: k.lastUsedAt || undefined,
@@ -134,6 +211,7 @@ export class AuthController {
       role: key.role,
       allowedIps: key.allowedIps,
       allowedSessions: key.allowedSessions,
+      allowedFeatures: key.allowedFeatures,
       expiresAt: key.expiresAt,
     });
     await this.auditService.logInfo(AuditAction.API_KEY_UPDATED, {
@@ -152,6 +230,8 @@ export class AuthController {
       role: k.role,
       allowedIps: k.allowedIps || undefined,
       allowedSessions: k.allowedSessions || undefined,
+      businessId: k.businessId,
+      allowedFeatures: k.allowedFeatures,
       isActive: k.isActive,
       expiresAt: k.expiresAt || undefined,
       lastUsedAt: k.lastUsedAt || undefined,
@@ -165,9 +245,10 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete API key (admin only)' })
   @ApiResponse({ status: 204, description: 'API key deleted' })
-  @ApiResponse({ status: 409, description: 'The key is the last usable admin key.' })
+  @ApiResponse({ status: 409, description: 'The key is the last usable admin key, or belongs to a hired agent.' })
   async delete(@Param('id') id: string, @Req() req: Request, @CurrentApiKey() actor?: ApiKey): Promise<void> {
     const target = await this.authService.findOne(id);
+    await this.assertNotHired(id);
     await this.authService.delete(id);
     await this.auditService.logInfo(AuditAction.API_KEY_DELETED, {
       ...this.auditContext(req, actor),
@@ -180,12 +261,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke API key (admin only)' })
   @ApiResponse({ status: 200, description: 'The revoked API key (isActive now false).', type: ApiKeyResponseDto })
-  @ApiResponse({ status: 409, description: 'The key is the last usable admin key.' })
+  @ApiResponse({ status: 409, description: 'The key is the last usable admin key, or belongs to a hired agent.' })
   async revoke(
     @Param('id') id: string,
     @Req() req: Request,
     @CurrentApiKey() actor?: ApiKey,
   ): Promise<ApiKeyResponseDto> {
+    await this.assertNotHired(id);
     const k = await this.authService.revoke(id);
     await this.auditService.logInfo(AuditAction.API_KEY_REVOKED, {
       ...this.auditContext(req, actor),
@@ -198,6 +280,8 @@ export class AuthController {
       role: k.role,
       allowedIps: k.allowedIps || undefined,
       allowedSessions: k.allowedSessions || undefined,
+      businessId: k.businessId,
+      allowedFeatures: k.allowedFeatures,
       isActive: k.isActive,
       expiresAt: k.expiresAt || undefined,
       lastUsedAt: k.lastUsedAt || undefined,

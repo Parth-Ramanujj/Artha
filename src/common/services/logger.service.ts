@@ -1,4 +1,5 @@
 import { Injectable, LoggerService as NestLoggerService, Scope } from '@nestjs/common';
+import { maskPhones } from '../utils/mask-phones';
 import { getRequestId } from './request-context';
 
 export enum LogLevel {
@@ -76,6 +77,13 @@ export class LoggerService implements NestLoggerService {
   private context: string = 'Application';
   private static logLevel: LogLevel = LogLevel.INFO;
   private static logFormat: LogFormat | null = null;
+  /** Receives every line that is printed (the audit log stores them); must never throw. */
+  private static sink:
+    ((level: LogLevel, context: string, message: string, meta: Record<string, unknown>) => void) | null = null;
+
+  static setSink(sink: typeof LoggerService.sink): void {
+    LoggerService.sink = sink;
+  }
 
   static setLogLevel(level: LogLevel): void {
     LoggerService.logLevel = level;
@@ -112,8 +120,10 @@ export class LoggerService implements NestLoggerService {
     this.writeLog(LogLevel.VERBOSE, message, context);
   }
 
-  private writeLog(level: LogLevel, message: string, context?: string | LogContext): void {
+  private writeLog(level: LogLevel, rawMessage: string, context?: string | LogContext): void {
     if (!this.shouldLog(level)) return;
+    // Phone numbers and WhatsApp chat ids never reach the log sink in full (COMP-01, DPDP).
+    const message = maskPhones(String(rawMessage));
 
     const timestamp = new Date().toISOString();
     const contextName = typeof context === 'string' ? context : this.context;
@@ -137,6 +147,12 @@ export class LoggerService implements NestLoggerService {
         ? this.formatPretty(level, logEntry)
         : JSON.stringify(logEntry);
 
+    try {
+      LoggerService.sink?.(level, contextName, message, logEntry);
+    } catch {
+      // a broken sink must never break logging
+    }
+
     switch (level) {
       case LogLevel.ERROR:
         console.error(output);
@@ -150,8 +166,8 @@ export class LoggerService implements NestLoggerService {
   }
 
   // Render a single entry as a human-readable line in the same shape NestJS's ConsoleLogger uses
-  // (so it lines up with the framework's own output), but tagged honestly as [OpenWA]:
-  //   [OpenWA] 1896  - 25/06/2026, 4:59:22 PM     LOG [AuthService] API Docs: … sessionId=abc
+  // (so it lines up with the framework's own output), but tagged honestly as [Artha]:
+  //   [Artha] 1896  - 25/06/2026, 4:59:22 PM     LOG [AuthService] API Docs: … sessionId=abc
   private formatPretty(level: LogLevel, entry: Record<string, unknown>): string {
     const useColor = LoggerService.colorEnabled();
     const paint = (code: string, text: string): string => (useColor ? `${code}${text}${ANSI.reset}` : text);
@@ -170,7 +186,7 @@ export class LoggerService implements NestLoggerService {
       .join(' ');
 
     let line =
-      `${paint(levelColor, `[OpenWA] ${process.pid}  -`)} ${timestamp} ` +
+      `${paint(levelColor, `[Artha] ${process.pid}  -`)} ${timestamp} ` +
       `${paint(levelColor, label)} ${paint(ANSI.yellow, `[${contextName}]`)} ${paint(levelColor, message)}`;
 
     if (meta) {

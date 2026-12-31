@@ -1,4 +1,4 @@
-import { paginate, resolveListWindow } from './paginate';
+import { paginate, queryWindow, resolveListWindow } from './paginate';
 
 describe('paginate', () => {
   const items = Array.from({ length: 1500 }, (_, i) => i);
@@ -51,5 +51,15 @@ describe('resolveListWindow', () => {
     expect(resolveListWindow(1, 0)).toEqual({ limit: 1, offset: 0 });
     expect(resolveListWindow(1000, 0)).toEqual({ limit: 1000, offset: 0 });
     expect(resolveListWindow(1001, 0)).toEqual({ limit: 1000, offset: 0 });
+  });
+});
+
+describe('queryWindow', () => {
+  it('ignores text, negatives and huge limits', () => {
+    expect(queryWindow('abc', 'xyz')).toEqual({ limit: 50, offset: 0 });
+    expect(queryWindow(undefined, '20')).toEqual({ limit: 50, offset: 20 });
+    expect(queryWindow('-5', '-3').offset).toBe(0);
+    expect(queryWindow('99999999').limit).toBeLessThanOrEqual(1000);
+    expect(queryWindow('-5').limit).toBeGreaterThan(0);
   });
 });

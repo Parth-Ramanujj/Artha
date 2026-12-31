@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { Node } from '@xyflow/react';
 import type { WorkflowRun } from '../../services/api';
+import type { FieldAssignment, ResponseMapping, WorkflowNodeData } from './types';
 
 export type VariableType = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'null';
 
@@ -35,7 +36,7 @@ export interface VariableItem {
   friendlyPath: string;
   type: VariableType;
   description?: string;
-  example?: any;
+  example?: unknown;
   children?: VariableItem[];
 }
 
@@ -59,22 +60,38 @@ interface VariablePickerProps {
 
 function getNodeIcon(nodeType: string): ReactNode {
   switch (nodeType) {
-    case 'trigger': return <Sparkles size={14} className="text-emerald-400" />;
-    case 'send_message': return <Send size={14} className="text-emerald-400" />;
-    case 'send_media': return <Paperclip size={14} className="text-teal-400" />;
-    case 'interactive_buttons': return <Sliders size={14} className="text-blue-400" />;
-    case 'ask_question': return <HelpCircle size={14} className="text-amber-400" />;
-    case 'condition_branch': return <GitBranch size={14} className="text-purple-400" />;
-    case 'filter': return <Filter size={14} className="text-cyan-400" />;
-    case 'set_fields': return <Sliders size={14} className="text-indigo-400" />;
-    case 'stop_workflow': return <StopCircle size={14} className="text-rose-400" />;
-    case 'google_sheets': return <Table size={14} className="text-emerald-500" />;
-    case 'webhook_call': return <Code size={14} className="text-sky-400" />;
-    case 'ai_assistant': return <Bot size={14} className="text-fuchsia-400" />;
-    case 'search_agents': return <UserCheck size={14} className="text-emerald-400" />;
-    case 'create_lead': return <ShieldCheck size={14} className="text-indigo-400" />;
-    case 'validate_pincode': return <MapPin size={14} className="text-amber-400" />;
-    default: return <Layers size={14} className="text-slate-400" />;
+    case 'trigger':
+      return <Sparkles size={14} className="text-emerald-400" />;
+    case 'send_message':
+      return <Send size={14} className="text-emerald-400" />;
+    case 'send_media':
+      return <Paperclip size={14} className="text-teal-400" />;
+    case 'interactive_buttons':
+      return <Sliders size={14} className="text-blue-400" />;
+    case 'ask_question':
+      return <HelpCircle size={14} className="text-amber-400" />;
+    case 'condition_branch':
+      return <GitBranch size={14} className="text-purple-400" />;
+    case 'filter':
+      return <Filter size={14} className="text-cyan-400" />;
+    case 'set_fields':
+      return <Sliders size={14} className="text-indigo-400" />;
+    case 'stop_workflow':
+      return <StopCircle size={14} className="text-rose-400" />;
+    case 'google_sheets':
+      return <Table size={14} className="text-emerald-500" />;
+    case 'webhook_call':
+      return <Code size={14} className="text-sky-400" />;
+    case 'ai_assistant':
+      return <Bot size={14} className="text-fuchsia-400" />;
+    case 'search_agents':
+      return <UserCheck size={14} className="text-emerald-400" />;
+    case 'create_lead':
+      return <ShieldCheck size={14} className="text-indigo-400" />;
+    case 'validate_pincode':
+      return <MapPin size={14} className="text-amber-400" />;
+    default:
+      return <Layers size={14} className="text-slate-400" />;
   }
 }
 
@@ -136,16 +153,16 @@ export function VariablePicker({
 
   // Extract execution results map from lastRun
   const runtimeStepOutputs = useMemo(() => {
-    const map: Record<string, any> = {};
+    const map: Record<string, Record<string, unknown>> = {};
     if (lastRun && Array.isArray(lastRun.steps)) {
-      (lastRun.steps as any[]).forEach((s: any) => {
+      (lastRun.steps as Array<{ actionId?: string; output?: Record<string, unknown> }>).forEach(s => {
         if (s && s.actionId && s.output) {
           map[s.actionId] = s.output;
         }
       });
     }
     // Also check triggerData
-    const triggerData = (lastRun?.triggerData as Record<string, any>) || {};
+    const triggerData = (lastRun?.triggerData as { stepOutputs?: Record<string, Record<string, unknown>> }) || {};
     if (triggerData.stepOutputs) {
       Object.assign(map, triggerData.stepOutputs);
     }
@@ -157,8 +174,8 @@ export function VariablePicker({
     return upstreamNodes.map(node => {
       const id = node.id;
       const type = node.type || '';
-      const label = (node.data as any)?.label || id;
-      const config = (node.data as any)?.config || {};
+      const label = (node.data as Partial<WorkflowNodeData>)?.label || id;
+      const config = (node.data as Partial<WorkflowNodeData>)?.config || {};
       const runtimeOutput = runtimeStepOutputs[id];
       const items: VariableItem[] = [];
 
@@ -246,7 +263,11 @@ export function VariablePicker({
                 token: `steps.${id}.data.${k}`,
                 label: `data.${k}`,
                 friendlyPath: `${label} › data › ${k}`,
-                type: Array.isArray(v) ? 'array' : typeof v === 'object' && v !== null ? 'object' : (typeof v as VariableType),
+                type: Array.isArray(v)
+                  ? 'array'
+                  : typeof v === 'object' && v !== null
+                    ? 'object'
+                    : (typeof v as VariableType),
                 example: typeof v === 'object' ? JSON.stringify(v) : String(v),
               })),
             },
@@ -272,7 +293,7 @@ export function VariablePicker({
 
           // Add configured response mappings if present
           if (Array.isArray(config.responseMapping)) {
-            config.responseMapping.forEach((m: any) => {
+            config.responseMapping.forEach((m: ResponseMapping) => {
               if (m && m.variable) {
                 items.push({
                   key: `vars.${m.variable}`,
@@ -291,7 +312,7 @@ export function VariablePicker({
 
         case 'set_fields': {
           const assignments = Array.isArray(config.assignments) ? config.assignments : [];
-          assignments.forEach((a: any) => {
+          assignments.forEach((a: FieldAssignment) => {
             if (a && a.name) {
               items.push({
                 key: a.name,
@@ -657,62 +678,65 @@ export function VariablePicker({
   }, [upstreamNodes, runtimeStepOutputs]);
 
   // Built-in system variables
-  const builtinVariables: VariableItem[] = useMemo(() => [
-    {
-      key: 'now',
-      token: 'now',
-      label: 'Current Timestamp (ISO)',
-      friendlyPath: 'System › Current Timestamp',
-      type: 'string',
-      description: 'Current UTC timestamp in ISO 8601 format',
-      example: new Date().toISOString(),
-    },
-    {
-      key: 'today',
-      token: 'today',
-      label: 'Current Date (YYYY-MM-DD)',
-      friendlyPath: 'System › Current Date',
-      type: 'string',
-      description: 'Current date string without time component',
-      example: new Date().toISOString().slice(0, 10),
-    },
-    {
-      key: 'randomId',
-      token: 'randomId',
-      label: 'Random Unique ID',
-      friendlyPath: 'System › Random ID',
-      type: 'string',
-      description: 'Short cryptographically random ticket/reference ID',
-      example: 'a7f92bc',
-    },
-    {
-      key: 'phone',
-      token: 'phone',
-      label: 'Customer Phone (Shorthand)',
-      friendlyPath: 'Shorthand › Customer Phone',
-      type: 'string',
-      description: 'Shorthand equivalent to {{trigger.phone}}',
-      example: '919876543210',
-    },
-    {
-      key: 'message',
-      token: 'message',
-      label: 'Incoming Message (Shorthand)',
-      friendlyPath: 'Shorthand › Incoming Message',
-      type: 'string',
-      description: 'Shorthand equivalent to {{trigger.message}}',
-      example: 'Order status check',
-    },
-    {
-      key: 'name',
-      token: 'name',
-      label: 'Contact Name (Shorthand)',
-      friendlyPath: 'Shorthand › Contact Name',
-      type: 'string',
-      description: 'Shorthand equivalent to {{trigger.contactName}}',
-      example: 'Aarav Sharma',
-    },
-  ], []);
+  const builtinVariables: VariableItem[] = useMemo(
+    () => [
+      {
+        key: 'now',
+        token: 'now',
+        label: 'Current Timestamp (ISO)',
+        friendlyPath: 'System › Current Timestamp',
+        type: 'string',
+        description: 'Current UTC timestamp in ISO 8601 format',
+        example: new Date().toISOString(),
+      },
+      {
+        key: 'today',
+        token: 'today',
+        label: 'Current Date (YYYY-MM-DD)',
+        friendlyPath: 'System › Current Date',
+        type: 'string',
+        description: 'Current date string without time component',
+        example: new Date().toISOString().slice(0, 10),
+      },
+      {
+        key: 'randomId',
+        token: 'randomId',
+        label: 'Random Unique ID',
+        friendlyPath: 'System › Random ID',
+        type: 'string',
+        description: 'Short cryptographically random ticket/reference ID',
+        example: 'a7f92bc',
+      },
+      {
+        key: 'phone',
+        token: 'phone',
+        label: 'Customer Phone (Shorthand)',
+        friendlyPath: 'Shorthand › Customer Phone',
+        type: 'string',
+        description: 'Shorthand equivalent to {{trigger.phone}}',
+        example: '919876543210',
+      },
+      {
+        key: 'message',
+        token: 'message',
+        label: 'Incoming Message (Shorthand)',
+        friendlyPath: 'Shorthand › Incoming Message',
+        type: 'string',
+        description: 'Shorthand equivalent to {{trigger.message}}',
+        example: 'Order status check',
+      },
+      {
+        key: 'name',
+        token: 'name',
+        label: 'Contact Name (Shorthand)',
+        friendlyPath: 'Shorthand › Contact Name',
+        type: 'string',
+        description: 'Shorthand equivalent to {{trigger.contactName}}',
+        example: 'Aarav Sharma',
+      },
+    ],
+    [],
+  );
 
   // Filter groups according to search input
   const filteredGroups = useMemo(() => {
@@ -728,7 +752,8 @@ export function VariablePicker({
           if (v.token.toLowerCase().includes(q)) return true;
           if (v.friendlyPath.toLowerCase().includes(q)) return true;
           if (v.description?.toLowerCase().includes(q)) return true;
-          if (v.children?.some(c => c.label.toLowerCase().includes(q) || c.token.toLowerCase().includes(q))) return true;
+          if (v.children?.some(c => c.label.toLowerCase().includes(q) || c.token.toLowerCase().includes(q)))
+            return true;
           return false;
         });
 
@@ -744,7 +769,10 @@ export function VariablePicker({
     if (!search.trim()) return builtinVariables;
     const q = search.toLowerCase();
     return builtinVariables.filter(
-      b => b.label.toLowerCase().includes(q) || b.token.toLowerCase().includes(q) || b.description?.toLowerCase().includes(q),
+      b =>
+        b.label.toLowerCase().includes(q) ||
+        b.token.toLowerCase().includes(q) ||
+        b.description?.toLowerCase().includes(q),
     );
   }, [builtinVariables, search]);
 
@@ -790,6 +818,7 @@ export function VariablePicker({
           <div className="ap-search-bar">
             <Search size={14} className="ap-search-icon" />
             <input
+              aria-label={searchPlaceholder}
               type="text"
               className="ap-search-input"
               value={search}
@@ -853,8 +882,8 @@ export function VariablePicker({
                   {search
                     ? `No output matching "${search}". Try searching for text, phone, or orderId.`
                     : upstreamNodes.length === 0
-                    ? 'This node is not connected to any upstream trigger or action node yet. Connect nodes on the canvas to pass data into this step.'
-                    : 'Connect upstream steps or run a test simulation to generate output variables.'}
+                      ? 'This node is not connected to any upstream trigger or action node yet. Connect nodes on the canvas to pass data into this step.'
+                      : 'Connect upstream steps or run a test simulation to generate output variables.'}
                 </p>
               </div>
             ) : (
@@ -864,10 +893,7 @@ export function VariablePicker({
 
                   return (
                     <div key={group.nodeId} className="ap-node-card">
-                      <div
-                        className="ap-node-card-header"
-                        onClick={() => toggleNodeExpanded(group.nodeId)}
-                      >
+                      <div className="ap-node-card-header" onClick={() => toggleNodeExpanded(group.nodeId)}>
                         <div className="ap-node-title-group">
                           <span className="ap-node-icon">{group.icon}</span>
                           <span className="ap-node-label">{group.nodeLabel}</span>
@@ -894,9 +920,7 @@ export function VariablePicker({
                                   title={`Click to insert {{${item.token}}}`}
                                 >
                                   <div className="ap-var-left">
-                                    <span className={`ap-type-badge ${badge.className}`}>
-                                      {badge.label}
-                                    </span>
+                                    <span className={`ap-type-badge ${badge.className}`}>{badge.label}</span>
                                     <div className="ap-var-text-box">
                                       <span className="ap-var-name">
                                         {viewMode === 'friendly' ? item.label : `{{${item.token}}}`}
@@ -925,7 +949,9 @@ export function VariablePicker({
                                           e.stopPropagation();
                                           toggleObjectExpanded(item.token);
                                         }}
-                                        title={isObjExpanded ? 'Collapse nested properties' : 'Expand nested properties'}
+                                        title={
+                                          isObjExpanded ? 'Collapse nested properties' : 'Expand nested properties'
+                                        }
                                       >
                                         {isObjExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                                       </button>
@@ -1022,13 +1048,9 @@ export function VariablePicker({
                     title={`Click to insert {{${b.token}}}`}
                   >
                     <div className="ap-var-left">
-                      <span className={`ap-type-badge ${badge.className}`}>
-                        {badge.label}
-                      </span>
+                      <span className={`ap-type-badge ${badge.className}`}>{badge.label}</span>
                       <div className="ap-var-text-box">
-                        <span className="ap-var-name">
-                          {viewMode === 'friendly' ? b.label : `{{${b.token}}}`}
-                        </span>
+                        <span className="ap-var-name">{viewMode === 'friendly' ? b.label : `{{${b.token}}}`}</span>
                         <span className="ap-var-subtext">{b.description}</span>
                       </div>
                     </div>
@@ -1037,11 +1059,7 @@ export function VariablePicker({
                       <span className="ap-var-example" title={`Example: ${b.example}`}>
                         {String(b.example).slice(0, 25)}
                       </span>
-                      <button
-                        className="ap-copy-var-btn"
-                        onClick={e => handleCopy(e, b.token)}
-                        title="Copy token"
-                      >
+                      <button className="ap-copy-var-btn" onClick={e => handleCopy(e, b.token)} title="Copy token">
                         {copiedToken === b.token ? (
                           <Check size={12} className="text-emerald-400" />
                         ) : (
@@ -1059,7 +1077,9 @@ export function VariablePicker({
         {/* Footer info bar */}
         <div className="ap-data-selector-footer">
           <div className="ap-footer-hint">
-            <span>Click any item to insert at cursor position. Syntax: <code>{`{{expression}}`}</code></span>
+            <span>
+              Click any item to insert at cursor position. Syntax: <code>{`{{expression}}`}</code>
+            </span>
           </div>
           <div className="ap-footer-actions">
             <span className="ap-kbd-shortcut">ESC to close</span>

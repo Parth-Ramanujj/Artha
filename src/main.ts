@@ -7,16 +7,21 @@ import { INestApplication, ShutdownSignal } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { DocsSpecStore } from './modules/docs/docs-spec.store';
+import { DOCS_KEY_SCRIPT } from './modules/docs/docs-key-script';
 import { AppModule, DASHBOARD_DIST, dashboardServingEnabled, dashboardBuildPresent } from './app.module';
 import { ShutdownService } from './common/services/shutdown.service';
 import { LoggerService, LogLevel, createLogger } from './common/services/logger.service';
 import { createSwaggerConfig, exemptPublicOperations } from './config/swagger.config';
 import { registerUncaughtExceptionMonitor, registerUnhandledRejectionHandler } from './config/process-error-monitor';
 import { runBootstrapOrExit } from './config/bootstrap-fatal';
+import { resolveActiveDatabase } from './config/db-switch';
 import { applyHttpTimeouts, HttpTimeoutConfig, HttpTimeoutSink } from './config/http-timeouts';
 import { createInflightBodyBudget, resolveInflightBodyBudgetBytes } from './config/inflight-body-budget';
+import { bodyParseErrorHandler } from './common/middleware/body-parse-error.middleware';
 import { applyGlobalValidation } from './config/app-validation';
 import { requestContextMiddleware } from './common/middleware/request-context.middleware';
+import { responseCompression } from './config/response-compression';
 import { injectDashboardCspNonce } from './config/dashboard-csp';
 import {
   resolveCorsPolicy,
@@ -57,6 +62,9 @@ async function bootstrap() {
   // logger WITHOUT swallowing the exception, so the crash-and-restart posture is unchanged (see the helper).
   registerUncaughtExceptionMonitor(bootstrapLogger);
 
+  // Render free Postgres → Supabase: pick the live DB before Nest reads DATABASE_* (no-op unless configured).
+  await resolveActiveDatabase(bootstrapLogger);
+
   // Fail fast: never start production with default/placeholder secrets.
   assertNoDefaultSecretsInProduction({
     nodeEnv: process.env.NODE_ENV,
@@ -88,6 +96,8 @@ async function bootstrap() {
   // Disable Nest's default body parser so we can set an explicit size cap below.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   appInstance = app;
+  // Nest's own Logger instances go through the app logger too, so its redaction and phone masking cover them.
+  app.useLogger(createLogger('Nest'));
 
   // Aggregate in-flight body budget (DoS hardening): once too many body bytes are being buffered
   // across ALL connections, new requests get 503 + Retry-After without their body being read.
@@ -128,9 +138,15 @@ async function bootstrap() {
     }),
   );
 
+  // A refused body gets 413 or 400 here, before the static-file library can turn it into a 404 (API-01).
+  app.use(bodyParseErrorHandler);
+
   // Assign a request id to every inbound request (X-Request-ID), echo it on the response, and run
   // the whole downstream chain inside its scope so every log line + audit row carries it.
   app.use(requestContextMiddleware);
+
+  // Compress responses (JSON, dashboard HTML/JS/CSS) to cut outbound bandwidth; streams are excluded.
+  app.use(responseCompression());
 
   // Let Nest own every shutdown signal EXCEPT SIGTERM/SIGINT — those we route through the bounded
   // drain below, so a load balancer / orchestrator observes readiness=503 and stops routing BEFORE
@@ -181,7 +197,14 @@ async function bootstrap() {
           // font files from fonts.gstatic.com). Now that NestJS serves the dashboard under this CSP,
           // allow those origins or the @import'd fonts are blocked and the UI falls back to system fonts.
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-          scriptSrc: ["'self'", (_req, res) => `'nonce-${(res as Response).locals.cspNonce as string}'`],
+          // checkout.razorpay.com: the wallet's Razorpay recharge checkout.
+          scriptSrc: [
+            "'self'",
+            (_req, res) => `'nonce-${(res as Response).locals.cspNonce as string}'`,
+            'https://checkout.razorpay.com',
+          ],
+          // Razorpay checkout renders its payment form in an iframe from these origins.
+          frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
           // `blob:` is needed for the outgoing image-attachment preview, which the dashboard renders
           // from a URL.createObjectURL(file) blob before the message is sent (Chats.tsx).
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
@@ -189,7 +212,7 @@ async function bootstrap() {
           // explicit media-src, <audio>/<video> fall back to default-src 'self' and are blocked.
           // Mirror imgSrc so audio/video render the same way images already do.
           mediaSrc: ["'self'", 'data:', 'blob:', 'https:'],
-          connectSrc: ["'self'"],
+          connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com'],
           objectSrc: ["'none'"],
           // Auto-upgrade HTTP→HTTPS in production, unless CSP_UPGRADE_INSECURE_REQUESTS opts out for an
@@ -227,6 +250,8 @@ async function bootstrap() {
         req.path === '/socket.io' ||
         req.path.startsWith('/mcp/') ||
         req.path === '/mcp' ||
+        req.path === '/privacy-policy.html' || // a page of its own, linked from Meta's app review
+        req.path === '/terms.html' ||
         req.path.startsWith('/assets/');
       const documentRequest =
         req.method === 'GET' &&
@@ -300,7 +325,14 @@ async function bootstrap() {
     const config = createSwaggerConfig();
     const document = SwaggerModule.createDocument(app, config);
     exemptPublicOperations(document);
-    SwaggerModule.setup('api/docs', app, document);
+    // The live page calls whichever host serves it; the static openapi.json keeps the templated localhost server.
+    document.servers = [{ url: '/', description: 'This server' }];
+    // The public page ships no endpoints: each key loads its own APIs from /api/docs-spec (see DocsController).
+    app.get(DocsSpecStore).document = document;
+    app.getHttpAdapter().get('/api/docs-key.js', (_req: Request, res: Response) => {
+      res.type('application/javascript').send(DOCS_KEY_SCRIPT);
+    });
+    SwaggerModule.setup('api/docs', app, { ...document, paths: {} }, { customJs: '/api/docs-key.js' });
   }
 
   // Protect the Bull Board queue UI (/api/admin/queues). It is mounted by

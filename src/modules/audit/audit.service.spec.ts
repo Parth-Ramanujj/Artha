@@ -1,6 +1,27 @@
-import { Repository, Between } from 'typeorm';
+import { DataSource, Repository, Between, MoreThanOrEqual } from 'typeorm';
 import { AuditService } from './audit.service';
 import { AuditLog, AuditAction, AuditSeverity } from './entities/audit-log.entity';
+
+describe('a partner with very many hires', () => {
+  it('finds and counts the rows of 40,000 keys (SQLite takes fewer parameters than that)', async () => {
+    const ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [AuditLog],
+      synchronize: true,
+    });
+    await ds.initialize();
+    const service = new AuditService(ds.getRepository(AuditLog));
+    await service.logInfo(AuditAction.API_REQUEST, { apiKeyId: 'key-39999' });
+    await service.logError(AuditAction.API_REQUEST, { apiKeyId: 'key-7' });
+    await service.logInfo(AuditAction.API_REQUEST, { apiKeyId: 'someone-else' });
+    const keys = Array.from({ length: 40_000 }, (_, i) => `key-${i}`);
+    expect((await service.findAll({ apiKeyIds: keys })).total).toBe(2);
+    expect((await service.findAll({ apiKeyIds: keys, severity: AuditSeverity.ERROR })).total).toBe(1);
+    expect(await service.countByKeys(keys, new Date(0))).toEqual({ requests: 2, errors: 1 });
+    await ds.destroy();
+  });
+});
 
 describe('AuditService', () => {
   let service: AuditService;
@@ -64,7 +85,7 @@ describe('AuditService', () => {
     expect(arg.skip).toBe(0);
   });
 
-  it('findAll uses Between only when BOTH dates are present', async () => {
+  it('findAll uses Between for both dates and an open range for one', async () => {
     const start = new Date('2026-01-01T00:00:00Z');
     const end = new Date('2026-02-01T00:00:00Z');
     await service.findAll({ startDate: start, endDate: end, limit: 10, offset: 5 });
@@ -78,9 +99,13 @@ describe('AuditService', () => {
     expect(arg.skip).toBe(5);
 
     repo.findAndCount.mockClear();
-    await service.findAll({ startDate: start }); // only one date → no Between
+    await service.findAll({ startDate: start }); // from a date onwards
     const arg2 = (repo.findAndCount.mock.calls as unknown[][])[0][0] as { where: Record<string, unknown> };
-    expect(arg2.where.createdAt).toBeUndefined();
+    expect(arg2.where.createdAt).toEqual(MoreThanOrEqual(start));
+
+    repo.findAndCount.mockClear();
+    await service.findAll({ apiKeyIds: [] }); // no keys → no rows, no query
+    expect(repo.findAndCount).not.toHaveBeenCalled();
   });
 
   it('cleanup deletes rows older than the cutoff and returns the affected count', async () => {

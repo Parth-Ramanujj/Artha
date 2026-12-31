@@ -3,14 +3,14 @@ import { MessageTypeBackfillService } from './message-type-backfill.service';
 import { Message } from './entities/message.entity';
 
 describe('MessageTypeBackfillService', () => {
-  const makeService = (update: jest.Mock) => {
-    const repo = { update } as unknown as Repository<Message>;
+  const makeService = (update: jest.Mock, exists = jest.fn().mockResolvedValue(true)) => {
+    const repo = { update, exists } as unknown as Repository<Message>;
     return new MessageTypeBackfillService(repo);
   };
 
   it('rewrites each legacy wwebjs token to the neutral MessageType on bootstrap', async () => {
     const update = jest.fn().mockResolvedValue({ affected: 1 });
-    await makeService(update).onApplicationBootstrap();
+    await makeService(update).backfill();
 
     expect(update).toHaveBeenCalledTimes(3);
     expect(update).toHaveBeenCalledWith({ type: 'chat' }, { type: 'text' });
@@ -21,12 +21,18 @@ describe('MessageTypeBackfillService', () => {
 
   it('is a no-op-safe write (idempotent): affected:0 on already-neutral rows does not throw', async () => {
     const update = jest.fn().mockResolvedValue({ affected: 0 });
-    await expect(makeService(update).onApplicationBootstrap()).resolves.toBeUndefined();
+    await expect(makeService(update).backfill()).resolves.toBeUndefined();
     expect(update).toHaveBeenCalledTimes(3);
+  });
+
+  it('skips the UPDATE scans when no legacy rows remain', async () => {
+    const update = jest.fn();
+    await makeService(update, jest.fn().mockResolvedValue(false)).backfill();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('does not crash boot if the backfill query fails', async () => {
     const update = jest.fn().mockRejectedValue(new Error('db down'));
-    await expect(makeService(update).onApplicationBootstrap()).resolves.toBeUndefined();
+    await expect(makeService(update).backfill()).resolves.toBeUndefined();
   });
 });

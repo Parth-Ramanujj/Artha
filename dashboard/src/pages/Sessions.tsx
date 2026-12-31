@@ -14,6 +14,7 @@ import {
   Filter,
   Skull,
   Unlink,
+  Download,
 } from 'lucide-react';
 import { sessionApi, type Session } from '../services/api';
 import { queryKeys, useEnginesQuery } from '../hooks/queries';
@@ -242,7 +243,27 @@ export function Sessions() {
       }
       // Poll only while a QR actually exists to refresh (qr_ready): before that the endpoint 400s
       // by design (the engine hasn't produced one), and the WS session.qr push covers first display.
-      if (currentSession?.status !== 'qr_ready') return;
+      if (currentSession?.status !== 'qr_ready') {
+        const updated = await sessionApi.get(sessionId).catch(() => null);
+        if (updated) {
+          if (updated.status === 'ready') {
+            setQrData(null);
+            currentSessionName.current = '';
+            fetchSessions();
+            return;
+          }
+          if (updated.status === 'qr_ready') {
+            sessionsRef.current = sessionsRef.current.map(s => (s.id === sessionId ? updated : s));
+            setSessions(sessionsRef.current);
+          } else if (!['initializing', 'authenticating'].includes(updated.status)) {
+            setQrData(null);
+            currentSessionName.current = '';
+            fetchSessions();
+            return;
+          }
+        }
+        if (updated?.status !== 'qr_ready') return;
+      }
       try {
         const qr = await sessionApi.getQR(sessionId);
         setQrData({ sessionId, sessionName: currentSessionName.current, qrCode: qr.qrCode });
@@ -272,7 +293,7 @@ export function Sessions() {
       currentSessionName.current = qrData.sessionName;
       qrRefreshInterval.current = setInterval(() => {
         fetchQR(qrData.sessionId);
-      }, 5000);
+      }, 2000);
     }
     return () => {
       if (qrRefreshInterval.current) clearInterval(qrRefreshInterval.current);
@@ -370,6 +391,24 @@ export function Sessions() {
       return;
     }
 
+    // The official Cloud API has no QR: the QR window would wait forever and hide the real reason.
+    if (session?.engineType === 'cloud-api') {
+      let startError = '';
+      try {
+        await sessionApi.start(id);
+      } catch (err) {
+        startError = err instanceof Error ? err.message : '';
+      }
+      // Meta's own reason (an expired token, a wrong number id) is kept on the session.
+      const current = (await fetchSessions()).find(s => s.id === id);
+      if (current?.status === 'ready') toast.success(t('sessions.toasts.readyTitle'), t('sessions.toasts.readyDesc'));
+      else toast.error(t('sessions.toasts.failedTitle'), current?.lastError || startError || t('sessions.toasts.failedDesc'));
+      return;
+    }
+
+    // Immediately open QR loading modal for instant visual feedback so user is not left waiting
+    handleShowQR(id);
+
     try {
       // Use the authoritative response instead of fabricating a status. The old code wrote a local
       // `status: 'connecting'` — a value the gateway never emits — while keeping every other field
@@ -387,6 +426,7 @@ export function Sessions() {
       // authoritative reload + QR fallback behavior.
       const code = (err as { code?: string } | null | undefined)?.code;
       if (code === 'SESSION_NAME_TEARDOWN_PENDING') {
+        setQrData(null);
         const msg = err instanceof Error && err.message ? err.message : t('sessions.start.teardownPending');
         toast.warning(t('sessions.start.teardownPendingTitle'), msg);
         await fetchSessions();
@@ -437,6 +477,24 @@ export function Sessions() {
       // The error response carries no Session body, so re-fetch the authoritative state — phone:null
       // and the real status come from the list endpoint, not the error envelope.
       await fetchSessions();
+    }
+  };
+
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  /** Downloads every stored message of this number as one Excel file. */
+  const handleExport = async (session: Session) => {
+    setExportingId(session.id);
+    try {
+      const url = URL.createObjectURL(await sessionApi.exportMessages(session.id));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `whatsapp-chats-${session.name}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(t('sessions.actions.exportChats'), (err as Error).message);
+    } finally {
+      setExportingId(null);
     }
   };
 
@@ -529,6 +587,7 @@ export function Sessions() {
         <div className="search-input">
           <Search size={18} />
           <input
+            aria-label={t('sessions.searchPlaceholder')}
             type="text"
             placeholder={t('sessions.searchPlaceholder')}
             value={searchQuery}
@@ -588,6 +647,7 @@ export function Sessions() {
         >
           <label>{t('sessions.create.label')}</label>
           <input
+            aria-label={t('sessions.create.label')}
             type="text"
             placeholder={t('sessions.create.placeholder')}
             value={newSessionName}
@@ -657,18 +717,21 @@ export function Sessions() {
               <label style={{ marginTop: 16 }}>{t('sessions.create.cloudApiTitle')}</label>
               <p className="input-hint">{t('sessions.create.cloudApiHint')}</p>
               <input
+                aria-label={t('sessions.create.cloudApiTokenPlaceholder')}
                 type="password"
                 placeholder={t('sessions.create.cloudApiTokenPlaceholder')}
                 value={cloudApiToken}
                 onChange={e => setCloudApiToken(e.target.value)}
               />
               <input
+                aria-label={t('sessions.create.cloudApiPhoneIdPlaceholder')}
                 type="text"
                 placeholder={t('sessions.create.cloudApiPhoneIdPlaceholder')}
                 value={cloudApiPhoneId}
                 onChange={e => setCloudApiPhoneId(e.target.value)}
               />
               <input
+                aria-label={t('sessions.create.cloudApiWabaIdPlaceholder')}
                 type="text"
                 placeholder={t('sessions.create.cloudApiWabaIdPlaceholder')}
                 value={cloudApiWabaId}
@@ -1058,6 +1121,14 @@ export function Sessions() {
                     {t('sessions.actions.reconnect')}
                   </button>
                 ) : null}
+                <button
+                  className="btn-action"
+                  onClick={() => void handleExport(session)}
+                  disabled={exportingId === session.id}
+                >
+                  {exportingId === session.id ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                  {t('sessions.actions.exportChats')}
+                </button>
                 {canUnlinkSession(session, canWrite) && (
                   <button className="btn-action danger" onClick={() => setUnlinkConfirmId(session.id)}>
                     <Unlink size={16} />

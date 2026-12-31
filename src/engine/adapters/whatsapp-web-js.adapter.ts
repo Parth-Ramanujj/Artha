@@ -246,7 +246,7 @@ export function isHttpUrl(value: string): boolean {
 
 /**
  * Detect Puppeteer's "Execution context was destroyed" error. During `Client.inject()` this is most
- * often a persistent browser profile left stale by an OpenWA upgrade that changed the Chromium/Chrome
+ * often a persistent browser profile left stale by an Artha upgrade that changed the Chromium/Chrome
  * binary (e.g. the v0.8.12 amd64 Debian Chromium → Chrome for Testing switch, #663 / #708) — but it is
  * not exclusively that: Puppeteer also raises it on a page navigation or a renderer crash (see
  * puppeteer-core `ExecutionContext` / `IsolatedWorld`), so the caller advises rather than asserts.
@@ -566,6 +566,10 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
   }
 
   async initialize(callbacks: EngineEventCallbacks): Promise<void> {
+    return this.initializeInternal(callbacks, false);
+  }
+
+  private async initializeInternal(callbacks: EngineEventCallbacks, isRetry: boolean): Promise<void> {
     this.callbacks = callbacks;
     this.setStatus(EngineStatus.INITIALIZING);
 
@@ -587,6 +591,10 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
             '--no-first-run',
             '--no-zygote',
             '--disable-gpu',
+            '--disable-extensions',
+            '--disable-default-apps',
+            '--mute-audio',
+            '--no-default-browser-check',
           ];
 
       // Add proxy configuration if provided — but only when the URL parses to a supported scheme, so
@@ -613,7 +621,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
       // Marker arg: Chromium silently ignores unknown flags, so this exists purely as a label that
       // lets killOrphanedChromiumProcesses() identify this session's browser processes in `ps`
-      // output later (after a hard kill of the OpenWA process orphaned them).
+      // output later (after a hard kill of the Artha process orphaned them).
       puppeteerArgs.push(`--openwa-session=${this.config.sessionId}`);
 
       // Pin the WA-Web version (fixes the 1.34.x "stuck at authenticating" hang on some setups,
@@ -668,7 +676,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         this.setStatus(EngineStatus.DISCONNECTED);
         return;
       }
-      // Kill any Chromium that survived a hard kill of a previous OpenWA process lifetime (its
+      // Kill any Chromium that survived a hard kill of a previous Artha process lifetime (its
       // Puppeteer exit hook never ran, leaving an orphaned browser holding the profile). Safe here
       // for the same reason as the Singleton cleanup below: this runs only at engine (re)start,
       // before this lifetime's browser exists, so it cannot kill a live browser.
@@ -693,7 +701,9 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       const reason = error instanceof Error ? error.message : String(error);
       // Clean up any surviving browser process or stale lockfiles on initialize failure so the next attempt starts clean
       await killOrphanedChromiumProcesses(this.config.sessionId, this.logger).catch(() => undefined);
-      await removeStaleSingletonFiles(this.config.sessionId, this.config.sessionDataPath, this.logger).catch(() => undefined);
+      await removeStaleSingletonFiles(this.config.sessionId, this.config.sessionDataPath, this.logger).catch(
+        () => undefined,
+      );
       if (isExecutionContextDestroyedError(reason)) {
         // #708: Puppeteer's "Execution context was destroyed" during inject reads like a Puppeteer bug.
         // During initialize() its dominant cause is a browser profile left stale by an upgrade that
@@ -703,14 +713,15 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         // here: sessionDataPath is a required config field already resolved in the try block above, so
         // this can't throw and mask the original error we are about to rethrow.
         this.logger.warn(
-          `"${reason}" during initialize. If this followed an OpenWA upgrade that changed the ` +
-            `Chromium/Chrome binary (v0.8.12 amd64 switched Debian Chromium → Chrome for Testing), the ` +
-            `session's browser profile is likely stale — delete the profile dir ` +
+          `"${reason}" during initialize. Clearing stale session profile at ` +
             `"${path.join(path.resolve(this.config.sessionDataPath), `session-${this.config.sessionId}`)}" ` +
-            `and start again to re-scan. If no upgrade happened, Puppeteer also raises this on a page ` +
-            `navigation or renderer crash (check for memory pressure or a WhatsApp Web reload). ` +
-            `See docs/12-troubleshooting-faq.md.`,
+            `and retrying once for a fresh QR scan...`,
         );
+        await this.clearLocalAuth();
+        if (!isRetry && !this.tearingDown) {
+          this.client = null;
+          return this.initializeInternal(callbacks, true);
+        }
       }
       this.callbacks.onError?.(reason);
       throw error;
@@ -3129,9 +3140,16 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
     throw new EngineNotSupportedError('sendProduct');
   }
 
-  async sendCatalog(_chatId: string, _body?: string): Promise<MessageResult> {
+  /**
+   * whatsapp-web.js cannot read the catalog, but WhatsApp opens any business's catalog from its
+   * wa.me/c link, so the catalog is shared the way the WhatsApp app itself shares it.
+   */
+  async sendCatalog(chatId: string, body?: string): Promise<MessageResult> {
     this.ensureReady();
-    throw new EngineNotSupportedError('sendCatalog');
+    const phone = this.phoneNumber ?? this.client?.info?.wid?.user;
+    if (!phone) throw new Error('The connected WhatsApp number is not known yet; try again in a moment');
+    const link = `https://wa.me/c/${phone}`;
+    return this.sendTextMessage(chatId, body ? `${body}\n${link}` : link);
   }
 
   async getChats(): Promise<ChatSummary[]> {
@@ -3140,11 +3158,22 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
     // Instead of transferring full Chat instances over CDP and parsing them (which causes timeouts
     // for massive accounts), we extract only the lightweight ChatSummary fields directly from the
     // browser's local store.
+    // Only the fields read below; this runs inside the page, so the types are compile-time only.
+    interface PageChatModel {
+      id?: { _serialized: string };
+      formattedTitle?: string;
+      name?: string;
+      isGroup?: boolean;
+      unreadCount?: number;
+      t?: number;
+      msgs?: { models?: Array<{ body?: string; type?: MessageTypes }> };
+    }
     const rawSummaries = await this.client!.pupPage!.evaluate(() => {
-      const chatModels = window.require('WAWebCollections').Chat.getModelsArray();
-      return chatModels.map((chat: any) => {
-        let lastMessageBody = undefined;
-        let lastMessageType = undefined;
+      const collections = window.require('WAWebCollections') as { Chat: { getModelsArray(): PageChatModel[] } };
+      const chatModels = collections.Chat.getModelsArray();
+      return chatModels.map(chat => {
+        let lastMessageBody: string | undefined;
+        let lastMessageType: MessageTypes | undefined;
 
         if (chat.msgs && chat.msgs.models && chat.msgs.models.length > 0) {
           const lastMsg = chat.msgs.models[chat.msgs.models.length - 1];

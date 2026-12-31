@@ -2,6 +2,7 @@ import { DataSource, DataSourceOptions } from 'typeorm';
 import * as path from 'path';
 import { loadCliEnv } from './load-cli-env';
 import { sqliteDataMainPathCollision } from '../config/env.validation';
+import { databaseCa } from '../config/database-tls';
 
 // Load env with the same precedence as the app (process.env > .env > data/.env.generated), so the
 // migration CLI targets the SAME database the dashboard configured — not the default SQLite DB.
@@ -39,6 +40,23 @@ const dataEntities = [
   sourceGlob('..', 'modules', 'campaign', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'integrations', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'ai-calling', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'message-studio', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'whatsapp-form', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'sales-agent', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'google-business', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'library', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'customer-care', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'growth', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'social-automation', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'scraper', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'commerce', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'ai-workforce', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'message-costs', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'wallet', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'whatsapp-logs', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'chat-archive', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'sim-phone', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'wa-business', '**', '*.entity{.ts,.js}'),
 ];
 const dataMigrations = [sourceGlob('migrations', '*{.ts,.js}')];
 
@@ -86,6 +104,7 @@ export function buildPostgresDataSourceOptions(env: NodeJS.ProcessEnv = process.
       env.DATABASE_SSL === 'true'
         ? {
             rejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+            ca: databaseCa(env),
           }
         : false,
     extra: {

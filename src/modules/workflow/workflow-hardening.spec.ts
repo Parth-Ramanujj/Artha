@@ -260,15 +260,19 @@ describe('LeadService lead reuse', () => {
   beforeEach(() => {
     leads = [];
     const repo = {
-      findOne: jest.fn(({ where }: { where: Record<string, unknown> }) =>
+      findOne: jest.fn(({ where }: { where: Record<string, unknown> | Record<string, unknown>[] }) =>
         Promise.resolve(
           [...leads]
             .reverse()
-            .find(
-              l =>
-                l.customerPhone === where.customerPhone &&
-                (!where.mainService || l.mainService === where.mainService) &&
-                (!where.createdAt || l.createdAt.getTime() > Date.now() - 10 * 60 * 1000),
+            .find(l =>
+              [where]
+                .flat()
+                .some(
+                  w =>
+                    l.customerPhone === w.customerPhone &&
+                    (!w.mainService || l.mainService === w.mainService) &&
+                    (!w.createdAt || l.createdAt.getTime() > Date.now() - 10 * 60 * 1000),
+                ),
             ) ?? null,
         ),
       ),

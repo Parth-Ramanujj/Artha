@@ -1,0 +1,156 @@
+/* Fixed light colours: the brochure is printed and shared, so it ignores the dashboard theme. */
+.brochure {
+  background: #fff;
+  color: #1f2937;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 2rem;
+  border-radius: 12px;
+  font-family: inherit;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.brochure h2 {
+  font-size: 1.35rem;
+  margin: 2rem 0 1rem;
+  color: #111827;
+}
+.brochure-cover {
+  background: linear-gradient(135deg, #4f46e5, #8b5cf6 55%, #ec4899);
+  color: #fff;
+  border-radius: 12px;
+  padding: 2.5rem 2rem;
+}
+.brochure-cover h1 {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+.brochure-cover p {
+  margin: 0;
+  opacity: 0.95;
+}
+.brochure-kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.brochure-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+}
+.brochure-agent {
+  border: 1px solid #e5e7eb;
+  border-top: 5px solid;
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+  break-inside: avoid;
+}
+.brochure-agent h3 {
+  margin: 0;
+  font-size: 1.3rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.brochure-agent h3 small {
+  font-size: 0.85rem;
+  color: #6b7280;
+  font-weight: 600;
+}
+.brochure-tagline {
+  margin: 0.4rem 0;
+  color: #374151;
+}
+.brochure-agent ul {
+  margin: 0.4rem 0;
+  padding-left: 1.1rem;
+  font-size: 0.92rem;
+}
+.brochure-price {
+  font-size: 1.35rem;
+  font-weight: 800;
+  margin: 0.5rem 0 0;
+}
+.brochure-price span {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #6b7280;
+}
+.brochure-includes {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: #6b7280;
+}
+.brochure-bundle {
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border-radius: 10px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  break-inside: avoid;
+}
+.brochure-bundle h2 {
+  margin: 0 0 0.35rem;
+}
+.brochure-bundle p {
+  margin: 0;
+}
+.brochure-plans {
+  width: 100%;
+  border-collapse: collapse;
+}
+.brochure-plans th,
+.brochure-plans td {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #e5e7eb;
+}
+.brochure-note {
+  font-size: 0.85rem;
+  color: #6b7280;
+}
+.brochure-steps li {
+  margin-bottom: 0.35rem;
+}
+@media (max-width: 640px) {
+  .brochure-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media print {
+  .brochure {
+    padding: 0;
+    max-width: none;
+  }
+}
+.brochure-logo {
+  height: 40px;
+  margin-bottom: 0.75rem;
+}
+.brochure h3 {
+  color: #111827;
+}
+.brochure-cover h1 {
+  color: #fff;
+}
+.brochure-logo {
+  background: #fff;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+@page {
+  margin: 10mm;
+}
+@media print {
+  .brochure h2 {
+    margin: 1.1rem 0 0.6rem;
+  }
+  .brochure-plans th,
+  .brochure-plans td {
+    padding: 0.35rem 0.75rem;
+  }
+}

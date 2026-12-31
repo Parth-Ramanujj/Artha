@@ -1,6 +1,7 @@
+import { aiCallingLog } from './ai-calling-log.service';
 import { EventEmitter } from 'events';
-import { CallSession, CallSessionResult, CallTransport, ChatMessage } from './call-session';
-import { FinalTranscript, SpeechFactory, SttStream, TtsOptions, TtsStream } from './sarvam';
+import { CallSession, CallSessionConfig, CallSessionResult, CallTransport, ChatMessage } from './call-session';
+import { FinalTranscript, SpeechFactory, SttStream, TtsOptions, TtsStream, VoiceStyle } from './sarvam';
 import { DEFAULT_AGENT, END_CALL_MARKER, STOCK_PHRASES } from './call-brain';
 
 class FakeStt extends EventEmitter implements SttStream {
@@ -20,6 +21,7 @@ class FakeStt extends EventEmitter implements SttStream {
 
 class FakeTts extends EventEmitter implements TtsStream {
   said: string[] = [];
+  styles: VoiceStyle[] = [];
   resets = 0;
   closed = false;
   constructor(readonly options: TtsOptions) {
@@ -32,6 +34,9 @@ class FakeTts extends EventEmitter implements TtsStream {
       this.emit('audio', Buffer.from(text));
       this.emit('spoken');
     });
+  }
+  setStyle(style: VoiceStyle): void {
+    this.styles.push(style);
   }
   reset(): void {
     this.resets++;
@@ -63,11 +68,12 @@ class FakeTransport extends EventEmitter implements CallTransport {
   }
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 80));
+const flush = (ms = 120) => new Promise(resolve => setTimeout(resolve, ms));
 
 function setup(
   reply: (messages: ChatMessage[], signal: AbortSignal) => AsyncIterable<string>,
   silenceTimeoutMs = 60_000,
+  extra: Partial<CallSessionConfig> = {},
 ) {
   const stt = new FakeStt();
   const voices: FakeTts[] = [];
@@ -87,6 +93,9 @@ function setup(
     speech,
     reply,
     silenceTimeoutMs,
+    bargeInMs: 30,
+    turnGraceMs: 0,
+    ...extra,
   });
   const ended = new Promise<CallSessionResult>(resolve => session.once('ended', resolve));
   session.start();
@@ -101,6 +110,16 @@ async function* tokens(...parts: string[]): AsyncIterable<string> {
 }
 
 describe('CallSession', () => {
+  it('logs an engine error under its call, so the business can see it', async () => {
+    const log = jest.spyOn(aiCallingLog, 'error');
+    const { stt, ended } = setup(() => tokens(), undefined, { callId: 'call-7', channel: 'phone' });
+    stt.emit('error', new Error('engine down'));
+    await ended;
+    expect(log.mock.calls.length).toBeGreaterThan(0);
+    for (const [, , meta] of log.mock.calls) expect(meta).toMatchObject({ callId: 'call-7', channel: 'phone' });
+    log.mockRestore();
+  });
+
   it('greets by name in Gujarati as soon as the call connects', async () => {
     const { voices, transport, session } = setup(() => tokens());
     await flush();
@@ -128,15 +147,102 @@ describe('CallSession', () => {
     session.finish('error');
   });
 
-  it('stops talking the moment the customer interrupts', async () => {
+  it('stops talking once the customer keeps talking over it', async () => {
     const { stt, voices, transport, session } = setup(() => tokens());
     transport.autoPlay = false; // the greeting is still playing
     await flush();
     stt.emit('speech_start');
+    expect(transport.cleared).toBe(0);
+    await flush();
     expect(transport.cleared).toBe(1);
     expect(voices[0].resets).toBe(1);
     expect(session.turns[0].interrupted).toBe(true);
     session.finish('error');
+  });
+
+  it('talks through a cough or a short noise', async () => {
+    const { stt, transport, session } = setup(() => tokens());
+    transport.autoPlay = false;
+    await flush();
+    stt.emit('speech_start');
+    stt.emit('speech_end');
+    await flush();
+    expect(transport.cleared).toBe(0);
+    session.finish('error');
+  });
+
+  it('keeps talking when the customer just says "હા" while listening', async () => {
+    let replies = 0;
+    const { stt, transport, session } = setup(() => {
+      replies++;
+      return tokens('જી.');
+    });
+    transport.autoPlay = false;
+    await flush();
+    stt.speech('હા');
+    await flush();
+    expect(transport.cleared).toBe(0);
+    expect(replies).toBe(0);
+    expect(session.turns.map(t => t.role)).toEqual(['agent']);
+    session.finish('error');
+  });
+
+  it('changes the voice to match the mood, without reading the tone tag aloud', async () => {
+    const seen: ChatMessage[][] = [];
+    const { stt, voices, session } = setup(messages => {
+      seen.push(messages);
+      return tokens('[[TO', 'NE:empathetic]] ', 'અરે, એ તો ખોટું થયું.');
+    });
+    await flush();
+    stt.speech('મારો ક્લેમ રિજેક્ટ થઈ ગયો');
+    await flush();
+    expect(voices[0].said.at(-1)).toBe('અરે, એ તો ખોટું થયું.');
+    expect(voices[0].styles.at(-1)).toEqual({ pace: 0.92, temperature: 0.5 });
+    expect(session.turns.at(-1)).toMatchObject({ role: 'agent', tone: 'empathetic' });
+    stt.speech('હવે શું કરું?');
+    await flush();
+    expect(seen[1].at(-2)).toEqual({ role: 'assistant', content: '[[TONE:empathetic]] અરે, એ તો ખોટું થયું.' });
+    session.finish('error');
+  });
+
+  it('says "hmm..." instead of leaving the line dead while a reply is slow', async () => {
+    const { stt, voices, session } = setup(
+      async function* () {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        yield 'જી, બરાબર.';
+      },
+      60_000,
+      { fillerAfterMs: 10 },
+    );
+    await flush();
+    stt.speech('મારે SIP વિશે જાણવું છે');
+    await flush();
+    expect(voices[0].said.slice(1)).toEqual([STOCK_PHRASES['gu-IN'].thinking[0], 'જી, બરાબર.']);
+    expect(session.turns.at(-1)).toMatchObject({ role: 'agent', text: 'જી, બરાબર.' });
+    session.finish('error');
+  });
+
+  it('gives up politely when the language model keeps failing or hangs', async () => {
+    const { stt, voices, ended } = setup(
+      (_messages, signal) => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<string>>((_resolve, reject) =>
+              signal.addEventListener('abort', () => reject(new Error('aborted'))),
+            ),
+        }),
+      }),
+      60_000,
+      { replyTimeoutMs: 20, fillerAfterMs: 60_000 },
+    );
+    await flush();
+    stt.speech('હેલો');
+    await flush();
+    expect(voices[0].said.at(-1)).toBe(STOCK_PHRASES['gu-IN'].repeat);
+    stt.speech('હેલો?');
+    const result = await ended;
+    expect(voices[0].said.at(-1)).toBe(STOCK_PHRASES['gu-IN'].troubleGoodbye);
+    expect(result).toMatchObject({ reason: 'error', error: 'The language model did not answer' });
   });
 
   it('does not treat speech as an interruption once the agent is quiet', async () => {
@@ -192,6 +298,21 @@ describe('CallSession', () => {
     session.finish('error');
   });
 
+  it.each(['playback is never confirmed', 'the voice engine stays silent'])(
+    'ends at the time limit even when %s',
+    async why => {
+      const { transport, voices, ended } = setup(() => tokens(), 60_000, {
+        agent: { ...DEFAULT_AGENT, maxCallSeconds: 0.15 },
+        limitGraceMs: 100,
+      });
+      if (why.startsWith('playback')) transport.autoPlay = false;
+      else voices[0].say = () => undefined;
+      const result = await Promise.race([ended, flush(1500).then(() => null)]);
+      expect(result).toMatchObject({ reason: 'time_limit' });
+      expect(transport.hungUp).toBe(true);
+    },
+  );
+
   it('reports the customer hanging up once, and closes the speech streams', async () => {
     const { stt, voices, transport, ended } = setup(() => tokens());
     await flush();
@@ -228,5 +349,125 @@ describe('CallSession', () => {
     const result = await ended;
     expect(result.reason).toBe('agent_ended');
     expect(transport.hungUp).toBe(true);
+  });
+
+  describe('turn taking', () => {
+    it('answers once when the customer only paused mid-sentence', async () => {
+      const seen: ChatMessage[][] = [];
+      const { stt, transport, session } = setup(
+        messages => {
+          seen.push(messages);
+          return tokens(seen.length === 1 ? 'પહેલો જવાબ.' : 'બીજો જવાબ.');
+        },
+        60_000,
+        { turnGraceMs: 150 },
+      );
+      await flush(20);
+      const greeting = transport.played.length;
+      stt.speech('મારે વીમો');
+      await flush(50);
+      stt.speech('જોઈએ છે ફેમિલી માટે');
+      await flush(400);
+      expect(transport.played.slice(greeting)).toEqual(['બીજો જવાબ.']);
+      expect(seen[1].at(-1)).toEqual({ role: 'user', content: 'મારે વીમો જોઈએ છે ફેમિલી માટે' });
+      expect(session.turns.map(t => `${t.role}: ${t.text}`).slice(1)).toEqual([
+        'customer: મારે વીમો જોઈએ છે ફેમિલી માટે',
+        'agent: બીજો જવાબ.',
+      ]);
+      session.finish('error');
+    });
+
+    it('holds the reply while the customer is still talking', async () => {
+      const { stt, transport, session } = setup(() => tokens('જી, સરસ.'), 60_000, { turnGraceMs: 100 });
+      await flush(20);
+      const greeting = transport.played.length;
+      stt.emit('speech_start');
+      stt.emit('speech_end');
+      stt.emit('final', { text: 'મારે SIP', language: 'gu-IN', confidence: 0.9 });
+      stt.emit('speech_start'); // they carry on, but no words come of it
+      await flush(250);
+      expect(transport.played.length).toBe(greeting);
+      expect(session.turns).toHaveLength(2);
+      stt.emit('speech_end');
+      await flush(200);
+      expect(transport.played.slice(greeting)).toEqual(['જી, સરસ.']);
+      expect(session.turns.at(-1)).toMatchObject({ role: 'agent', text: 'જી, સરસ.' });
+      session.finish('error');
+    });
+
+    it('puts the part of a reply the customer heard on record when they cut it off', async () => {
+      const seen: ChatMessage[][] = [];
+      const { stt, session } = setup(async function* (messages) {
+        seen.push(messages);
+        if (seen.length > 1) {
+          yield* tokens('બીજો જવાબ.');
+          return;
+        }
+        yield 'પહેલો જવાબ. ';
+        await flush(300);
+        yield 'હજી બાકી.';
+      });
+      await flush(20);
+      stt.speech('હેલો');
+      await flush(50);
+      stt.speech('એક મિનિટ');
+      await flush();
+      expect(session.turns.map(t => `${t.role}${t.interrupted ? '!' : ''}: ${t.text}`).slice(1)).toEqual([
+        'customer: હેલો',
+        'agent!: પહેલો જવાબ.',
+        'customer: એક મિનિટ',
+        'agent: બીજો જવાબ.',
+      ]);
+      expect(seen[1].at(-2)?.content).toContain('પહેલો જવાબ. (the customer interrupted here)');
+      session.finish('error');
+    });
+
+    it('marks a finished reply interrupted when the customer talks over its playback', async () => {
+      const { stt, transport, session } = setup(() => tokens('જવાબ એક.'));
+      await flush(20);
+      transport.autoPlay = false;
+      stt.speech('હેલો');
+      await flush(50);
+      stt.speech('બીજી વાત');
+      await flush(50);
+      expect(session.turns[2]).toMatchObject({ role: 'agent', text: 'જવાબ એક.', interrupted: true });
+      expect(session.turns[3]).toMatchObject({ role: 'customer', text: 'બીજી વાત' });
+      session.finish('error');
+    });
+
+    it('merges back-to-back customer turns into one message for the model', async () => {
+      const seen: ChatMessage[][] = [];
+      const { stt, session } = setup(async function* (messages) {
+        seen.push(messages);
+        await flush(100);
+        yield 'ઠીક છે.';
+      });
+      await flush(20);
+      stt.speech('હેલો');
+      stt.emit('speech_start');
+      await flush(60); // still talking: barge-in stops the unheard reply
+      stt.emit('final', { text: 'સાંભળો', language: 'gu-IN', confidence: 0.9 });
+      await flush(20);
+      expect(session.turns.slice(-2).map(t => t.role)).toEqual(['customer', 'customer']);
+      expect(seen.at(-1)?.at(-1)).toEqual({ role: 'user', content: 'હેલો\nસાંભળો' });
+      session.finish('error');
+    });
+
+    it('does not stack the reply\'s own "hmm" on the spoken filler', async () => {
+      const { stt, voices, session } = setup(
+        async function* () {
+          await flush(80);
+          yield 'હમ્મ, સરસ.';
+        },
+        60_000,
+        { fillerAfterMs: 20 },
+      );
+      await flush(20);
+      stt.speech('મારે SIP કરવી છે');
+      await flush(200);
+      expect(voices[0].said.slice(1)).toEqual([STOCK_PHRASES['gu-IN'].thinking[0], 'સરસ.']);
+      expect(session.turns.at(-1)).toMatchObject({ role: 'agent', text: 'સરસ.' });
+      session.finish('error');
+    });
   });
 });

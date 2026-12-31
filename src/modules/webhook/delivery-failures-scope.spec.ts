@@ -5,6 +5,7 @@
 import { DataSource } from 'typeorm';
 import { WebhookService } from './webhook.service';
 import { WebhookDeliveryFailure } from './entities/webhook-delivery-failure.entity';
+import { Session, SessionStatus } from '../session/entities/session.entity';
 
 describe('WebhookService.listDeliveryFailures session scoping', () => {
   let ds: DataSource;
@@ -14,10 +15,17 @@ describe('WebhookService.listDeliveryFailures session scoping', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [WebhookDeliveryFailure],
+      entities: [WebhookDeliveryFailure, Session],
       synchronize: true,
     });
     await ds.initialize();
+    const sessions = ds.getRepository(Session);
+    await sessions.save(
+      sessions.create({ id: 'sessA', name: 'sessA', businessId: 'bizA', status: SessionStatus.READY, config: {} }),
+    );
+    await sessions.save(
+      sessions.create({ id: 'sessB', name: 'sessB', businessId: 'bizB', status: SessionStatus.READY, config: {} }),
+    );
     const failureRepo = ds.getRepository(WebhookDeliveryFailure);
     const cfg = { get: () => false };
     service = new WebhookService({} as never, failureRepo, cfg as never, {} as never, undefined);
@@ -57,5 +65,11 @@ describe('WebhookService.listDeliveryFailures session scoping', () => {
   it('an unrestricted key can narrow to a single session via the query param', async () => {
     const rows = await service.listDeliveryFailures({ sessionId: 'sessB' }, null);
     expect(rows.map(r => r.sessionId)).toEqual(['sessB']);
+  });
+
+  it('a business key without allowedSessions still sees only its own business sessions', async () => {
+    const rows = await service.listDeliveryFailures({}, null, 'bizA');
+    expect(rows.map(r => r.sessionId)).toEqual(['sessA']);
+    expect(await service.listDeliveryFailures({ sessionId: 'sessB' }, null, 'bizA')).toEqual([]);
   });
 });

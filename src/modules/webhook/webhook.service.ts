@@ -7,13 +7,14 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindManyOptions, In, LessThan, Repository } from 'typeorm';
+import { EntityManager, FindManyOptions, In, LessThan, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import * as crypto from 'crypto';
 import { Webhook } from './entities/webhook.entity';
 import { WebhookDeliveryFailure } from './entities/webhook-delivery-failure.entity';
+import { Session } from '../session/entities/session.entity';
 import { recordWebhookDeliveryFailure, statusCodeFromError } from './utils/record-delivery-failure';
 import { CreateWebhookDto, UpdateWebhookDto } from './dto';
 import { createLogger } from '../../common/services/logger.service';
@@ -22,6 +23,7 @@ import { incrementWebhookDeliveryFailures } from '../../common/metrics/webhook-d
 import { ListOptions, resolveListWindow } from '../../common/utils/paginate';
 import { QUEUE_NAMES } from '../queue/queue-names';
 import { generateIdempotencyKey, generateDeliveryId } from './utils/idempotency.util';
+import { RESERVED_WEBHOOK_HEADER, withLegacyHeaders } from './utils/legacy-headers';
 import { evaluateFilters } from './filters/filter-evaluator';
 import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.service';
 import { userPart } from '../../engine/identity/wa-id';
@@ -90,6 +92,9 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = createLogger('WebhookService');
   private readonly queueEnabled: boolean;
   private readonly dispatchLimiter: ConcurrencyLimiter;
+  private readonly sessionLimiters = new Map<string, ConcurrencyLimiter>();
+  private readonly retrySleepWakeups = new Set<() => void>();
+  private shuttingDown = false;
   private cleanupTimer?: ReturnType<typeof setInterval>;
   /**
    * Context of every delivery currently holding a dispatch-limiter slot (queued-path enqueue or a
@@ -186,15 +191,27 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
     if (this.cleanupTimer) {
       clearInterval(this.cleanupTimer);
     }
+    this.shuttingDown = true;
     if (!this.queueEnabled) {
       this.dispatchLimiter.close();
+      for (const limiter of this.sessionLimiters.values()) {
+        limiter.close();
+      }
+      for (const wake of this.retrySleepWakeups) {
+        wake();
+      }
+      this.retrySleepWakeups.clear();
     }
     const drainMs = Math.max(
       0,
       this.configService.get<number>('webhook.shutdownDrainMs', DEFAULT_WEBHOOK_SHUTDOWN_DRAIN_MS),
     );
     const deadline = Date.now() + drainMs;
-    while (this.dispatchLimiter.activeCount > 0 || this.pendingBookkeeping.size > 0) {
+    while (
+      this.dispatchLimiter.activeCount > 0 ||
+      [...this.sessionLimiters.values()].some(l => l.activeCount > 0) ||
+      this.pendingBookkeeping.size > 0
+    ) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
       await this.delay(Math.min(50, remaining));
@@ -206,6 +223,20 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
       });
     }
     this.inFlightDeliveries.clear();
+  }
+
+  private getSessionLimiter(sessionId: string): ConcurrencyLimiter {
+    let limiter = this.sessionLimiters.get(sessionId);
+    if (!limiter) {
+      const globalMax = Math.max(1, Math.floor(this.configService.get<number>('webhook.dispatchConcurrency', 16)));
+      const perSessionCap = this.configService.get<number>('webhook.perSessionDispatchConcurrency', 4);
+      const perSessionMax = Math.max(1, Math.min(globalMax, Math.floor(perSessionCap)));
+      const maxQueued = this.configService.get<number>('webhook.dispatchMaxQueued', 1000);
+      limiter = new ConcurrencyLimiter(perSessionMax, maxQueued);
+      if (this.shuttingDown && !this.queueEnabled) limiter.close();
+      this.sessionLimiters.set(sessionId, limiter);
+    }
+    return limiter;
   }
 
   /**
@@ -271,13 +302,41 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async findAll(allowedSessions?: string[] | null, opts: ListOptions = {}): Promise<Webhook[]> {
-    // A session-restricted key only sees its own sessions' webhooks; an unrestricted key
-    // (null/empty allowlist, e.g. ADMIN) sees all — mirroring the ApiKeyGuard allowedSessions model.
-    const { limit, offset } = resolveListWindow(opts.limit, opts.offset);
-    const options: FindManyOptions<Webhook> = { order: { createdAt: 'DESC' }, take: limit, skip: offset };
+  private async resolveAllowedSessionsForBusiness(
+    manager: EntityManager,
+    allowedSessions?: string[] | null,
+    businessId?: string | null,
+  ): Promise<{ restricted: true; sessionIds: string[] } | { restricted: false }> {
+    if (businessId) {
+      const bizSessions = await manager.find(Session, { where: { businessId }, select: { id: true } });
+      const bizIds = bizSessions.map(s => s.id);
+      const sessionIds =
+        allowedSessions && allowedSessions.length > 0 ? allowedSessions.filter(s => bizIds.includes(s)) : bizIds;
+      return { restricted: true, sessionIds };
+    }
     if (allowedSessions && allowedSessions.length > 0) {
-      options.where = { sessionId: In(allowedSessions) };
+      return { restricted: true, sessionIds: allowedSessions };
+    }
+    return { restricted: false };
+  }
+
+  async findAll(
+    allowedSessions?: string[] | null,
+    opts: ListOptions = {},
+    businessId?: string | null,
+  ): Promise<Webhook[]> {
+    // A session-restricted or business-scoped key only sees its own sessions' webhooks; an
+    // unrestricted super-admin key (no businessId and null/empty allowlist) sees all.
+    const { limit, offset } = resolveListWindow(opts.limit, opts.offset);
+    const scope = await this.resolveAllowedSessionsForBusiness(
+      this.webhookRepository.manager,
+      allowedSessions,
+      businessId,
+    );
+    if (scope.restricted && scope.sessionIds.length === 0) return [];
+    const options: FindManyOptions<Webhook> = { order: { createdAt: 'DESC' }, take: limit, skip: offset };
+    if (scope.restricted) {
+      options.where = { sessionId: In(scope.sessionIds) };
     }
     return this.webhookRepository.find(options);
   }
@@ -285,17 +344,23 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
   /**
    * Recently-failed webhook deliveries (most recent first), so an operator can see what was lost during
    * a receiver outage. ADMIN-only operational data; an optional sessionId narrows it. Bounded by the
-   * shared pagination window. The calling key's allowedSessions is authoritative — the sessionId query
-   * param may only narrow within it — because this endpoint takes sessionId as a query param, which the
-   * ApiKeyGuard fence (route params only) does not scope; otherwise a session-restricted key could read
-   * every session's failed-delivery URLs and errors.
+   * shared pagination window. The calling key's allowedSessions (and businessId when set) are authoritative —
+   * the sessionId query param may only narrow within them — because this endpoint takes sessionId as a
+   * query param, which the ApiKeyGuard fence (route params only) does not scope.
    */
   async listDeliveryFailures(
     opts: ListOptions & { sessionId?: string } = {},
     allowedSessions?: string[] | null,
+    businessId?: string | null,
   ): Promise<WebhookDeliveryFailure[]> {
     const { limit, offset } = resolveListWindow(opts.limit, opts.offset);
-    const sessionScope = resolveSessionScope(allowedSessions, opts.sessionId);
+    const scope = await this.resolveAllowedSessionsForBusiness(
+      this.failureRepository.manager,
+      allowedSessions,
+      businessId,
+    );
+    if (scope.restricted && scope.sessionIds.length === 0) return [];
+    const sessionScope = resolveSessionScope(scope.restricted ? scope.sessionIds : null, opts.sessionId);
     if (sessionScope !== null && sessionScope.length === 0) return []; // requested session outside the key's scope
     return this.failureRepository.find({
       where: sessionScope ? { sessionId: In(sessionScope) } : {},
@@ -349,7 +414,7 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey: generateIdempotencyKey('test', { webhookId: webhook.id }),
       deliveryId: generateDeliveryId(),
       data: {
-        message: 'This is a test webhook from OpenWA',
+        message: 'This is a test webhook from Artha',
         webhookId: webhook.id,
         url: webhook.url,
       },
@@ -360,15 +425,15 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
       // Custom headers FIRST so the system headers below always win.
       ...this.sanitizeCustomHeaders(webhook.headers),
       'Content-Type': 'application/json',
-      'User-Agent': 'OpenWA-Webhook/1.0.0',
-      'X-OpenWA-Event': 'test',
-      'X-OpenWA-Idempotency-Key': testPayload.idempotencyKey,
-      'X-OpenWA-Delivery-Id': testPayload.deliveryId,
-      'X-OpenWA-Retry-Count': '0',
+      'User-Agent': 'Artha-Webhook/1.0.0',
+      'X-Artha-Event': 'test',
+      'X-Artha-Idempotency-Key': testPayload.idempotencyKey,
+      'X-Artha-Delivery-Id': testPayload.deliveryId,
+      'X-Artha-Retry-Count': '0',
     };
 
     if (webhook.secret) {
-      headers['X-OpenWA-Signature'] = this.generateSignature(body, webhook.secret);
+      headers['X-Artha-Signature'] = this.generateSignature(body, webhook.secret);
     }
 
     try {
@@ -376,7 +441,7 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
         webhook.url,
         {
           method: 'POST',
-          headers,
+          headers: withLegacyHeaders(headers),
           body,
           // Use the configured WEBHOOK_TIMEOUT (single source of truth across queued/test/direct paths).
           signal: AbortSignal.timeout(this.configService.get<number>('webhook.timeout', 10000)),
@@ -392,7 +457,13 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async dispatch(sessionId: string, event: string, data: Record<string, unknown>): Promise<void> {
+  async dispatch(
+    sessionId: string,
+    event: string,
+    data: Record<string, unknown>,
+    /** Skip "*" webhooks: for new event kinds that existing catch-all receivers have never seen. */
+    options?: { explicitOnly?: boolean },
+  ): Promise<void> {
     // Callers fire-and-forget this (`void dispatch(...)`), so a failure looking up webhooks must be
     // logged and swallowed here — otherwise it surfaces as an unhandled promise rejection.
     let webhooks: Webhook[];
@@ -412,7 +483,9 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
     // lid-addressed sender (e.g. an unresolved @lid group participant). Absent store -> no resolution.
     const resolveLid = (jid: string): string | null => this.lidMappingStore?.getCached(userPart(jid)) ?? null;
     const matchingWebhooks = webhooks.filter(
-      w => (w.events.includes(event) || w.events.includes('*')) && evaluateFilters(w.filters, event, data, resolveLid),
+      w =>
+        (w.events.includes(event) || (!options?.explicitOnly && w.events.includes('*'))) &&
+        evaluateFilters(w.filters, event, data, resolveLid),
     );
 
     // Base idempotency key for this event occurrence. occurredAt is captured once here and reused for
@@ -474,12 +547,14 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
     };
 
     // Dispatch to all matching webhooks concurrently — one slow/hanging receiver must not head-of-line-
-    // block delivery to the sibling webhooks of the same event (the direct/fallback paths await a
-    // recursive retry with backoff sleeps).
-    const deliverOne = async (webhook: Webhook, deliveryId: string, idempotencyKey: string): Promise<void> => {
-      let finalPayload: WebhookPayload;
-      let body: string;
-      let headers: Record<string, string>;
+    // block delivery to sibling webhooks. Preflight prepares the signed/filtered body once; in direct
+    // mode, retries release the concurrency slot during backoff sleeps so one broken receiver cannot
+    // starve other businesses.
+    const prepareDelivery = async (
+      webhook: Webhook,
+      deliveryId: string,
+      idempotencyKey: string,
+    ): Promise<{ finalPayload: WebhookPayload; body: string; headers: Record<string, string> } | null> => {
       try {
         const payload: WebhookPayload = {
           event,
@@ -506,14 +581,14 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
             webhookId: webhook.id,
             action: 'webhook_cancelled_by_plugin',
           });
-          return;
+          return null;
         }
 
         // Null/undefined hook results mean "no override", matching an object without payload.
-        finalPayload = (hookResult as { payload?: WebhookPayload } | null | undefined)?.payload ?? payload;
+        const finalPayload = (hookResult as { payload?: WebhookPayload } | null | undefined)?.payload ?? payload;
         // Re-assert EVERY identity field after the (untrusted) hook chain. A hook may rewrite data,
         // but event/sessionId/timestamp and the dedupe ids must remain the server's values: the
-        // receiver verifies the signature over this body and compares it against the X-OpenWA-*
+        // receiver verifies the signature over this body and compares it against the X-Artha-*
         // headers, and failure records are filed by these fields — a rewritten sessionId/event
         // misfiles them across sessions.
         finalPayload.event = event;
@@ -530,7 +605,7 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
           'webhook.maxPayloadBytes',
           DEFAULT_WEBHOOK_MAX_PAYLOAD_BYTES,
         );
-        body = JSON.stringify(finalPayload);
+        let body = JSON.stringify(finalPayload);
         let payloadBytes = Buffer.byteLength(body, 'utf8');
         if (payloadBytes > maxPayloadBytes) {
           // Size-gated body shedding: over budget, strip ANY remaining inline media blob (threshold
@@ -553,171 +628,149 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
             ),
             'webhook_payload_oversize',
           );
-          return;
+          return null;
         }
 
-        headers = {
+        const headers: Record<string, string> = {
           ...this.sanitizeCustomHeaders(webhook.headers),
           'Content-Type': 'application/json',
-          'User-Agent': 'OpenWA-Webhook/1.0.0',
-          'X-OpenWA-Event': event,
-          'X-OpenWA-Idempotency-Key': idempotencyKey,
-          'X-OpenWA-Delivery-Id': deliveryId,
-          'X-OpenWA-Retry-Count': '0',
+          'User-Agent': 'Artha-Webhook/1.0.0',
+          'X-Artha-Event': event,
+          'X-Artha-Idempotency-Key': idempotencyKey,
+          'X-Artha-Delivery-Id': deliveryId,
+          'X-Artha-Retry-Count': '0',
         };
+        return { finalPayload, body, headers };
       } catch (error) {
         await recordUndelivered(webhook, deliveryId, idempotencyKey, error, 'webhook_dispatch_preflight_failed');
-        return;
+        return null;
       }
+    };
 
-      // Use queue if available, otherwise fallback to direct delivery
-      if (this.queueEnabled && this.webhookQueue) {
-        try {
-          // Sign the exact pre-serialized body from preflight. The processor re-serializes the same
-          // payload object at delivery time (JSON key order survives the Redis round-trip), so the
-          // signature stays valid over the bytes the receiver sees.
-          const signature = webhook.secret ? this.generateSignature(body, webhook.secret) : '';
+    const enqueueOrFallback = async (
+      webhook: Webhook,
+      deliveryId: string,
+      idempotencyKey: string,
+      prepared: { finalPayload: WebhookPayload; body: string; headers: Record<string, string> },
+    ): Promise<void> => {
+      const { finalPayload, body, headers } = prepared;
+      try {
+        // Sign the exact pre-serialized body from preflight. The processor re-serializes the same
+        // payload object at delivery time (JSON key order survives the Redis round-trip), so the
+        // signature stays valid over the bytes the receiver sees.
+        const signature = webhook.secret ? this.generateSignature(body, webhook.secret) : '';
 
-          if (webhook.secret) {
-            headers['X-OpenWA-Signature'] = signature;
-          }
-
-          const jobData: WebhookJobData = {
-            webhookId: webhook.id,
-            url: webhook.url,
-            event,
-            payload: finalPayload,
-            headers,
-            attempt: 1,
-            maxRetries: webhook.retryCount,
-          };
-
-          await this.webhookQueue.add(`webhook-${webhook.id}`, jobData, {
-            attempts: webhook.retryCount,
-            backoff: {
-              type: 'exponential',
-              delay: this.configService.get<number>('webhook.retryDelay', 5000),
-            },
-          });
-
-          // Execute hook after successful queue (NOT delivery - that happens in processor)
-          await this.hookManager.execute(
-            'webhook:queued',
-            { sessionId, event, webhookId: webhook.id, deliveryId },
-            { sessionId, source: 'WebhookService' },
-          );
-
-          this.logger.debug(`Webhook job queued for ${webhook.id}`, {
-            webhookId: webhook.id,
-            event,
-            idempotencyKey,
-            deliveryId,
-            action: 'webhook_queued',
-          });
-        } catch (error) {
-          // Execute hook on queue error (not delivery error - that happens in processor)
-          await this.hookManager.execute(
-            'webhook:error',
-            { sessionId, event, webhookId: webhook.id, error: `Queue failed: ${String(error)}` },
-            { sessionId, source: 'WebhookService' },
-          );
-
-          this.logger.error(`Failed to queue webhook ${webhook.id}`, String(error), {
-            webhookId: webhook.id,
-            action: 'webhook_queue_failed',
-          });
-
-          // Fallback: deliver directly when the queue add failed (e.g. Redis unreachable with the
-          // producer's enableOfflineQueue:false). This is at-least-once — if add() actually reached
-          // Redis before rejecting, the queued job AND this fallback may both POST. Both paths carry the
-          // same X-OpenWA-Idempotency-Key / X-OpenWA-Delivery-Id, so a conformant receiver dedupes.
-          try {
-            await this.deliverWebhook(webhook, finalPayload, headers, body);
-
-            await this.hookManager.execute(
-              'webhook:delivered',
-              { sessionId, event, webhookId: webhook.id, deliveryId, fallback: 'queue_failed' },
-              { sessionId, source: 'WebhookService' },
-            );
-
-            await this.hookManager.execute(
-              'webhook:after',
-              { sessionId, event, webhookId: webhook.id, success: true, fallback: 'queue_failed' },
-              { sessionId, source: 'WebhookService' },
-            );
-          } catch (fallbackError) {
-            await this.hookManager.execute(
-              'webhook:error',
-              {
-                sessionId,
-                event,
-                webhookId: webhook.id,
-                error: `Queue fallback delivery failed: ${redactSsrfError(fallbackError, this.logger, 'webhook fallback delivery')}`,
-              },
-              { sessionId, source: 'WebhookService' },
-            );
-
-            this.logger.error(`Queue fallback delivery failed for webhook ${webhook.id}`, String(fallbackError), {
-              webhookId: webhook.id,
-              action: 'webhook_queue_fallback_failed',
-            });
-          }
+        if (webhook.secret) {
+          headers['X-Artha-Signature'] = signature;
         }
-      } else {
-        // Direct delivery when queue is disabled
+
+        const jobData: WebhookJobData = {
+          webhookId: webhook.id,
+          url: webhook.url,
+          event,
+          payload: finalPayload,
+          headers,
+          attempt: 1,
+          maxRetries: webhook.retryCount,
+        };
+
+        await this.webhookQueue!.add(`webhook-${webhook.id}`, jobData, {
+          attempts: webhook.retryCount,
+          backoff: {
+            type: 'exponential',
+            delay: this.configService.get<number>('webhook.retryDelay', 5000),
+          },
+        });
+
+        // Execute hook after successful queue (NOT delivery - that happens in processor)
+        await this.hookManager.execute(
+          'webhook:queued',
+          { sessionId, event, webhookId: webhook.id, deliveryId },
+          { sessionId, source: 'WebhookService' },
+        );
+
+        this.logger.debug(`Webhook job queued for ${webhook.id}`, {
+          webhookId: webhook.id,
+          event,
+          idempotencyKey,
+          deliveryId,
+          action: 'webhook_queued',
+        });
+      } catch (error) {
+        // Execute hook on queue error (not delivery error - that happens in processor)
+        await this.hookManager.execute(
+          'webhook:error',
+          { sessionId, event, webhookId: webhook.id, error: `Queue failed: ${String(error)}` },
+          { sessionId, source: 'WebhookService' },
+        );
+
+        this.logger.error(`Failed to queue webhook ${webhook.id}`, String(error), {
+          webhookId: webhook.id,
+          action: 'webhook_queue_failed',
+        });
+
+        // Fallback: deliver directly when the queue add failed (e.g. Redis unreachable with the
+        // producer's enableOfflineQueue:false). This is at-least-once — if add() actually reached
+        // Redis before rejecting, the queued job AND this fallback may both POST. Both paths carry the
+        // same X-Artha-Idempotency-Key / X-Artha-Delivery-Id, so a conformant receiver dedupes.
         try {
           await this.deliverWebhook(webhook, finalPayload, headers, body);
 
-          // Execute hook after successful delivery
           await this.hookManager.execute(
             'webhook:delivered',
-            { sessionId, event, webhookId: webhook.id, deliveryId },
+            { sessionId, event, webhookId: webhook.id, deliveryId, fallback: 'queue_failed' },
             { sessionId, source: 'WebhookService' },
           );
 
-          // Legacy hook for backward compatibility
           await this.hookManager.execute(
             'webhook:after',
-            { sessionId, event, webhookId: webhook.id, success: true },
+            { sessionId, event, webhookId: webhook.id, success: true, fallback: 'queue_failed' },
             { sessionId, source: 'WebhookService' },
           );
-        } catch (error) {
-          // Execute hook on error
+        } catch (fallbackError) {
           await this.hookManager.execute(
             'webhook:error',
-            { sessionId, event, webhookId: webhook.id, error: redactSsrfError(error, this.logger, 'webhook delivery') },
+            {
+              sessionId,
+              event,
+              webhookId: webhook.id,
+              error: `Queue fallback delivery failed: ${redactSsrfError(fallbackError, this.logger, 'webhook fallback delivery')}`,
+            },
             { sessionId, source: 'WebhookService' },
           );
 
-          this.logger.error(`Failed to deliver webhook ${webhook.id}`, String(error), {
+          this.logger.error(`Queue fallback delivery failed for webhook ${webhook.id}`, String(fallbackError), {
             webhookId: webhook.id,
-            action: 'webhook_delivery_failed',
+            action: 'webhook_queue_fallback_failed',
           });
         }
       }
     };
-    // Bound fan-out: deliver to all matching webhooks concurrently, but cap in-flight deliveries at
-    // WEBHOOK_DISPATCH_CONCURRENCY so an event matching many webhooks (or slow receivers) can't open an
-    // unbounded number of outbound sockets at once. allSettled preserves the per-webhook isolation.
-    const tasks = matchingWebhooks.map(webhook => {
-      const deliveryId = generateDeliveryId();
-      // Salt per webhook so sibling subscriptions cannot collide at the receiver's dedup boundary.
-      const idempotencyKey = `${baseIdempotencyKey}_${webhook.id}`;
-      return this.dispatchLimiter
-        .run(async () => {
-          this.inFlightDeliveries.set(deliveryId, {
-            webhookId: webhook.id,
-            sessionId,
-            event,
-            idempotencyKey,
-            url: webhook.url,
-          });
-          try {
-            await deliverOne(webhook, deliveryId, idempotencyKey);
-          } finally {
-            this.inFlightDeliveries.delete(deliveryId);
-          }
-        })
+
+    const runBounded = (
+      webhook: Webhook,
+      deliveryId: string,
+      idempotencyKey: string,
+      fn: () => Promise<void>,
+    ): Promise<void> => {
+      const sessionLimiter = this.getSessionLimiter(sessionId);
+      return sessionLimiter
+        .run(() =>
+          this.dispatchLimiter.run(async () => {
+            this.inFlightDeliveries.set(deliveryId, {
+              webhookId: webhook.id,
+              sessionId,
+              event,
+              idempotencyKey,
+              url: webhook.url,
+            });
+            try {
+              await fn();
+            } finally {
+              this.inFlightDeliveries.delete(deliveryId);
+            }
+          }),
+        )
         .catch(async error => {
           if (error instanceof Error && error.message === 'ConcurrencyLimiter queue full') {
             await recordUndelivered(webhook, deliveryId, idempotencyKey, error, 'webhook_dispatch_capacity_exceeded');
@@ -738,28 +791,128 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
           }
           throw error;
         });
+    };
+
+    // Bound fan-out: per-session limiter (default 4) + global limiter (default 16) prevent one
+    // business's slow receiver from filling every slot, and retry backoff sleeps happen OUTSIDE the
+    // limiters so waiting retries never hold active slots.
+    const tasks = matchingWebhooks.map(async webhook => {
+      const deliveryId = generateDeliveryId();
+      // Salt per webhook so sibling subscriptions cannot collide at the receiver's dedup boundary.
+      const idempotencyKey = `${baseIdempotencyKey}_${webhook.id}`;
+
+      if (this.queueEnabled && this.webhookQueue) {
+        await runBounded(webhook, deliveryId, idempotencyKey, async () => {
+          const prepared = await prepareDelivery(webhook, deliveryId, idempotencyKey);
+          if (!prepared) return;
+          await enqueueOrFallback(webhook, deliveryId, idempotencyKey, prepared);
+        });
+        return;
+      }
+
+      let prepared: { finalPayload: WebhookPayload; body: string; headers: Record<string, string> } | null = null;
+      const maxAttempts = Math.max(1, webhook.retryCount);
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (attempt > 1) {
+          const retryDelay = this.configService.get<number>('webhook.retryDelay', 5000);
+          await this.cancellableRetryDelay(retryDelay * (attempt - 1));
+          if (this.shuttingDown) {
+            const record = recordUndelivered(
+              webhook,
+              deliveryId,
+              idempotencyKey,
+              new Error('ConcurrencyLimiter closed'),
+              'webhook_dispatch_shutdown',
+            );
+            this.pendingBookkeeping.add(record);
+            try {
+              await record;
+            } finally {
+              this.pendingBookkeeping.delete(record);
+            }
+            return;
+          }
+        }
+
+        let outcome: 'done' | 'retry' = 'done';
+        await runBounded(webhook, deliveryId, idempotencyKey, async () => {
+          if (!prepared) {
+            prepared = await prepareDelivery(webhook, deliveryId, idempotencyKey);
+            if (!prepared) {
+              outcome = 'done';
+              return;
+            }
+          }
+          try {
+            await this.deliverWebhookAttempt(webhook, prepared.finalPayload, prepared.headers, prepared.body, attempt);
+            await this.hookManager.execute(
+              'webhook:delivered',
+              { sessionId, event, webhookId: webhook.id, deliveryId },
+              { sessionId, source: 'WebhookService' },
+            );
+            await this.hookManager.execute(
+              'webhook:after',
+              { sessionId, event, webhookId: webhook.id, success: true },
+              { sessionId, source: 'WebhookService' },
+            );
+            outcome = 'done';
+          } catch (error) {
+            if (attempt < maxAttempts) {
+              outcome = 'retry';
+              return;
+            }
+            const errMessage = redactSsrfError(error);
+            await recordWebhookDeliveryFailure(this.failureRepository, this.logger, {
+              webhookId: webhook.id,
+              sessionId: prepared.finalPayload.sessionId,
+              event: prepared.finalPayload.event,
+              url: webhook.url,
+              idempotencyKey: prepared.finalPayload.idempotencyKey,
+              deliveryId: prepared.finalPayload.deliveryId,
+              attempts: attempt,
+              lastStatusCode: statusCodeFromError(errMessage),
+              lastError: errMessage,
+            });
+            incrementWebhookDeliveryFailures();
+
+            await this.hookManager.execute(
+              'webhook:error',
+              {
+                sessionId,
+                event,
+                webhookId: webhook.id,
+                error: redactSsrfError(error, this.logger, 'webhook delivery'),
+              },
+              { sessionId, source: 'WebhookService' },
+            );
+
+            this.logger.error(`Failed to deliver webhook ${webhook.id}`, String(error), {
+              webhookId: webhook.id,
+              action: 'webhook_delivery_failed',
+            });
+            outcome = 'done';
+          }
+        });
+        if (outcome === 'done') break;
+      }
     });
     await Promise.allSettled(tasks);
   }
 
   /**
-   * @deprecated Use job queue dispatch instead. This is kept for fallback.
-   * `body` is the pre-serialized payload from preflight — the exact bytes the size gate checked and
-   * (when a secret is set) the signature covers — so it is never re-serialized here.
+   * Single outbound HTTP POST attempt (no retry sleep inside — callers release concurrency slots
+   * before waiting to retry).
    */
-  private async deliverWebhook(
+  private async deliverWebhookAttempt(
     webhook: Webhook,
     payload: WebhookPayload,
     headers: Record<string, string>,
     body: string,
-    attempt = 1,
+    attempt: number,
   ): Promise<void> {
-    // Update retry count header
-    headers['X-OpenWA-Retry-Count'] = String(attempt - 1);
-
-    // Add signature if secret is configured and not already present
-    if (webhook.secret && !headers['X-OpenWA-Signature']) {
-      headers['X-OpenWA-Signature'] = this.generateSignature(body, webhook.secret);
+    headers['X-Artha-Retry-Count'] = String(attempt - 1);
+    if (webhook.secret && !headers['X-Artha-Signature']) {
+      headers['X-Artha-Signature'] = this.generateSignature(body, webhook.secret);
     }
 
     try {
@@ -767,7 +920,7 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
         webhook.url,
         {
           method: 'POST',
-          headers,
+          headers: withLegacyHeaders(headers),
           body,
           signal: AbortSignal.timeout(this.configService.get<number>('webhook.timeout', 10000)),
         },
@@ -779,10 +932,6 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
         throw new Error(`HTTP ${status}: ${statusText}`);
       }
 
-      // The receiver already answered 2xx — the delivery SUCCEEDED. A bookkeeping failure here (e.g.
-      // the lastTriggeredAt update on a flaky DB) must not reach the catch below: it would retry an
-      // already-delivered webhook (duplicate POST) and, on the last attempt, file a false dead-letter
-      // row. Log it and keep the success outcome.
       try {
         await this.webhookRepository.update(webhook.id, {
           lastTriggeredAt: new Date(),
@@ -807,14 +956,28 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
         deliveryId: payload.deliveryId,
         action: 'webhook_delivery_failed',
       });
+      throw error;
+    }
+  }
 
+  /**
+   * @deprecated Use job queue dispatch instead. This is kept for fallback.
+   */
+  private async deliverWebhook(
+    webhook: Webhook,
+    payload: WebhookPayload,
+    headers: Record<string, string>,
+    body: string,
+    attempt = 1,
+  ): Promise<void> {
+    try {
+      await this.deliverWebhookAttempt(webhook, payload, headers, body, attempt);
+    } catch (error) {
       if (attempt < webhook.retryCount) {
         const delay = this.configService.get<number>('webhook.retryDelay', 5000);
         await this.delay(delay * attempt);
         return this.deliverWebhook(webhook, payload, headers, body, attempt + 1);
       }
-      // All direct-path retries exhausted — persist a durable failure record before giving up, mirroring
-      // the queued processor's final-attempt path so the queue-disabled path isn't a blind spot.
       const errMessage = redactSsrfError(error);
       await recordWebhookDeliveryFailure(this.failureRepository, this.logger, {
         webhookId: webhook.id,
@@ -830,6 +993,19 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
       incrementWebhookDeliveryFailures();
       throw error;
     }
+  }
+
+  private cancellableRetryDelay(ms: number): Promise<void> {
+    if (ms <= 0 || this.shuttingDown) return Promise.resolve();
+    return new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        this.retrySleepWakeups.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.retrySleepWakeups.add(done);
+    });
   }
 
   /**
@@ -862,13 +1038,13 @@ export class WebhookService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Drop operator-supplied custom headers that target reserved names (Content-Type or any
-   * X-OpenWA-* header) so a webhook config cannot forge the signature/event/idempotency
+   * X-Artha-* / legacy X-OpenWA-* header) so a webhook config cannot forge the signature/event/idempotency
    * headers. Spread the result BEFORE the system headers so system always wins.
    */
   private sanitizeCustomHeaders(custom: Record<string, string> | null | undefined): Record<string, string> {
     const safe: Record<string, string> = {};
     for (const [key, value] of Object.entries(custom ?? {})) {
-      if (!/^(content-type|x-openwa-)/i.test(key)) {
+      if (!RESERVED_WEBHOOK_HEADER.test(key)) {
         safe[key] = value;
       }
     }

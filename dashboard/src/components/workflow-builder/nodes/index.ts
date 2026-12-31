@@ -1,3 +1,4 @@
+import { SheetsLookupNode } from './SheetsLookupNode';
 import { TriggerNode } from './TriggerNode';
 import { MessageNode } from './MessageNode';
 import { ButtonsNode } from './ButtonsNode';
@@ -24,14 +25,19 @@ import { FinancialCalcNode } from './FinancialCalcNode';
 import { PaymentLinkNode } from './PaymentLinkNode';
 import { AiOcrNode } from './AiOcrNode';
 import { CarouselTemplateNode } from './CarouselTemplateNode';
+import { StudioMessageNode } from './StudioMessageNode';
+import { WhatsAppFormNode } from './WhatsAppFormNode';
 
 export const nodeTypes = {
   trigger: TriggerNode,
   send_message: MessageNode,
   interactive_buttons: ButtonsNode,
+  send_studio_message: StudioMessageNode,
+  send_whatsapp_form: WhatsAppFormNode,
   ask_question: QuestionNode,
   condition_branch: BranchNode,
   wait: DelayNode,
+  schedule_followup: DelayNode,
   ai_assistant: AiNode,
   handoff_to_human: HandoffNode,
   add_tag: TagNode,
@@ -40,6 +46,7 @@ export const nodeTypes = {
   filter: FilterNode,
   stop_workflow: StopNode,
   google_sheets: GoogleSheetsNode,
+  sheets_lookup: SheetsLookupNode,
   send_media: MediaNode,
   search_agents: SearchAgentsNode,
   create_lead: CreateLeadNode,

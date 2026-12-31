@@ -8,6 +8,7 @@ import { Notification } from './entities/notification.entity';
 import { ContactSegment } from './entities/contact-segment.entity';
 import { SlaPolicy } from './entities/sla-policy.entity';
 import { SlaEvent } from './entities/sla-event.entity';
+import { SlaTicket } from './entities/sla-ticket.entity';
 import { ConversationService } from './conversation.service';
 import { CannedResponseService } from './canned-response.service';
 import { AssignmentRuleService } from './assignment-rule.service';
@@ -34,6 +35,9 @@ import { SlaController } from './sla.controller';
 import { Deal } from './entities/deal.entity';
 import { DealService } from './deal.service';
 import { DealController } from './deal.controller';
+import { Reminder } from './entities/reminder.entity';
+import { ReminderService } from './reminder.service';
+import { ReminderController } from './reminder.controller';
 
 @Module({
   imports: [
@@ -47,11 +51,13 @@ import { DealController } from './deal.controller';
         ContactSegment,
         SlaPolicy,
         SlaEvent,
+        SlaTicket,
         Feedback,
         FollowupRule,
         FollowupAttempt,
         AdvisorAlertConfig,
         Deal,
+        Reminder,
       ],
       'data',
     ),
@@ -69,6 +75,7 @@ import { DealController } from './deal.controller';
     FeedbackController,
     FollowupController,
     DealController,
+    ReminderController,
   ],
   providers: [
     ConversationService,
@@ -81,9 +88,11 @@ import { DealController } from './deal.controller';
     FeedbackService,
     FollowupService,
     DealService,
+    ReminderService,
   ],
   exports: [
     ConversationService,
+    ContactSegmentService,
     NotificationService,
     AssignmentRuleService,
     SlaService,
@@ -91,6 +100,7 @@ import { DealController } from './deal.controller';
     FeedbackService,
     FollowupService,
     DealService,
+    ReminderService,
   ],
 })
 export class ConversationModule {}

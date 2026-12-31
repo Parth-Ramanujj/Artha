@@ -15,7 +15,7 @@ describe('expectedSha256FromUrl', () => {
     expect(expectedSha256FromUrl(`https://h/pkg.zip#sha256=${digest.toUpperCase()}`)).toBe(digest);
   });
 
-  it('does not seize ?sha256= / ?checksum= query params — they belong to the host, not to OpenWA', () => {
+  it('does not seize ?sha256= / ?checksum= query params — they belong to the host, not to Artha', () => {
     expect(expectedSha256FromUrl(`https://h/pkg.zip?sha256=${digest}`)).toBeNull();
     expect(expectedSha256FromUrl(`https://h/pkg.zip?checksum=${digest}`)).toBeNull();
     // A host-side checksum param in its own (non-sha256-hex) format must not fail the download.
@@ -43,8 +43,9 @@ describe('assertDownloadSha256', () => {
   const body = Buffer.from('plugin zip bytes');
   const digest = createHash('sha256').update(body).digest('hex');
 
-  it('is a no-op when the URL carries no integrity marker', () => {
-    expect(() => assertDownloadSha256('https://h/pkg.zip', body)).not.toThrow();
+  // SEC-07: a plugin runs with the server's full rights, so a download without a pinned digest is refused.
+  it('refuses a URL that carries no integrity marker', () => {
+    expect(() => assertDownloadSha256('https://h/pkg.zip', body)).toThrow(/#sha256=/);
   });
 
   it('passes when the digest matches the downloaded bytes', () => {

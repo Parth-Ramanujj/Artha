@@ -1,6 +1,9 @@
 /** Conversation tag set when a customer opts out; automated outreach must skip these chats. */
 export const DND_TAG = 'dnd';
 
+/** Default words that opt a customer out (whole-word match); shared by the workflow DND step and auto-STOP. */
+export const OPT_OUT_KEYWORDS = ['stop', 'unsubscribe', 'bandh', 'rad', 'રદ', 'બંધ', 'dnd'];
+
 /** Words that undo an opt-out, as promised in the opt-out confirmation ("send START"). */
 const OPT_IN_WORDS = new Set(['start', 'શરૂ', 'चालू', 'शुरू']);
 
@@ -17,7 +20,7 @@ export function isOptInMessage(body: string | undefined): boolean {
   );
 }
 
-/** SQL filter excluding DND chats; tags is a simple-json (text) column on every driver. */
+/** SQL filter excluding DND chats. Cast: tags is text on SQLite but jsonb on Postgres, which has no LIKE. */
 export function notDndSql(alias: string): string {
-  return `(${alias}.tags IS NULL OR ${alias}.tags NOT LIKE '%"${DND_TAG}"%')`;
+  return `(${alias}.tags IS NULL OR CAST(${alias}.tags AS TEXT) NOT LIKE '%"${DND_TAG}"%')`;
 }

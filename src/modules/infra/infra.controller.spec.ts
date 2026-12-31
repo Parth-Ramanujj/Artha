@@ -51,6 +51,9 @@ import { StatusUpdate } from '../status-store/entities/status-update.entity';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { recordOsEnvKeys } from '../../config/env-precedence';
 
+/** Platform-neutral stand-in for a server working directory (path.resolve gives a drive path on Windows). */
+const SRV_ROOT = path.resolve('/srv/openwa');
+
 describe('InfraController access control (Vuln 2)', () => {
   const reflector = new Reflector();
 
@@ -110,8 +113,10 @@ describe('InfraController.importStorage filePath validation (Vuln 3)', () => {
   });
 
   it('guards and opens the same cwd-resolved path returned by storage export', async () => {
-    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue('/srv/openwa');
-    (fs.existsSync as jest.Mock).mockImplementation((p: string) => p === '/srv/openwa/data/exports/export.tar.gz');
+    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue(SRV_ROOT);
+    (fs.existsSync as jest.Mock).mockImplementation(
+      (p: string) => p === path.join(SRV_ROOT, 'data/exports/export.tar.gz'),
+    );
     (fs.createReadStream as jest.Mock).mockClear();
     const storage = {
       importFromStream: jest.fn().mockResolvedValue(3),
@@ -119,7 +124,7 @@ describe('InfraController.importStorage filePath validation (Vuln 3)', () => {
     };
     try {
       const result = await buildController(storage).importStorage({ filePath: 'data/exports/export.tar.gz' });
-      expect(fs.createReadStream).toHaveBeenCalledWith('/srv/openwa/data/exports/export.tar.gz');
+      expect(fs.createReadStream).toHaveBeenCalledWith(path.join(SRV_ROOT, 'data/exports/export.tar.gz'));
       expect(storage.importFromStream).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ imported: true, count: 3, storageType: 'local' });
     } finally {
@@ -293,6 +298,26 @@ describe('InfraController PostgreSQL schema (POSTGRES_SCHEMA)', () => {
   it('does not write POSTGRES_SCHEMA for sqlite', () => {
     const env = written({ database: { type: 'sqlite' } });
     expect(env).not.toContain('POSTGRES_SCHEMA=');
+  });
+
+  // REL-02: on Render without a disk, ./data is wiped at restart, taking saved settings (and keys and
+  // audit logs while the main database is SQLite) with it. The screen gave no hint.
+  it('getConfig warns on Render that saved settings do not survive a restart', () => {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    const before = { RENDER: process.env.RENDER, MAIN_DATABASE_TYPE: process.env.MAIN_DATABASE_TYPE };
+    try {
+      process.env.RENDER = 'true';
+      delete process.env.MAIN_DATABASE_TYPE;
+      const onRender = newController().getConfig().warnings.join(' ');
+      expect(onRender).toMatch(/Render/);
+      expect(onRender).toMatch(/API keys/);
+      delete process.env.RENDER;
+      expect(newController().getConfig().warnings).toEqual([]);
+    } finally {
+      Object.assign(process.env, before);
+      if (before.RENDER === undefined) delete process.env.RENDER;
+      if (before.MAIN_DATABASE_TYPE === undefined) delete process.env.MAIN_DATABASE_TYPE;
+    }
   });
 
   it('getConfig surfaces the saved POSTGRES_SCHEMA, defaulting to public', () => {
@@ -546,7 +571,7 @@ describe('InfraController.saveConfig byte-identical regression (full dashboard p
       .sort()
       .map(k => `${k}=${keys[k]}`);
     return [
-      '# OpenWA Configuration',
+      '# Artha Configuration',
       `# Generated at ${NOW}`,
       '# Managed via Dashboard > Infrastructure. Values in process env or project .env take precedence.',
       '',
@@ -1608,7 +1633,7 @@ describe('InfraController.importData round-trips export-data (no silent message/
         get(target, prop) {
           if (prop === 'query') {
             return (sql: string, params?: unknown[]) =>
-              sql === 'DELETE FROM messages'
+              sql === 'DELETE FROM "messages"'
                 ? Promise.reject(lockErr)
                 : (target.query as (q: string, p?: unknown[]) => Promise<unknown>).call(target, sql, params);
           }
@@ -1882,9 +1907,9 @@ describe('InfraController.getStatus storage (reads the real storage.localPath ke
     // `./uploads` fallback instead of the real path StorageService uses (`storage.localPath`).
     const status = await buildController({
       'storage.type': 'local',
-      'storage.localPath': '/srv/openwa/media',
+      'storage.localPath': path.join(SRV_ROOT, 'media'),
     }).getStatus();
-    expect(status.storage.path).toBe('/srv/openwa/media');
+    expect(status.storage.path).toBe(path.join(SRV_ROOT, 'media'));
   });
 
   it('falls back to ./data/media (matching StorageService) when storage.localPath is unset', async () => {
@@ -2217,7 +2242,10 @@ describe('InfraController C002 audit trail (light-dependency handlers)', () => {
     const audit = makeAudit();
     const controller = build(audit, {
       config: { get: (k: string, d?: unknown) => (k === 'dataDatabase.type' ? 'sqlite' : d) },
-      dataDs: { query: jest.fn().mockResolvedValue([]) },
+      dataDs: {
+        query: jest.fn().mockResolvedValue([]),
+        entityMetadatas: [{ tableName: 'sessions', foreignKeys: [] }],
+      },
     });
     await controller.exportData();
     const calls = audit.logInfo.mock.calls as Array<[AuditAction, { metadata: { counts: { sessions: number } } }]>;
@@ -2227,8 +2255,8 @@ describe('InfraController C002 audit trail (light-dependency handlers)', () => {
 
   it('importStorage emits INFRA_STORAGE_IMPORTED with the imported file count', async () => {
     const audit = makeAudit();
-    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue('/srv/openwa');
-    (fs.existsSync as jest.Mock).mockImplementation((p: string) => p === '/srv/openwa/data/exports/x.tar.gz');
+    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue(SRV_ROOT);
+    (fs.existsSync as jest.Mock).mockImplementation((p: string) => p === path.join(SRV_ROOT, 'data/exports/x.tar.gz'));
     try {
       const storageService = { importFromStream: jest.fn().mockResolvedValue(5), getCurrentStorageType: () => 'local' };
       await build(audit, { storageService }).importStorage({ filePath: 'data/exports/x.tar.gz' });
@@ -2347,7 +2375,7 @@ describe('InfraController.exportData optional-table strictness', () => {
     new InfraController(
       cfg as never,
       {} as never,
-      { query } as never,
+      { query, entityMetadatas: ['sessions', 'messages'].map(tableName => ({ tableName, foreignKeys: [] })) } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -2359,7 +2387,7 @@ describe('InfraController.exportData optional-table strictness', () => {
     // A lock on ONE optional table must fail the whole export: silently exporting without that table
     // produces a backup the import then treats as authoritative, DELETing the table's existing rows.
     const query = jest.fn((sql: string) =>
-      sql === 'SELECT * FROM messages'
+      sql === 'SELECT * FROM "messages"'
         ? Promise.reject(new Error('SQLITE_BUSY: database is locked'))
         : Promise.resolve([]),
     );
@@ -2369,7 +2397,7 @@ describe('InfraController.exportData optional-table strictness', () => {
   it('tolerates a genuinely absent optional table — and marks it in skippedTables', async () => {
     const missing = Object.assign(new Error('no such table: messages'), { name: 'SqliteError' });
     const query = jest.fn((sql: string) =>
-      sql === 'SELECT * FROM messages' ? Promise.reject(missing) : Promise.resolve([]),
+      sql === 'SELECT * FROM "messages"' ? Promise.reject(missing) : Promise.resolve([]),
     );
     const dump = await build(query).exportData();
     expect(dump.counts.messages).toBe(0);
@@ -2400,7 +2428,7 @@ describe('InfraController.exportData optional-table strictness', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       body_ts: "'hello'",
     };
-    const query = jest.fn((sql: string) => Promise.resolve(sql === 'SELECT * FROM messages' ? [messageRow] : []));
+    const query = jest.fn((sql: string) => Promise.resolve(sql === 'SELECT * FROM "messages"' ? [messageRow] : []));
     const dump = await build(query).exportData();
     expect(dump.tables.messages).toHaveLength(1);
     expect(dump.tables.messages[0]).not.toHaveProperty('body_ts');
@@ -2727,8 +2755,11 @@ describe('InfraController.importData status_updates + runtime reconciliation', (
 
 describe('InfraController storage stream failures surface as request errors, not process crashes', () => {
   it('importStorage maps an archive/stream failure to a 400 with the real reason', async () => {
-    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue('/srv/openwa');
-    (fs.existsSync as jest.Mock).mockImplementation((p: string) => p === '/srv/openwa/data/exports/bad.tar.gz');
+    const root = path.resolve(SRV_ROOT);
+    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue(root);
+    (fs.existsSync as jest.Mock).mockImplementation(
+      (p: string) => p === path.join(SRV_ROOT, 'data/exports/bad.tar.gz'),
+    );
     try {
       const storage = {
         importFromStream: jest.fn().mockRejectedValue(new Error('incorrect header check')),
@@ -2780,5 +2811,57 @@ describe('InfraController storage stream failures surface as request errors, not
       cwdSpy.mockRestore();
       fs.rmSync(cwd, { recursive: true, force: true });
     }
+  });
+});
+
+// FUNC-03: values were written unquoted, so `#` started a comment and edge spaces were trimmed on
+// the next boot. Every value must read back exactly as saved, with the same parser the boot uses.
+describe('InfraController.saveConfig writes values that read back unchanged', () => {
+  const newController = () =>
+    new InfraController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+  function savedPassword(password: string): string | undefined {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    (fs.writeFileSync as jest.Mock).mockClear();
+    newController().saveConfig({
+      database: { type: 'postgres', host: 'db.example.com', password, sslEnabled: true },
+    } as never);
+    const [[, content]] = (fs.writeFileSync as jest.Mock).mock.calls as Array<[string, string]>;
+    return jest.requireActual<typeof import('dotenv')>('dotenv').parse(content).DATABASE_PASSWORD;
+  }
+
+  it.each([
+    ['a hash', 'Abc#12345'],
+    ['spaces at the edges', '  lead  '],
+    ['a single quote', "it's"],
+    ['double quotes', '"quoted"pw'],
+    ['a backtick', 'a`b'],
+    ['a dollar sign', 'pa$$word'],
+    ['a backslash and n', 'a\\nb'],
+  ])('keeps a password with %s', (_label, password) => {
+    expect(savedPassword(password)).toBe(password);
+  });
+
+  it('refuses, and writes nothing, when no quote can hold the value', () => {
+    (fs.writeFileSync as jest.Mock).mockClear();
+    expect(() => savedPassword(`'"\`#`)).toThrow(BadRequestException);
+    expect(fs.writeFileSync as jest.Mock).not.toHaveBeenCalled();
+  });
+
+  it('still writes a plain value without quotes', () => {
+    (fs.existsSync as jest.Mock).mockReturnValue(false);
+    (fs.writeFileSync as jest.Mock).mockClear();
+    newController().saveConfig({ engine: { browserArgs: '--no-sandbox' } });
+    const [[, content]] = (fs.writeFileSync as jest.Mock).mock.calls as Array<[string, string]>;
+    expect(content).toContain('\nPUPPETEER_ARGS=--no-sandbox\n');
   });
 });

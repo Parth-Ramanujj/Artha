@@ -68,7 +68,13 @@ describe('AuthController — API-key lifecycle audit logging', () => {
     | {
         apiKey?: ApiKey;
         ipAddress?: string;
-        metadata?: { targetKeyId?: string; before?: { role?: string }; after?: { role?: string } };
+        metadata?: {
+          targetKeyId?: string;
+          action?: string;
+          sessionsCount?: number;
+          before?: { role?: string };
+          after?: { role?: string };
+        };
       }
     | undefined => {
     const calls = auditService.logInfo.mock.calls as Array<
@@ -77,7 +83,13 @@ describe('AuthController — API-key lifecycle audit logging', () => {
         {
           apiKey?: ApiKey;
           ipAddress?: string;
-          metadata?: { targetKeyId?: string; before?: { role?: string }; after?: { role?: string } };
+          metadata?: {
+            targetKeyId?: string;
+            action?: string;
+            sessionsCount?: number;
+            before?: { role?: string };
+            after?: { role?: string };
+          };
         },
       ]
     >;
@@ -112,5 +124,46 @@ describe('AuthController — API-key lifecycle audit logging', () => {
   it('logs API_KEY_REVOKED on revoke', async () => {
     await controller.revoke('k1', makeReq(), actor);
     expect(lastContextFor(AuditAction.API_KEY_REVOKED)?.metadata?.targetKeyId).toBe('k1');
+  });
+
+  it("refuses to revoke or delete a running hire's key: the hire has to be stopped instead", async () => {
+    const limits = { isRunningHireKey: jest.fn((id: string) => Promise.resolve(id === 'hired')) };
+    const guarded = new AuthController(
+      authService as never,
+      auditService as never,
+      undefined,
+      undefined,
+      limits as never,
+    );
+    await expect(guarded.revoke('hired', makeReq(), actor)).rejects.toThrow('Stop it in Sell AI Agents');
+    await expect(guarded.delete('hired', makeReq(), actor)).rejects.toThrow('Stop it in Sell AI Agents');
+    expect(authService.revoke).not.toHaveBeenCalled();
+    expect(authService.delete).not.toHaveBeenCalled();
+    await guarded.revoke('k1', makeReq(), actor);
+    await guarded.delete('k1', makeReq(), actor);
+    expect(authService.revoke).toHaveBeenCalledWith('k1');
+    expect(authService.delete).toHaveBeenCalledWith('k1');
+  });
+
+  it('exports all credentials and logs INFRA_DATA_EXPORTED', async () => {
+    const mockExportResult = {
+      version: '1.0.0',
+      exportedAt: new Date().toISOString(),
+      summary: { totalSessions: 2, totalIntegrations: 1, totalSocialAccounts: 1, totalSystemApiKeys: 3 },
+    };
+    const mockExportService = {
+      exportAll: jest.fn().mockResolvedValue(mockExportResult),
+    };
+    const controllerWithExport = new AuthController(
+      authService as unknown as AuthService,
+      auditService as unknown as AuditService,
+      mockExportService as never,
+    );
+
+    const res = await controllerWithExport.exportAll(makeReq(), actor);
+    expect(res).toEqual(mockExportResult);
+    expect(mockExportService.exportAll).toHaveBeenCalled();
+    expect(lastContextFor(AuditAction.INFRA_DATA_EXPORTED)?.metadata?.action).toBe('credentials_exported');
+    expect(lastContextFor(AuditAction.INFRA_DATA_EXPORTED)?.metadata?.sessionsCount).toBe(2);
   });
 });

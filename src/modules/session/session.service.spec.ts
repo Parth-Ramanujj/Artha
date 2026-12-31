@@ -1,4 +1,5 @@
 import { SessionErrorStore } from './session-error-store.service';
+import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken, getDataSourceToken } from '@nestjs/typeorm';
 import { Repository, DataSource, In } from 'typeorm';
@@ -34,6 +35,7 @@ import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { HookManager } from '../../core/hooks';
+import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
 import { StatusStoreService } from '../status-store/status-store.service';
 import {
   IncomingMessage,
@@ -47,6 +49,15 @@ import {
   getSessionReconnectAttemptsTotal,
   getSessionReconnectLoopAlertsTotal,
 } from '../../common/metrics/session-reconnect-metrics';
+import { LidMapping } from '../../engine/identity/lid-mapping.entity';
+import { StatusUpdate } from '../status-store/entities/status-update.entity';
+import { AdReferral } from '../wa-business/entities/ad-referral.entity';
+import { WaCall } from '../wa-business/entities/wa-call.entity';
+import { WhatsAppEvent } from '../whatsapp-logs/entities/whatsapp-event.entity';
+import { WebhookDeliveryFailure } from '../webhook/entities/webhook-delivery-failure.entity';
+import { ConversationMapping } from '../integration/entities/conversation-mapping.entity';
+import { IngressEvent } from '../integration/entities/ingress-event.entity';
+import { IntegrationDeliveryFailure } from '../integration/entities/integration-delivery-failure.entity';
 
 function createMockSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -118,6 +129,7 @@ describe('SessionService', () => {
           save: jest.fn().mockImplementation((entity: unknown) => Promise.resolve(entity)),
           remove: jest.fn().mockResolvedValue(undefined),
           delete: jest.fn().mockResolvedValue({ affected: 0 }),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
         };
         return cb(manager);
       }),
@@ -919,8 +931,9 @@ describe('SessionService', () => {
 
       const managerDelete = jest.fn().mockResolvedValue({ affected: 0 });
       const managerRemove = jest.fn().mockResolvedValue(undefined);
+      const managerUpdate = jest.fn().mockResolvedValue({ affected: 0 });
       (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb: (m: unknown) => Promise<unknown>) =>
-        cb({ save: jest.fn(), remove: managerRemove, delete: managerDelete }),
+        cb({ save: jest.fn(), remove: managerRemove, delete: managerDelete, update: managerUpdate }),
       );
 
       await service.delete('sess-uuid-1');
@@ -932,7 +945,23 @@ describe('SessionService', () => {
       expect(managerDelete).toHaveBeenCalledWith(MessageBatch, { sessionId: 'sess-uuid-1' });
       expect(managerDelete).toHaveBeenCalledWith(Webhook, { sessionId: 'sess-uuid-1' });
       expect(managerDelete).toHaveBeenCalledWith(Template, { sessionId: 'sess-uuid-1' });
+      // Message Costs keeps the amounts of a deleted number, but not who its messages went to.
+      expect(managerUpdate).toHaveBeenCalledWith(MessageCharge, { sessionId: 'sess-uuid-1' }, { chatId: null });
       expect(managerDelete).toHaveBeenCalledWith(BaileysStoredMessage, { sessionId: 'sess-uuid-1' });
+      // FUNC-02: these also hold the number's chats, contacts or traffic and were left behind.
+      for (const entity of [
+        LidMapping,
+        StatusUpdate,
+        AdReferral,
+        WaCall,
+        WhatsAppEvent,
+        WebhookDeliveryFailure,
+        ConversationMapping,
+        IngressEvent,
+        IntegrationDeliveryFailure,
+      ]) {
+        expect(managerDelete).toHaveBeenCalledWith(entity, { sessionId: 'sess-uuid-1' });
+      }
       expect(managerRemove).toHaveBeenCalledWith(session);
     });
   });
@@ -2357,6 +2386,7 @@ describe('SessionService', () => {
           save: jest.fn(),
           remove: jest.fn().mockRejectedValue(new Error('db write failed')),
           delete: jest.fn().mockResolvedValue({ affected: 0 }),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
         });
       });
       (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
@@ -2375,6 +2405,7 @@ describe('SessionService', () => {
           save: jest.fn(),
           remove: jest.fn().mockResolvedValue(undefined),
           delete: jest.fn().mockResolvedValue({ affected: 0 }),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
         });
       });
       (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
@@ -4129,6 +4160,72 @@ describe('SessionService', () => {
       expect(result).toEqual(chats);
     });
 
+    it('builds the chat list from stored messages when the engine has no chat list (Cloud API)', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      await service.start('sess-uuid-1');
+      mockEngine.getChats.mockRejectedValueOnce(new EngineNotSupportedError('getChats'));
+      (messageRepository.find as jest.Mock).mockResolvedValueOnce([
+        // Our own reply is the newest row and has no customer name.
+        { chatId: '91999@c.us', chatName: null, body: 'latest', type: 'text', timestamp: 200 },
+        { chatId: '91999@c.us', chatName: 'Ravi', body: 'older', type: 'text', timestamp: 100 },
+        { chatId: '91888@c.us', chatName: null, body: null, type: 'image', timestamp: 150 },
+      ]);
+
+      const result = await service.getChats('sess-uuid-1');
+
+      expect(result).toEqual([
+        {
+          id: '91999@c.us',
+          name: 'Ravi',
+          isGroup: false,
+          kind: 'individual',
+          unreadCount: 0,
+          timestamp: 200,
+          lastMessage: 'latest',
+        },
+        {
+          id: '91888@c.us',
+          name: '91888',
+          isGroup: false,
+          kind: 'individual',
+          unreadCount: 0,
+          timestamp: 150,
+          lastMessage: '[image]',
+        },
+      ]);
+    });
+
+    it('shows the unread count the Shared Inbox keeps, and clears it when the chat is opened', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      await service.start('sess-uuid-1');
+      const conversations = {
+        unreadByChat: jest.fn().mockResolvedValue(new Map([['91999@c.us', 4]])),
+        setUnread: jest.fn().mockResolvedValue(undefined),
+      };
+      Object.assign(service, { conversations });
+      mockEngine.getChats.mockRejectedValueOnce(new EngineNotSupportedError('getChats'));
+      (messageRepository.find as jest.Mock).mockResolvedValueOnce([
+        { chatId: '91999@c.us', chatName: 'Ravi', body: 'hi', type: 'text', timestamp: 100 },
+      ]);
+
+      expect((await service.getChats('sess-uuid-1'))[0].unreadCount).toBe(4);
+
+      // Even when WhatsApp does not take the read receipt.
+      mockEngine.sendSeen.mockRejectedValueOnce(new Error('refused'));
+      await expect(service.sendSeen('sess-uuid-1', '91999@c.us')).rejects.toThrow('refused');
+      expect(conversations.setUnread).toHaveBeenCalledWith('sess-uuid-1', '91999@c.us', 0);
+    });
+
+    it('still surfaces engine errors other than "not supported"', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue(createMockSession());
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      await service.start('sess-uuid-1');
+      mockEngine.getChats.mockRejectedValueOnce(new Error('boom'));
+      await expect(service.getChats('sess-uuid-1')).rejects.toThrow('boom');
+    });
+
     it('caps an unbounded chat list at the default limit (1000), most-recent first', async () => {
       const session = createMockSession();
       (repository.findOne as jest.Mock).mockResolvedValue(session);
@@ -4905,6 +5002,8 @@ describe('SessionService', () => {
   // ── onModuleInit ──────────────────────────────────────────────────
 
   describe('onModuleInit', () => {
+    beforeEach(() => (repository.find as jest.Mock).mockResolvedValue([]));
+
     it('should reset active sessions to DISCONNECTED on startup', async () => {
       (repository.update as jest.Mock).mockResolvedValue({ affected: 3 });
 
@@ -4926,6 +5025,22 @@ describe('SessionService', () => {
       const calls = (repository.update as jest.Mock).mock.calls as Array<[{ status: { value: unknown } }]>;
       const where = calls[0][0];
       expect(where.status.value).toEqual(expect.arrayContaining([SessionStatus.ACTION_REQUIRED]));
+    });
+
+    it('brings a live Cloud API number back after a restart, even with auto-start off', async () => {
+      delete process.env.AUTO_START_SESSIONS;
+      (repository.find as jest.Mock).mockResolvedValue([{ id: 'cloud-1' }]);
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      const startSpy = jest.spyOn(service, 'start').mockResolvedValue(undefined as never);
+
+      await service.onModuleInit();
+      await service.onApplicationBootstrap();
+
+      expect(repository.find).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ engineType: 'cloud-api' }) as object }),
+      );
+      expect(startSpy).toHaveBeenCalledWith('cloud-1');
+      await service.onModuleDestroy();
     });
   });
 
@@ -5083,6 +5198,7 @@ describe('SessionService', () => {
             save: jest.fn().mockImplementation((entity: unknown) => Promise.resolve(entity)),
             remove: jest.fn().mockResolvedValue(undefined),
             delete: jest.fn().mockResolvedValue({ affected: 0 }),
+            update: jest.fn().mockResolvedValue({ affected: 0 }),
           };
           const res = await cb(manager);
           settleOrder.push(mark);

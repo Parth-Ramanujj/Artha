@@ -21,8 +21,35 @@ export const PUBLIC_PATHS = [
   '/api/health',
   '/api/health/live',
   '/api/health/ready',
+  // Login with an ID and password: throttled per address, and the account locks after 5 wrong passwords.
+  '/api/accounts/login',
   '/api/infra/health',
   '/api/ingress/{pluginId}/{instanceId}/{path}',
+  // Google redirects the browser here after sign-in; the one-time state value is the check.
+  '/api/google/oauth/callback',
+  // Threads sends the browser back here (one-time state + cookie); Meta calls the other two with its own signature.
+  '/api/threads-login/callback',
+  '/api/threads-login/deauthorize',
+  '/api/threads-login/delete',
+  // Click-to-chat QR / website widget: the 8-hex ref is the only input, the redirect target is stored.
+  '/api/g/{ref}',
+  '/api/g/{ref}/widget.js',
+  // Twilio callbacks: every request must carry Twilio's signature (or the per-call key).
+  '/api/ai-calling/twilio/twiml',
+  '/api/ai-calling/twilio/stream-status',
+  '/api/ai-calling/twilio/status',
+  // Customer AI assistant page: the unguessable link token is the only key.
+  '/api/assistant/{token}',
+  '/api/assistant/{token}/chat',
+  '/api/assistant/{token}/voice',
+  // Razorpay payment webhook: every request must carry Razorpay's HMAC signature.
+  '/api/wallet/razorpay/webhook',
+  // AI Workforce brochure: agent prices and plans only (no costs, no customer data).
+  '/api/ai-workforce/public/catalog',
+  // Unsubscribe link in sales emails: the prospect's random id in the link is the only key.
+  '/api/sales-agent/unsubscribe/{id}',
+  // Pairing an Android phone: the one-time code from the dashboard, valid 10 minutes, is the key.
+  '/api/sim-phone/pair',
 ];
 
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head', 'trace', 'search'] as const;
@@ -74,6 +101,8 @@ export function createSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
       // (mirrors the global ApiKeyGuard). Without this, "Authorize" is cosmetic.
       .addSecurityRequirements(API_KEY_SECURITY_SCHEME)
       .setContact('Artha', '', '')
+      .addTag('provisioning', 'Tenant & API key provisioning for partner integrations')
+      .addTag('platforms', 'Unified platform connections (WhatsApp Cloud, Meta, Google, Telegram)')
       .addTag('sessions', 'WhatsApp session management')
       .addTag('messages', 'Send and manage messages')
       .addTag('webhooks', 'Webhook configuration')

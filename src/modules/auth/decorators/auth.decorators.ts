@@ -7,6 +7,7 @@ export const REQUIRED_ROLE_KEY = 'requiredRole';
 export const PUBLIC_KEY = 'isPublic';
 export const SESSION_SCOPED_KEY = 'sessionScoped';
 export const UNSCOPED_KEY = 'requireUnscopedKey';
+export const OWN_BUSINESS_KEY = 'ownBusinessAdmin';
 
 /**
  * Mark a route as requiring a specific role
@@ -37,6 +38,15 @@ export const Public = () => SetMetadata(PUBLIC_KEY, true);
  * @example @RequireUnscopedKey() @Controller('auth/api-keys')
  */
 export const RequireUnscopedKey = () => SetMetadata(UNSCOPED_KEY, true);
+
+/**
+ * Mark an ADMIN route that only changes the calling key's own business (its Google connection, its
+ * workflows, its campaigns). A customer's agent key (business-scoped, OPERATOR or above, with the
+ * feature) may use it too; server-wide admin routes stay super-admin only. The handler must take the
+ * business from the key and look records up by id AND that business.
+ * @example @RequireRole(ApiKeyRole.ADMIN) @OwnBusinessAdmin()
+ */
+export const OwnBusinessAdmin = () => SetMetadata(OWN_BUSINESS_KEY, true);
 
 /**
  * Get the current API key from request

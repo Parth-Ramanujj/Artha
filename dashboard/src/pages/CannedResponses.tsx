@@ -16,15 +16,21 @@ import {
 } from 'lucide-react';
 import { cannedResponseApi, type CannedResponse } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
+import { useRole } from '../hooks/useRole';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import './CannedResponses.css';
 
+/** The API returns at most this many (MAX_LISTED in canned-response.service.ts). */
+const CANNED_RESPONSE_LIMIT = 500;
+
 export function CannedResponses() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { canWrite } = useRole();
   const [items, setItems] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
@@ -43,8 +49,11 @@ export function CannedResponses() {
     setLoading(true);
     cannedResponseApi
       .list({ search: search || undefined })
-      .then(setItems)
-      .catch(() => setItems([]))
+      .then(rows => {
+        setItems(rows);
+        setLoadFailed(false);
+      })
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   };
 
@@ -75,16 +84,15 @@ export function CannedResponses() {
   };
 
   const handleSave = async () => {
-    if (!form.title.trim() || !form.content.trim()) {
-      toast.warning('Validation', 'Title and Content are required');
+    const cleanShortcut = form.shortcut.trim().replace(/^\/+/, '');
+    if (!form.title.trim() || !form.content.trim() || !cleanShortcut) {
+      toast.warning('Validation', 'Title, shortcut and content are required');
       return;
     }
 
-    const cleanShortcut = form.shortcut.trim().replace(/^\//, '');
-
     const payload = {
       title: form.title.trim(),
-      shortcut: cleanShortcut ? `/${cleanShortcut}` : '/reply',
+      shortcut: `/${cleanShortcut}`,
       content: form.content.trim(),
       category: form.category.trim() || 'General',
     };
@@ -157,7 +165,8 @@ export function CannedResponses() {
         title={t('cannedResponses.title', 'Canned Responses & Quick Replies')}
         subtitle={t('cannedResponses.subtitle', 'Fast reply shortcuts (/command) for live WhatsApp agents and workflows')}
         icon={<MessageSquare size={24} />}
-        action={{ label: 'New Quick Reply', onClick: () => openCreate(), icon: <Plus size={16} /> }}
+        badge={canWrite ? undefined : 'View only'}
+        action={canWrite ? { label: 'New Quick Reply', onClick: () => openCreate(), icon: <Plus size={16} /> } : undefined}
       />
 
       {/* Top Stats Overview */}
@@ -218,6 +227,7 @@ export function CannedResponses() {
           <input
             type="text"
             className="cr-search-input"
+            aria-label="Search quick replies"
             placeholder="Search shortcut, title, content..."
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -229,6 +239,13 @@ export function CannedResponses() {
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}>
           <Loader2 className="animate-spin" size={32} style={{ color: 'var(--primary)' }} />
+        </div>
+      ) : loadFailed ? (
+        <div role="alert" style={{ textAlign: 'center', padding: 56, color: 'var(--error)' }}>
+          Could not load your quick replies.{' '}
+          <button type="button" className="btn btn-secondary" onClick={load}>
+            Try again
+          </button>
         </div>
       ) : filteredItems.length === 0 ? (
         <div
@@ -259,12 +276,17 @@ export function CannedResponses() {
           <p style={{ color: 'var(--text-secondary)', fontSize: 14, maxWidth: 460, margin: '0 auto 20px', lineHeight: 1.5 }}>
             Create reusable response templates with shortcuts like <code>/welcome</code> or <code>/claim</code> for fast customer replies.
           </p>
-          <button className="btn btn-primary" onClick={() => openCreate()}>
+          <button className="btn btn-primary" onClick={() => openCreate()} disabled={!canWrite}>
             <Plus size={16} /> Create Quick Reply
           </button>
         </div>
       ) : (
         <div className="cr-grid">
+          {items.length >= CANNED_RESPONSE_LIMIT && (
+            <p role="status" style={{ gridColumn: '1 / -1', margin: 0, color: 'var(--text-secondary)' }}>
+              Showing the first {CANNED_RESPONSE_LIMIT} quick replies. Search to find the others.
+            </p>
+          )}
           {filteredItems.map(item => {
             const isPreviewing = previewBubbleId === item.id;
 
@@ -290,6 +312,7 @@ export function CannedResponses() {
                       <button
                         className="cr-btn-icon"
                         onClick={() => openEdit(item)}
+                        disabled={!canWrite}
                         title="Edit Template"
                       >
                         <Edit2 size={14} />
@@ -297,6 +320,7 @@ export function CannedResponses() {
                       <button
                         className="cr-btn-icon delete"
                         onClick={() => handleDelete(item.id, item.title)}
+                        disabled={!canWrite}
                         title="Delete Template"
                       >
                         <Trash2 size={14} />
@@ -371,10 +395,11 @@ export function CannedResponses() {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
+              <label htmlFor="cr-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
                 Template Title *
               </label>
               <input
+                id="cr-title"
                 className="input"
                 placeholder="e.g. Claim Guidance & Checklist"
                 value={form.title}
@@ -384,7 +409,7 @@ export function CannedResponses() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
+                <label htmlFor="cr-shortcut" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
                   Shortcut Trigger *
                 </label>
                 <div style={{ position: 'relative' }}>
@@ -392,6 +417,7 @@ export function CannedResponses() {
                     /
                   </span>
                   <input
+                id="cr-shortcut"
                     className="input"
                     style={{ paddingLeft: 24 }}
                     placeholder="claim"
@@ -402,10 +428,11 @@ export function CannedResponses() {
               </div>
 
               <div>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
+                <label htmlFor="cr-category" style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, display: 'block', color: 'var(--text-primary)' }}>
                   Category
                 </label>
                 <input
+                id="cr-category"
                   className="input"
                   placeholder="e.g. Insurance, Claims, General"
                   value={form.category}
@@ -416,7 +443,7 @@ export function CannedResponses() {
 
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                <label htmlFor="cr-content" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                   Message Content (WhatsApp Formatted) *
                 </label>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -424,6 +451,7 @@ export function CannedResponses() {
                 </span>
               </div>
               <textarea
+                id="cr-content"
                 className="input"
                 rows={5}
                 style={{ lineHeight: 1.5, resize: 'vertical' }}
@@ -458,7 +486,7 @@ export function CannedResponses() {
               <button className="btn btn-secondary" onClick={() => setShowModal(false)}>
                 {t('common.cancel')}
               </button>
-              <button className="btn btn-primary" onClick={handleSave} disabled={!form.title.trim() || !form.content.trim()}>
+              <button className="btn btn-primary" onClick={handleSave} disabled={!form.title.trim() || !form.shortcut.trim() || !form.content.trim()}>
                 {editItem ? 'Update Quick Reply' : 'Create Quick Reply'}
               </button>
             </div>

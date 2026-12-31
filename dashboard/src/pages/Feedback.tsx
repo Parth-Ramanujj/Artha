@@ -12,6 +12,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
+import { SessionPicker } from '../components/growth/SessionPicker';
 import { feedbackApi } from '../services/api';
 
 interface FeedbackEntry {
@@ -43,7 +44,7 @@ export function Feedback() {
   const [search, setSearch] = useState('');
   const [starFilter, setStarFilter] = useState<number | 'all'>('all');
   const [showRequestModal, setShowRequestModal] = useState(false);
-  const [requestForm, setRequestForm] = useState({ conversationId: '', sessionId: 'padosi', chatId: '' });
+  const [requestForm, setRequestForm] = useState({ conversationId: '', sessionId: '', chatId: '' });
 
   const load = async () => {
     try {
@@ -75,12 +76,12 @@ export function Feedback() {
       if (result.success) {
         toast.success('Dispatched', 'Feedback request sent via WhatsApp');
         setShowRequestModal(false);
-        setRequestForm({ conversationId: '', sessionId: 'padosi', chatId: '' });
+        setRequestForm({ conversationId: '', sessionId: '', chatId: '' });
       } else {
         toast.error('Failed', result.reason || 'Could not send feedback request');
       }
-    } catch {
-      toast.error('Error', 'Failed to send feedback request');
+    } catch (err) {
+      toast.error('Error', (err instanceof Error && err.message) || 'Failed to send feedback request');
     }
   };
 
@@ -173,9 +174,9 @@ export function Feedback() {
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Overall CSAT Score</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
                 <span style={{ fontSize: 26, fontWeight: 700, color: '#f59e0b' }}>
-                  {stats.averageRating ? stats.averageRating.toFixed(1) : '5.0'}
+                  {stats.total ? stats.averageRating.toFixed(1) : '—'}
                 </span>
-                {renderStars(Math.round(stats.averageRating || 5))}
+                {renderStars(Math.round(stats.averageRating))}
               </div>
             </div>
           </div>
@@ -241,7 +242,7 @@ export function Feedback() {
             <div>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Rated Advisors</div>
               <div style={{ fontSize: 26, fontWeight: 700 }}>
-                {Object.keys(stats.agentStats || {}).length || 1}
+                {Object.keys(stats.agentStats || {}).length}
               </div>
             </div>
           </div>
@@ -401,6 +402,7 @@ export function Feedback() {
                 style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}
               />
               <input
+                aria-label="Search reviews"
                 type="text"
                 className="input"
                 placeholder="Search reviews..."
@@ -516,16 +518,18 @@ export function Feedback() {
       {showRequestModal && (
         <Modal title="Send Rating Request via WhatsApp" onClose={() => setShowRequestModal(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <SessionPicker value={requestForm.sessionId} onChange={sessionId => setRequestForm(f => ({ ...f, sessionId }))} />
             <div>
               <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
                 Customer WhatsApp Phone / Chat ID *
               </label>
               <input
+                aria-label="Customer WhatsApp Phone / Chat ID"
                 className="input"
                 style={{ width: '100%' }}
                 value={requestForm.chatId}
                 onChange={e => setRequestForm(f => ({ ...f, chatId: e.target.value }))}
-                placeholder="e.g. 919227102108 or 919227102108@c.us"
+                placeholder="e.g. 919876543210 or 919876543210@c.us"
               />
               <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, display: 'block' }}>
                 Sends an interactive 1 to 5 star rating prompt directly into the customer's WhatsApp chat.
@@ -539,7 +543,7 @@ export function Feedback() {
               <button
                 className="btn btn-primary"
                 onClick={handleRequestFeedback}
-                disabled={!requestForm.chatId.trim()}
+                disabled={!requestForm.sessionId || !requestForm.chatId.trim()}
                 style={{ display: 'flex', alignItems: 'center', gap: 6 }}
               >
                 <Send size={14} /> Send WhatsApp Request

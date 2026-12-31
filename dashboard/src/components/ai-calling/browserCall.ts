@@ -1,8 +1,13 @@
 import type { AiCallTurn } from '../../services/api';
 
 const PHONE_RATE = 8000;
+/** Room echo lingers a moment after the last agent audio ends. */
+const ECHO_TAIL_S = 0.3;
+const MIC_BUFFER = 2048;
 const MULAW_BIAS = 0x84;
 const MULAW_CLIP = 32635;
+/** More would only make the room louder. */
+const MAX_GAIN = 8;
 
 /** G.711 mu-law, the same 8 kHz phone audio Twilio uses, so the agent hears the browser like a call. */
 export function encodeMulaw(sample: number): number {
@@ -52,13 +57,49 @@ function fromBase64(text: string): Uint8Array {
   return bytes;
 }
 
+/** A sound file or microphone recording as the base64 mu-law of a phone call. Quiet voices are made louder. */
+export async function toPhoneSound(file: Blob): Promise<{ audio: string; seconds: number }> {
+  const ctx = new AudioContext();
+  try {
+    const sound = await ctx.decodeAudioData(await file.arrayBuffer());
+    const low = downsample(sound.getChannelData(0), sound.sampleRate);
+    const peak = low.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+    const gain = peak > 0 ? Math.min(MAX_GAIN, 0.9 / peak) : 1;
+    return {
+      audio: toBase64(Uint8Array.from(low, sample => encodeMulaw(sample * gain))),
+      seconds: low.length / PHONE_RATE,
+    };
+  } finally {
+    void ctx.close();
+  }
+}
+
+/** Plays such a sound on this computer. Returns what stops it. */
+export function playPhoneSound(audio: string, onEnd: () => void): () => void {
+  const ctx = new AudioContext();
+  const samples = Float32Array.from(fromBase64(audio), decodeMulaw);
+  const buffer = ctx.createBuffer(1, samples.length, PHONE_RATE);
+  buffer.copyToChannel(samples, 0);
+  const node = ctx.createBufferSource();
+  node.buffer = buffer;
+  node.connect(ctx.destination);
+  node.onended = () => {
+    void ctx.close();
+    onEnd();
+  };
+  node.start();
+  return () => node.stop();
+}
+
 export type BrowserCallState = 'connecting' | 'live' | 'ended' | 'error';
 
 export interface BrowserCallHandlers {
   onState: (state: BrowserCallState, detail?: string) => void;
-  onTurn: (turn: AiCallTurn) => void;
+  /** index is the turn's place in the transcript; a known index replaces that turn (merged words, interrupted). */
+  onTurn: (turn: AiCallTurn, index?: number) => void;
   onAgentSpeaking: (speaking: boolean) => void;
   onLevel?: (level: number) => void;
+  onWarning?: (message: string) => void;
 }
 
 /**
@@ -92,12 +133,18 @@ export class BrowserCall {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      // Hung up (or the page was left) while the browser was asking.
+      if (this.ended) {
+        this.stream.getTracks().forEach(t => t.stop());
+        return;
+      }
     } catch {
       this.fail('Microphone permission was denied');
       return;
     }
     this.ctx = new AudioContext();
     await this.ctx.resume();
+    if (this.ended) return;
 
     this.ws = new WebSocket(this.url);
     this.ws.onopen = () => {
@@ -114,16 +161,20 @@ export class BrowserCall {
     if (!this.ctx || !this.stream) return;
     const ctx = this.ctx;
     this.source = ctx.createMediaStreamSource(this.stream);
-    this.processor = ctx.createScriptProcessor(2048, 1, 1);
+    this.processor = ctx.createScriptProcessor(MIC_BUFFER, 1, 1);
     this.processor.onaudioprocess = e => {
       if (this.ws?.readyState !== WebSocket.OPEN) return;
       const input = e.inputBuffer.getChannelData(0);
       const low = downsample(input, ctx.sampleRate);
       const bytes = new Uint8Array(low.length);
+      // Phone speakers leak the agent's voice into the mic (Android does not cancel Web Audio echo),
+      // which the server heard as "okay / thank you" turns; send silence while the agent plays.
+      const muted = this.playing.length > 0 || ctx.currentTime < this.playUntil + this.echoTail();
       let peak = 0;
       for (let i = 0; i < low.length; i++) {
-        bytes[i] = encodeMulaw(low[i]);
-        peak = Math.max(peak, Math.abs(low[i]));
+        const sample = muted ? 0 : low[i];
+        bytes[i] = encodeMulaw(sample);
+        peak = Math.max(peak, Math.abs(sample));
       }
       this.handlers.onLevel?.(peak);
       this.ws.send(JSON.stringify({ type: 'audio', audio: toBase64(bytes) }));
@@ -134,7 +185,15 @@ export class BrowserCall {
   }
 
   private onMessage(raw: string): void {
-    let msg: { type?: string; audio?: string; name?: string; turn?: AiCallTurn; reason?: string };
+    let msg: {
+      type?: string;
+      audio?: string;
+      name?: string;
+      turn?: AiCallTurn;
+      index?: number;
+      reason?: string;
+      message?: string;
+    };
     try {
       msg = JSON.parse(raw) as typeof msg;
     } catch {
@@ -143,8 +202,9 @@ export class BrowserCall {
     if (msg.type === 'audio' && msg.audio) this.play(fromBase64(msg.audio));
     else if (msg.type === 'clear') this.clear();
     else if (msg.type === 'mark' && msg.name) this.echoMarkWhenPlayed(msg.name);
-    else if (msg.type === 'turn' && msg.turn) this.handlers.onTurn(msg.turn);
+    else if (msg.type === 'turn' && msg.turn) this.handlers.onTurn(msg.turn, msg.index);
     else if (msg.type === 'ended') this.handlers.onState('ended', msg.reason);
+    else if (msg.type === 'warning' && msg.message) this.handlers.onWarning?.(msg.message);
   }
 
   private play(mulaw: Uint8Array): void {
@@ -179,8 +239,19 @@ export class BrowserCall {
     this.handlers.onAgentSpeaking(false);
   }
 
+  /** Seconds the agent's voice can still reach the mic after its audio is scheduled to end. */
+  private echoTail(): number {
+    const ctx = this.ctx;
+    if (!ctx) return ECHO_TAIL_S;
+    // Speakers (Bluetooth: 0.2 s or more) play late, and the mic hands over audio a buffer at a time.
+    const output = ctx.outputLatency || ctx.baseLatency || 0;
+    return ECHO_TAIL_S + output + (2 * MIC_BUFFER) / ctx.sampleRate;
+  }
+
   private echoMarkWhenPlayed(name: string): void {
-    const waitMs = this.ctx ? Math.max(0, (this.playUntil - this.ctx.currentTime) * 1000) : 0;
+    // The mark means "the customer heard it": wait for the speakers too, not only the audio clock.
+    const output = this.ctx ? this.ctx.outputLatency || this.ctx.baseLatency || 0 : 0;
+    const waitMs = this.ctx ? Math.max(0, (this.playUntil + output - this.ctx.currentTime) * 1000) : 0;
     const timer = window.setTimeout(() => {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'mark', name }));
     }, waitMs);

@@ -1,6 +1,7 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { jsonColumnType, dateColumnType } from '../../../common/utils/column-types';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
+import { configTransformer } from '../config-secrets';
 
 export enum SyncProvider {
   GOOGLE_SHEETS = 'google_sheets',
@@ -43,7 +44,7 @@ export class SyncConfig {
   @Column({ type: 'varchar', length: 20, default: SyncStatus.PAUSED })
   status: string;
 
-  @Column({ type: jsonColumnType(), nullable: true })
+  @Column({ type: jsonColumnType(), nullable: true, transformer: configTransformer })
   config: Record<string, unknown> | null;
 
   @Column({ type: jsonColumnType(), nullable: true })

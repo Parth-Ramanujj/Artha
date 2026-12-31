@@ -302,8 +302,11 @@ export async function resolveSafeFetchTarget(
     throw new SsrfBlockedError(`Blocked URL scheme: ${url.protocol}`);
   }
 
-  const host = url.hostname.replace(/^\[|\]$/g, ''); // strip IPv6 brackets
+  return resolveSafeHost(url.hostname.replace(/^\[|\]$/g, ''), signal); // strip IPv6 brackets
+}
 
+/** The same check and result for a bare host name or IP, e.g. a mail server. */
+export async function resolveSafeHost(host: string, signal?: AbortSignal | null): Promise<LookupAddress[] | null> {
   if (getAllowedHosts().has(host.toLowerCase())) {
     return null; // explicitly allowlisted internal target
   }

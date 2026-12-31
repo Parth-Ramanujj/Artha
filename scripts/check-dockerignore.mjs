@@ -105,7 +105,7 @@ const mustReject = [
   // Runtime data (sessions, media, databases, keys)
   'data/main.sqlite',
   'data/.api-key',
-  'openwa.sqlite',
+  'artha.sqlite',
   'backup.db',
   // VCS metadata
   '.git/HEAD',
@@ -146,7 +146,6 @@ const mustKeep = [
   'scripts/patch-wwebjs-newsletter-preview.js',
   'scripts/wwebjs-201832.patch',
   'docker-entrypoint.sh',
-  'docs/01-project-overview.md',
 ];
 
 const errors = [];

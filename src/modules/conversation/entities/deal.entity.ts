@@ -1,5 +1,6 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
-import { jsonColumnType } from '../../../common/utils/column-types';
+import { dateColumnType, jsonColumnType } from '../../../common/utils/column-types';
+import { DateTransformer } from '../../../common/transformers/date.transformer';
 
 export enum DealStage {
   LEAD = 'lead',
@@ -35,12 +36,23 @@ export class Deal {
   @Column({ type: 'varchar', length: 50 })
   contactPhone: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  company: string | null;
+
+  /** YYYY-MM-DD as text: a calendar day, so no time zone can move it. */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  expectedCloseDate: string | null;
+
   @Column({ type: 'float', default: 0 })
   amount: number;
 
   @Index()
   @Column({ type: 'varchar', length: 50, default: DealStage.LEAD })
   stage: DealStage;
+
+  /** When the deal entered its current stage; null on deals created before this column (treated as long ago). */
+  @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
+  stageChangedAt: Date | null;
 
   @Column({ type: 'varchar', length: 20, default: DealPriority.MEDIUM })
   priority: DealPriority;

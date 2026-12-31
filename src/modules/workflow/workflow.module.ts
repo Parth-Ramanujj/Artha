@@ -1,3 +1,5 @@
+import { WhatsAppLogsModule } from '../whatsapp-logs/whatsapp-logs.module';
+import { IntegrationModule as GoogleIntegrationsModule } from '../integrations/integration.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { WorkflowDefinition } from './entities/workflow-definition.entity';
@@ -22,6 +24,8 @@ import { LeadClassifierService } from './lead-classifier.service';
 import { ConversationModule } from '../conversation/conversation.module';
 import { MessageModule } from '../message/message.module';
 import { AiModule } from '../ai/ai.module';
+import { MessageStudioModule } from '../message-studio/message-studio.module';
+import { WhatsAppFormModule } from '../whatsapp-form/whatsapp-form.module';
 
 @Module({
   imports: [
@@ -32,6 +36,10 @@ import { AiModule } from '../ai/ai.module';
     ConversationModule,
     MessageModule,
     AiModule,
+    MessageStudioModule,
+    WhatsAppLogsModule,
+    WhatsAppFormModule,
+    GoogleIntegrationsModule,
   ],
   controllers: [WorkflowController, WorkflowAnalyticsController, AbTestController],
   providers: [
@@ -44,6 +52,14 @@ import { AiModule } from '../ai/ai.module';
     LeadClassifierService,
     AbTestService,
   ],
-  exports: [WorkflowService, WorkflowExecutor, AgentService, LeadService, AbTestService],
+  exports: [
+    WorkflowService,
+    WorkflowExecutor,
+    WorkflowTriggerService,
+    AgentService,
+    LeadService,
+    AbTestService,
+    LeadClassifierService,
+  ],
 })
 export class WorkflowModule {}

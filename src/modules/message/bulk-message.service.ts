@@ -14,6 +14,9 @@ import { MessageStatus } from './entities/message.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { MessageService } from './message.service';
 import { HookManager } from '../../core/hooks';
+import { SessionService } from '../session/session.service';
+import { BusinessService } from '../business/business.service';
+import { CampaignService, OPTED_OUT_REASON } from '../campaign/campaign.service';
 import { assertBase64WithinMediaCap, stripBase64DataUri } from './media-cap.util';
 import { SsrfBlockedError, SSRF_BLOCKED_CLIENT_MESSAGE } from '../../common/security/ssrf-guard';
 import { renderTemplate } from '../../common/utils/template-render';
@@ -82,6 +85,9 @@ export class BulkMessageService implements OnApplicationBootstrap {
     private readonly engines: EngineRegistry,
     private readonly messageService: MessageService,
     private readonly hookManager: HookManager,
+    private readonly sessionService: SessionService,
+    private readonly businessService: BusinessService,
+    private readonly campaigns: CampaignService,
   ) {}
 
   /**
@@ -94,6 +100,16 @@ export class BulkMessageService implements OnApplicationBootstrap {
     const orphaned = await this.batchRepository.find({ where: { status: BatchStatus.PROCESSING } });
     for (const batch of orphaned) {
       batch.status = BatchStatus.FAILED;
+      // Started but never confirmed: it may have arrived, so it is neither "sent" nor left to send again.
+      for (const m of batch.options?.resumable ? batch.messages.slice(batch.results.length, batch.currentIndex) : []) {
+        batch.results.push({
+          chatId: m.chatId,
+          status: BatchMessageStatus.FAILED,
+          error: { code: 'UNKNOWN', message: 'The server restarted while sending this one. It may have arrived.' },
+        });
+        batch.progress.failed++;
+        batch.progress.pending--;
+      }
       this.stripBatchMediaPayloads(batch.messages);
       await this.batchRepository.save(batch);
     }
@@ -153,6 +169,7 @@ export class BulkMessageService implements OnApplicationBootstrap {
       delayBetweenMessages: dto.options?.delayBetweenMessages ?? 3000,
       randomizeDelay: dto.options?.randomizeDelay ?? true,
       stopOnError: dto.options?.stopOnError ?? false,
+      resumable: true,
     };
 
     const progress: BatchProgress = {
@@ -210,6 +227,63 @@ export class BulkMessageService implements OnApplicationBootstrap {
     return batch;
   }
 
+  /** The number's latest bulk sends, with how many recipients of a stopped one were never tried. */
+  async listBatches(sessionId: string) {
+    const batches = await this.batchRepository.find({
+      where: { sessionId },
+      order: { createdAt: 'DESC' },
+      take: 20,
+      select: {
+        id: true,
+        batchId: true,
+        status: true,
+        progress: true,
+        options: true,
+        currentIndex: true,
+        createdAt: true,
+      },
+    });
+    return batches.map(b => ({
+      batchId: b.batchId,
+      status: b.status,
+      progress: b.progress,
+      createdAt: b.createdAt,
+      remaining: this.isStopped(b) ? Math.max(0, b.progress.total - b.currentIndex) : 0,
+    }));
+  }
+
+  private isStopped(b: MessageBatch): boolean {
+    return (
+      Boolean(b.options?.resumable) &&
+      (b.status === BatchStatus.FAILED || b.status === BatchStatus.CANCELLED) &&
+      !this.processingBatches.has(b.id)
+    );
+  }
+
+  /** Sends what a stopped batch never tried, as a new batch. Nobody is sent to twice. */
+  async sendRest(sessionId: string, batchId: string): Promise<MessageBatch> {
+    const batch = await this.getBatchStatus(sessionId, batchId);
+    const from = batch.currentIndex;
+    const rest = this.isStopped(batch) ? batch.messages.slice(from) : [];
+    if (!rest.length) throw new BadRequestException(`Batch '${batchId}' has nothing left to send`);
+    const media = (c: BulkMessageContent) => c.image ?? c.video ?? c.audio ?? c.document;
+    if (rest.some(m => media(m.content) && !media(m.content)?.url)) {
+      throw new BadRequestException('The attached file is no longer stored. Start a new bulk send for the rest.');
+    }
+    // Claimed in the UPDATE itself, so two clicks cannot both send the rest.
+    const claimed = await this.batchRepository.update(
+      { id: batch.id, currentIndex: from },
+      { currentIndex: batch.messages.length, progress: { ...batch.progress, pending: 0 } },
+    );
+    if (!claimed.affected) throw new BadRequestException(`Batch '${batchId}' has nothing left to send`);
+    try {
+      return await this.createBatch(sessionId, { messages: rest, options: batch.options } as SendBulkMessageDto);
+    } catch (error) {
+      await this.batchRepository.update({ id: batch.id }, { currentIndex: from, progress: batch.progress });
+      throw error;
+    }
+  }
+
   async cancelBatch(sessionId: string, batchId: string): Promise<MessageBatch> {
     const batch = await this.batchRepository.findOne({
       where: { batchId, sessionId },
@@ -237,7 +311,7 @@ export class BulkMessageService implements OnApplicationBootstrap {
     // terminal state between the read above and this write is not relabelled CANCELLED after the
     // fact (same exclusivity the upfront check enforces, but race-safe).
     batch.status = BatchStatus.CANCELLED;
-    batch.progress.cancelled = batch.progress.pending;
+    batch.progress.cancelled += batch.progress.pending;
     batch.progress.pending = 0;
     batch.completedAt = new Date();
     this.stripBatchMediaPayloads(batch.messages);
@@ -280,6 +354,12 @@ export class BulkMessageService implements OnApplicationBootstrap {
       if (reserved) this.inFlightBatches--;
       if (batch) this.processingBatches.delete(batch.id);
     }
+  }
+
+  private async isOptedOut(sessionId: string, chatId: string): Promise<boolean> {
+    const { businessId } = await this.sessionService.findOne(sessionId);
+    const owner = businessId ?? (await this.businessService.getOrCreateDefaultBusiness()).id;
+    return this.campaigns.isOptedOut(owner, sessionId, chatId);
   }
 
   private async executeBatch(batch: MessageBatch): Promise<void> {
@@ -335,6 +415,18 @@ export class BulkMessageService implements OnApplicationBootstrap {
       // where a block is a 400 with no failure hook.
       let blockedByPlugin = false;
       try {
+        // Asked right before each send, so a STOP that arrives mid-batch counts too.
+        if (await this.isOptedOut(batch.sessionId, msg.chatId)) {
+          result.status = BatchMessageStatus.CANCELLED;
+          result.error = { code: 'OPTED_OUT', message: OPTED_OUT_REASON };
+          batch.progress.cancelled++;
+          batch.progress.pending--;
+          results.push(result);
+          batch.currentIndex = i + 1;
+          batch.results = results;
+          continue;
+        }
+
         // Apply template variables
         content = this.applyVariables(msg.content, msg.variables);
 
@@ -356,6 +448,18 @@ export class BulkMessageService implements OnApplicationBootstrap {
         // gate rewrite can grow base64 media past the limit createBatch verified on the raw input.
         // A violation fails just this item (honouring stopOnError) instead of sending it.
         this.assertContentMediaWithinCap(content);
+
+        // Marked before it leaves, so a restart in the middle never sends it a second time.
+        batch.currentIndex = i + 1;
+        const marked = await this.batchRepository.update(
+          { id: batch.id, status: Not(BatchStatus.CANCELLED) },
+          { progress: batch.progress, results, currentIndex: batch.currentIndex },
+        );
+        if (!marked.affected) {
+          batch.currentIndex = i;
+          cancelledByDb = true;
+          break;
+        }
 
         // Send message based on type
         const messageResult = await this.sendMessage(engine, msg.chatId, msg.type, content);
@@ -397,6 +501,7 @@ export class BulkMessageService implements OnApplicationBootstrap {
           batch.status = BatchStatus.FAILED;
           stoppedOnError = true;
           results.push(result);
+          batch.currentIndex = i + 1;
           break;
         }
       }
@@ -405,21 +510,18 @@ export class BulkMessageService implements OnApplicationBootstrap {
       batch.currentIndex = i + 1;
       batch.results = results;
 
-      // Save progress periodically (every 10 messages or last message)
-      if (i % 10 === 0 || i === batch.messages.length - 1) {
-        // Honor a cancellation issued by ANY process — the in-memory Map only sees same-process
-        // cancels. The guard lives IN the UPDATE (not a read-then-write), so a CANCELLED that
-        // committed first can never be clobbered back to PROCESSING: zero affected rows means the
-        // cancel won and the loop stops.
-        const progressSaved = await this.batchRepository.update(
-          { id: batch.id, status: Not(BatchStatus.CANCELLED) },
-          { progress: batch.progress, results, currentIndex: batch.currentIndex },
-        );
-        if (!progressSaved.affected) {
-          cancelledByDb = true;
-          this.logger.log(`Batch ${batch.batchId} cancelled (DB) at index ${i}`);
-          break;
-        }
+      // Honor a cancellation issued by ANY process — the in-memory Map only sees same-process
+      // cancels. The guard lives IN the UPDATE (not a read-then-write), so a CANCELLED that
+      // committed first can never be clobbered back to PROCESSING: zero affected rows means the
+      // cancel won and the loop stops.
+      const progressSaved = await this.batchRepository.update(
+        { id: batch.id, status: Not(BatchStatus.CANCELLED) },
+        { progress: batch.progress, results, currentIndex: batch.currentIndex },
+      );
+      if (!progressSaved.affected) {
+        cancelledByDb = true;
+        this.logger.log(`Batch ${batch.batchId} cancelled (DB) at index ${i}`);
+        break;
       }
 
       // Delay before next message (except for last)
@@ -443,7 +545,7 @@ export class BulkMessageService implements OnApplicationBootstrap {
     batch.status = resolveFinalBatchStatus(cancelled, stoppedOnError, batch.progress);
     if (cancelled) {
       // Reconcile the counters the same way cancelBatch does, so the persisted state is consistent.
-      batch.progress.cancelled = batch.progress.pending;
+      batch.progress.cancelled += batch.progress.pending;
       batch.progress.pending = 0;
     }
     batch.completedAt = new Date();

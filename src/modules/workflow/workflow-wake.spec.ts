@@ -163,6 +163,26 @@ describe('WAIT and retry survive a restart (SQLite)', () => {
     ]);
   });
 
+  it('a loop that sleeps in a WAIT still stops at the action limit', async () => {
+    const wf = await saveWorkflow([
+      { id: 'offer', type: ActionType.SEND_MESSAGE, config: { message: 'Offer' } },
+      { id: 'pause', type: ActionType.WAIT, config: { seconds: 60 } },
+    ]);
+    wf.maxActionsPerRun = 5;
+    wf.definition.edges!.push({ id: 'back', source: 'pause', target: 'offer' });
+    await workflowRepo.save(wf);
+    const id = await startRun(wf);
+    for (let i = 0; i < 10 && (await load(id)).status === RunStatus.WAITING; i++) {
+      await moveWakeToPast(id);
+      await newProcess().wakeRun(id);
+    }
+
+    const done = await load(id);
+    expect(done.status).toBe(RunStatus.FAILED);
+    expect(done.failureReason).toMatch(/limit/);
+    expect(sentTexts()).toHaveLength(3);
+  });
+
   it('gives up after the last retry', async () => {
     jest
       .spyOn(WorkflowExecutor.prototype as unknown as Internals, 'runAction')
@@ -192,6 +212,30 @@ describe('WAIT and retry survive a restart (SQLite)', () => {
       failureReason: 'Workflow is no longer published',
     });
     expect(sentTexts()).toEqual([]);
+  });
+
+  it('does not continue a run of an agent whose hire ended while it slept', async () => {
+    const wf = await saveWorkflow([
+      { id: 'pause', type: ActionType.WAIT, config: { seconds: 60 } },
+      { id: 'later', type: ActionType.SEND_MESSAGE, config: { message: 'Offer' } },
+    ]);
+    const wake = async (ended: boolean) => {
+      const id = await startRun(wf);
+      await moveWakeToPast(id);
+      const planEnded = jest.fn().mockResolvedValue(ended);
+      const next = newProcess();
+      Object.assign(next, { limits: { planEnded } });
+      await next.wakeRun(id);
+      expect(planEnded).toHaveBeenCalledWith('biz', 'whatsapp');
+      return load(id);
+    };
+    expect(await wake(true)).toMatchObject({
+      status: RunStatus.CANCELLED,
+      failureReason: "The agent's plan has ended",
+    });
+    expect(sentTexts()).toEqual([]);
+    expect((await wake(false)).status).toBe(RunStatus.COMPLETED);
+    expect(sentTexts()).toEqual(['Offer']);
   });
 
   it('an operator can cancel a sleeping run, and it then stays cancelled', async () => {

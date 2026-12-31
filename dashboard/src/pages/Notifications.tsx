@@ -15,6 +15,7 @@ import {
 import { notificationApi, type Notification } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
+import { useRole } from '../hooks/useRole';
 import './Notifications.css';
 
 const TYPE_CONFIG: Record<
@@ -61,7 +62,7 @@ const TYPE_CONFIG: Record<
     icon: '⏰',
     bg: 'rgba(239, 68, 68, 0.12)',
     color: '#dc2626',
-    route: '/sla-tracking',
+    route: '/sla',
   },
   new_contact: {
     label: 'New Contact Lead',
@@ -70,11 +71,25 @@ const TYPE_CONFIG: Record<
     color: '#9333ea',
     route: '/sync',
   },
+  wallet_low: {
+    label: 'Wallet',
+    icon: '💳',
+    bg: 'rgba(239, 68, 68, 0.12)',
+    color: '#dc2626',
+    route: '/wallet',
+  },
+  budget_alert: {
+    label: 'WhatsApp Budget',
+    icon: '💰',
+    bg: 'rgba(245, 158, 11, 0.12)',
+    color: '#d97706',
+    route: '/message-costs',
+  },
   system: {
     label: 'System Notification',
     icon: '🔔',
     bg: 'rgba(107, 114, 128, 0.12)',
-    color: '#4b5563',
+    color: 'var(--text-secondary)',
   },
 };
 
@@ -82,18 +97,24 @@ export function Notifications() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const toast = useToast();
+  const { isAdmin, canWrite } = useRole();
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [showUnreadOnly, setShowUnreadOnly] = useState(false);
   const [selectedType, setSelectedType] = useState<string>('all');
   const [search, setSearch] = useState('');
 
   const load = () => {
     setLoading(true);
+    setLoadError('');
     notificationApi
       .list({ unreadOnly: showUnreadOnly, limit: 100 })
       .then(res => setItems(res || []))
-      .catch(() => setItems([]))
+      .catch((err: unknown) => {
+        setItems([]);
+        setLoadError((err instanceof Error && err.message) || 'The server did not answer');
+      })
       .finally(() => setLoading(false));
   };
 
@@ -106,8 +127,8 @@ export function Notifications() {
       const updated = await notificationApi.markAsRead(id);
       setItems(prev => prev.map(n => (n.id === id ? updated : n)));
       toast.success(t('common.success', 'Success'), 'Notification marked as read');
-    } catch (err: any) {
-      toast.error('Error', err?.message || 'Failed to mark as read');
+    } catch (err) {
+      toast.error('Error', (err instanceof Error && err.message) || 'Failed to mark as read');
     }
   };
 
@@ -116,8 +137,8 @@ export function Notifications() {
       await notificationApi.markAllRead();
       setItems(prev => prev.map(n => ({ ...n, read: true })));
       toast.success(t('common.success', 'Success'), 'All notifications marked as read');
-    } catch (err: any) {
-      toast.error('Error', err?.message || 'Failed to mark all as read');
+    } catch (err) {
+      toast.error('Error', (err instanceof Error && err.message) || 'Failed to mark all as read');
     }
   };
 
@@ -126,12 +147,14 @@ export function Notifications() {
       await notificationApi.delete(id);
       setItems(prev => prev.filter(n => n.id !== id));
       toast.success(t('common.success', 'Success'), 'Notification dismissed');
-    } catch (err: any) {
-      toast.error('Error', err?.message || 'Failed to delete');
+    } catch (err) {
+      toast.error('Error', (err instanceof Error && err.message) || 'Failed to delete');
     }
   };
 
   const unreadCount = items.filter(n => !n.read).length;
+  /** A count is unknown, not zero, when the list could not be loaded. */
+  const shown = (n: number) => (loadError ? '—' : n);
 
   const filteredItems = items.filter(item => {
     const matchesSearch =
@@ -145,10 +168,14 @@ export function Notifications() {
     <div className="notif-container">
       <PageHeader
         title={t('notifications.title', 'Notifications & Alerts')}
-        subtitle={`${unreadCount} unread notification${unreadCount === 1 ? '' : 's'} requiring attention`}
+        subtitle={
+          loadError
+            ? 'Could not load your notifications'
+            : `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'} requiring attention`
+        }
         icon={<Bell size={24} />}
         action={
-          unreadCount > 0
+          unreadCount > 0 && canWrite
             ? {
                 label: 'Mark All Read',
                 onClick: handleMarkAllRead,
@@ -163,7 +190,7 @@ export function Notifications() {
         <div className="notif-stat-card">
           <div>
             <div className="notif-stat-label">Total Alerts</div>
-            <div className="notif-stat-value">{items.length}</div>
+            <div className="notif-stat-value">{shown(items.length)}</div>
           </div>
           <div className="notif-stat-icon blue">
             <Inbox size={22} />
@@ -177,7 +204,7 @@ export function Notifications() {
               className="notif-stat-value"
               style={{ color: unreadCount > 0 ? '#ef4444' : '#10b981' }}
             >
-              {unreadCount}
+              {shown(unreadCount)}
             </div>
           </div>
           <div className={`notif-stat-icon ${unreadCount > 0 ? 'red' : 'green'}`}>
@@ -189,7 +216,7 @@ export function Notifications() {
           <div>
             <div className="notif-stat-label">Action Required</div>
             <div className="notif-stat-value" style={{ color: '#f59e0b' }}>
-              {items.filter(i => !i.read && (i.type === 'sla_breach' || i.type === 'workflow_error')).length}
+              {shown(items.filter(i => !i.read && (i.type === 'sla_breach' || i.type === 'workflow_error')).length)}
             </div>
           </div>
           <div className="notif-stat-icon amber">
@@ -208,14 +235,14 @@ export function Notifications() {
               setShowUnreadOnly(false);
             }}
           >
-            All Alerts ({items.length})
+            All Alerts ({shown(items.length)})
           </button>
           <button
             className={`notif-filter-btn ${showUnreadOnly ? 'active' : ''}`}
             onClick={() => setShowUnreadOnly(!showUnreadOnly)}
           >
             <span className="notif-unread-dot" />
-            Unread Only ({unreadCount})
+            Unread Only ({shown(unreadCount)})
           </button>
         </div>
 
@@ -226,11 +253,12 @@ export function Notifications() {
               type="text"
               className="notif-search-input"
               placeholder="Search notifications..."
+              aria-label="Search notifications"
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={load} title="Refresh" disabled={loading}>
+          <button className="btn btn-secondary btn-sm" onClick={load} title="Refresh" aria-label="Refresh" disabled={loading}>
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
         </div>
@@ -240,6 +268,16 @@ export function Notifications() {
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}>
           <Loader2 className="animate-spin" size={32} style={{ color: 'var(--primary)' }} />
+        </div>
+      ) : loadError ? (
+        <div className="notif-empty-state" role="alert">
+          <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
+            Could not load your notifications
+          </h3>
+          <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: '0 0 12px 0' }}>{loadError}</p>
+          <button className="btn btn-primary btn-sm" onClick={load}>
+            Try again
+          </button>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="notif-empty-state">
@@ -254,12 +292,14 @@ export function Notifications() {
       ) : (
         <div className="notif-list">
           {filteredItems.map(item => {
-            const cfg = TYPE_CONFIG[item.type] || {
+            const base = TYPE_CONFIG[item.type] || {
               label: item.type,
               icon: '🔔',
               bg: 'rgba(107, 114, 128, 0.12)',
-              color: '#4b5563',
+              color: 'var(--text-secondary)',
             };
+            // /sync only exists for admins; for others the link would silently land on the dashboard.
+            const cfg = base.route === '/sync' && !isAdmin ? { ...base, route: undefined } : base;
 
             return (
               <div
@@ -326,7 +366,7 @@ export function Notifications() {
                 </div>
 
                 <div className="notif-actions">
-                  {!item.read && (
+                  {!item.read && canWrite && (
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleMarkRead(item.id)}
@@ -335,13 +375,14 @@ export function Notifications() {
                       <CheckCheck size={14} /> Read
                     </button>
                   )}
-                  <button
+                  {canWrite && <button
                     className="btn btn-danger btn-sm"
                     onClick={() => handleDelete(item.id)}
                     title="Dismiss notification"
+                    aria-label="Dismiss notification"
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </button>}
                 </div>
               </div>
             );

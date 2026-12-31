@@ -1,0 +1,183 @@
+/* Scraping page; builds on the shared .sa-* styles in SalesAgent.css. Its own root, so nothing leaks to Sales Agent. */
+
+.sc-page {
+  min-width: 0;
+}
+
+.sc-page .sc-pre {
+  margin: 0.35rem 0 0;
+  padding: 0.75rem;
+  max-height: 520px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.sc-page .sc-markdown {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-urls {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-scroll {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.sc-page .sc-progress {
+  width: 100%;
+  accent-color: var(--primary, #25d366);
+}
+
+.sc-page .sc-wide {
+  max-width: 420px;
+}
+
+.sc-page .sc-answer {
+  white-space: pre-wrap;
+  font-size: 0.95rem;
+}
+
+.sc-page .sc-field-row {
+  align-items: flex-end;
+}
+
+.sc-page td .sa-error {
+  font-size: 0.8rem;
+}
+
+.sc-page .sc-shot {
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sc-page .sc-ig-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.75rem;
+}
+
+.sc-page .sc-ig-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sc-page .sc-ig-card p {
+  margin: 0;
+}
+
+/* A long name wraps instead of leaving the card. */
+.sc-page .sc-ig-card .sa-chip {
+  white-space: normal;
+  text-align: start;
+}
+
+.sc-page .sc-ig-card .sc-ig-profile > div {
+  min-width: 0;
+}
+
+.sc-page .sc-ig-media {
+  aspect-ratio: 4 / 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-secondary, transparent);
+}
+
+.sc-page .sc-ig-media img,
+.sc-page .sc-ig-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* An ad is read to its edges: the price is often there. */
+.sc-page .sc-ad-media img,
+.sc-page .sc-ad-media video {
+  object-fit: contain;
+}
+
+.sc-page .sc-wide-media {
+  aspect-ratio: 16 / 9;
+}
+
+/* A row of emoji is one long word, which would push the table far off the screen. */
+.sc-page .sc-comment {
+  min-width: 14rem;
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-tg-text {
+  max-height: 16rem;
+  overflow-y: auto;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-ig-caption {
+  font-size: 0.8rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-ig-profile {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sc-page .sc-ig-profile img {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.sc-page .sc-ig-bio {
+  white-space: pre-line;
+}
+
+.sc-page .sc-grid {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.sc-page .sc-grid th:not(:first-child),
+.sc-page .sc-grid .sc-name {
+  min-width: 150px;
+}
+
+.sc-page .sc-grid td {
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}

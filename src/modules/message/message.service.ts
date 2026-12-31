@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, HttpException, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -6,10 +6,18 @@ import { QueryDeepPartialEntity } from 'typeorm';
 import { SessionService } from '../session/session.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import { MessageProjector } from '../session/message-projector.service';
-import { SendTextMessageDto, SendMediaMessageDto, SendAudioMessageDto, MessageResponseDto } from './dto';
+import {
+  SendTextMessageDto,
+  SendMediaMessageDto,
+  SendAudioMessageDto,
+  SendInteractiveMessageDto,
+  MessageResponseDto,
+} from './dto';
 import { SendTemplateMessageDto } from './dto/send-template.dto';
 import { assertBase64WithinMediaCap, stripBase64DataUri } from './media-cap.util';
+import { inlineMediaBase64, withMediaUrls } from './message-media-url.util';
 import { MediaInput, IWhatsAppEngine, MessageResult } from '../../engine/interfaces/whatsapp-engine.interface';
+import { CloudApiAdapter } from '../../engine/adapters/cloud-api.adapter';
 import { Message, MessageDirection, MessageStatus } from './entities/message.entity';
 import { HookManager, applySendingGate } from '../../core/hooks';
 import { TemplateService } from '../template/template.service';
@@ -20,6 +28,10 @@ import { parseWaId, ensureNeutralJid } from '../../engine/identity/wa-id';
 import { resolveFeatureFlags } from '../../config/feature-flags';
 import { LidMappingStoreService } from '../../engine/identity/lid-mapping-store.service';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
+import { templateVariableNames } from '../message-studio/meta-template-payload';
+import { writeMessagesXlsx } from './message-export';
+import { shrinkVideo } from './shrink-video';
+import type { Writable } from 'stream';
 
 export interface GetMessagesOptions {
   chatId?: string;
@@ -27,6 +39,8 @@ export interface GetMessagesOptions {
   from?: string;
   limit?: number;
   offset?: number;
+  /** Replace inline base64 attachments with a `url` to GET …/messages/:id/media (opt-in; default inline). */
+  omitMedia?: boolean;
 }
 
 /** Default cap on a rendered template's final text; overridable via TEMPLATE_RENDER_MAX_CHARS. */
@@ -47,9 +61,84 @@ export const DEFAULT_TEMPLATE_RENDER_MAX_CHARS = 64 * 1024;
  * `delayBetweenMessages` (default 3s) and a per-process concurrent-batch cap (see
  * `BulkMessageService`), and the global throttler enforces per-key rate limits.
  */
+/** An approved Meta template with the blanks a send must fill: body variables ("1", "2" … or names) and the header's. */
+export interface ApprovedTemplate {
+  name: string;
+  language: string;
+  category: string;
+  body: string;
+  named: boolean;
+  vars: string[];
+  headerFormat: string;
+  headerVar: string;
+}
+
+/** What a Meta template send needs; `vars` fills the template's own blanks when no components are given. */
+interface MetaTemplateSend {
+  chatId: string;
+  templateName: string;
+  language?: string;
+  components?: Array<Record<string, unknown>>;
+  vars: Record<string, string>;
+}
+
+const TEMPLATE_CACHE_MS = 5 * 60_000;
+
+/** The body component for `vars`, in the order and with the names the template has. */
+function bodyFromVars(
+  template: ApprovedTemplate | undefined,
+  vars: Record<string, string>,
+): Array<Record<string, unknown>> | undefined {
+  const given = Object.keys(vars);
+  const needed = template?.vars ?? given;
+  const missing = needed.filter(v => !String(vars[v] ?? '').trim());
+  // Callers may use their own words for a numbered template's blanks; then the given order decides.
+  const ownWords = !template?.named && given.length === needed.length && !given.some(k => needed.includes(k));
+  if (missing.length && !ownWords) {
+    throw new BadRequestException(`Template "${template?.name}" needs a value for: ${missing.join(', ')}`);
+  }
+  const keys = ownWords ? given : needed;
+  if (!keys.length) return undefined;
+  const parameters = keys.map(k => ({
+    type: 'text',
+    text: String(vars[k]),
+    ...(template?.named ? { parameter_name: k } : {}),
+  }));
+  return [{ type: 'body', parameters }];
+}
+
+/** The text the customer sees, for the chat history. */
+function templateText(
+  template: ApprovedTemplate | undefined,
+  name: string,
+  components: Array<Record<string, unknown>> | undefined,
+): string {
+  if (!template?.body) return `[template: ${name}]`;
+  const body = components?.find(c => String(c.type).toLowerCase() === 'body');
+  const params = Array.isArray(body?.parameters)
+    ? (body.parameters as Array<{ text?: string; parameter_name?: string }>)
+    : [];
+  return renderTemplate(
+    template.body,
+    Object.fromEntries(params.map((p, i) => [p.parameter_name ?? template.vars[i], p.text ?? ''])),
+  );
+}
+
+export type UploadKind = 'image' | 'video' | 'audio' | 'document';
+
+/** Meta's limits per kind on official numbers. A document is not a way round them: Meta's document
+ * types are PDF and office files only, and it refuses an MP4 sent as one (error 100). */
+export const OFFICIAL_MEDIA_MAX_BYTES = { image: 5 * 1024 * 1024, video: 16 * 1024 * 1024, audio: 16 * 1024 * 1024 };
+
+export function uploadKind(mimetype: string): UploadKind {
+  const kind = /^(image|video|audio)\//.exec(mimetype)?.[1] as UploadKind | undefined;
+  return !kind || (kind === 'image' && /svg|gif/.test(mimetype)) ? 'document' : kind;
+}
+
 @Injectable()
 export class MessageService {
   private readonly logger = createLogger('MessageService');
+  private readonly templateCache = new Map<string, { at: number; templates: ApprovedTemplate[] }>();
 
   constructor(
     @InjectRepository(Message, 'data')
@@ -63,6 +152,11 @@ export class MessageService {
     @Optional()
     private readonly configService?: ConfigService,
   ) {}
+
+  /** Every stored message of this number as one .xlsx, streamed to `out`. */
+  exportMessagesXlsx(sessionId: string, out: Writable): Promise<void> {
+    return writeMessagesXlsx(this.messageRepository, sessionId, out);
+  }
 
   async sendText(sessionId: string, dto: SendTextMessageDto): Promise<MessageResponseDto> {
     dto.chatId = ensureNeutralJid(dto.chatId);
@@ -95,6 +189,34 @@ export class MessageService {
     // Note: the `message:sent` hook is emitted solely by SessionService.onMessageCreate (engine
     // `message_create`) with a consistent IncomingMessage payload for ALL sends (text, media,
     // and phone-composed), so it is intentionally not fired here to avoid a double dispatch.
+    return this.persistSentState(message, result);
+  }
+
+  /**
+   * Send a Cloud API `interactive` message (buttons, list, flow). Engines without it (WhatsApp Web,
+   * Baileys) get a 400 so callers can fall back to plain text.
+   */
+  async sendInteractive(sessionId: string, dto: SendInteractiveMessageDto): Promise<MessageResponseDto> {
+    dto.chatId = ensureNeutralJid(dto.chatId);
+    const finalDto = await this.applySendingGate(sessionId, 'interactive', dto);
+    const engine = this.getEngine(sessionId) as {
+      sendInteractiveMessage?: (chatId: string, interactive: Record<string, unknown>) => Promise<MessageResult>;
+    };
+    if (typeof engine.sendInteractiveMessage !== 'function') {
+      throw new BadRequestException('This WhatsApp number cannot send buttons or forms (official Cloud API only).');
+    }
+    const bodyText = (finalDto.interactive?.body as { text?: unknown } | undefined)?.text;
+    const message = await this.saveOutgoingMessage(sessionId, {
+      chatId: finalDto.chatId,
+      body: typeof bodyText === 'string' ? bodyText : '[interactive]',
+      type: 'text',
+    });
+    let result: MessageResult;
+    try {
+      result = await engine.sendInteractiveMessage(finalDto.chatId, finalDto.interactive);
+    } catch (error) {
+      return this.failSend(sessionId, 'interactive', message, finalDto, error);
+    }
     return this.persistSentState(message, result);
   }
 
@@ -158,44 +280,28 @@ export class MessageService {
     dto.chatId = ensureNeutralJid(dto.chatId);
     const engine = this.getEngine(sessionId);
 
-    // If engine natively supports template messages (e.g. Meta WhatsApp Cloud API), send natively!
-    if (typeof (engine as any).sendTemplateMessage === 'function') {
+    // Meta templates (Cloud API): when the caller names a language or components, or when the name is
+    // not a saved message. A saved message always goes out as its own text, below.
+    if (typeof engine.sendTemplateMessage === 'function') {
       const template = await this.templateService
         .resolve(sessionId, {
           templateId: dto.templateId,
           templateName: dto.templateName,
         })
-        .catch(() => null);
+        .catch((err: unknown) => {
+          if (err instanceof NotFoundException) return null;
+          throw err;
+        });
 
       const templateName = template?.name || dto.templateName || '';
-      if (templateName) {
-        const languageCode = dto.language || 'en_US';
-        const vars = dto.vars ?? dto.variables ?? {};
-        const components =
-          dto.components ||
-          (Object.keys(vars).length > 0
-            ? [
-                {
-                  type: 'body',
-                  parameters: Object.entries(vars).map(([, v]) => ({
-                    type: 'text',
-                    text: String(v),
-                  })),
-                },
-              ]
-            : undefined);
-
-        const result = await (engine as any).sendTemplateMessage(
-          dto.chatId,
+      if (templateName && (!template || dto.language || dto.components)) {
+        return this.sendMetaTemplate(sessionId, {
+          chatId: dto.chatId,
           templateName,
-          languageCode,
-          components,
-        );
-
-        return {
-          messageId: result.id,
-          timestamp: result.timestamp,
-        };
+          language: dto.language,
+          components: dto.components,
+          vars: dto.vars ?? dto.variables ?? {},
+        });
       }
     }
 
@@ -220,6 +326,49 @@ export class MessageService {
     }
 
     return this.sendText(sessionId, { chatId: dto.chatId, text });
+  }
+
+  /** Sends a Meta-approved template through the same gate, history and failure handling as sendText. */
+  private async sendMetaTemplate(sessionId: string, dto: MetaTemplateSend): Promise<MessageResponseDto> {
+    const finalDto = await this.applySendingGate(sessionId, 'template', dto);
+    const engine = this.getEngine(sessionId);
+    const sameName = (await this.templatesForSend(sessionId)).filter(t => t.name === finalDto.templateName);
+    const template = finalDto.language
+      ? sameName.find(t => t.language === finalDto.language)
+      : (sameName.find(t => t.language === 'en_US') ?? (sameName.length === 1 ? sameName[0] : undefined));
+    const components = finalDto.components ?? bodyFromVars(template, finalDto.vars);
+
+    const message = await this.saveOutgoingMessage(sessionId, {
+      chatId: finalDto.chatId,
+      body: templateText(template, finalDto.templateName, components),
+      type: 'text',
+    });
+    let result: MessageResult;
+    try {
+      result = await engine.sendTemplateMessage!(
+        finalDto.chatId,
+        finalDto.templateName,
+        finalDto.language ?? template?.language ?? 'en_US',
+        components,
+      );
+    } catch (error) {
+      return this.failSend(sessionId, 'template', message, finalDto, error);
+    }
+    return this.persistSentState(message, result);
+  }
+
+  /** Meta's template list, kept for a few minutes. Empty when it cannot be read: Meta then judges the send. */
+  private async templatesForSend(sessionId: string): Promise<ApprovedTemplate[]> {
+    const cached = this.templateCache.get(sessionId);
+    if (cached && Date.now() - cached.at < TEMPLATE_CACHE_MS) return cached.templates;
+    const templates = await this.approvedTemplates(sessionId).catch((err: unknown) => {
+      this.logger.warn(
+        `Could not read the templates of ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    });
+    this.templateCache.set(sessionId, { at: Date.now(), templates: templates ?? [] });
+    return templates ?? [];
   }
 
   async sendImage(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
@@ -268,6 +417,78 @@ export class MessageService {
       return this.failSend(sessionId, 'video', message, finalDto, error);
     }
     return this.persistSentState(message, result);
+  }
+
+  /**
+   * Sends a file uploaded as multipart (up to 100 MB, kept out of the JSON body). On official numbers a
+   * video over Meta's 16 MB is re-encoded to fit; a photo over 5 MB or audio over 16 MB is refused with
+   * the reason. The bytes are not stored with the message, only its name and type.
+   */
+  async sendUploadedFile(
+    sessionId: string,
+    dto: { chatId: string; caption?: string },
+    file: { buffer: Buffer; mimetype: string; originalname: string },
+  ): Promise<MessageResponseDto & { sentAs: UploadKind; shrunk?: boolean }> {
+    const engine = this.getEngine(sessionId);
+    const sentAs = uploadKind(file.mimetype);
+    let mimetype = file.mimetype || 'application/octet-stream';
+    let data = file.buffer;
+    let shrunk = false;
+    if (engine instanceof CloudApiAdapter && sentAs !== 'document' && data.length > OFFICIAL_MEDIA_MAX_BYTES[sentAs]) {
+      if (sentAs !== 'video') {
+        throw new BadRequestException(
+          sentAs === 'image'
+            ? 'WhatsApp takes photos up to 5 MB on official numbers. Make the photo smaller, or send it as a PDF.'
+            : 'WhatsApp takes audio up to 16 MB on official numbers. Send a shorter or smaller file.',
+        );
+      }
+      try {
+        data = await shrinkVideo(data);
+      } catch (error) {
+        throw new BadRequestException(error instanceof Error ? error.message : String(error));
+      }
+      this.logger.log(`send-file: video ${file.buffer.length} -> ${data.length} bytes for Meta's 16 MB cap`);
+      mimetype = 'video/mp4';
+      shrunk = true;
+    }
+    // The name goes into a multipart header on the way to Meta: no quotes or line breaks.
+    const filename = file.originalname.replace(/["\\\r\n]/g, '_') || 'file';
+    const finalDto = await this.applySendingGate(sessionId, sentAs, {
+      chatId: dto.chatId,
+      caption: dto.caption,
+      mimetype,
+      filename,
+    });
+    const media: MediaInput = {
+      mimetype,
+      data,
+      filename: finalDto.filename ?? filename,
+      caption: finalDto.caption,
+    };
+    const message = await this.saveOutgoingMessage(sessionId, {
+      chatId: finalDto.chatId,
+      body: finalDto.caption || (sentAs === 'document' ? media.filename : '') || '',
+      type: sentAs,
+      metadata: { media: { mimetype, filename: media.filename, size: data.length } },
+    });
+    const send = {
+      image: () => engine.sendImageMessage(finalDto.chatId, media),
+      video: () => engine.sendVideoMessage(finalDto.chatId, media),
+      audio: () => engine.sendAudioMessage(finalDto.chatId, media),
+      document: () => engine.sendDocumentMessage(finalDto.chatId, media),
+    }[sentAs];
+    let result: MessageResult;
+    try {
+      result = await send();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`send-file (${sentAs}, ${data.length} bytes) failed: ${reason}`);
+      // Say why: a network or engine error would otherwise reach the page as a bare 500.
+      const shown =
+        error instanceof HttpException ? error : new BadRequestException(`WhatsApp did not take the file: ${reason}`);
+      return this.failSend(sessionId, sentAs, message, finalDto, shown);
+    }
+    return { ...(await this.persistSentState(message, result)), sentAs, ...(shrunk ? { shrunk } : {}) };
   }
 
   async sendAudio(sessionId: string, dto: SendAudioMessageDto): Promise<MessageResponseDto> {
@@ -375,7 +596,16 @@ export class MessageService {
     }
 
     const [messages, total] = await query.getManyAndCount();
-    return { messages, total };
+    return { messages: options.omitMedia ? withMediaUrls(sessionId, messages) : messages, total };
+  }
+
+  /** Decoded bytes of one stored attachment, scoped to its session so a key can't read another session's media. */
+  async getMessageMedia(sessionId: string, messageId: string): Promise<{ buffer: Buffer; mimetype: string }> {
+    const message = await this.messageRepository.findOne({ where: { id: messageId, sessionId } });
+    const base64 = message ? inlineMediaBase64(message) : undefined;
+    if (!message || !base64) throw new NotFoundException('No stored media for this message');
+    const mimetype = (message.metadata as { media?: { mimetype?: string } }).media?.mimetype;
+    return { buffer: Buffer.from(base64, 'base64'), mimetype: mimetype || 'application/octet-stream' };
   }
 
   /**
@@ -813,6 +1043,47 @@ export class MessageService {
     return { messageId: result.id, timestamp: result.timestamp };
   }
 
+  /**
+   * The number's Meta-approved templates, or null when its engine sends free text only (a WhatsApp Web
+   * number needs none). Only on the official Cloud API must a first message be one of these.
+   */
+  async approvedTemplates(sessionId: string): Promise<Array<ApprovedTemplate> | null> {
+    const engine = this.getEngine(sessionId) as {
+      listMessageTemplates?: () => Promise<
+        Array<{
+          name: string;
+          language: string;
+          status: string;
+          category: string;
+          components: Array<Record<string, unknown>>;
+          parameterFormat?: string;
+        }>
+      >;
+    };
+    if (typeof engine.listMessageTemplates !== 'function') return null;
+    return (await engine.listMessageTemplates())
+      .filter(t => t.status === 'APPROVED')
+      .map(t => {
+        const named = t.parameterFormat?.toUpperCase() === 'NAMED';
+        const format = named ? 'NAMED' : 'POSITIONAL';
+        const part = (type: string) => t.components.find(c => String(c.type).toUpperCase() === type);
+        const body = (part('BODY')?.text as string | undefined) ?? '';
+        const header = part('HEADER');
+        // Meta wants positional values in number order, whatever order the text uses them in.
+        const vars = templateVariableNames(body, format);
+        return {
+          name: t.name,
+          language: t.language,
+          category: t.category,
+          body,
+          named,
+          vars: named ? vars : vars.sort((a, b) => Number(a) - Number(b)),
+          headerFormat: header ? (typeof header.format === 'string' ? header.format : 'TEXT').toUpperCase() : 'NONE',
+          headerVar: templateVariableNames(typeof header?.text === 'string' ? header.text : '', format)[0] ?? '',
+        };
+      });
+  }
+
   private getEngine(sessionId: string) {
     return this.engines.require(
       sessionId,
@@ -833,6 +1104,8 @@ export class MessageService {
     if (!simulateTyping) return;
     try {
       await engine.sendChatState(chatId, 'typing');
+      // Official Cloud API carries no ban risk, so the humanising pause would only slow replies down.
+      if (engine instanceof CloudApiAdapter) return;
       const maxMs = simulateTypingMaxMs;
       const planned = Math.min(maxMs, 500 + text.length * 45);
       const jittered = Math.round(planned * (0.85 + Math.random() * 0.3)); // ±15% so it isn't metronomic

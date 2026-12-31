@@ -9,6 +9,14 @@ export enum AuditAction {
   API_KEY_DELETED = 'api_key_deleted',
   API_KEY_AUTH_FAILED = 'api_key_auth_failed',
 
+  // Login accounts (login ID + password, created by the super admin).
+  ACCOUNT_LOGIN = 'account_login',
+  ACCOUNT_LOGIN_FAILED = 'account_login_failed',
+  ACCOUNT_CREATED = 'account_created',
+  ACCOUNT_UPDATED = 'account_updated',
+  ACCOUNT_DELETED = 'account_deleted',
+  ACCOUNT_PASSWORD_CHANGED = 'account_password_changed',
+
   // Rate-limit enforcement (sampled: at most one row per subject+kind per minute — see
   // EventsGateway — so enforcing a limit never becomes an audit-write flood of its own).
   RATE_LIMIT_EXCEEDED = 'rate_limit_exceeded',
@@ -53,6 +61,29 @@ export enum AuditAction {
   INFRA_DATA_IMPORTED = 'infra_data_imported',
   INFRA_STORAGE_EXPORTED = 'infra_storage_exported',
   INFRA_STORAGE_IMPORTED = 'infra_storage_imported',
+
+  // AI Workforce: partners (resellers) and agent hires.
+  WORKFORCE_PARTNER_CREATED = 'workforce_partner_created',
+  WORKFORCE_PARTNER_UPDATED = 'workforce_partner_updated',
+  WORKFORCE_HIRE_CREATED = 'workforce_hire_created',
+  WORKFORCE_HIRE_RENEWED = 'workforce_hire_renewed',
+  WORKFORCE_HIRE_EDITED = 'workforce_hire_edited',
+  WORKFORCE_HIRE_STOPPED = 'workforce_hire_stopped',
+  WORKFORCE_CUSTOMER_DELETED = 'workforce_customer_deleted',
+  WORKFORCE_PRICES_CHANGED = 'workforce_prices_changed',
+  WORKFORCE_BILLING_CHANGED = 'workforce_billing_changed',
+
+  // Instagram/Facebook agent: every outbound action (live, dry-run, blocked, held for a person).
+  SOCIAL_OUTBOUND = 'social_outbound',
+  // A long-lived Instagram token could not be refreshed and expires soon.
+  SOCIAL_TOKEN_REFRESH_FAILED = 'social_token_refresh_failed',
+  // A social post was approved or sent back for changes (by the agency or by the client's approval link).
+  SOCIAL_POST_APPROVAL = 'social_post_approval',
+
+  // Every API change (POST/PUT/PATCH/DELETE) and every failed API call, with its status.
+  API_REQUEST = 'api_request',
+  // Errors, warnings and info lines written by the server's own logger.
+  SYSTEM_LOG = 'system_log',
 }
 
 export enum AuditSeverity {

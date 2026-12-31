@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // Single source of truth for the version shown in the dashboard: the ROOT package.json, which is
@@ -20,6 +20,8 @@ const { version: pkgVersion } = JSON.parse(
 export default defineConfig({
   plugins: [react()],
   appType: 'spa', // Enable SPA fallback for client-side routing
+  // Component tests (*.test.tsx) run in vitest + jsdom; the plain *.test.ts files stay on node:test.
+  test: { include: ['src/**/*.test.tsx'], environment: 'jsdom' },
   define: {
     __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || pkgVersion),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),

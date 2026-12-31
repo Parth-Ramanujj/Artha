@@ -9,17 +9,24 @@ import {
   ActionType,
   ConditionType,
   TriggerType,
-  VisualWorkflowNode,
   VisualWorkflowEdge,
   WorkflowStatus,
 } from './entities/workflow-definition.entity';
 import { WorkflowRun, RunStatus, StepResult } from './entities/workflow-run.entity';
 import { WorkflowService } from './workflow.service';
+import { MessageStudioService } from '../message-studio/message-studio.service';
+import { WhatsAppFormService } from '../whatsapp-form/whatsapp-form.service';
+import { IntegrationService } from '../integrations/integration.service';
+import { IntegrationType } from '../integrations/entities/integration.entity';
+import { GoogleWorkspaceService } from '../integrations/google/google-workspace.service';
+import { extractPhoneFromText } from '../integrations/google/sheet-lookup';
 import { ConversationService } from '../conversation/conversation.service';
 import { ConversationStatus } from '../conversation/entities/conversation.entity';
 import { MessageService } from '../message/message.service';
-import { AiService } from '../ai/ai.service';
+import { metaTemplateComponents, readMetaTemplate } from '../campaign/campaign-meta-template';
+import { AiService, DAILY_ANSWERS_USED } from '../ai/ai.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
+import { phoneOfChat } from './inbound-message-filter';
 import { AgentService } from './agent.service';
 import { LeadService } from './lead.service';
 import { Agent } from './entities/agent.entity';
@@ -27,7 +34,8 @@ import { Lead } from './entities/lead.entity';
 import { ScheduledMessage, ScheduledMessageStatus } from '../campaign/entities/scheduled-message.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { containsKeyword, parseKeywords } from './keyword-match';
-import { DND_TAG } from '../conversation/dnd';
+import { DND_TAG, OPT_OUT_KEYWORDS } from '../conversation/dnd';
+import { WorkforceLimitsService } from '../ai-workforce/workforce-limits.service';
 import {
   isSsrfProtectionEnabled,
   redactSsrfError,
@@ -39,6 +47,8 @@ export interface TriggerContext {
   businessId: string;
   sessionId?: string;
   chatId?: string;
+  /** The customer's phone number, looked up when the chat hides it; '' when unknown. */
+  phone?: string;
   contactId?: string;
   contactTags?: string[];
   messageBody?: string;
@@ -55,6 +65,16 @@ const GENERIC_HANDLES = new Set(['out', 'default']);
 const FAILURE_HANDLES = new Set(['false', 'fallback', 'invalid_pincode']);
 
 const MAX_HTTP_RESPONSE_BYTES = 1024 * 1024;
+
+type CarouselSender = (chatId: string, cards: unknown[]) => Promise<{ messageId?: string } | undefined>;
+
+/** String(v) for untyped config values; objects become JSON instead of "[object Object]". */
+function str(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) return v.map(str).join(',');
+  if (typeof v === 'object' && v !== null) return JSON.stringify(v);
+  return String(v);
+}
 
 interface GuardedHttpResponse {
   ok: boolean;
@@ -156,9 +176,21 @@ const CUSTOMER_MESSAGING_ACTIONS = new Set<string>([
   ActionType.DYNAMIC_PDF_GENERATOR,
   ActionType.SEND_CAROUSEL_TEMPLATE,
   ActionType.INTERACTIVE_CTA_TEMPLATE,
+  ActionType.SEND_STUDIO_MESSAGE,
+  ActionType.SEND_WHATSAPP_FORM,
   ActionType.WEBHOOK_CALL,
   ActionType.GOOGLE_SHEETS,
 ]);
+
+/**
+ * A submitted form's answers as workflow variables, one per field: checkbox picks joined with ", ",
+ * everything else as text, so {{field_name}} reads naturally in a later message.
+ */
+export function formAnswerVariables(answers: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(answers).map(([key, value]) => [key, Array.isArray(value) ? value.join(', ') : String(value)]),
+  );
+}
 
 /** A menu button id stored as a lead value: "btn_mutual_fund" → "mutual_fund", "btn_cat_health" → "health". */
 export function menuChoiceValue(value: string): string {
@@ -190,6 +222,17 @@ export function validateAnswer(validation: string, reply: string): string | null
     default:
       return text;
   }
+}
+
+/**
+ * A node may carry `translations: { <lang>: { message, buttons, retryPrompt, ... } }`. When the run's
+ * captured `language` variable has an entry, those keys replace the node's own config for this run.
+ */
+export function localizeAction(action: WorkflowAction, run?: WorkflowRun): WorkflowAction {
+  const translations = action.config['translations'] as Record<string, Record<string, unknown>> | undefined;
+  const captured = (run?.triggerData?.['capturedVariables'] as Record<string, unknown>) || {};
+  const override = translations?.[str(captured['language'] ?? '')];
+  return override ? { ...action, config: { ...action.config, ...override } } : action;
 }
 
 /** The URL with credentials and every query value masked: "…?key=abc&id=7" → "…?key=***&id=***". */
@@ -246,11 +289,14 @@ interface WakePoint {
   nodeId: string;
   attempt?: number;
   at: string;
+  /** Actions run since the customer last wrote, so a loop that sleeps still reaches the limit. */
+  nodesRun?: number;
   ctx: TriggerContext;
 }
 
 // Catches runs whose in-process timer is gone (restart, another instance) and keeps lateness small.
-const WAKE_POLL_MS = 30_000;
+// In-process timers handle punctual wakes; this poll is only a restart/multi-instance backstop.
+const WAKE_POLL_MS = 120_000;
 const MAX_WAIT_SECONDS = 300;
 
 @Injectable()
@@ -277,6 +323,16 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     @Optional()
     @InjectRepository(ScheduledMessage, 'data')
     private readonly scheduledMessageRepo?: Repository<ScheduledMessage>,
+    @Optional()
+    private readonly studioService?: MessageStudioService,
+    @Optional()
+    private readonly integrationsService?: IntegrationService,
+    @Optional()
+    private readonly googleService?: GoogleWorkspaceService,
+    @Optional()
+    private readonly whatsappForms?: WhatsAppFormService,
+    @Optional()
+    private readonly limits?: WorkforceLimitsService,
   ) {}
 
   onModuleInit(): void {
@@ -362,10 +418,35 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         });
         return 'woken';
       }
+      const agentId = /^(ig|fb|tg):/.test(wake.ctx.chatId ?? '') ? 'social' : 'whatsapp';
+      if (await this.limits?.planEnded(run.businessId, agentId)) {
+        await this.workflowService.updateRunStatus(run.id, RunStatus.CANCELLED, {
+          failureReason: "The agent's plan has ended",
+        });
+        return 'woken';
+      }
       if (wake.kind === 'wait') {
-        await this.executeGraphFromNode(workflow, run, wake.ctx, wake.nodeId);
+        await this.executeGraphFromNode(
+          workflow,
+          run,
+          wake.ctx,
+          wake.nodeId,
+          undefined,
+          undefined,
+          undefined,
+          wake.nodesRun,
+        );
       } else {
-        await this.executeGraphFromNode(workflow, run, wake.ctx, '', undefined, wake.nodeId, wake.attempt);
+        await this.executeGraphFromNode(
+          workflow,
+          run,
+          wake.ctx,
+          '',
+          undefined,
+          wake.nodeId,
+          wake.attempt,
+          wake.nodesRun,
+        );
       }
     } catch (err) {
       this.logger.error(`Workflow wake error: run=${run.id}`, err instanceof Error ? err.message : String(err));
@@ -390,10 +471,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     answer: unknown,
   ): string {
     const configured = action.config[key];
-    if (configured !== undefined && configured !== null && String(configured).trim() !== '') {
-      return this.interpolateVariables(String(configured), ctx, run).trim();
+    if (configured !== undefined && configured !== null && str(configured).trim() !== '') {
+      return this.interpolateVariables(str(configured), ctx, run).trim();
     }
-    return answer !== undefined && answer !== null ? String(answer).trim() : '';
+    return answer !== undefined && answer !== null ? str(answer).trim() : '';
   }
 
   // Test runs and dry-run nodes must never reach a real customer.
@@ -480,7 +561,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           await this.workflowService.updateRunStatus(run.id, RunStatus.COMPLETED, {
             steps,
             actionCount,
-            failureReason: `Workflow filtered at node ${action.id}: ${String(step.output?.['reason'] || 'Filter condition not met')}`,
+            failureReason: `Workflow filtered at node ${action.id}: ${str(step.output?.['reason'] || 'Filter condition not met')}`,
           });
           return;
         }
@@ -489,7 +570,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           await this.workflowService.updateRunStatus(run.id, RunStatus.COMPLETED, {
             steps,
             actionCount,
-            failureReason: `Workflow terminated at node ${action.id}: ${String(step.output?.['reason'] || 'Workflow stopped')}`,
+            failureReason: `Workflow terminated at node ${action.id}: ${str(step.output?.['reason'] || 'Workflow stopped')}`,
           });
           return;
         }
@@ -550,7 +631,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         return ctx.sessionId === cond.config.sessionId;
 
       case ConditionType.KEYWORD_EXACT: {
-        const raw = String(cond.config['keyword'] ?? '')
+        const raw = str(cond.config['keyword'] ?? '')
           .toLowerCase()
           .trim();
         const body = (ctx.messageBody ?? '').toLowerCase().trim();
@@ -565,7 +646,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       }
 
       case ConditionType.KEYWORD_CONTAINS: {
-        const raw = String(cond.config['keyword'] ?? '')
+        const raw = str(cond.config['keyword'] ?? '')
           .toLowerCase()
           .trim();
         const body = (ctx.messageBody ?? '').toLowerCase().trim();
@@ -583,7 +664,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         return ctx.conversationStatus === cond.config.status;
 
       case ConditionType.CONTACT_TAG: {
-        const tag = String(cond.config['tag'] ?? '')
+        const tag = str(cond.config['tag'] ?? '')
           .trim()
           .toLowerCase();
         if (!tag) return false;
@@ -699,11 +780,23 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     stepOutputs['last'] = output;
   }
 
+  private async customerPhone(ctx: TriggerContext): Promise<string> {
+    const { chatId, sessionId } = ctx;
+    if (!chatId?.endsWith('@lid') || !sessionId) return phoneOfChat(chatId);
+    const found = await this.engineRegistry
+      ?.get(sessionId)
+      ?.resolveContactPhone(chatId)
+      .catch(() => null);
+    return phoneOfChat(found?.replace(/\D/g, ''));
+  }
+
   private async runAction(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
+    action = localizeAction(action, run);
+    ctx.phone ??= await this.customerPhone(ctx);
     switch (action.type) {
       case ActionType.SEND_MESSAGE:
         return this.actionSendMessage(action, ctx, run);
@@ -714,6 +807,15 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       case ActionType.INTERACTIVE_BUTTONS:
       case ActionType.INTERACTIVE_LIST:
         return this.actionInteractiveButtons(action, ctx, run);
+
+      case ActionType.SEND_STUDIO_MESSAGE:
+        return this.actionSendStudioMessage(action, ctx, run);
+
+      case ActionType.SEND_WHATSAPP_FORM:
+        return this.actionSendWhatsAppForm(action, ctx, run);
+
+      case ActionType.SHEETS_LOOKUP:
+        return this.actionSheetsLookup(action, ctx, run);
 
       case ActionType.ASK_QUESTION:
         return this.actionAskQuestion(action, ctx, run);
@@ -857,7 +959,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!text || typeof text !== 'string') return '';
 
     const sender = ctx.chatId ?? '';
-    const phone = sender.replace(/@.*$/, '');
+    const phone = ctx.phone ?? phoneOfChat(sender);
     const message = ctx.messageBody ?? '';
     const contactName = (ctx.metadata?.['contactName'] as string) || (ctx.metadata?.['name'] as string) || phone;
 
@@ -868,7 +970,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const triggerObj: Record<string, unknown> = {
       phone,
       sender,
-      from: phone,
+      from: phone || sender,
       chatId: sender,
       message,
       body: message,
@@ -905,7 +1007,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         const subPath = expr.slice(8);
         const val = this.extractJsonPath(triggerObj, subPath);
         if (val !== undefined && val !== null) {
-          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return typeof val === 'object' ? JSON.stringify(val) : str(val);
         }
         return '';
       }
@@ -918,7 +1020,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           // e.g. {{steps.api_1}}
           const nodeOutput = stepOutputs[sub];
           if (nodeOutput !== undefined && nodeOutput !== null) {
-            return typeof nodeOutput === 'object' ? JSON.stringify(nodeOutput) : String(nodeOutput);
+            return typeof nodeOutput === 'object' ? JSON.stringify(nodeOutput) : str(nodeOutput);
           }
           return '';
         }
@@ -929,7 +1031,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         if (nodeOutput !== undefined && nodeOutput !== null) {
           const val = this.extractJsonPath(nodeOutput, path);
           if (val !== undefined && val !== null) {
-            return typeof val === 'object' ? JSON.stringify(val) : String(val);
+            return typeof val === 'object' ? JSON.stringify(val) : str(val);
           }
         }
         return '';
@@ -942,7 +1044,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         if (lastOutput !== undefined && lastOutput !== null) {
           const val = this.extractJsonPath(lastOutput, subPath);
           if (val !== undefined && val !== null) {
-            return typeof val === 'object' ? JSON.stringify(val) : String(val);
+            return typeof val === 'object' ? JSON.stringify(val) : str(val);
           }
         }
         return '';
@@ -953,7 +1055,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         const subPath = expr.replace(/^(vars|variables)\./, '');
         const val = this.extractJsonPath(captured, subPath);
         if (val !== undefined && val !== null) {
-          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return typeof val === 'object' ? JSON.stringify(val) : str(val);
         }
         return '';
       }
@@ -962,7 +1064,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (expr in triggerObj) {
         const val = triggerObj[expr];
         if (val !== undefined && val !== null) {
-          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return typeof val === 'object' ? JSON.stringify(val) : str(val);
         }
       }
 
@@ -970,7 +1072,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (expr in captured) {
         const val = captured[expr];
         if (val !== undefined && val !== null) {
-          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return typeof val === 'object' ? JSON.stringify(val) : str(val);
         }
       }
 
@@ -978,7 +1080,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (expr.includes('.')) {
         const val = this.extractJsonPath(captured, expr);
         if (val !== undefined && val !== null) {
-          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return typeof val === 'object' ? JSON.stringify(val) : str(val);
         }
       }
 
@@ -989,6 +1091,36 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       const value = resolveToken(match, rawExpr);
       return encode && value !== match ? encode(value) : value;
     });
+  }
+
+  /**
+   * Chats outside WhatsApp (Instagram / Facebook DMs) use chat ids with their own prefix ("ig:", "fb:")
+   * and register a sender for it. WhatsApp chat ids never carry these prefixes, so they keep going
+   * through MessageService exactly as before.
+   */
+  private readonly channelSenders = new Map<
+    string,
+    (businessId: string, sessionId: string, chatId: string, text: string) => Promise<{ messageId?: string }>
+  >();
+
+  registerChannelSender(
+    prefix: string,
+    send: (businessId: string, sessionId: string, chatId: string, text: string) => Promise<{ messageId?: string }>,
+  ): void {
+    this.channelSenders.set(prefix, send);
+  }
+
+  private async sendTextTo(
+    businessId: string,
+    sessionId: string,
+    chatId: string,
+    text: string,
+  ): Promise<{ messageId?: string }> {
+    const colon = chatId.indexOf(':');
+    const channel = colon > 0 ? this.channelSenders.get(chatId.slice(0, colon + 1)) : undefined;
+    if (channel) return channel(businessId, sessionId, chatId, text);
+    if (!this.messageService) throw new Error('Message service unavailable');
+    return this.messageService.sendText(sessionId, { chatId, text });
   }
 
   private async actionSendMessage(
@@ -1018,10 +1150,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (this.messageService) {
-      const res = await this.messageService.sendText(ctx.sessionId, {
-        chatId: ctx.chatId,
-        text: message,
-      });
+      const res = await this.sendTextTo(ctx.businessId, ctx.sessionId, ctx.chatId, message);
       this.logger.log(`Workflow send message success: session=${ctx.sessionId} chat=${ctx.chatId} id=${res.messageId}`);
       return { sent: true, messageId: res.messageId, chatId: ctx.chatId, text: message, length: message.length };
     }
@@ -1050,7 +1179,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
     const vars: Record<string, string> = {};
     for (const [k, v] of Object.entries(rawVars)) {
-      vars[k] = this.interpolateVariables(String(v ?? ''), ctx, run);
+      vars[k] = this.interpolateVariables(str(v ?? ''), ctx, run);
     }
 
     if (ctx.metadata?.isTest || action.config['dryRun']) {
@@ -1069,11 +1198,32 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (this.messageService) {
+      // An approved Meta template picked in the builder: its language, variables (named or numbered),
+      // header and offer code, the same way a campaign sends it.
+      const meta = readMetaTemplate(action.config);
+      const contactName = str(ctx.metadata?.['contactName'] ?? ctx.metadata?.['name'] ?? '');
+      // {{name}} is left to the template's own fallback word ("Sir/Madam"); every other {{…}} is filled here.
+      const NAME = /\{\{\s*name\s*\}\}/gi;
+      const fill = (v: string) =>
+        this.interpolateVariables(v.replace(NAME, '[[name]]'), ctx, run).split('[[name]]').join('{{name}}');
+      const language =
+        meta?.language ?? (typeof action.config['language'] === 'string' ? action.config['language'] : undefined);
+      const components = meta
+        ? metaTemplateComponents(
+            {
+              ...meta,
+              bodyParams: meta.bodyParams.map(fill),
+              ...(meta.headerParam ? { headerParam: fill(meta.headerParam) } : {}),
+            },
+            contactName,
+          )
+        : undefined;
       const res = await this.messageService.sendTemplate(ctx.sessionId, {
         chatId: ctx.chatId,
-        templateName,
+        templateName: meta?.name ?? templateName,
         templateId,
-        vars,
+        ...(language ? { language } : {}),
+        ...(components ? { components } : { vars }),
       });
       this.logger.log(
         `Workflow send template success: session=${ctx.sessionId} chat=${ctx.chatId} template=${templateName || templateId}`,
@@ -1152,9 +1302,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!this.conversationService || !ctx.conversationId) {
       return { handoff: false, reason: 'No conversation context' };
     }
-    await this.conversationService.updateConversation(ctx.conversationId, ctx.businessId, {
-      status: ConversationStatus.PENDING,
-    });
+    await this.conversationService.holdForPerson(ctx.conversationId, ctx.businessId);
     return { handoff: true, conversationId: ctx.conversationId };
   }
 
@@ -1166,7 +1314,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!this.conversationService || !ctx.chatId) {
       return { created: false, reason: 'No conversation service or chatId' };
     }
-    const phone = ctx.chatId.replace(/@.*$/, '');
+    const phone = ctx.phone ?? phoneOfChat(ctx.chatId);
     const rawName = (action.config['name'] as string) || (ctx.metadata?.['contactName'] as string) || phone;
     const name = this.interpolateVariables(rawName, ctx, run);
     const rawEmail = action.config['email'] as string | undefined;
@@ -1212,7 +1360,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
     if (!ctx.sessionId || !ctx.chatId) throw new Error('No session/chat context for interactive message');
-    const rawMsg = String(action.config['message'] || action.config['text'] || 'Please choose an option:');
+    const rawMsg = str(action.config['message'] || action.config['text'] || 'Please choose an option:');
     const message = this.interpolateVariables(rawMsg, ctx, run);
     const rawButtons = (action.config['buttons'] as Array<{ id: string; text: string }>) || [
       { id: 'opt_1', text: 'Option 1' },
@@ -1222,18 +1370,17 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       id: b.id,
       text: this.interpolateVariables(b.text, ctx, run),
     }));
-    const mode = String(action.config['mode'] || 'auto');
+    const mode = str(action.config['mode'] || 'auto');
 
     if (ctx.metadata?.isTest || action.config['dryRun']) {
       this.logger.log(`Workflow interactive buttons (simulated dry-run): chat=${ctx.chatId}`);
-      return {
-        sent: true,
-        simulated: true,
-        dryRun: true,
-        mode,
-        message,
-        buttons: buttons.map(b => b.text),
-      };
+      const base = { sent: true, simulated: true, dryRun: true, mode, message, buttons: buttons.map(b => b.text) };
+      // The live simulator pauses at the menu like a real chat (no message is actually sent).
+      if (ctx.metadata?.simulate && run) {
+        await this.waitForChoice(run, ctx, action, buttons);
+        return { ...base, suspended: true };
+      }
+      return base;
     }
 
     let sentVia = 'text_fallback';
@@ -1245,8 +1392,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       // Auto / Buttons mode: Attempt real native interactive buttons first
       try {
         const engine = this.engineRegistry.get(ctx.sessionId);
-        if (engine && typeof (engine as any).sendInteractiveButtons === 'function') {
-          await (engine as any).sendInteractiveButtons(ctx.chatId, message, buttons);
+        if (engine && typeof engine.sendInteractiveButtons === 'function') {
+          await engine.sendInteractiveButtons(ctx.chatId, message, buttons);
           sentVia = 'native_buttons';
         }
       } catch (err) {
@@ -1265,40 +1412,147 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       });
       lines.push('');
       lines.push(`👉 *Reply with number (${buttons.map((_, idx) => idx + 1).join(', ')}) or option name*`);
-      await this.messageService.sendText(ctx.sessionId, {
-        chatId: ctx.chatId,
-        text: lines.join('\n'),
-      });
+      await this.sendTextTo(ctx.businessId, ctx.sessionId, ctx.chatId, lines.join('\n'));
       sentVia = 'formatted_text_menu';
     }
 
-    if (run) {
-      const choiceMap: Record<string, string> = {};
-      buttons.forEach((b, idx) => {
-        choiceMap[String(idx + 1)] = b.id;
-        choiceMap[b.text.toLowerCase().trim()] = b.id;
-        choiceMap[b.id.toLowerCase().trim()] = b.id;
-        const plain = normalizeChoice(b.text);
-        if (plain) choiceMap[plain] = b.id;
-      });
+    if (run) await this.waitForChoice(run, ctx, action, buttons);
 
-      const triggerData = {
+    return { sentVia, message, buttons, buttonsCount: buttons.length, suspended: Boolean(run) };
+  }
+
+  /**
+   * Pauses the run until the customer picks one of the choices; resume() then follows the edge whose
+   * handle is the chosen id. A choice matches by number, label or id.
+   */
+  private async waitForChoice(
+    run: WorkflowRun,
+    ctx: TriggerContext,
+    action: WorkflowAction,
+    choices: Array<{ id: string; text: string }>,
+  ): Promise<void> {
+    const choiceMap: Record<string, string> = {};
+    choices.forEach((b, idx) => {
+      choiceMap[String(idx + 1)] = b.id;
+      choiceMap[b.text.toLowerCase().trim()] = b.id;
+      choiceMap[b.id.toLowerCase().trim()] = b.id;
+      const plain = normalizeChoice(b.text);
+      if (plain) choiceMap[plain] = b.id;
+    });
+
+    const timeoutMinutes = Number(action.config['timeoutMinutes'] || 60);
+    const triggerData = {
+      ...(run.triggerData || {}),
+      chatId: ctx.chatId,
+      currentNodeId: action.id,
+      waitingForInput: true,
+      expectedInputType: 'button_choice',
+      choiceMap,
+      invalidAttempts: 0,
+      pausedAt: new Date().toISOString(),
+      timeoutMinutes,
+      timeoutAt: new Date(Date.now() + timeoutMinutes * 60 * 1000).toISOString(),
+    };
+
+    await this.workflowService.updateRunTriggerData(run.id, triggerData);
+  }
+
+  /**
+   * Sends a published Message Studio message. When it has quick replies or a list, the run waits for
+   * the customer's choice and branches on it, exactly like an Interactive Buttons node.
+   */
+  private async actionSendStudioMessage(
+    action: WorkflowAction,
+    ctx: TriggerContext,
+    run?: WorkflowRun,
+  ): Promise<Record<string, unknown>> {
+    const messageId = typeof action.config['studioMessageId'] === 'string' ? action.config['studioMessageId'] : '';
+    if (!messageId) throw new Error('Choose a Message Studio message for this step');
+    if (!ctx.sessionId || !ctx.chatId) throw new Error('No session/chat context for studio message');
+    const waitForReply = action.config['waitForReply'] !== false;
+
+    if (ctx.metadata?.isTest || action.config['dryRun']) {
+      this.logger.log(`Workflow studio message (simulated dry-run): chat=${ctx.chatId} message=${messageId}`);
+      return { sent: true, simulated: true, dryRun: true, studioMessageId: messageId, chatId: ctx.chatId };
+    }
+    if (!this.studioService) throw new Error('Message Studio is not available');
+
+    const result = await this.studioService.sendForWorkflow({
+      businessId: ctx.businessId,
+      messageId,
+      sessionId: ctx.sessionId,
+      chatId: ctx.chatId,
+      fill: text => this.interpolateVariables(text, ctx, run),
+      targetMessageId: (ctx.metadata as { messageId?: string } | undefined)?.messageId,
+    });
+    const waits = Boolean(run) && waitForReply && result.choices.length > 0;
+    if (waits && run) await this.waitForChoice(run, ctx, action, result.choices);
+
+    return {
+      sent: true,
+      studioMessageId: messageId,
+      name: result.name,
+      messageIds: result.parts.map(p => p.messageId).filter(Boolean),
+      choices: result.choices,
+      suspended: waits,
+    };
+  }
+
+  /**
+   * Sends a published WhatsApp Form. By default the run waits for the customer to submit it, then
+   * each answer becomes a variable named after its field ({{full_name}}) and the flow continues.
+   */
+  private async actionSendWhatsAppForm(
+    action: WorkflowAction,
+    ctx: TriggerContext,
+    run?: WorkflowRun,
+  ): Promise<Record<string, unknown>> {
+    const formId = typeof action.config['formId'] === 'string' ? action.config['formId'] : '';
+    if (!formId) throw new Error('Choose a WhatsApp Form for this step');
+    if (!ctx.sessionId || !ctx.chatId) throw new Error('No session/chat context for WhatsApp Form');
+    const waitForSubmit = action.config['waitForSubmit'] !== false;
+
+    if (this.isDryRun(ctx, action)) {
+      this.logger.log(`Workflow WhatsApp form (simulated dry-run): chat=${ctx.chatId} form=${formId}`);
+      return {
+        sent: true,
+        simulated: true,
+        dryRun: true,
+        formId,
+        formName: action.config['formName'],
+        chatId: ctx.chatId,
+      };
+    }
+    if (!this.whatsappForms) throw new Error('WhatsApp Forms is not available');
+
+    const rawBody = action.config['bodyText'];
+    const sent = await this.whatsappForms.sendForWorkflow({
+      businessId: ctx.businessId,
+      formId,
+      sessionId: ctx.sessionId,
+      chatId: ctx.chatId,
+      bodyText:
+        typeof rawBody === 'string' && rawBody.trim() ? this.interpolateVariables(rawBody, ctx, run) : undefined,
+    });
+
+    const waits = Boolean(run) && waitForSubmit;
+    if (waits && run) {
+      const timeoutMinutes = Number(action.config['timeoutMinutes'] || 1440);
+      await this.workflowService.updateRunTriggerData(run.id, {
         ...(run.triggerData || {}),
         chatId: ctx.chatId,
         currentNodeId: action.id,
         waitingForInput: true,
-        expectedInputType: 'button_choice',
-        choiceMap,
-        invalidAttempts: 0,
+        expectedInputType: 'whatsapp_form',
+        formId,
+        flowToken: sent.flowToken,
         pausedAt: new Date().toISOString(),
-        timeoutMinutes: Number(action.config['timeoutMinutes'] || 60),
-        timeoutAt: new Date(Date.now() + Number(action.config['timeoutMinutes'] || 60) * 60 * 1000).toISOString(),
-      };
-
-      await this.workflowService.updateRunTriggerData(run.id, triggerData);
+        timeoutMinutes,
+        timeoutAt: new Date(Date.now() + timeoutMinutes * 60 * 1000).toISOString(),
+      });
     }
 
-    return { sentVia, message, buttons, buttonsCount: buttons.length, suspended: Boolean(run) };
+    return { sent: true, formId, formName: sent.formName, messageId: sent.messageId, suspended: waits };
   }
 
   private async actionAskQuestion(
@@ -1307,25 +1561,41 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
     if (!ctx.sessionId || !ctx.chatId) throw new Error('No session/chat context for question');
-    const rawPrompt = String(
+    const rawPrompt = str(
       action.config['question'] || action.config['prompt'] || action.config['message'] || 'Please enter your response:',
     );
     const prompt = this.interpolateVariables(rawPrompt, ctx, run);
-    const slot = String(action.config['slot'] || 'response');
-    const validation = String(action.config['validation'] || 'any');
-    const rawRetry = String(action.config['retryPrompt'] || 'Invalid input. Please try again:');
+    const slot = str(action.config['slot'] || 'response');
+    const validation = str(action.config['validation'] || 'any');
+    const rawRetry = str(action.config['retryPrompt'] || 'Invalid input. Please try again:');
     const retryPrompt = this.interpolateVariables(rawRetry, ctx, run);
     const maxRetries = Number(action.config['maxRetries'] || 3);
 
     if (this.isDryRun(ctx, action)) {
+      // The live simulator waits for the typed answer like a real chat (no message is actually sent).
+      if (ctx.metadata?.simulate && run) {
+        await this.workflowService.updateRunTriggerData(run.id, {
+          ...(run.triggerData || {}),
+          chatId: ctx.chatId,
+          currentNodeId: action.id,
+          waitingForInput: true,
+          expectedInputType: 'question_slot',
+          slot,
+          validation,
+          retryPrompt,
+          maxRetries,
+          attempts: 0,
+          pausedAt: new Date().toISOString(),
+          timeoutMinutes: Number(action.config['timeoutMinutes'] || 60),
+          timeoutAt: new Date(Date.now() + Number(action.config['timeoutMinutes'] || 60) * 60 * 1000).toISOString(),
+        });
+        return { simulated: true, dryRun: true, prompt, slot, validation, suspended: true };
+      }
       return { sent: true, simulated: true, dryRun: true, prompt, slot, validation };
     }
 
     if (this.messageService) {
-      await this.messageService.sendText(ctx.sessionId, {
-        chatId: ctx.chatId,
-        text: prompt,
-      });
+      await this.sendTextTo(ctx.businessId, ctx.sessionId, ctx.chatId, prompt);
     }
 
     if (run) {
@@ -1351,19 +1621,19 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     return { prompt, slot, validation, suspended: Boolean(run) };
   }
 
-  private async actionConditionBranch(
+  private actionConditionBranch(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
-    const rawField = String(action.config['field'] || 'tag').trim();
-    const operator = String(action.config['operator'] || 'contains')
+  ): Record<string, unknown> {
+    const rawField = str(action.config['field'] || 'tag').trim();
+    const operator = str(action.config['operator'] || 'contains')
       .toLowerCase()
       .trim();
-    const rawTarget = String(action.config['value'] ?? '').trim();
+    const rawTarget = str(action.config['value'] ?? '').trim();
     const targetValue = this.interpolateVariables(rawTarget, ctx, run);
 
-    let actualValue = '';
+    let actualValue: string;
     if (rawField === 'tag') {
       actualValue = (ctx.contactTags || []).join(',');
     } else if (rawField === 'status') {
@@ -1381,7 +1651,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     } else {
       const captured = (run?.triggerData?.['capturedVariables'] as Record<string, unknown>) || {};
       if (rawField in captured) {
-        actualValue = String(captured[rawField] ?? '');
+        actualValue = str(captured[rawField] ?? '');
       } else {
         actualValue = String(ctx.messageBody || '');
       }
@@ -1390,7 +1660,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const normActual = actualValue.toLowerCase().trim();
     const normTarget = targetValue.toLowerCase().trim();
 
-    let matched = false;
+    let matched: boolean;
     switch (operator) {
       case 'equals':
       case '==':
@@ -1457,27 +1727,49 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       return { status: 'ai_service_unavailable' };
     }
     const rawPrompt = action.config['prompt'] || action.config['message'];
-    const message = rawPrompt ? this.interpolateVariables(String(rawPrompt), ctx, run) : ctx.messageBody || '';
+    const message = rawPrompt ? this.interpolateVariables(str(rawPrompt), ctx, run) : ctx.messageBody || '';
+
+    // Silent mode: a plain completion (e.g. a sheet summary) that later steps send by WhatsApp or email
+    if (action.config['sendReply'] === false) {
+      const system = action.config['systemPrompt']
+        ? this.interpolateVariables(str(action.config['systemPrompt']), ctx, run)
+        : 'Summarize the data clearly and briefly for a busy business owner. Use short bullet points.';
+      if (ctx.businessId) {
+        const cap = await this.aiService.replyCap(ctx.businessId, ctx.chatId);
+        if (cap) throw new Error(`The AI step did not run: ${cap}`);
+        if (!(await this.aiService.takeDailyAnswer(ctx.businessId))) {
+          throw new Error(`The AI step did not run: ${DAILY_ANSWERS_USED}`);
+        }
+      }
+      const { content } = await this.aiService.complete(
+        [
+          { role: 'system', content: system },
+          { role: 'user', content: message },
+        ],
+        { maxTokens: 1500, temperature: 0.3 },
+      );
+      if (ctx.businessId && !this.isDryRun(ctx, action)) {
+        await this.aiService.countReply(ctx.businessId, ctx.chatId);
+      }
+      return { reply: content, text: content, replyLength: content.length };
+    }
 
     const res = await this.aiService.chat({
       businessId: ctx.businessId,
       sessionId: ctx.sessionId,
       chatId: ctx.chatId,
       message,
+      countsAsAnswer: true,
     });
 
     const dryRun = this.isDryRun(ctx, action);
     if (this.messageService && res.reply && !dryRun) {
-      await this.messageService.sendText(ctx.sessionId, {
-        chatId: ctx.chatId,
-        text: res.reply,
-      });
+      await this.sendTextTo(ctx.businessId, ctx.sessionId, ctx.chatId, res.reply);
+      if (res.answered) await this.aiService.countReply(ctx.businessId, ctx.chatId);
     }
 
     if (res.handoff && this.conversationService && ctx.conversationId && !dryRun) {
-      await this.conversationService.updateConversation(ctx.conversationId, ctx.businessId, {
-        status: ConversationStatus.PENDING,
-      });
+      await this.conversationService.holdForPerson(ctx.conversationId, ctx.businessId);
     }
 
     return {
@@ -1534,9 +1826,9 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId || !ctx.chatId || !this.engineRegistry) {
       return { status: 'skipped', reason: 'No session/chat or engineRegistry' };
     }
-    const rawEmoji = String(action.config['emoji'] || '👍').trim();
+    const rawEmoji = str(action.config['emoji'] || '👍').trim();
     const emoji = this.interpolateVariables(rawEmoji, ctx, run);
-    const rawMsgId = String(action.config['messageId'] || ctx.metadata?.['messageId'] || '').trim();
+    const rawMsgId = str(action.config['messageId'] || ctx.metadata?.['messageId'] || '').trim();
     const messageId = this.interpolateVariables(rawMsgId, ctx, run);
 
     if (!messageId) {
@@ -1564,10 +1856,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId || !ctx.chatId || !this.engineRegistry) {
       return { status: 'skipped', reason: 'No session/chat or engineRegistry' };
     }
-    const latitude = Number(this.interpolateVariables(String(action.config['latitude'] || 0), ctx, run));
-    const longitude = Number(this.interpolateVariables(String(action.config['longitude'] || 0), ctx, run));
-    const name = this.interpolateVariables(String(action.config['name'] || ''), ctx, run) || undefined;
-    const address = this.interpolateVariables(String(action.config['address'] || ''), ctx, run) || undefined;
+    const latitude = Number(this.interpolateVariables(str(action.config['latitude'] || 0), ctx, run));
+    const longitude = Number(this.interpolateVariables(str(action.config['longitude'] || 0), ctx, run));
+    const name = this.interpolateVariables(str(action.config['name'] || ''), ctx, run) || undefined;
+    const address = this.interpolateVariables(str(action.config['address'] || ''), ctx, run) || undefined;
     if (this.isDryRun(ctx, action)) {
       return { sent: true, simulated: true, dryRun: true, latitude, longitude, name, address };
     }
@@ -1599,7 +1891,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const rawUrl = (action.config['url'] as string) || '';
     if (!rawUrl) throw new Error('Webhook action requires a URL');
 
-    const method = String(action.config['method'] || 'POST').toUpperCase();
+    const method = str(action.config['method'] || 'POST').toUpperCase();
     const timeoutMs = Math.min(Math.max(Number(action.config['timeoutMs'] || 10000), 1000), 30000);
 
     // 1. Interpolate base URL (values are URL-encoded, so customer text cannot add path or query parts)
@@ -1609,10 +1901,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const rawParams = action.config['queryParams'] || action.config['params'];
     const paramEntries: Array<[string, string]> = [];
     if (Array.isArray(rawParams)) {
-      for (const p of rawParams) {
+      for (const p of rawParams as Array<{ key?: unknown; value?: unknown } | null | undefined>) {
         if (p && typeof p === 'object' && p.key) {
-          const k = this.interpolateVariables(String(p.key).trim(), ctx, run);
-          const v = this.interpolateVariables(String(p.value ?? ''), ctx, run);
+          const k = this.interpolateVariables(str(p.key).trim(), ctx, run);
+          const v = this.interpolateVariables(str(p.value ?? ''), ctx, run);
           if (k) paramEntries.push([k, v]);
         }
       }
@@ -1640,14 +1932,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
     // 3. Headers
     const headers: Record<string, string> = {
-      'User-Agent': 'OpenWA-Workflow-Engine/1.0',
+      'User-Agent': 'Artha-Workflow-Engine/1.0',
     };
     const rawHeaders = action.config['headers'];
     if (Array.isArray(rawHeaders)) {
-      for (const h of rawHeaders) {
+      for (const h of rawHeaders as Array<{ key?: unknown; value?: unknown } | null | undefined>) {
         if (h && typeof h === 'object' && h.key) {
-          const k = this.interpolateVariables(String(h.key).trim(), ctx, run);
-          const v = this.interpolateVariables(String(h.value ?? ''), ctx, run);
+          const k = this.interpolateVariables(str(h.key).trim(), ctx, run);
+          const v = this.interpolateVariables(str(h.value ?? ''), ctx, run);
           if (k) headers[k] = v;
         }
       }
@@ -1717,14 +2009,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (Array.isArray(responseMapping)) {
         for (const mapping of responseMapping) {
           if (mapping?.variable && typeof responseData === 'object' && responseData !== null) {
-            const val = this.extractJsonPath(responseData as Record<string, unknown>, mapping.path);
+            const val = this.extractJsonPath(responseData, mapping.path);
             if (val !== undefined) {
               captured[mapping.variable.trim()] = val;
             }
           }
         }
       } else if (action.config['saveResponseTo']) {
-        const varName = String(action.config['saveResponseTo']).trim();
+        const varName = str(action.config['saveResponseTo']).trim();
         if (varName) {
           captured[varName] = responseData;
         }
@@ -1806,10 +2098,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const rawParams = dto.queryParams;
     const paramEntries: Array<[string, string]> = [];
     if (Array.isArray(rawParams)) {
-      for (const p of rawParams) {
+      for (const p of rawParams as Array<{ key?: unknown; value?: unknown } | null | undefined>) {
         if (p && typeof p === 'object' && p.key) {
-          const k = this.interpolateVariables(String(p.key).trim(), mockCtx, undefined, testVars);
-          const v = this.interpolateVariables(String(p.value ?? ''), mockCtx, undefined, testVars);
+          const k = this.interpolateVariables(str(p.key).trim(), mockCtx, undefined, testVars);
+          const v = this.interpolateVariables(str(p.value ?? ''), mockCtx, undefined, testVars);
           if (k) paramEntries.push([k, v]);
         }
       }
@@ -1837,13 +2129,13 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
     const method = String(dto.method || 'POST').toUpperCase();
     const reqHeaders: Record<string, string> = {
-      'User-Agent': 'OpenWA-Workflow-Engine/1.0',
+      'User-Agent': 'Artha-Workflow-Engine/1.0',
     };
     if (Array.isArray(dto.headers)) {
       for (const h of dto.headers) {
         if (h && typeof h === 'object' && h.key) {
-          const k = this.interpolateVariables(String(h.key).trim(), mockCtx, undefined, testVars);
-          const v = this.interpolateVariables(String(h.value ?? ''), mockCtx, undefined, testVars);
+          const k = this.interpolateVariables(str(h.key).trim(), mockCtx, undefined, testVars);
+          const v = this.interpolateVariables(str(h.value ?? ''), mockCtx, undefined, testVars);
           if (k) reqHeaders[k] = v;
         }
       }
@@ -1926,12 +2218,12 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const normalized = path.replace(/\[(\d+)\]/g, '.$1').replace(/\[['"](.+?)['"]\]/g, '.$1');
 
     const parts = normalized.split('.').filter(Boolean);
-    let curr: any = obj;
+    let curr: unknown = obj;
     try {
       for (const part of parts) {
         if (curr === null || curr === undefined) return undefined;
         if (typeof curr !== 'object' && typeof curr !== 'function') return undefined;
-        curr = curr[part];
+        curr = (curr as Record<string, unknown>)[part];
       }
       return curr;
     } catch {
@@ -1948,30 +2240,49 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     run: WorkflowRun,
     ctx: TriggerContext,
     userReply: string,
-    message: { id?: string; timestamp?: number } = {},
+    message: {
+      id?: string;
+      timestamp?: number;
+      flowReply?: { flowToken: string; answers: Record<string, unknown> };
+    } = {},
   ): Promise<ResumeOutcome> {
-    const triggerData = (run.triggerData || {}) as Record<string, any>;
-    if (!triggerData.waitingForInput) return 'ignored';
+    const triggerData = run.triggerData || {};
+    if (!triggerData['waitingForInput']) return 'ignored';
 
     // The message that started or last advanced this run, or one sent before the bot asked its
     // question (e.g. "Hi" followed by a second line), belongs to the previous step, not this answer.
-    if (message.id && (message.id === triggerData.messageId || message.id === triggerData.lastMessageId)) {
+    if (message.id && (message.id === triggerData['messageId'] || message.id === triggerData['lastMessageId'])) {
       return 'ignored';
     }
-    const pausedAtSec = Math.floor(Date.parse(String(triggerData.pausedAt ?? '')) / 1000);
+    const pausedAtSec = Math.floor(Date.parse(str(triggerData['pausedAt'] ?? '')) / 1000);
     if (message.timestamp && Number.isFinite(pausedAtSec) && message.timestamp < pausedAtSec) return 'ignored';
+
+    // A run waiting for a form takes only that form's submission. Other messages pass it by, except
+    // the stop / restart words, which still end the wait.
+    if (triggerData['expectedInputType'] === 'whatsapp_form') {
+      if (message.flowReply) {
+        if (message.flowReply.flowToken !== triggerData['flowToken']) return 'ignored';
+        triggerData['formAnswers'] = message.flowReply.answers;
+      } else {
+        const word = userReply
+          .trim()
+          .toLowerCase()
+          .replace(/[\s!.]+$/, '');
+        if (!STOP_WORDS.has(word) && !RESTART_WORDS.has(word)) return 'ignored';
+      }
+    }
 
     const reply = userReply.trim();
     // Stickers, voice notes and captionless media carry no answer; stay quiet instead of "Invalid choice".
-    if (!reply) return 'ignored';
+    if (!reply && !message.flowReply) return 'ignored';
 
     if (!(await this.workflowService.claimPausedRun(run.id))) return 'ignored';
 
     try {
       const word = reply.toLowerCase().replace(/[\s!.]+$/, '');
-      const choiceMap = (triggerData.choiceMap || {}) as Record<string, string>;
+      const choiceMap = (triggerData['choiceMap'] || {}) as Record<string, string>;
       const isMenuChoice =
-        triggerData.expectedInputType === 'button_choice' &&
+        triggerData['expectedInputType'] === 'button_choice' &&
         Boolean(choiceMap[word] || choiceMap[normalizeChoice(reply)]);
       if (!isMenuChoice && (STOP_WORDS.has(word) || RESTART_WORDS.has(word))) {
         await this.workflowService.updateRunStatus(run.id, RunStatus.CANCELLED, {
@@ -1980,7 +2291,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         return STOP_WORDS.has(word) ? 'cancelled' : 'restart';
       }
 
-      triggerData.lastMessageId = message.id;
+      triggerData['lastMessageId'] = message.id;
       await this.applyReply(workflow, run, ctx, reply, triggerData);
       return 'resumed';
     } catch (err) {
@@ -2000,25 +2311,28 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     run: WorkflowRun,
     ctx: TriggerContext,
     userReply: string,
-    triggerData: Record<string, any>,
+    triggerData: Record<string, unknown>,
   ): Promise<void> {
-    const inputType = triggerData.expectedInputType;
+    const inputType = triggerData['expectedInputType'];
     let nextHandle: string | undefined;
 
-    if (!triggerData.stepOutputs) {
-      triggerData.stepOutputs = {};
+    if (!triggerData['stepOutputs']) {
+      triggerData['stepOutputs'] = {};
     }
+    const stepOutputs = triggerData['stepOutputs'] as Record<string, unknown>;
+    const currentNodeId = triggerData['currentNodeId'] as string | undefined;
 
     if (inputType === 'button_choice') {
-      const choiceMap = (triggerData.choiceMap || {}) as Record<string, string>;
+      const choiceMap = (triggerData['choiceMap'] || {}) as Record<string, string>;
       const normalized = userReply.toLowerCase().trim();
       const matchedChoiceId =
         choiceMap[normalized] || choiceMap[userReply.trim()] || choiceMap[normalizeChoice(userReply)];
 
       if (!matchedChoiceId) {
-        const invalidAttempts = Number(triggerData.invalidAttempts || 0) + 1;
+        const invalidAttempts = Number(triggerData['invalidAttempts'] || 0) + 1;
         const givingUp = invalidAttempts >= MAX_INVALID_CHOICES;
-        if (this.messageService && ctx.sessionId && ctx.chatId) {
+        // Simulator/test runs never send a real message.
+        if (this.messageService && ctx.sessionId && ctx.chatId && !ctx.metadata?.isTest) {
           await this.messageService.sendText(ctx.sessionId, {
             chatId: ctx.chatId,
             text: givingUp
@@ -2032,7 +2346,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           });
           return;
         }
-        triggerData.invalidAttempts = invalidAttempts;
+        triggerData['invalidAttempts'] = invalidAttempts;
         await this.workflowService.updateRunTriggerData(run.id, triggerData);
         await this.workflowService.updateRunStatus(run.id, RunStatus.PAUSED);
         return;
@@ -2040,9 +2354,9 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
       const selectedId = matchedChoiceId;
       nextHandle = selectedId;
-      triggerData.waitingForInput = false;
-      triggerData.capturedVariables = {
-        ...(triggerData.capturedVariables || {}),
+      triggerData['waitingForInput'] = false;
+      triggerData['capturedVariables'] = {
+        ...((triggerData['capturedVariables'] || {}) as Record<string, unknown>),
         lastChoice: selectedId,
       };
 
@@ -2053,25 +2367,25 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
         answered: true,
       };
 
-      if (triggerData.currentNodeId) {
-        triggerData.stepOutputs[triggerData.currentNodeId] = buttonOutput;
+      if (currentNodeId) {
+        stepOutputs[currentNodeId] = buttonOutput;
       }
-      triggerData.stepOutputs['last'] = buttonOutput;
+      stepOutputs['last'] = buttonOutput;
     } else if (inputType === 'question_slot') {
-      const slot = triggerData.slot || 'response';
-      const validation = triggerData.validation || 'any';
-      const checked = validateAnswer(String(validation), userReply);
+      const slot = str(triggerData['slot'] || 'response');
+      const validation = str(triggerData['validation'] || 'any');
+      const checked = validateAnswer(validation, userReply);
       const isValid = checked !== null;
       const trimmed = checked ?? userReply.trim();
 
       if (!isValid) {
-        const attempts = Number(triggerData.attempts || 0) + 1;
-        triggerData.attempts = attempts;
-        if (attempts < Number(triggerData.maxRetries || 3)) {
-          if (this.messageService && ctx.sessionId && ctx.chatId) {
+        const attempts = Number(triggerData['attempts'] || 0) + 1;
+        triggerData['attempts'] = attempts;
+        if (attempts < Number(triggerData['maxRetries'] || 3)) {
+          if (this.messageService && ctx.sessionId && ctx.chatId && !ctx.metadata?.isTest) {
             await this.messageService.sendText(ctx.sessionId, {
               chatId: ctx.chatId,
-              text: triggerData.retryPrompt || 'Invalid format, please try again:',
+              text: str(triggerData['retryPrompt'] || 'Invalid format, please try again:'),
             });
           }
           await this.workflowService.updateRunTriggerData(run.id, triggerData);
@@ -2079,11 +2393,11 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           return;
         }
         nextHandle = 'fallback';
-        triggerData.waitingForInput = false;
+        triggerData['waitingForInput'] = false;
       } else {
-        triggerData.waitingForInput = false;
-        triggerData.capturedVariables = {
-          ...(triggerData.capturedVariables || {}),
+        triggerData['waitingForInput'] = false;
+        triggerData['capturedVariables'] = {
+          ...((triggerData['capturedVariables'] || {}) as Record<string, unknown>),
           [slot]: trimmed,
         };
 
@@ -2096,10 +2410,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           validation,
         };
 
-        if (triggerData.currentNodeId) {
-          triggerData.stepOutputs[triggerData.currentNodeId] = questionOutput;
+        if (currentNodeId) {
+          stepOutputs[currentNodeId] = questionOutput;
         }
-        triggerData.stepOutputs['last'] = questionOutput;
+        stepOutputs['last'] = questionOutput;
 
         if (this.conversationService && ctx.chatId) {
           const updateDto: Record<string, any> = {};
@@ -2115,12 +2429,24 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if (inputType === 'whatsapp_form') {
+      const answers = (triggerData['formAnswers'] || {}) as Record<string, unknown>;
+      const captured = (triggerData['capturedVariables'] || {}) as Record<string, unknown>;
+      const outputs = stepOutputs;
+      const nodeId = currentNodeId;
+      delete triggerData['formAnswers'];
+      triggerData['waitingForInput'] = false;
+      triggerData['capturedVariables'] = { ...captured, ...formAnswerVariables(answers) };
+      const formOutput = { submitted: true, formId: triggerData['formId'] as string, answers };
+      if (nodeId) outputs[nodeId] = formOutput;
+      outputs['last'] = formOutput;
+    }
+
     await this.workflowService.updateRunTriggerData(run.id, triggerData);
     await this.workflowService.updateRunStatus(run.id, RunStatus.RUNNING);
 
-    const nodes = (workflow.definition.nodes || []) as VisualWorkflowNode[];
-    const edges = (workflow.definition.edges || []) as VisualWorkflowEdge[];
-    const currentNodeId = triggerData.currentNodeId;
+    const nodes = workflow.definition.nodes || [];
+    const edges = workflow.definition.edges || [];
 
     if (nodes.length > 0 && edges.length > 0 && currentNodeId) {
       await this.executeGraphFromNode(workflow, run, ctx, currentNodeId, nextHandle);
@@ -2129,11 +2455,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async actionSetFields(
-    action: WorkflowAction,
-    ctx: TriggerContext,
-    run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
+  private actionSetFields(action: WorkflowAction, ctx: TriggerContext, run?: WorkflowRun): Record<string, unknown> {
     const rawAssignments = action.config['assignments'] as Array<{ name: string; value: string }> | undefined;
     const assignments = Array.isArray(rawAssignments) ? rawAssignments : [];
     const fields = (action.config['fields'] as Record<string, unknown>) || {};
@@ -2155,7 +2477,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (run) {
-      const triggerData = (run.triggerData || {}) as Record<string, unknown>;
+      const triggerData = run.triggerData || {};
       const captured = (triggerData['capturedVariables'] || {}) as Record<string, unknown>;
       Object.assign(captured, updatedVars);
       triggerData['capturedVariables'] = captured;
@@ -2165,19 +2487,15 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     return { set: true, variables: updatedVars };
   }
 
-  private async actionFilter(
-    action: WorkflowAction,
-    ctx: TriggerContext,
-    run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
-    const rawField = String(action.config['field'] || 'trigger.message');
-    const operator = String(action.config['operator'] || 'contains');
-    const rawTarget = String(action.config['value'] || '');
+  private actionFilter(action: WorkflowAction, ctx: TriggerContext, run?: WorkflowRun): Record<string, unknown> {
+    const rawField = str(action.config['field'] || 'trigger.message');
+    const operator = str(action.config['operator'] || 'contains');
+    const rawTarget = str(action.config['value'] || '');
 
     const resolvedFieldVal = this.interpolateVariables(`{{${rawField}}}`, ctx, run);
     const resolvedTarget = this.interpolateVariables(rawTarget, ctx, run);
 
-    let passed = false;
+    let passed: boolean;
     const fLower = resolvedFieldVal.toLowerCase();
     const tLower = resolvedTarget.toLowerCase();
 
@@ -2231,14 +2549,83 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     return { passed: true, filtered: false, value: resolvedFieldVal };
   }
 
-  private async actionStopWorkflow(
+  private actionStopWorkflow(action: WorkflowAction, ctx: TriggerContext, run?: WorkflowRun): Record<string, unknown> {
+    const rawReason = str(action.config['reason'] || 'Workflow stopped by stop node');
+    const reason = this.interpolateVariables(rawReason, ctx, run);
+    return { stopped: true, reason };
+  }
+
+  /**
+   * Finds the customer's row in a Google Sheet and replies with it. The key is the number the customer
+   * wrote in their message (or their own number when they wrote none). Output: `branch` is `found` or
+   * `not_found`, and the row is available as {{steps.<node>.fields.<column>}} or {{steps.<node>.rowText}}.
+   */
+  private async actionSheetsLookup(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
-    const rawReason = String(action.config['reason'] || 'Workflow stopped by stop node');
-    const reason = this.interpolateVariables(rawReason, ctx, run);
-    return { stopped: true, reason };
+    const integrationId = str(action.config['integrationId'] ?? '');
+    const spreadsheetId = str(action.config['spreadsheetId'] ?? '').trim();
+    const sheetName = str(action.config['sheetName'] || 'Sheet1');
+    const keyColumn = str(action.config['keyColumn'] || 'Phone');
+    const configuredKey = str(action.config['keyValue'] ?? '').trim();
+    if (!integrationId) throw new Error('Choose a Google Sheets connection for this lookup');
+    if (!spreadsheetId) throw new Error('Choose the spreadsheet to search');
+
+    const value = configuredKey
+      ? this.interpolateVariables(configuredKey, ctx, run).trim()
+      : (extractPhoneFromText(ctx.messageBody ?? '') ?? ctx.phone ?? phoneOfChat(ctx.chatId));
+
+    if (ctx.metadata?.isTest || action.config['dryRun']) {
+      this.logger.log(`Workflow sheets lookup (simulated dry-run): sheet=${spreadsheetId} key=${value}`);
+      return { simulated: true, branch: 'found', value, found: true, fields: {}, rowText: '' };
+    }
+    if (!this.integrationsService || !this.googleService) {
+      throw new Error('Google Sheets is not available on this server');
+    }
+
+    const integration = await this.integrationsService.findOne(integrationId, ctx.businessId);
+    const readAll = action.config['mode'] === 'all';
+    let result: { found: boolean; rowText?: string; fields?: Record<string, string> };
+    let output: Record<string, unknown>;
+    if (readAll) {
+      const all = await this.googleService.readAllRows(integration, { spreadsheetId, sheetName });
+      // {{row}} in the reply template is the whole sheet in this mode
+      result = { found: all.rowCount > 0, rowText: all.rowsText, fields: {} };
+      output = { ...all, rowText: all.rowsText, found: result.found, branch: result.found ? 'found' : 'not_found' };
+    } else {
+      // An empty key would match a row whose key is empty: someone else's.
+      result = value
+        ? await this.googleService.lookupRow(integration, { spreadsheetId, sheetName, keyColumn, value })
+        : { found: false };
+      output = { ...result, value, branch: result.found ? 'found' : 'not_found' };
+    }
+
+    const template = result.found
+      ? str(action.config['replyTemplate'] ?? (readAll ? '' : '{{row}}'))
+      : str(action.config['notFoundMessage'] ?? '');
+    if (template.trim() && ctx.sessionId && ctx.chatId && this.messageService) {
+      const text = this.renderSheetReply(template, result, ctx, run);
+      await this.messageService.sendText(ctx.sessionId, { chatId: ctx.chatId, text });
+      output['replied'] = true;
+    }
+    return output;
+  }
+
+  /** `{{row}}` is the whole row as text, `{{column_name}}` one field, and other tokens resolve as usual. */
+  private renderSheetReply(
+    template: string,
+    result: { rowText?: string; fields?: Record<string, string> },
+    ctx: TriggerContext,
+    run?: WorkflowRun,
+  ): string {
+    const fields = result.fields ?? {};
+    const withRow = template.replace(/\{\{\s*row\s*\}\}/g, () => result.rowText ?? '');
+    const withFields = withRow.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, (match: string, key: string) =>
+      key in fields ? fields[key] : match,
+    );
+    return this.interpolateVariables(withFields, ctx, run);
   }
 
   private async actionGoogleSheets(
@@ -2246,7 +2633,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
-    const webhookUrl = String(action.config['webhookUrl'] || action.config['url'] || '');
+    const webhookUrl = str(action.config['webhookUrl'] || action.config['url'] || '');
     const rawColumns = (action.config['columns'] as Record<string, unknown>) || {};
     const columns: Record<string, unknown> = {};
 
@@ -2255,7 +2642,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (Object.keys(columns).length === 0) {
-      columns['Phone'] = ctx.chatId?.replace(/@.*$/, '') || '';
+      columns['Phone'] = ctx.phone ?? phoneOfChat(ctx.chatId);
       columns['Message'] = ctx.messageBody || '';
       columns['Timestamp'] = new Date().toISOString();
     }
@@ -2286,14 +2673,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for send media');
     if (!ctx.chatId) throw new Error('No chat context for send media');
 
-    const mediaType = String(action.config['mediaType'] || 'image');
-    const rawUrl = String(action.config['url'] || action.config['mediaUrl'] || '');
+    const mediaType = str(action.config['mediaType'] || 'image');
+    const rawUrl = str(action.config['url'] || action.config['mediaUrl'] || '');
     const url = this.interpolateVariables(rawUrl, ctx, run);
-    const rawCaption = String(action.config['caption'] || '');
+    const rawCaption = str(action.config['caption'] || '');
     const caption = this.interpolateVariables(rawCaption, ctx, run);
 
     // Normalize recipient / chatId to valid WhatsApp JID
-    const rawRecipient = String(action.config['recipient'] || action.config['chatId'] || ctx.chatId || '');
+    const rawRecipient = str(action.config['recipient'] || action.config['chatId'] || ctx.chatId || '');
     const targetChat = this.interpolateVariables(rawRecipient, ctx, run).trim();
     const cleanNumber = targetChat.replace(/[^0-9]/g, '');
     const normalizedChatId = targetChat.includes('@') ? targetChat : cleanNumber ? `${cleanNumber}@c.us` : ctx.chatId;
@@ -2326,7 +2713,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
             chatId: normalizedChatId,
             caption,
             url,
-            filename: String(action.config['filename'] || 'document.pdf'),
+            filename: str(action.config['filename'] || 'document.pdf'),
             mimetype: 'application/pdf',
           });
         } else {
@@ -2338,13 +2725,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           });
         }
         return { sent: true, messageId: res?.messageId, chatId: normalizedChatId, mediaType, url, caption };
-      } catch (err: any) {
-        const errStr = String(err?.message || err);
+      } catch (err) {
+        const errStr = str((err as { message?: unknown } | undefined)?.message || err);
         if (errStr.includes('Data passed to getter must include an id property')) {
           throw new Error(
             `WhatsApp Web media engine memoization failure for recipient ${normalizedChatId}. ` +
               `Ensure recipient number is a registered WhatsApp account and session is fully loaded. ` +
               `(${errStr})`,
+            { cause: err },
           );
         }
         throw err;
@@ -2359,7 +2747,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
-    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, any>) || {};
+    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, unknown>) || {};
 
     const answer = (...keys: string[]) =>
       keys.map(k => captured[k]).find(v => v !== undefined && v !== null && v !== '');
@@ -2437,13 +2825,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (run?.triggerData) {
-      const td = run.triggerData as Record<string, any>;
-      if (!td.capturedVariables || typeof td.capturedVariables !== 'object') {
-        td.capturedVariables = {};
+      const td = run.triggerData;
+      if (!td['capturedVariables'] || typeof td['capturedVariables'] !== 'object') {
+        td['capturedVariables'] = {};
       }
-      td.capturedVariables.matchedAgentId = agents[0]?.id;
-      td.capturedVariables.matchedAgentName = agents[0]?.name;
-      td.capturedVariables.matchedAgentPhone = agents[0]?.phone;
+      const cv = td['capturedVariables'] as Record<string, unknown>;
+      cv['matchedAgentId'] = agents[0]?.id;
+      cv['matchedAgentName'] = agents[0]?.name;
+      cv['matchedAgentPhone'] = agents[0]?.phone;
     }
 
     return {
@@ -2469,12 +2858,12 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
-    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, any>) || {};
+    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, unknown>) || {};
 
     const field = (key: string, fallback = ''): string =>
       this.configOrAnswer(action, key, ctx, run, captured[key]) || fallback;
 
-    const customerPhone = field('customerPhone', ctx.chatId?.replace(/@.*$/, '') || '');
+    const customerPhone = field('customerPhone', ctx.phone ?? phoneOfChat(ctx.chatId));
     const mainService = menuChoiceValue(field('mainService', 'insurance'));
     const selectedService = menuChoiceValue(field('selectedService', 'General Enquiry'));
     const productCategory = menuChoiceValue(field('productCategory'));
@@ -2482,7 +2871,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     const claimIssueType = menuChoiceValue(field('claimIssueType'));
     const insuranceCompany = field('insuranceCompany');
     const issueDescription = field('issueDescription');
-    const pincode = (field('pincode') || String(captured['residence_pincode'] ?? '')).replace(/[^0-9]/g, '');
+    const pincode = (field('pincode') || str(captured['residence_pincode'] ?? '')).replace(/[^0-9]/g, '');
 
     let matchedAgent: Agent | undefined;
     const agentId = action.config['matchedAgentId'] || captured['matchedAgentId'];
@@ -2492,7 +2881,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     let lead: Lead | undefined;
-    if (this.leadService) {
+    const dryRun = this.isDryRun(ctx, action);
+    if (this.leadService && !dryRun) {
       lead = await this.leadService.createOrUpdateLead({
         businessId: ctx.businessId,
         sessionId: ctx.sessionId,
@@ -2527,33 +2917,35 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       matchedAgentId: lead?.matchedAgentId || matchedAgent?.id,
       matchedAgentName: lead?.matchedAgentName || matchedAgent?.name,
       customerPhone,
+      ...(dryRun ? { simulated: true, dryRun: true } : {}),
       branch: 'lead_created',
     };
   }
 
-  private async actionValidatePincode(
+  private actionValidatePincode(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
-    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, any>) || {};
+  ): Record<string, unknown> {
+    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, unknown>) || {};
     // The configured value is a template; a captured answer or the message is customer text, used as is.
     const configured = action.config['pincode'];
     const rawPin =
-      configured !== undefined && configured !== null && String(configured).trim() !== ''
-        ? this.interpolateVariables(String(configured), ctx, run)
-        : String(captured['pincode'] || captured['residence_pincode'] || ctx.messageBody || '');
+      configured !== undefined && configured !== null && str(configured).trim() !== ''
+        ? this.interpolateVariables(str(configured), ctx, run)
+        : str(captured['pincode'] || captured['residence_pincode'] || ctx.messageBody || '');
     const pincode = rawPin.trim().replace(/\s/g, '');
 
     const isValid = /^[1-9][0-9]{5}$/.test(pincode);
 
     if (isValid && run?.triggerData) {
-      const td = run.triggerData as Record<string, any>;
-      if (!td.capturedVariables || typeof td.capturedVariables !== 'object') {
-        td.capturedVariables = {};
+      const td = run.triggerData;
+      if (!td['capturedVariables'] || typeof td['capturedVariables'] !== 'object') {
+        td['capturedVariables'] = {};
       }
-      td.capturedVariables.pincode = pincode;
-      td.capturedVariables.residence_pincode = pincode;
+      const cv = td['capturedVariables'] as Record<string, unknown>;
+      cv['pincode'] = pincode;
+      cv['residence_pincode'] = pincode;
     }
 
     return {
@@ -2571,9 +2963,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     outgoingHandle?: string,
     startNodeId?: string,
     startAttempt?: number,
+    nodesRun = 0,
   ): Promise<void> {
-    const nodes = (workflow.definition.nodes || []) as VisualWorkflowNode[];
-    const edges = (workflow.definition.edges || []) as VisualWorkflowEdge[];
+    const nodes = workflow.definition.nodes || [];
+    const edges = workflow.definition.edges || [];
     const steps: StepResult[] = (run.steps as StepResult[]) || [];
 
     const matchingEdge = startNodeId ? undefined : pickNextEdge(edges, fromNodeId, outgoingHandle);
@@ -2585,7 +2978,6 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
 
     // Guards a node cycle (A → B → A) from messaging the customer without end.
     const startedAt = Date.now();
-    let nodesRun = 0;
 
     while (currentNode) {
       if (nodesRun >= workflow.maxActionsPerRun) {
@@ -2625,14 +3017,15 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           output,
         });
         this.recordStepOutput(run, action.id, output);
-        await this.sleepRun(run, ctx, steps, { kind: 'wait', nodeId: action.id, at });
+        await this.sleepRun(run, ctx, steps, { kind: 'wait', nodeId: action.id, at, nodesRun });
         return;
       }
 
       const step = await this.executeAction(action, ctx, workflow.maxRetries, run, {
-        startAttempt: nodesRun === 1 ? startAttempt : undefined,
+        startAttempt,
         deferRetries: durable,
       });
+      startAttempt = undefined;
       steps.push(step);
       if (run) run.steps = steps;
 
@@ -2642,6 +3035,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           nodeId: action.id,
           attempt: (step.retryCount ?? 0) + 1,
           at: step.retryAt,
+          // The retry runs this same action again; it counts once.
+          nodesRun: nodesRun - 1,
         });
         return;
       }
@@ -2662,7 +3057,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (step.output?.['filtered']) {
         await this.workflowService.updateRunStatus(run.id, RunStatus.COMPLETED, {
           steps,
-          failureReason: `Workflow filtered at node ${currentNode.id}: ${String(step.output?.['reason'] || 'Filter condition not met')}`,
+          failureReason: `Workflow filtered at node ${currentNode.id}: ${str(step.output?.['reason'] || 'Filter condition not met')}`,
         });
         return;
       }
@@ -2670,7 +3065,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       if (step.output?.['stopped']) {
         await this.workflowService.updateRunStatus(run.id, RunStatus.COMPLETED, {
           steps,
-          failureReason: `Workflow terminated at node ${currentNode.id}: ${String(step.output?.['reason'] || 'Workflow stopped')}`,
+          failureReason: `Workflow terminated at node ${currentNode.id}: ${str(step.output?.['reason'] || 'Workflow stopped')}`,
         });
         return;
       }
@@ -2690,11 +3085,11 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!this.scheduledMessageRepo) throw new Error('Scheduled message repository not available');
 
     const delayMinutes = Number(action.config.delayMinutes ?? action.config.delay ?? 60);
-    const message = this.interpolateVariables(String(action.config.message ?? ''), ctx, run);
-    const chatId = this.interpolateVariables(String(action.config.chatId ?? ctx.chatId ?? ''), ctx, run);
+    const message = this.interpolateVariables(str(action.config.message ?? ''), ctx, run);
+    const chatId = this.interpolateVariables(str(action.config.chatId || ctx.chatId || ''), ctx, run);
     // Always the number this conversation is on: a configured session id could belong to another business.
     const sessionId = ctx.sessionId ?? '';
-    const configuredSession = action.config.sessionId ? String(action.config.sessionId) : '';
+    const configuredSession = action.config.sessionId ? str(action.config.sessionId) : '';
     if (configuredSession && configuredSession !== sessionId) {
       throw new Error('A follow-up can only be scheduled from the number this conversation is on');
     }
@@ -2734,15 +3129,15 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for send contact vCard');
     if (!ctx.chatId) throw new Error('No chat context for send contact vCard');
 
-    const nameRaw = String(action.config['displayName'] || action.config['name'] || 'Advisor');
-    const phoneRaw = String(action.config['phoneNumber'] || action.config['phone'] || action.config['number'] || '');
-    const organization = this.interpolateVariables(String(action.config['organization'] || ''), ctx, run);
-    const title = this.interpolateVariables(String(action.config['title'] || ''), ctx, run);
+    const nameRaw = str(action.config['displayName'] || action.config['name'] || 'Advisor');
+    const phoneRaw = str(action.config['phoneNumber'] || action.config['phone'] || action.config['number'] || '');
+    const organization = this.interpolateVariables(str(action.config['organization'] || ''), ctx, run);
+    const title = this.interpolateVariables(str(action.config['title'] || ''), ctx, run);
 
     const displayName = this.interpolateVariables(nameRaw, ctx, run);
     const phoneNumber = this.interpolateVariables(phoneRaw, ctx, run).replace(/[^0-9+]/g, '');
 
-    const targetChat = this.interpolateVariables(String(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
+    const targetChat = this.interpolateVariables(str(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
     const cleanNumber = targetChat.replace(/[^0-9]/g, '');
     const normalizedChatId = targetChat.includes('@') ? targetChat : cleanNumber ? `${cleanNumber}@c.us` : ctx.chatId;
 
@@ -2787,14 +3182,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for send document');
     if (!ctx.chatId) throw new Error('No chat context for send document');
 
-    const rawUrl = String(action.config['documentUrl'] || action.config['url'] || '');
+    const rawUrl = str(action.config['documentUrl'] || action.config['url'] || '');
     const url = this.interpolateVariables(rawUrl, ctx, run);
-    const rawFileName = String(action.config['fileName'] || action.config['filename'] || 'document.pdf');
+    const rawFileName = str(action.config['fileName'] || action.config['filename'] || 'document.pdf');
     const fileName = this.interpolateVariables(rawFileName, ctx, run);
-    const rawCaption = String(action.config['caption'] || '');
+    const rawCaption = str(action.config['caption'] || '');
     const caption = this.interpolateVariables(rawCaption, ctx, run);
 
-    const targetChat = this.interpolateVariables(String(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
+    const targetChat = this.interpolateVariables(str(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
     const cleanNumber = targetChat.replace(/[^0-9]/g, '');
     const normalizedChatId = targetChat.includes('@') ? targetChat : cleanNumber ? `${cleanNumber}@c.us` : ctx.chatId;
 
@@ -2825,10 +3220,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for send voice note');
     if (!ctx.chatId) throw new Error('No chat context for send voice note');
 
-    const rawUrl = String(action.config['audioUrl'] || action.config['url'] || '');
+    const rawUrl = str(action.config['audioUrl'] || action.config['url'] || '');
     const url = this.interpolateVariables(rawUrl, ctx, run);
 
-    const targetChat = this.interpolateVariables(String(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
+    const targetChat = this.interpolateVariables(str(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
     const cleanNumber = targetChat.replace(/[^0-9]/g, '');
     const normalizedChatId = targetChat.includes('@') ? targetChat : cleanNumber ? `${cleanNumber}@c.us` : ctx.chatId;
 
@@ -2849,14 +3244,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     throw new Error('No messaging service available to send the voice note');
   }
 
-  private async actionWorkingHoursGateway(
+  private actionWorkingHoursGateway(
     action: WorkflowAction,
-    ctx: TriggerContext,
-    run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
-    const tz = String(action.config['timezone'] || 'Asia/Kolkata');
-    const openTime = String(action.config['openTime'] || '09:00');
-    const closeTime = String(action.config['closeTime'] || '20:00');
+    _ctx: TriggerContext,
+    _run?: WorkflowRun,
+  ): Record<string, unknown> {
+    const tz = str(action.config['timezone'] || 'Asia/Kolkata');
+    const openTime = str(action.config['openTime'] || '09:00');
+    const closeTime = str(action.config['closeTime'] || '20:00');
     const rawWorkingDays = action.config['workingDays'];
     const workingDays: number[] = Array.isArray(rawWorkingDays) ? rawWorkingDays.map(Number) : [1, 2, 3, 4, 5, 6];
 
@@ -2902,15 +3297,16 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
   ): Promise<Record<string, unknown>> {
     if (!ctx.sessionId) throw new Error('No session context for internal alert');
 
-    const rawRecipient = String(
+    const rawRecipient = str(
       action.config['recipientPhone'] || action.config['managerPhone'] || action.config['phone'] || '',
     );
     const cleanPhone = this.interpolateVariables(rawRecipient, ctx, run).replace(/[^0-9]/g, '');
-    if (!cleanPhone) {
-      return { alerted: false, reason: 'No recipient phone provided for internal alert' };
+    const emailTo = this.interpolateVariables(str(action.config['emailTo'] ?? ''), ctx, run).trim();
+    if (!cleanPhone && !emailTo) {
+      return { alerted: false, reason: 'No recipient phone or email provided for internal alert' };
     }
 
-    const alertChatId = `${cleanPhone}@c.us`;
+    const alertChatId = cleanPhone ? `${cleanPhone}@c.us` : undefined;
     const defaultTemplate =
       '🚨 *NEW LEAD ALERT!*\n\n' +
       '👤 *Name:* {{trigger.contactName}}\n' +
@@ -2920,29 +3316,51 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       '👉 *Direct Call:* tel:{{trigger.phone}}\n' +
       '👉 *Chat on WhatsApp:* https://wa.me/{{trigger.phone}}';
 
-    const rawMsg = String(action.config['templateMessage'] || action.config['message'] || defaultTemplate);
+    const rawMsg = str(action.config['templateMessage'] || action.config['message'] || defaultTemplate);
     const message = this.interpolateVariables(rawMsg, ctx, run);
 
     if (ctx.metadata?.isTest || action.config['dryRun']) {
-      return { alerted: true, simulated: true, recipient: alertChatId, message };
+      return { alerted: true, simulated: true, recipient: alertChatId, emailedTo: emailTo || undefined, message };
     }
+
+    if (emailTo) {
+      const subject = this.interpolateVariables(str(action.config['emailSubject'] || 'WhatsApp update'), ctx, run);
+      await this.sendWorkflowEmail(str(action.config['emailIntegrationId'] ?? ''), ctx.businessId, {
+        to: emailTo,
+        subject,
+        text: message,
+      });
+    }
+    if (!alertChatId) return { alerted: true, emailed: true, emailedTo: emailTo, message };
 
     if (this.messageService) {
       await this.messageService.sendText(ctx.sessionId, {
         chatId: alertChatId,
         text: message,
       });
-      return { alerted: true, recipient: alertChatId, message };
+      return { alerted: true, recipient: alertChatId, emailed: !!emailTo, emailedTo: emailTo || undefined, message };
     }
 
     throw new Error('No messaging service available to send the internal alert');
   }
 
-  private async actionABTestSplit(
-    action: WorkflowAction,
-    ctx: TriggerContext,
-    run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
+  /** Sends through an SMTP connection, or a Google connection that has Gmail enabled. */
+  private async sendWorkflowEmail(
+    integrationId: string,
+    businessId: string,
+    msg: { to: string; subject: string; text: string },
+  ): Promise<void> {
+    if (!integrationId) throw new Error('Choose an email connection (SMTP or Gmail) for this alert');
+    if (!this.integrationsService || !this.googleService) throw new Error('Email is not available on this server');
+    const integration = await this.integrationsService.findOne(integrationId, businessId);
+    if ((integration.type as IntegrationType) === IntegrationType.EMAIL_SMTP) {
+      await this.integrationsService.sendEmail(integrationId, businessId, msg);
+    } else {
+      await this.googleService.gmailSend(integration, msg);
+    }
+  }
+
+  private actionABTestSplit(action: WorkflowAction, ctx: TriggerContext, _run?: WorkflowRun): Record<string, unknown> {
     const splitRatio = Number(action.config['splitRatio'] ?? action.config['ratioA'] ?? 50);
     const seed = String(ctx.chatId || ctx.messageBody || Math.random());
 
@@ -2966,12 +3384,11 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
   private async actionDNDManager(
     action: WorkflowAction,
     ctx: TriggerContext,
-    run?: WorkflowRun,
+    _run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
     const rawText = (ctx.messageBody || '').toLowerCase().trim();
-    const defaultKeywords = ['stop', 'unsubscribe', 'bandh', 'rad', 'રદ', 'બંધ', 'dnd'];
     const customKeywords = (action.config['keywords'] as string[]) || [];
-    const allKeywords = [...defaultKeywords, ...customKeywords.map(k => k.toLowerCase().trim())];
+    const allKeywords = [...OPT_OUT_KEYWORDS, ...customKeywords.map(k => k.toLowerCase().trim())];
 
     // Whole words only: a prefix test opted out every "Radhe…" because it starts with "rad".
     const isMatch = allKeywords.some(kw => kw && containsKeyword(rawText, kw));
@@ -2981,13 +3398,12 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Opt-out / DND triggered for ${ctx.chatId}`);
       // Record the opt-out on the conversation so it outlives this run.
       if (!this.isDryRun(ctx, action)) {
-        await this.actionAddTag({ ...action, config: { tag: DND_TAG } }, ctx).catch(err =>
-          this.logger.warn(`Could not tag DND opt-out: ${err instanceof Error ? err.message : String(err)}`),
-        );
+        // A failure fails this step: the customer must not be told they are opted out when they are not.
+        await this.actionAddTag({ ...action, config: { tag: DND_TAG } }, ctx);
       }
 
       if (action.config['sendConfirmation'] !== false && ctx.sessionId && ctx.chatId && !this.isDryRun(ctx, action)) {
-        const confirmMsg = String(
+        const confirmMsg = str(
           action.config['confirmationMessage'] ||
             'તમારી વિનંતી મુજબ સેવાઓ બંધ કરવામાં આવી છે. ફરી શરૂ કરવા માટે START લખીને મોકલો.',
         );
@@ -3011,17 +3427,17 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     return { optedOut: false, stopped: false };
   }
 
-  private async actionFinancialCalculator(
+  private actionFinancialCalculator(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
-    const mode = String(action.config['mode'] || 'SIP').toUpperCase();
-    const rawAmt = String(
+  ): Record<string, unknown> {
+    const mode = str(action.config['mode'] || 'SIP').toUpperCase();
+    const rawAmt = str(
       action.config['monthlyInvestment'] || action.config['amount'] || action.config['principal'] || '5000',
     );
-    const rawYears = String(action.config['durationYears'] || action.config['years'] || '15');
-    const rawRate = String(
+    const rawYears = str(action.config['durationYears'] || action.config['years'] || '15');
+    const rawRate = str(
       action.config['expectedReturnRate'] || action.config['interestRate'] || action.config['rate'] || '13.5',
     );
 
@@ -3032,9 +3448,9 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       parseFloat(this.interpolateVariables(rawRate, ctx, run).replace(/[^0-9.]/g, '')) || 13.5,
     );
 
-    let investedAmount = 0;
-    let futureValue = 0;
-    let wealthGain = 0;
+    let investedAmount: number;
+    let futureValue: number;
+    let wealthGain: number;
     let monthlyEmi = 0;
 
     const formatRupees = (num: number) => {
@@ -3085,23 +3501,23 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for payment link');
     if (!ctx.chatId) throw new Error('No chat context for payment link');
 
-    const provider = String(action.config['provider'] || 'UPI').toUpperCase();
+    const provider = str(action.config['provider'] || 'UPI').toUpperCase();
     // Money goes to whatever payee and amount this node names, so neither may be guessed.
-    const payeeVpa = String(action.config['payeeVpa'] || '').trim();
+    const payeeVpa = str(action.config['payeeVpa'] || '').trim();
     if (!payeeVpa) throw new Error('Payment link action requires payeeVpa (the UPI ID that receives the money)');
-    const rawAmount = String(action.config['amount'] || action.config['amountInRupees'] || '');
+    const rawAmount = str(action.config['amount'] || action.config['amountInRupees'] || '');
     const amount = parseFloat(this.interpolateVariables(rawAmount, ctx, run).replace(/[^0-9.]/g, ''));
     if (!Number.isFinite(amount) || amount <= 0) throw new Error('Payment link action requires a positive amount');
-    const rawDesc = String(action.config['description'] || 'Expert Policy Audit & Consultation');
+    const rawDesc = str(action.config['description'] || 'Expert Policy Audit & Consultation');
     const description = this.interpolateVariables(rawDesc, ctx, run);
 
-    const payeeName = String(action.config['payeeName'] || 'PadosiAgent Consultation');
+    const payeeName = str(action.config['payeeName'] || 'PadosiAgent Consultation');
     const txnId = `TXN_${Date.now()}_${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
     const upiLink = `upi://pay?pa=${encodeURIComponent(payeeVpa)}&pn=${encodeURIComponent(payeeName)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(description)}`;
 
     const paymentUrl = action.config['razorpayUrl']
-      ? this.interpolateVariables(String(action.config['razorpayUrl']), ctx, run, undefined, encodeURIComponent)
+      ? this.interpolateVariables(str(action.config['razorpayUrl']), ctx, run, undefined, encodeURIComponent)
       : null;
 
     const defaultMsg =
@@ -3113,7 +3529,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       (paymentUrl ? `🌐 *ક્રેડિટ / ડેબિટ કાર્ડ અથવા નેટબેંકિંગ માટે:* \n${paymentUrl}\n\n` : '') +
       `_પેમેન્ટ સફળ થયા પછી તુરંત તમને રસીદ મોકલવામાં આવશે._`;
 
-    const rawMessage = String(action.config['message'] || defaultMsg);
+    const rawMessage = str(action.config['message'] || defaultMsg);
     const message = this.interpolateVariables(rawMessage, ctx, run);
 
     if (action.config['sendToChat'] !== false && this.messageService && !ctx.metadata?.isTest) {
@@ -3134,14 +3550,10 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private async actionAiDocumentOCR(
-    action: WorkflowAction,
-    ctx: TriggerContext,
-    run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
-    const rawUrl = String(action.config['imageUrl'] || action.config['url'] || '');
+  private actionAiDocumentOCR(action: WorkflowAction, ctx: TriggerContext, run?: WorkflowRun): Record<string, unknown> {
+    const rawUrl = str(action.config['imageUrl'] || action.config['url'] || '');
     const imageUrl = this.interpolateVariables(rawUrl, ctx, run);
-    const docType = String(action.config['documentType'] || 'AUTO').toUpperCase();
+    const docType = str(action.config['documentType'] || 'AUTO').toUpperCase();
 
     // No OCR provider is wired in, so the image is not read: numbers are only picked out of the text
     // the customer typed. Anything not found stays null — this node must never invent policy data.
@@ -3155,7 +3567,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
       ocr: false,
       policyNumber: policyMatch ? policyMatch[0] : null,
       vehicleNumber: vehicleMatch ? vehicleMatch[0].toUpperCase() : null,
-      insuredName: (ctx.metadata?.['contactName'] as string) || null,
+      insuredName: ctx.metadata?.['contactName'] || null,
       insurerName: null,
       expiryDate: null,
       isValid: Boolean(policyMatch || vehicleMatch),
@@ -3168,14 +3580,14 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     ctx: TriggerContext,
     run?: WorkflowRun,
   ): Promise<Record<string, unknown>> {
-    const rawTitle = String(action.config['title'] || 'PadosiAgent Advisor Comparison & Quotation');
+    const rawTitle = str(action.config['title'] || 'PadosiAgent Advisor Comparison & Quotation');
     const title = this.interpolateVariables(rawTitle, ctx, run);
     // Nothing here renders a PDF; the node sends a document hosted elsewhere, so it must be given one
     // (it used to send a link to a file that was never created).
-    const configuredUrl = String(action.config['pdfUrl'] || '').trim();
+    const configuredUrl = str(action.config['pdfUrl'] || '').trim();
     if (!configuredUrl) throw new Error('PDF node requires pdfUrl: a link to an already generated PDF');
     const pdfUrl = this.interpolateVariables(configuredUrl, ctx, run, undefined, encodeURIComponent);
-    const fileName = String(action.config['fileName'] || `Quotation_${Date.now()}.pdf`);
+    const fileName = str(action.config['fileName'] || `Quotation_${Date.now()}.pdf`);
     const caption = `📄 *${title}*\nતમારા વિસ્તારના શ્રેષ્ઠ એડવાઈઝર્સની સરખામણી સ્લિપ.`;
 
     if (
@@ -3210,8 +3622,8 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for carousel template');
     if (!ctx.chatId) throw new Error('No chat context for carousel template');
 
-    const cards = (action.config['cards'] as Array<Record<string, any>>) || [];
-    const targetChat = this.interpolateVariables(String(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
+    const cards = (action.config['cards'] as Array<Record<string, unknown>>) || [];
+    const targetChat = this.interpolateVariables(str(action.config['chatId'] || ctx.chatId || ''), ctx, run).trim();
     const cleanNumber = targetChat.replace(/[^0-9]/g, '');
     const normalizedChatId = targetChat.includes('@') ? targetChat : cleanNumber ? `${cleanNumber}@c.us` : ctx.chatId;
 
@@ -3220,16 +3632,21 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     }
 
     if (this.messageService) {
-      const engine = (this.messageService as any).getEngine?.(ctx.sessionId);
-      if (engine && typeof (engine as any).sendCarouselMessage === 'function') {
-        const res = await (engine as any).sendCarouselMessage(normalizedChatId, cards);
+      // shortcut: MessageService.getEngine is private and no engine implements sendCarouselMessage yet.
+      const engine = (
+        this.messageService as unknown as {
+          getEngine?: (sessionId: string) => { sendCarouselMessage?: CarouselSender } | undefined;
+        }
+      ).getEngine?.(ctx.sessionId);
+      if (engine && typeof engine.sendCarouselMessage === 'function') {
+        const res = await engine.sendCarouselMessage(normalizedChatId, cards);
         return { sent: true, native: true, cardCount: cards.length, messageId: res?.messageId };
       }
 
       for (const [idx, card] of cards.entries()) {
-        const title = this.interpolateVariables(String(card.title || `Advisor #${idx + 1}`), ctx, run);
-        const desc = this.interpolateVariables(String(card.description || ''), ctx, run);
-        const phone = this.interpolateVariables(String(card.phone || card.phoneNumber || ''), ctx, run).replace(
+        const title = this.interpolateVariables(str(card.title || `Advisor #${idx + 1}`), ctx, run);
+        const desc = this.interpolateVariables(str(card.description || ''), ctx, run);
+        const phone = this.interpolateVariables(str(card.phone || card.phoneNumber || ''), ctx, run).replace(
           /[^0-9]/g,
           '',
         );
@@ -3251,7 +3668,7 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
           await this.messageService
             .sendImage(ctx.sessionId, {
               chatId: normalizedChatId,
-              url: this.interpolateVariables(String(card.imageUrl), ctx, run),
+              url: this.interpolateVariables(str(card.imageUrl), ctx, run),
               caption: cardText,
               mimetype: 'image/jpeg',
             })
@@ -3281,18 +3698,15 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     if (!ctx.sessionId) throw new Error('No session context for CTA template');
     if (!ctx.chatId) throw new Error('No chat context for CTA template');
 
-    const body = this.interpolateVariables(String(action.config['body'] || action.config['message'] || ''), ctx, run);
-    const callPhone = this.interpolateVariables(String(action.config['callPhone'] || ''), ctx, run).replace(
-      /[^0-9]/g,
-      '',
-    );
-    const callLabel = String(action.config['callLabel'] || 'Call Advisor');
+    const body = this.interpolateVariables(str(action.config['body'] || action.config['message'] || ''), ctx, run);
+    const callPhone = this.interpolateVariables(str(action.config['callPhone'] || ''), ctx, run).replace(/[^0-9]/g, '');
+    const callLabel = str(action.config['callLabel'] || 'Call Advisor');
     const websiteUrl = this.interpolateVariables(
-      String(action.config['websiteUrl'] || action.config['url'] || ''),
+      str(action.config['websiteUrl'] || action.config['url'] || ''),
       ctx,
       run,
     );
-    const urlLabel = String(action.config['urlLabel'] || 'Visit Website');
+    const urlLabel = str(action.config['urlLabel'] || 'Visit Website');
 
     let text = body;
     if (callPhone || websiteUrl) {
@@ -3311,13 +3725,13 @@ export class WorkflowExecutor implements OnModuleInit, OnModuleDestroy {
     return { sent: true, body, callPhone, websiteUrl };
   }
 
-  private async actionDynamicLanguageSwitcher(
+  private actionDynamicLanguageSwitcher(
     action: WorkflowAction,
     ctx: TriggerContext,
     run?: WorkflowRun,
-  ): Promise<Record<string, unknown>> {
+  ): Record<string, unknown> {
     const rawMsg = (ctx.messageBody || '').toLowerCase();
-    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, any>) || {};
+    const captured = (run?.triggerData?.['capturedVariables'] as Record<string, unknown>) || {};
     const prefLang = captured['language'] || captured['lang'] || action.config['defaultLanguage'] || 'gu';
 
     let resolved = prefLang;

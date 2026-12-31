@@ -1,25 +1,107 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Loader2,
-  Plus,
-  Edit2,
-  Trash2,
-  Users,
-  Search,
-  Sparkles,
-  Tag,
-  Layers,
-  Eye,
-} from 'lucide-react';
-import { contactSegmentApi, type ContactSegment } from '../services/api';
+import { Loader2, Plus, Edit2, Trash2, Users, Search, Sparkles, Tag, Layers, Eye } from 'lucide-react';
+import { contactSegmentApi, crmContactApi, type ContactSegment, type CrmContact } from '../services/api';
 import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { useRole } from '../hooks/useRole';
+import { canManageOwnBusiness } from '../utils/features';
+import { segmentRules, segmentTags } from '../utils/segmentRules';
+
+const contactLabel = (c: CrmContact) => c.name || c.phone || c.waContactId;
+const people = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'contact' : 'contacts'}`;
+
+/** The contacts in a segment right now. */
+function SegmentMembers({ segment }: { segment: ContactSegment }) {
+  const [members, setMembers] = useState<CrmContact[] | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    contactSegmentApi
+      .getContacts(segment.id, { limit: 200 })
+      .then(setMembers)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Network error'));
+  }, [segment.id]);
+
+  if (error) return <div role="alert">Could not load the contacts: {error}</div>;
+  if (!members) return <Loader2 className="animate-spin" size={18} aria-label="Loading contacts" />;
+  if (members.length === 0) return <div style={{ fontSize: 13 }}>No contacts in this segment.</div>;
+  return (
+    <>
+      <ul style={{ maxHeight: 220, overflowY: 'auto', margin: 0, paddingLeft: 18, fontSize: 13 }}>
+        {members.map(c => (
+          <li key={c.id}>
+            {contactLabel(c)}
+            {c.name && c.phone ? ` (${c.phone})` : ''}
+          </li>
+        ))}
+      </ul>
+      {segment.contactCount > members.length && (
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Showing the first {members.length}.</div>
+      )}
+    </>
+  );
+}
+
+/** Picks the people of a static list. */
+function ContactPicker({ selected, onChange }: { selected: string[]; onChange: (ids: string[]) => void }) {
+  const [search, setSearch] = useState('');
+  const [contacts, setContacts] = useState<CrmContact[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let stale = false;
+    const timer = setTimeout(() => {
+      crmContactApi
+        .list(search.trim())
+        .then(found => {
+          if (stale) return;
+          setContacts(found);
+          setError('');
+        })
+        .catch((err: unknown) => !stale && setError(err instanceof Error ? err.message : 'Network error'));
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  return (
+    <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+      <legend style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Contacts ({selected.length} chosen)</legend>
+      <input
+        type="search"
+        className="input"
+        style={{ width: '100%' }}
+        placeholder="Search by name or phone"
+        aria-label="Search contacts"
+        value={search}
+        onChange={e => setSearch(e.target.value)}
+      />
+      {error && <div role="alert">Could not load the contacts: {error}</div>}
+      <div style={{ maxHeight: 200, overflowY: 'auto', marginTop: 8 }}>
+        {contacts.map(c => (
+          <label key={c.id} style={{ display: 'flex', gap: 8, padding: '4px 0', fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={selected.includes(c.id)}
+              onChange={e => onChange(e.target.checked ? [...selected, c.id] : selected.filter(id => id !== c.id))}
+            />
+            {contactLabel(c)}
+          </label>
+        ))}
+        {!error && contacts.length === 0 && <div style={{ fontSize: 13 }}>No contacts found.</div>}
+      </div>
+    </fieldset>
+  );
+}
 
 export function ContactSegments() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { role, allowedFeatures, canWrite } = useRole();
   const [segments, setSegments] = useState<ContactSegment[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -28,12 +110,13 @@ export function ContactSegments() {
   const [editItem, setEditItem] = useState<ContactSegment | null>(null);
   const [previewSegment, setPreviewSegment] = useState<ContactSegment | null>(null);
 
-  const [form, setForm] = useState<{ name: string; description: string; type: 'dynamic' | 'static'; tags: string }>({
-    name: '',
-    description: '',
-    type: 'dynamic',
-    tags: '',
-  });
+  const [form, setForm] = useState<{
+    name: string;
+    description: string;
+    type: 'dynamic' | 'static';
+    tags: string;
+    contactIds: string[];
+  }>({ name: '', description: '', type: 'dynamic', tags: '', contactIds: [] });
 
   const load = () => {
     setLoading(true);
@@ -55,14 +138,21 @@ export function ContactSegments() {
       description: presetName ? `Targeted segment for ${presetName}` : '',
       type: 'dynamic',
       tags: presetTags || '',
+      contactIds: [],
     });
     setShowModal(true);
   };
 
   const openEdit = (seg: ContactSegment) => {
     setEditItem(seg);
-    const tags = ((seg.filters as any)?.tags || []).join(', ');
-    setForm({ name: seg.name, description: seg.description || '', type: seg.type, tags });
+    const tags = segmentTags(seg.filters).join(', ');
+    setForm({
+      name: seg.name,
+      description: seg.description || '',
+      type: seg.type,
+      tags,
+      contactIds: seg.staticContactIds || [],
+    });
     setShowModal(true);
   };
 
@@ -73,20 +163,18 @@ export function ContactSegments() {
     }
 
     try {
-      const filters = form.tags.trim()
-        ? {
-            tags: form.tags
-              .split(',')
-              .map(t => t.trim())
-              .filter(Boolean),
-          }
-        : undefined;
+      const tags = form.tags
+        .split(',')
+        .map(t => t.trim())
+        .filter(Boolean);
+      const filters = segmentRules(editItem?.filters, tags);
+      const isStatic = form.type === 'static';
 
       if (editItem) {
         await contactSegmentApi.update(editItem.id, {
           name: form.name.trim(),
-          description: form.description || undefined,
-          filters,
+          description: form.description,
+          ...(isStatic ? { staticContactIds: form.contactIds } : { filters }),
         });
         toast.success('Updated', 'Segment updated successfully');
       } else {
@@ -94,7 +182,7 @@ export function ContactSegments() {
           name: form.name.trim(),
           description: form.description || undefined,
           type: form.type,
-          filters,
+          ...(isStatic ? { staticContactIds: form.contactIds } : { filters: filters ?? undefined }),
         });
         toast.success('Created', 'New contact segment created');
       }
@@ -106,7 +194,7 @@ export function ContactSegments() {
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Delete segment "${name}"?`)) return;
+    if (!window.confirm(`Delete the segment "${name}"? Its contacts are kept. This cannot be undone.`)) return;
     try {
       await contactSegmentApi.delete(id);
       toast.success('Deleted', 'Segment removed');
@@ -135,9 +223,12 @@ export function ContactSegments() {
     <div style={{ padding: '24px 32px', maxWidth: 1140, margin: '0 auto' }}>
       <PageHeader
         title={t('segments.title', 'Audience & Contact Segments')}
-        subtitle={t('segments.subtitle', 'Smart dynamic grouping of WhatsApp contacts for targeted campaigns and automations')}
+        subtitle={t(
+          'segments.subtitle',
+          'Smart dynamic grouping of WhatsApp contacts for targeted campaigns and automations',
+        )}
         icon={<Users size={24} />}
-        action={{ label: 'New Segment', onClick: () => openCreate(), icon: <Plus size={16} /> }}
+        action={canWrite ? { label: 'New Segment', onClick: () => openCreate(), icon: <Plus size={16} /> } : undefined}
       />
 
       {/* Top Stats Overview */}
@@ -247,28 +338,30 @@ export function ContactSegments() {
       </div>
 
       {/* Quick Preset Segment Templates */}
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
-          Recommended Segment Presets:
+      {canWrite && (
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+            Recommended Segment Presets:
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {[
+              { name: 'Insurance Inquiries', tags: 'insurance, term_plan, mediclaim' },
+              { name: 'Mutual Fund SIP Investors', tags: 'mutual_fund, sip, investment' },
+              { name: 'High Priority VIP Leads', tags: 'vip, high_value, urgent' },
+              { name: 'Recent Inbound WhatsApp', tags: 'whatsapp, inbound' },
+            ].map(preset => (
+              <button
+                key={preset.name}
+                className="btn btn-secondary btn-sm"
+                onClick={() => openCreate(preset.name, preset.tags)}
+                style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <Plus size={12} /> {preset.name}
+              </button>
+            ))}
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[
-            { name: 'Insurance Inquiries', tags: 'insurance, term_plan, mediclaim' },
-            { name: 'Mutual Fund SIP Investors', tags: 'mutual_fund, sip, investment' },
-            { name: 'High Priority VIP Leads', tags: 'vip, high_value, urgent' },
-            { name: 'Recent Inbound WhatsApp', tags: 'whatsapp, inbound' },
-          ].map(preset => (
-            <button
-              key={preset.name}
-              className="btn btn-secondary btn-sm"
-              onClick={() => openCreate(preset.name, preset.tags)}
-              style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <Plus size={12} /> {preset.name}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div
@@ -308,6 +401,7 @@ export function ContactSegments() {
             style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}
           />
           <input
+            aria-label="Search segments"
             type="text"
             className="input"
             placeholder="Search segments..."
@@ -336,16 +430,19 @@ export function ContactSegments() {
           <Users size={40} style={{ color: 'var(--text-secondary)', margin: '0 auto 12px' }} />
           <h4 style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No contact segments found</h4>
           <p style={{ color: 'var(--text-secondary)', fontSize: 14, maxWidth: 460, margin: '0 auto 16px' }}>
-            Organize your WhatsApp contacts into target segments based on tags, conversation status, or customer interests.
+            Organize your WhatsApp contacts into target segments based on tags, conversation status, or customer
+            interests.
           </p>
-          <button className="btn btn-primary" onClick={() => openCreate()}>
-            <Plus size={16} /> Create First Segment
-          </button>
+          {canWrite && (
+            <button className="btn btn-primary" onClick={() => openCreate()}>
+              <Plus size={16} /> Create First Segment
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: 16 }}>
           {filteredSegments.map(seg => {
-            const tags: string[] = (seg.filters as any)?.tags || [];
+            const tags = segmentTags(seg.filters);
 
             return (
               <div
@@ -362,7 +459,14 @@ export function ContactSegments() {
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      marginBottom: 8,
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div
                         style={{
@@ -381,28 +485,33 @@ export function ContactSegments() {
                       <div>
                         <div style={{ fontWeight: 600, fontSize: 15 }}>{seg.name}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'capitalize' }}>
-                          {seg.type} Segment
+                          {seg.type} Segment · {people(seg.contactCount)}
                         </div>
                       </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: 4 }}>
-                      <button
-                        className="btn btn-sm btn-secondary"
-                        onClick={() => openEdit(seg)}
-                        style={{ padding: '4px 6px' }}
-                        title="Edit Segment"
-                      >
-                        <Edit2 size={13} />
-                      </button>
-                      <button
-                        className="btn btn-sm btn-danger"
-                        onClick={() => handleDelete(seg.id, seg.name)}
-                        style={{ padding: '4px 6px' }}
-                        title="Delete Segment"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {canWrite && (
+                        <button
+                          className="btn btn-sm btn-secondary"
+                          onClick={() => openEdit(seg)}
+                          style={{ padding: '4px 6px' }}
+                          title="Edit Segment"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                      )}
+                      {canManageOwnBusiness(role, allowedFeatures) && (
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => handleDelete(seg.id, seg.name)}
+                          style={{ padding: '4px 6px' }}
+                          aria-label={`Delete ${seg.name}`}
+                          title="Delete Segment"
+                        >
+                          <Trash2 size={13} aria-hidden />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -439,7 +548,11 @@ export function ContactSegments() {
                       </div>
                     ) : (
                       <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
-                        All contacts matched
+                        {seg.type === 'static'
+                          ? 'Hand-picked list'
+                          : segmentRules(seg.filters, tags)
+                            ? 'Other rules'
+                            : 'No tags set, so nobody is included'}
                       </span>
                     )}
                   </div>
@@ -464,7 +577,7 @@ export function ContactSegments() {
                     onClick={() => setPreviewSegment(seg)}
                     style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
                   >
-                    <Eye size={12} /> Inspect Rules
+                    <Eye size={12} /> View Contacts
                   </button>
                 </div>
               </div>
@@ -475,16 +588,12 @@ export function ContactSegments() {
 
       {/* Modal: Create / Edit Segment */}
       {showModal && (
-        <Modal
-          title={editItem ? 'Edit Contact Segment' : 'Create Contact Segment'}
-          onClose={() => setShowModal(false)}
-        >
+        <Modal title={editItem ? 'Edit Contact Segment' : 'Create Contact Segment'} onClose={() => setShowModal(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Segment Name *
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Segment Name *</label>
               <input
+                aria-label="Segment Name"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Term Insurance Policy Leads"
@@ -494,10 +603,9 @@ export function ContactSegments() {
             </div>
 
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Description
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Description</label>
               <input
+                aria-label="Description"
                 className="input"
                 style={{ width: '100%' }}
                 placeholder="e.g. Customers interested in term life insurance and financial protection"
@@ -507,10 +615,9 @@ export function ContactSegments() {
             </div>
 
             <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Segment Type
-              </label>
+              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>Segment Type</label>
               <select
+                aria-label="Segment Type"
                 className="input"
                 style={{ width: '100%' }}
                 value={form.type}
@@ -522,21 +629,26 @@ export function ContactSegments() {
               </select>
             </div>
 
-            <div>
-              <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
-                Filter Tags (comma-separated)
-              </label>
-              <input
-                className="input"
-                style={{ width: '100%' }}
-                placeholder="e.g. insurance, term_plan, interested"
-                value={form.tags}
-                onChange={e => setForm(f => ({ ...f, tags: e.target.value }))}
-              />
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, display: 'block' }}>
-                Contacts carrying any of these tags will be automatically included in this audience segment.
-              </span>
-            </div>
+            {form.type === 'static' ? (
+              <ContactPicker selected={form.contactIds} onChange={contactIds => setForm(f => ({ ...f, contactIds }))} />
+            ) : (
+              <div>
+                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 4, display: 'block' }}>
+                  Filter Tags (comma-separated)
+                </label>
+                <input
+                  aria-label="Filter Tags (comma-separated)"
+                  className="input"
+                  style={{ width: '100%' }}
+                  placeholder="e.g. insurance, term_plan, interested"
+                  value={form.tags}
+                  onChange={e => setForm(f => ({ ...f, tags: e.target.value }))}
+                />
+                <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, display: 'block' }}>
+                  Contacts carrying any of these tags will be automatically included in this audience segment.
+                </span>
+              </div>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
               <button className="btn btn-secondary" onClick={() => setShowModal(false)}>
@@ -552,14 +664,19 @@ export function ContactSegments() {
 
       {/* Modal: Inspect Segment Details */}
       {previewSegment && (
-        <Modal
-          title={`Segment Details: ${previewSegment.name}`}
-          onClose={() => setPreviewSegment(null)}
-        >
+        <Modal title={`Segment Details: ${previewSegment.name}`} onClose={() => setPreviewSegment(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontWeight: 600 }}>Type:</span>
-              <span style={{ textTransform: 'capitalize', padding: '2px 8px', borderRadius: 10, background: 'var(--border)', fontSize: 12 }}>
+              <span
+                style={{
+                  textTransform: 'capitalize',
+                  padding: '2px 8px',
+                  borderRadius: 10,
+                  background: 'var(--border)',
+                  fontSize: 12,
+                }}
+              >
                 {previewSegment.type}
               </span>
             </div>
@@ -572,11 +689,18 @@ export function ContactSegments() {
             </div>
 
             <div>
+              <span style={{ fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                {people(previewSegment.contactCount)}:
+              </span>
+              <SegmentMembers segment={previewSegment} />
+            </div>
+
+            <div>
               <span style={{ fontWeight: 600, display: 'block', marginBottom: 4 }}>Target Filter Schema:</span>
               <pre
                 style={{
                   background: 'var(--bg-tertiary, #0f172a)',
-                  color: '#f8fafc',
+                  color: 'var(--text-primary)',
                   padding: 12,
                   borderRadius: 8,
                   fontSize: 12,

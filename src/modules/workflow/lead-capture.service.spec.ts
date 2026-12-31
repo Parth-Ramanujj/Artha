@@ -1,3 +1,4 @@
+import { FindOperator } from 'typeorm';
 import { LeadCaptureService } from './lead-capture.service';
 import { LeadService } from './lead.service';
 import { Lead, LeadClassifiedBy, LeadInterest, LeadStatus, LeadTemperature } from './entities/lead.entity';
@@ -28,7 +29,11 @@ describe('LeadCaptureService', () => {
     leads = [];
     type Where = Partial<Pick<Lead, 'businessId' | 'customerPhone' | 'chatId'>>;
     const matches = (l: Lead, w: Where) =>
-      Object.entries(w).every(([k, v]) => (l as unknown as Record<string, unknown>)[k] === v);
+      Object.entries(w).every(([k, v]: [string, unknown]) => {
+        const value = (l as unknown as Record<string, unknown>)[k];
+        // The only operator used here is Not(In([...])), on the status.
+        return v instanceof FindOperator ? !(v.value as unknown[]).includes(value) : value === v;
+      });
     const leadRepo = {
       findOne: jest.fn(({ where }: { where: Where | Where[] }) =>
         Promise.resolve(leads.find(l => (Array.isArray(where) ? where : [where]).some(w => matches(l, w))) ?? null),

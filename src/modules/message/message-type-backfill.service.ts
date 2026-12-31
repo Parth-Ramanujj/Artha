@@ -28,7 +28,12 @@ export class MessageTypeBackfillService implements OnApplicationBootstrap {
     private readonly messageRepository: Repository<Message>,
   ) {}
 
-  async onApplicationBootstrap(): Promise<void> {
+  onApplicationBootstrap(): void {
+    // Runs off the boot path: on a free host that sleeps, every wake would otherwise wait on it.
+    void this.backfill();
+  }
+
+  async backfill(): Promise<void> {
     // [legacy wwebjs token(s)] -> neutral MessageType. Kept in sync with mapWwebjsMessageType.
     const conversions: Array<{ from: string[]; to: string }> = [
       { from: ['chat'], to: 'text' },
@@ -38,6 +43,9 @@ export class MessageTypeBackfillService implements OnApplicationBootstrap {
 
     let total = 0;
     try {
+      // One cheap probe; once prod is backfilled this skips the three UPDATE scans entirely.
+      const pending = await this.messageRepository.exists({ where: { type: In(conversions.flatMap(c => c.from)) } });
+      if (!pending) return;
       for (const { from, to } of conversions) {
         const result = await this.messageRepository.update(
           { type: from.length === 1 ? from[0] : In(from) },

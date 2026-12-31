@@ -17,8 +17,10 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
+  API_BASE_URL,
   webhookApi,
   webhookTestApi,
+  getWebhookTestUrl,
   type Webhook,
   type WebhookFilters,
   type WebhookFilterCondition,
@@ -26,6 +28,8 @@ import {
 } from '../services/api';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
+import { isOwnerKey } from '../utils/features';
+import { parseHeadersText, WEBHOOK_AVAILABLE_EVENTS } from '../utils/integrationsHelpers';
 import {
   useWebhooksQuery,
   useSessionsQuery,
@@ -96,33 +100,26 @@ function FilterBadge({ filters }: { filters: WebhookFilters }) {
   );
 }
 
-// Must stay aligned with the backend WEBHOOK_EVENTS: the API now rejects unknown
-// event names, so offering e.g. the never-emitted 'session.connected' would 400 on save.
-const availableEventNames = [
-  'message.received',
-  'message.sent',
-  'message.ack',
-  'message.failed',
-  'message.revoked',
-  'message.reaction',
-  'message.edited',
-  'session.status',
-  'session.qr',
-  'session.authenticated',
-  'session.disconnected',
-  'session.reconnect_loop',
-  'group.join',
-  'group.leave',
-  'group.update',
-  'call.received',
-  'status.received',
-  '*',
-] as const;
+// Must stay aligned with the backend WEBHOOK_EVENTS (tested via integrationsHelpers.test.ts).
+const availableEventNames = WEBHOOK_AVAILABLE_EVENTS;
+
+interface WebhookDeliveryFailureRow {
+  id: string;
+  webhookId: string;
+  sessionId: string;
+  event: string;
+  url: string;
+  attempts: number;
+  lastStatusCode: number | null;
+  lastError: string;
+  createdAt: string;
+}
 
 export function Webhooks() {
   const { t } = useTranslation();
   useDocumentTitle(t('webhooks.title'));
-  const { canWrite } = useRole();
+  const { canWrite, role, allowedFeatures } = useRole();
+  const ownerKey = isOwnerKey(role, allowedFeatures);
   const { data: webhooks = [], isLoading: loadingWebhooks, isError: webhooksError } = useWebhooksQuery();
   const { data: sessions = [] } = useSessionsQuery();
   const loading = loadingWebhooks;
@@ -133,15 +130,45 @@ export function Webhooks() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ sessionId: string; id: string; url: string } | null>(null);
-  const [editWebhook, setEditWebhook] = useState<Webhook | null>(null);
+  const [editWebhook, setEditWebhook] = useState<
+    (Webhook & { retryCount?: number; headersText?: string; clearSecret?: boolean }) | null
+  >(null);
   const [newWebhook, setNewWebhook] = useState<{
     url: string;
     events: string[];
     sessionId: string;
     filters: WebhookFilters | null;
-  }>({ url: '', events: ['message.received'], sessionId: '', filters: null });
+    secret: string;
+    headersText: string;
+    retryCount: number;
+  }>({ url: '', events: ['message.received'], sessionId: '', filters: null, secret: '', headersText: '', retryCount: 3 });
   const [testingId, setTestingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const defaultTestUrl = getWebhookTestUrl('echo');
+  const [failures, setFailures] = useState<WebhookDeliveryFailureRow[]>([]);
+  const [loadingFailures, setLoadingFailures] = useState(false);
+
+  const loadFailures = async () => {
+    setLoadingFailures(true);
+    try {
+      const apiKey = sessionStorage.getItem('artha_api_key');
+      const res = await fetch(`${API_BASE_URL}/webhooks/delivery-failures?limit=25`, {
+        headers: { ...(apiKey ? { 'X-API-Key': apiKey } : {}) },
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as WebhookDeliveryFailureRow[];
+        setFailures(Array.isArray(rows) ? rows : []);
+      }
+    } catch {
+      // keep existing rows if transient error
+    } finally {
+      setLoadingFailures(false);
+    }
+  };
+
+  useEffect(() => {
+    if (canWrite) void loadFailures();
+  }, [canWrite]);
 
   // Webhook Test Receiver Modal & Logs
   const [showLogsModal, setShowLogsModal] = useState(false);
@@ -190,15 +217,27 @@ export function Webhooks() {
   const handleCreate = async () => {
     if (!newWebhook.url || !newWebhook.sessionId) return;
     try {
+      const headers = parseHeadersText(newWebhook.headersText);
       await createMutation.mutateAsync({
         sessionId: newWebhook.sessionId,
         url: newWebhook.url,
         events: newWebhook.events,
         // Don't persist message-filters when no message events are selected (the filter UI is hidden).
         filters: supportsFilters(newWebhook.events) ? newWebhook.filters : null,
+        secret: newWebhook.secret.trim() || undefined,
+        headers,
+        retryCount: newWebhook.retryCount,
       });
       setShowCreateModal(false);
-      setNewWebhook({ url: '', events: ['message.received'], sessionId: '', filters: null });
+      setNewWebhook({
+        url: '',
+        events: ['message.received'],
+        sessionId: '',
+        filters: null,
+        secret: '',
+        headersText: '',
+        retryCount: 3,
+      });
       setToast({ type: 'success', message: t('webhooks.toasts.created') });
     } catch (err) {
       setToast({
@@ -257,13 +296,25 @@ export function Webhooks() {
   };
 
   const openEdit = (webhook: Webhook) => {
-    setEditWebhook({ ...webhook });
+    setEditWebhook({
+      ...webhook,
+      secret: '',
+      headersText: '',
+      retryCount: (webhook as Webhook & { retryCount?: number }).retryCount ?? 3,
+      clearSecret: false,
+    });
     setShowEditModal(true);
   };
 
   const handleEdit = async () => {
     if (!editWebhook) return;
     try {
+      const headers = parseHeadersText(editWebhook.headersText ?? '');
+      const secretPatch = editWebhook.clearSecret
+        ? { secret: '' }
+        : editWebhook.secret?.trim()
+          ? { secret: editWebhook.secret.trim() }
+          : {};
       await updateMutation.mutateAsync({
         sessionId: editWebhook.sessionId,
         id: editWebhook.id,
@@ -273,6 +324,9 @@ export function Webhooks() {
           active: editWebhook.active,
           // Clear message-filters if the edit removed all message events (the filter UI is hidden then).
           filters: supportsFilters(editWebhook.events) ? (editWebhook.filters ?? null) : null,
+          ...(editWebhook.retryCount !== undefined ? { retryCount: editWebhook.retryCount } : {}),
+          ...(headers ? { headers } : {}),
+          ...secretPatch,
         },
       });
       setShowEditModal(false);
@@ -351,7 +405,7 @@ export function Webhooks() {
             Use this local endpoint to receive, test, and debug webhooks without needing external services like webhook.site:
           </span>
           <code className="webhook-test-endpoint-url">
-            http://localhost:2785/api/webhook-test/echo
+            {defaultTestUrl}
           </code>
         </div>
         <div className="webhook-test-actions">
@@ -359,21 +413,23 @@ export function Webhooks() {
             type="button"
             className="btn-secondary"
             onClick={() => {
-              navigator.clipboard.writeText('http://localhost:2785/api/webhook-test/echo');
+              navigator.clipboard.writeText(defaultTestUrl);
               setToast({ type: 'success', message: 'Test webhook URL copied to clipboard!' });
             }}
           >
             <Copy size={14} /> Copy URL
           </button>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={loadCapturedLogs}
-            disabled={loadingLogs}
-          >
-            {loadingLogs ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
-            View Received Calls
-          </button>
+          {ownerKey && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={loadCapturedLogs}
+              disabled={loadingLogs}
+            >
+              {loadingLogs ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
+              View Received Calls
+            </button>
+          )}
         </div>
       </div>
 
@@ -403,6 +459,7 @@ export function Webhooks() {
         >
           <label>{t('webhooks.session')}</label>
           <select
+            aria-label={t('webhooks.session')}
             value={newWebhook.sessionId}
             onChange={e => setNewWebhook({ ...newWebhook, sessionId: e.target.value })}
           >
@@ -419,14 +476,20 @@ export function Webhooks() {
             <button
               type="button"
               className="btn-test-quick"
-              onClick={() => setNewWebhook(prev => ({ ...prev, url: 'http://localhost:2785/api/webhook-test/echo' }))}
+              onClick={() =>
+                setNewWebhook(prev => ({
+                  ...prev,
+                  url: getWebhookTestUrl(prev.sessionId ? `receiver/${prev.sessionId}` : 'echo'),
+                }))
+              }
             >
               ⚡ Use Local Test Endpoint
             </button>
           </div>
           <input
+            aria-label={t('common.url')}
             type="url"
-            placeholder="https://... or http://localhost:2785/api/webhook-test/echo"
+            placeholder={`https://... or ${defaultTestUrl}`}
             value={newWebhook.url}
             onChange={e => setNewWebhook({ ...newWebhook, url: e.target.value })}
           />
@@ -454,6 +517,34 @@ export function Webhooks() {
               chats={chats}
             />
           )}
+          <label>{t('webhooks.signingSecret', 'Signing secret (optional, write-only)')}</label>
+          <input
+            aria-label={t('webhooks.signingSecret', 'Signing secret (optional, write-only)')}
+            type="password"
+            autoComplete="new-password"
+            placeholder={t('webhooks.signingSecretPlaceholder', 'Used for X-Artha-Signature HMAC-SHA256')}
+            value={newWebhook.secret}
+            onChange={e => setNewWebhook(prev => ({ ...prev, secret: e.target.value }))}
+          />
+          <label>{t('webhooks.customHeaders', 'Custom headers (optional, one "Name: value" per line)')}</label>
+          <textarea
+            aria-label={t('webhooks.customHeaders', 'Custom headers (optional, one "Name: value" per line)')}
+            rows={2}
+            placeholder={'X-Api-Key: secret-token'}
+            value={newWebhook.headersText}
+            onChange={e => setNewWebhook(prev => ({ ...prev, headersText: e.target.value }))}
+          />
+          <label>{t('webhooks.retryCount', 'Max delivery attempts (0–5)')}</label>
+          <input
+            aria-label={t('webhooks.retryCount', 'Max delivery attempts (0–5)')}
+            type="number"
+            min={0}
+            max={5}
+            value={newWebhook.retryCount}
+            onChange={e =>
+              setNewWebhook(prev => ({ ...prev, retryCount: Math.max(0, Math.min(5, Number(e.target.value) || 0)) }))
+            }
+          />
         </Modal>
       )}
 
@@ -479,13 +570,24 @@ export function Webhooks() {
             <button
               type="button"
               className="btn-test-quick"
-              onClick={() => setEditWebhook(prev => prev ? ({ ...prev, url: 'http://localhost:2785/api/webhook-test/echo' }) : null)}
+              onClick={() =>
+                setEditWebhook(prev =>
+                  prev
+                    ? {
+                        ...prev,
+                        url: getWebhookTestUrl(prev.sessionId ? `receiver/${prev.sessionId}` : 'echo'),
+                      }
+                    : null,
+                )
+              }
             >
               ⚡ Use Local Test Endpoint
             </button>
           </div>
           <input
+            aria-label={t('common.url')}
             type="url"
+            placeholder={`https://... or ${defaultTestUrl}`}
             value={editWebhook.url}
             onChange={e => setEditWebhook({ ...editWebhook, url: e.target.value })}
           />
@@ -513,6 +615,46 @@ export function Webhooks() {
               chats={chats}
             />
           )}
+          <label>{t('webhooks.signingSecret', 'Signing secret (leave blank to keep existing)')}</label>
+          <input
+            aria-label={t('webhooks.signingSecret', 'Signing secret (leave blank to keep existing)')}
+            type="password"
+            autoComplete="new-password"
+            disabled={Boolean(editWebhook.clearSecret)}
+            placeholder={t('webhooks.signingSecretKeep', 'Leave empty to keep existing secret')}
+            value={editWebhook.secret ?? ''}
+            onChange={e => setEditWebhook({ ...editWebhook, secret: e.target.value })}
+          />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 400, marginTop: 4 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(editWebhook.clearSecret)}
+              onChange={e => setEditWebhook({ ...editWebhook, clearSecret: e.target.checked, secret: '' })}
+            />
+            {t('webhooks.clearSigningSecret', 'Remove existing signing secret')}
+          </label>
+          <label>{t('webhooks.customHeaders', 'Replace custom headers (optional, one "Name: value" per line)')}</label>
+          <textarea
+            aria-label={t('webhooks.customHeaders', 'Replace custom headers (optional, one "Name: value" per line)')}
+            rows={2}
+            placeholder={'Leave blank to keep existing headers'}
+            value={editWebhook.headersText ?? ''}
+            onChange={e => setEditWebhook({ ...editWebhook, headersText: e.target.value })}
+          />
+          <label>{t('webhooks.retryCount', 'Max delivery attempts (0–5)')}</label>
+          <input
+            aria-label={t('webhooks.retryCount', 'Max delivery attempts (0–5)')}
+            type="number"
+            min={0}
+            max={5}
+            value={editWebhook.retryCount ?? 3}
+            onChange={e =>
+              setEditWebhook({
+                ...editWebhook,
+                retryCount: Math.max(0, Math.min(5, Number(e.target.value) || 0)),
+              })
+            }
+          />
           <div className="toggle-group">
             <span className="toggle-label">{t('common.status')}</span>
             <label className="toggle-switch">
@@ -621,6 +763,12 @@ export function Webhooks() {
                             {webhook.active ? t('common.active') : t('common.inactive')}
                           </span>
                         </div>
+                        <div className="webhook-meta-item">
+                          <span className="webhook-meta-label">{t('webhooks.retries', 'Retries')}</span>
+                          <span className="webhook-meta-value">
+                            {(webhook as Webhook & { retryCount?: number }).retryCount ?? 3}
+                          </span>
+                        </div>
                       </div>
                       <div className="webhook-events">
                         <span className="webhook-meta-label">{t('webhooks.columns.events')}</span>
@@ -651,6 +799,53 @@ export function Webhooks() {
               </div>
             ))}
           </div>
+
+          {canWrite && (
+            <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <h3 style={{ margin: 0 }}>{t('webhooks.failedDeliveries', 'Recent failed deliveries')}</h3>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => void loadFailures()}
+                  disabled={loadingFailures}
+                >
+                  <RefreshCw size={12} /> {t('common.refresh', 'Refresh')}
+                </button>
+              </div>
+              {failures.length === 0 ? (
+                <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: 0 }}>
+                  {t('webhooks.noFailures', 'No failed webhook deliveries recorded.')}
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
+                  {failures.map(f => (
+                    <div
+                      key={f.id}
+                      style={{
+                        padding: 8,
+                        borderRadius: 6,
+                        border: '1px solid var(--border)',
+                        fontSize: 12,
+                        display: 'grid',
+                        gap: 2,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                        <strong>{f.event}</strong>
+                        <span style={{ color: '#ef4444' }}>
+                          {f.lastStatusCode ? `HTTP ${f.lastStatusCode}` : 'Error'} · {f.attempts} tries
+                        </span>
+                      </div>
+                      <code style={{ fontSize: 11, wordBreak: 'break-all' }}>{f.url}</code>
+                      <span style={{ color: 'var(--text-secondary)' }}>{f.lastError}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -683,7 +878,7 @@ export function Webhooks() {
             <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
               <p>No webhook requests captured yet.</p>
               <p style={{ fontSize: '0.85rem', marginTop: '0.5rem' }}>
-                Send a webhook to <code>http://localhost:2785/api/webhook-test/echo</code> from your session, workflow, or curl to see it here!
+                Send a webhook to <code>{defaultTestUrl}</code> from your session, workflow, or curl to see it here!
               </p>
             </div>
           ) : (

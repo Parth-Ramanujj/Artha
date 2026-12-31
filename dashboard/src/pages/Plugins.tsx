@@ -93,6 +93,7 @@ function ConfigField({
       <div className="form-group">
         {labelEl}
         <select
+          aria-label={label}
           value={String(value ?? '')}
           // Restore the option's original type (e.g. a number/boolean enum), not the raw string value.
           onChange={e => onChange(options.find(o => String(o) === e.target.value) ?? e.target.value)}
@@ -178,6 +179,7 @@ function ConfigField({
       <div className="form-group">
         {labelEl}
         <textarea
+          aria-label={label}
           value={value === undefined || value === null ? '' : String(value)}
           placeholder={field.default !== undefined ? String(field.default) : undefined}
           required={field.required}
@@ -196,6 +198,7 @@ function ConfigField({
     <div className="form-group">
       {labelEl}
       <input
+        aria-label={label}
         type={inputType}
         value={value === undefined || value === null ? '' : String(value)}
         placeholder={field.default !== undefined ? String(field.default) : undefined}
@@ -244,9 +247,9 @@ function PluginConfigUi({ plugin, sessionId }: { plugin: Plugin; sessionId?: str
   const [handshakeError, setHandshakeError] = useState<string | null>(null);
 
   const hardenConfigUiHtml = (source: string): string => {
-    const nonce = document.querySelector<HTMLMetaElement>('meta[name="openwa-csp-nonce"]')?.content ?? '';
+    const nonce = document.querySelector<HTMLMetaElement>('meta[name="artha-csp-nonce"]')?.content ?? '';
     const doc = new DOMParser().parseFromString(source, 'text/html');
-    if (nonce && nonce !== '__OPENWA_CSP_NONCE__') {
+    if (nonce && nonce !== '__ARTHA_CSP_NONCE__') {
       // Vite development has no production CSP, so there is nothing to stamp. Config UIs are
       // required to be self-contained. Nonce only inline scripts; a plugin-supplied external
       // `src` must still satisfy the parent's host allow-list rather than bypassing it via nonce.
@@ -487,7 +490,12 @@ function SessionsTab({ plugin }: { plugin: Plugin }) {
         <section className="sessions-section">
           <h3>{t('plugins.sessions.perSessionTitle')}</h3>
           <small>{t('plugins.sessions.perSessionDesc')}</small>
-          <select className="sessions-select" value={selSession} onChange={e => setSelSession(e.target.value)}>
+          <select
+            aria-label={t('plugins.sessions.selectSession')}
+            className="sessions-select"
+            value={selSession}
+            onChange={e => setSelSession(e.target.value)}
+          >
             <option value="">{t('plugins.sessions.selectSession')}</option>
             {sessions.map(s => (
               <option key={s.id} value={s.id}>
@@ -525,6 +533,9 @@ function SessionsTab({ plugin }: { plugin: Plugin }) {
     </div>
   );
 }
+
+const CONFIRM_TRUST =
+  'Install "{{name}}"? It will run on your server with full access to your data, numbers and settings. Install only plugins you trust.';
 
 export default function Plugins() {
   const { t, i18n } = useTranslation();
@@ -663,6 +674,8 @@ export default function Plugins() {
       );
       return;
     }
+    // SEC-07: a plugin is not sandboxed; it runs with the server's full rights.
+    if (!window.confirm(t('plugins.installModal.confirmTrust', CONFIRM_TRUST, { name: installFile.name }))) return;
     setInstalling(true);
     try {
       const installed = await pluginsApi.install(installFile);
@@ -705,6 +718,8 @@ export default function Plugins() {
       );
       return;
     }
+    // SEC-07: a plugin is not sandboxed; it runs with the server's full rights.
+    if (!window.confirm(t('plugins.installModal.confirmTrust', CONFIRM_TRUST, { name: entry.name }))) return;
     setInstallingId(entry.id);
     try {
       const installed = await pluginsApi.installFromUrl(entry.download);
@@ -991,7 +1006,7 @@ export default function Plugins() {
               <p className="install-hint">
                 {t(
                   'plugins.installModal.hint',
-                  'Upload a plugin packaged as a .zip (with a manifest.json). It runs sandboxed once enabled.',
+                  'Upload a plugin packaged as a .zip (with a manifest.json). A plugin runs on your server with full access to its data and settings: install only plugins you trust.',
                 )}
               </p>
               <label className={`install-drop${installFile ? ' has-file' : ''}`}>
@@ -1021,7 +1036,7 @@ export default function Plugins() {
               <p className="install-hint">
                 {t(
                   'plugins.installModal.catalogHint',
-                  'Install directly from the Artha plugin catalog. The .zip is fetched server-side through the SSRF guard, then validated and sandboxed.',
+                  'Install from the Artha plugin catalog. Each package must match its published sha256 checksum. A plugin runs on your server with full access to its data and settings: install only plugins you trust.',
                 )}
               </p>
               {catalogLoading ? (
@@ -1050,6 +1065,7 @@ export default function Plugins() {
                       <div className="catalog-search">
                         <Search size={15} />
                         <input
+                          aria-label={t('plugins.catalog.searchPlaceholder', 'Search plugins…')}
                           type="text"
                           value={catalogSearch}
                           onChange={e => setCatalogSearch(e.target.value)}

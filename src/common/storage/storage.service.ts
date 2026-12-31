@@ -272,6 +272,35 @@ export class StorageService implements OnModuleDestroy {
     return this.putLocalFile(filePath, data);
   }
 
+  /** Stores a file that is already on this disk by streaming it, so its size does not matter for memory. */
+  async putFileFrom(filePath: string, source: string): Promise<void> {
+    if (!isSafeStorageKey(filePath)) {
+      throw new Error(`Refusing to store an unsafe storage key: ${filePath}`);
+    }
+    if (this.storageType === 's3' && this.s3Client && this.s3Available) {
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.s3Bucket,
+          Key: `media/${filePath}`,
+          Body: fs.createReadStream(source),
+          ContentLength: (await fs.promises.stat(source)).size,
+        }),
+      );
+      return;
+    }
+    if (!isPathWithin(this.localPath, filePath)) {
+      throw new Error(`Refusing to write outside storage root: ${filePath}`);
+    }
+    const fullPath = path.join(this.localPath, filePath);
+    await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.promises.copyFile(source, fullPath);
+  }
+
+  /** Whether files outlive this server's own disk. */
+  get isRemote(): boolean {
+    return this.storageType === 's3' && !!this.s3Client;
+  }
+
   /**
    * Delete a file previously written via `putFile`. Same unsafe-key guard as `getFile`/`putFile` (both
    * backends key off it, S3's has no host filesystem to check `isPathWithin` against). When S3 is
@@ -524,7 +553,8 @@ export class StorageService implements OnModuleDestroy {
   private async *iterateLocalFiles(prefix = ''): AsyncGenerator<string> {
     // Iterative BFS: a queue of [relativeDir, depth] avoids unbounded call-stack growth. A prefix
     // ending in '/' names a subtree, so start the walk there instead of filtering afterwards.
-    const root = prefix.endsWith('/') ? prefix.slice(0, -1) : '';
+    const normalizedPrefix = prefix.replace(/\\/g, '/');
+    const root = normalizedPrefix.endsWith('/') ? normalizedPrefix.slice(0, -1) : '';
     if (root && !isPathWithin(this.localPath, root)) return;
     const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
 
@@ -545,7 +575,7 @@ export class StorageService implements OnModuleDestroy {
         if (entry.isDirectory()) {
           queue.push({ dir: relativePath, depth: depth + 1 });
         } else if (entry.isFile()) {
-          yield relativePath;
+          yield relativePath.split(path.sep).join('/');
         }
       }
     }

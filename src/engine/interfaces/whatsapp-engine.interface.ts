@@ -108,6 +108,8 @@ export interface IncomingMessage {
   senderPhone?: string | null;
   /** Sender contact info, best-effort from the WhatsApp Web cache. Sync fields only (no network). */
   contact?: MessageContact;
+  /** A submitted WhatsApp Form (Cloud API `nfm_reply`): its flow token, our form id if it has one, and the answers. */
+  flowReply?: { flowToken: string; formId?: string; answers: Record<string, unknown> };
   /** Styling of a text status/story: background as `#RRGGBB`. Only set by engines that expose it. */
   backgroundColor?: string;
   /** Styling of a text status/story: the WhatsApp font index. Only set by engines that expose it. */
@@ -397,6 +399,23 @@ export type ChatState = 'typing' | 'recording' | 'paused';
 export type DeliveryStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 /**
+ * Extra facts an engine may know about a status update. Only the Cloud API reports them: Meta puts a
+ * `pricing` block (billable, category, type) and any error on its status webhooks.
+ */
+export interface MessageAckDetails {
+  /** Neutral chat id of the recipient. */
+  chatId?: string;
+  billable?: boolean;
+  /** Meta pricing category: marketing, utility, authentication, service … */
+  category?: string;
+  /** Meta pricing type: regular, free_customer_service, free_entry_point … */
+  pricingType?: string;
+  errorCode?: number;
+  /** Meta's own words for a failure, e.g. "Message failed to send because more than 24 hours have passed…" */
+  errorTitle?: string;
+}
+
+/**
  * Structured payload for a remotely-revoked ("deleted for everyone") message.
  * The engine layer never emits a localized display string; `body` is intentionally
  * empty and the dashboard renders the localized "message deleted" text.
@@ -507,7 +526,16 @@ export interface EngineEventCallbacks {
    * Fired when the delivery status of an outgoing message advances. The adapter maps its native
    * delivery signal to the neutral `DeliveryStatus`, so consumers never see engine-specific codes.
    */
-  onMessageAck?: (messageId: string, status: DeliveryStatus) => void;
+  onMessageAck?: (messageId: string, status: DeliveryStatus, details?: MessageAckDetails) => void;
+  /** Cloud API only: what Meta answered to a send, for the message logs. */
+  onApiEvent?: (event: {
+    kind: string;
+    level: 'info' | 'success' | 'warning' | 'error';
+    phone?: string;
+    waMessageId?: string;
+    summary: string;
+    details?: Record<string, unknown>;
+  }) => void;
   onMessageRevoked?: (message: RevokedMessage) => void;
   onMessageReaction?: (event: ReactionEvent) => void;
   onMessageEdited?: (message: EditedMessage) => void;
@@ -632,7 +660,7 @@ export interface IWhatsAppEngine {
   sendContactMessage(chatId: string, contact: ContactCard): Promise<MessageResult>;
   sendStickerMessage(chatId: string, media: MediaInput): Promise<MessageResult>;
   sendPollMessage(chatId: string, poll: PollInput): Promise<MessageResult>;
-  sendInteractiveButtons?(
+  sendInteractiveButtons(
     chatId: string,
     body: string,
     buttons: Array<{ id?: string; text: string }>,

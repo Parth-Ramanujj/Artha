@@ -145,7 +145,7 @@
 .cr-container /* Response Cards Grid */
 .cr-grid{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
   gap: 18px;
 }
 
@@ -249,6 +249,12 @@
   background: rgba(239, 68, 68, 0.12);
   color: #ef4444;
   border-color: rgba(239, 68, 68, 0.3);
+}
+
+.cr-container .cr-btn-icon:disabled{
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .cr-container /* WhatsApp Message Bubble Simulation */

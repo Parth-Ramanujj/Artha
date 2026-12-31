@@ -1,4 +1,4 @@
-import { jsonColumnType, dateColumnType } from './column-types';
+import { jsonColumnType, dateColumnType, mainDateColumnType } from './column-types';
 
 // These helpers resolve the DATA connection dialect from the global DATABASE_TYPE env var.
 // Characterization tests lock the resolved type strings so any future change to the resolution is
@@ -29,5 +29,21 @@ describe('cross-DB column type helpers (data connection dialect)', () => {
     delete process.env.DATABASE_TYPE;
     expect(jsonColumnType()).toBe('simple-json');
     expect(dateColumnType()).toBe('text');
+  });
+
+  it('keeps main-DB dates as datetime unless MAIN_DATABASE_TYPE and DATABASE_TYPE are both postgres', () => {
+    const main = process.env.MAIN_DATABASE_TYPE;
+    try {
+      process.env.DATABASE_TYPE = 'postgres';
+      delete process.env.MAIN_DATABASE_TYPE;
+      expect(mainDateColumnType()).toBe('datetime');
+      process.env.MAIN_DATABASE_TYPE = 'postgres';
+      expect(mainDateColumnType()).toBe('timestamp');
+      process.env.DATABASE_TYPE = 'sqlite';
+      expect(mainDateColumnType()).toBe('datetime');
+    } finally {
+      if (main === undefined) delete process.env.MAIN_DATABASE_TYPE;
+      else process.env.MAIN_DATABASE_TYPE = main;
+    }
   });
 });

@@ -192,11 +192,11 @@ describe('configuration — in-flight body budget', () => {
     }),
   );
 
-  it('defaults to 4 × the per-request body cap and scales with BODY_SIZE_LIMIT', () => {
+  it('defaults to room for two 100 MiB uploads, or 4 × a larger BODY_SIZE_LIMIT', () => {
     keys.forEach(k => delete process.env[k]);
-    expect(configuration().http.inflightBodyBudgetBytes).toBe(100 * 1024 * 1024);
-    process.env.BODY_SIZE_LIMIT = '5mb';
-    expect(configuration().http.inflightBodyBudgetBytes).toBe(20 * 1024 * 1024);
+    expect(configuration().http.inflightBodyBudgetBytes).toBe(202 * 1024 * 1024);
+    process.env.BODY_SIZE_LIMIT = '100mb';
+    expect(configuration().http.inflightBodyBudgetBytes).toBe(400 * 1024 * 1024);
   });
 
   it('honors an explicit INFLIGHT_BODY_BUDGET_BYTES override', () => {

@@ -30,7 +30,7 @@ export async function killProcessTree(pid: number, logger: HygieneLogger): Promi
     await new Promise<void>(resolve => {
       execFile('taskkill', ['/pid', String(pid), '/T', '/F'], error => {
         if (error) {
-          logger.debug(`taskkill on pid ${pid} returned`, { error: String(error) });
+          logger.debug(`taskkill on pid ${pid} returned`, { error: error.message });
         }
         resolve();
       });
@@ -52,7 +52,7 @@ export async function killProcessTree(pid: number, logger: HygieneLogger): Promi
 }
 
 /**
- * SIGKILL any Chromium orphaned by a previous lifetime of this process. When OpenWA dies hard
+ * SIGKILL any Chromium orphaned by a previous lifetime of this process. When Artha dies hard
  * (kill -9, crash, host reboot) Puppeteer's exit hook never runs, so the browser survives as an
  * orphan — leaking memory and pinning the session profile dir. Orphans are identified by the
  * `--openwa-session=<id>` marker arg appended to the puppeteer args at launch (Chromium ignores

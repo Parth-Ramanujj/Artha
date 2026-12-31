@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PayloadTooLargeException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { In, Not } from 'typeorm';
+import { DataSource, In, Not } from 'typeorm';
 import {
   BulkMessageService,
   resolveFinalBatchStatus,
@@ -16,6 +16,19 @@ import type { IWhatsAppEngine } from '../../engine/interfaces/whatsapp-engine.in
 import { MessageService } from './message.service';
 import { HookManager } from '../../core/hooks';
 import { SsrfBlockedError } from '../../common/security/ssrf-guard';
+import { SessionService } from '../session/session.service';
+import { BusinessService } from '../business/business.service';
+import { CampaignService } from '../campaign/campaign.service';
+
+const isOptedOut = jest.fn().mockResolvedValue(false);
+const optOutProviders = [
+  { provide: SessionService, useValue: { findOne: jest.fn().mockResolvedValue({ businessId: null }) } },
+  {
+    provide: BusinessService,
+    useValue: { getOrCreateDefaultBusiness: jest.fn().mockResolvedValue({ id: 'default-biz' }) },
+  },
+  { provide: CampaignService, useValue: { isOptedOut } },
+];
 
 /** Regression lock for the terminal-status decision (cancel-clobber + stopOnError overwrite bugs). */
 describe('resolveFinalBatchStatus', () => {
@@ -67,6 +80,7 @@ describe('BulkMessageService.onApplicationBootstrap', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BulkMessageService,
+        ...optOutProviders,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
         EngineRegistry,
         { provide: MessageService, useValue: { saveOutgoingMessage: jest.fn() } },
@@ -164,6 +178,7 @@ describe('BulkMessageService.processBatch', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BulkMessageService,
+        ...optOutProviders,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
         { provide: EngineRegistry, useValue: engines },
         { provide: MessageService, useValue: messageService },
@@ -210,6 +225,38 @@ describe('BulkMessageService.processBatch', () => {
     await runProcessBatch().catch(() => undefined);
 
     expect(inFlightMarkers().has('b1')).toBe(false);
+  });
+
+  it('skips customers who opted out, even with stopOnError, and reports them as not sent', async () => {
+    const batch = makeBatch(3);
+    batch.options.stopOnError = true;
+    repo.findOne.mockResolvedValue(batch);
+    isOptedOut.mockImplementation((_b: string, _s: string, chatId: string) => Promise.resolve(chatId === 'c1@c.us'));
+    try {
+      await runProcessBatch();
+    } finally {
+      isOptedOut.mockReset().mockResolvedValue(false);
+    }
+
+    expect(engine.sendTextMessage.mock.calls.map(([chatId]: string[]) => chatId)).toEqual(['c0@c.us', 'c2@c.us']);
+    expect(batch.progress).toEqual({ total: 3, sent: 2, failed: 0, pending: 0, cancelled: 1 });
+    expect(batch.status).toBe(BatchStatus.COMPLETED);
+    expect(batch.results[1]).toMatchObject({
+      chatId: 'c1@c.us',
+      status: BatchMessageStatus.CANCELLED,
+      error: { code: 'OPTED_OUT' },
+    });
+  });
+
+  it('does not send when the opt-out lookup fails', async () => {
+    const batch = makeBatch(1);
+    repo.findOne.mockResolvedValue(batch);
+    isOptedOut.mockRejectedValueOnce(new Error('db down'));
+
+    await runProcessBatch();
+
+    expect(engine.sendTextMessage).not.toHaveBeenCalled();
+    expect(batch.progress.failed).toBe(1);
   });
 
   it('persists every sent message so it appears in chat history / stats', async () => {
@@ -372,7 +419,8 @@ describe('BulkMessageService.processBatch', () => {
     repo.findOne.mockResolvedValue(makeBatch(3));
     repo.update
       .mockResolvedValueOnce({ affected: 1 }) // start transition → PROCESSING
-      .mockResolvedValueOnce({ affected: 0 }) // cadence write at i=0 loses to the committed CANCELLED
+      .mockResolvedValueOnce({ affected: 1 }) // item 0 marked as about to be sent
+      .mockResolvedValueOnce({ affected: 0 }) // progress write at i=0 loses to the committed CANCELLED
       .mockResolvedValue({ affected: 1 });
 
     await runProcessBatch();
@@ -448,7 +496,8 @@ describe('BulkMessageService.processBatch', () => {
       .mockResolvedValueOnce({ status: BatchStatus.PROCESSING }); // pre-final re-read — cancel not visible yet
     repo.update
       .mockResolvedValueOnce({ affected: 1 }) // start transition → PROCESSING
-      .mockResolvedValueOnce({ affected: 1 }) // cadence write (i=0, also the last item)
+      .mockResolvedValueOnce({ affected: 1 }) // item 0 marked as about to be sent
+      .mockResolvedValueOnce({ affected: 1 }) // progress write (i=0, also the last item)
       .mockResolvedValueOnce({ affected: 0 }); // final write loses the race to a committed CANCELLED
 
     await runProcessBatch();
@@ -576,6 +625,7 @@ describe('BulkMessageService.cancelBatch', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BulkMessageService,
+        ...optOutProviders,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
         EngineRegistry,
         { provide: MessageService, useValue: {} },
@@ -651,6 +701,7 @@ describe('BulkMessageService.createBatch base64 media cap', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BulkMessageService,
+        ...optOutProviders,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
         { provide: EngineRegistry, useValue: engines },
         { provide: MessageService, useValue: messageService },
@@ -834,5 +885,77 @@ describe('BulkMessageService.createBatch base64 media cap', () => {
     expect(engine.sendImageMessage).toHaveBeenCalledTimes(1);
     expect(batch.progress.sent).toBe(2);
     expect(batch.results).toHaveLength(2);
+  });
+});
+
+describe('BulkMessageService stopped batches (real table)', () => {
+  let ds: DataSource;
+  let service: BulkMessageService;
+  const sent: string[] = [];
+
+  beforeEach(async () => {
+    sent.length = 0;
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [MessageBatch],
+      synchronize: true,
+    });
+    await ds.initialize();
+    const engines = new EngineRegistry();
+    engines.set('s1', {
+      sendTextMessage: (chatId: string) => {
+        sent.push(chatId);
+        return Promise.resolve({ id: `wa-${chatId}`, timestamp: 1 });
+      },
+    } as unknown as IWhatsAppEngine);
+    const module = await Test.createTestingModule({
+      providers: [
+        BulkMessageService,
+        ...optOutProviders,
+        { provide: getRepositoryToken(MessageBatch, 'data'), useValue: ds.getRepository(MessageBatch) },
+        { provide: EngineRegistry, useValue: engines },
+        { provide: MessageService, useValue: { saveOutgoingMessage: jest.fn() } },
+        { provide: HookManager, useValue: { execute: (_e: string, data: unknown) => ({ continue: true, data }) } },
+      ],
+    }).compile();
+    service = module.get(BulkMessageService);
+  });
+  afterEach(() => ds.destroy());
+
+  /** A batch of four the server died in: the first was sent, the second was on its way. */
+  const interrupted = (extra: object = {}) =>
+    ds.getRepository(MessageBatch).save({
+      batchId: 'b1',
+      sessionId: 's1',
+      status: BatchStatus.PROCESSING,
+      currentIndex: 2,
+      messages: ['a', 'b', 'c', 'd'].map(c => ({ chatId: `${c}@c.us`, type: 'text', content: { text: 'hi' } })),
+      options: { delayBetweenMessages: 0, randomizeDelay: false, stopOnError: false, resumable: true },
+      progress: { total: 4, sent: 1, failed: 0, pending: 3, cancelled: 0 },
+      results: [{ chatId: 'a@c.us', status: BatchMessageStatus.SENT }],
+      ...extra,
+    } as never);
+
+  it('sends only to the people never tried, and only once', async () => {
+    await interrupted();
+    await service.onApplicationBootstrap();
+    expect(await service.listBatches('s1')).toMatchObject([
+      { batchId: 'b1', status: BatchStatus.FAILED, remaining: 2, progress: { sent: 1, failed: 1, pending: 2 } },
+    ]);
+    expect((await service.getBatchStatus('s1', 'b1')).results[1].error?.code).toBe('UNKNOWN');
+
+    const tries = await Promise.allSettled([service.sendRest('s1', 'b1'), service.sendRest('s1', 'b1')]);
+    expect(tries.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    await new Promise(r => setTimeout(r, 200));
+    expect(sent).toEqual(['c@c.us', 'd@c.us']);
+    await expect(service.sendRest('s1', 'b1')).rejects.toThrow('nothing left');
+  });
+
+  it('offers nothing for a batch from before progress was saved per message', async () => {
+    await interrupted({ options: { delayBetweenMessages: 0, randomizeDelay: false, stopOnError: false } });
+    await service.onApplicationBootstrap();
+    expect((await service.listBatches('s1'))[0].remaining).toBe(0);
+    await expect(service.sendRest('s1', 'b1')).rejects.toThrow('nothing left');
   });
 });

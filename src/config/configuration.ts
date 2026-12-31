@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { computeFeatureFlags } from './feature-flags';
 import { resolveInflightBodyBudgetBytes } from './inflight-body-budget';
+import { databaseCa } from './database-tls';
 import { readWsRateLimitConfig } from '../modules/events/ws-rate-limit';
 
 /**
@@ -24,7 +25,7 @@ export const DEFAULT_DATA_DIR = './data';
 export const DEFAULT_PLUGINS_DIR = path.join(DEFAULT_DATA_DIR, 'plugins');
 
 /**
- * The plugin package dir OpenWA ≤ 0.12.1 defaulted to. A host that ran on that default has working
+ * The plugin package dir Artha ≤ 0.12.1 defaulted to. A host that ran on that default has working
  * plugin code sitting here, so the loader still scans it (and says so, loudly) when PLUGINS_DIR is
  * unset — see PluginLoaderService.onModuleInit.
  */
@@ -159,8 +160,8 @@ export default () => ({
     // migrations never target different databases. Distinct sqlite-vs-pg defaults.
     name: process.env.DATABASE_NAME || 'openwa',
     // PostgreSQL schema (used when type is postgres). Default 'public' preserves the historical
-    // behavior; set POSTGRES_SCHEMA to place OpenWA's tables + the TypeORM migration ledger in a
-    // dedicated schema (e.g. a managed-Postgres project schema, or to isolate OpenWA from other
+    // behavior; set POSTGRES_SCHEMA to place Artha's tables + the TypeORM migration ledger in a
+    // dedicated schema (e.g. a managed-Postgres project schema, or to isolate Artha from other
     // apps sharing the database). The schema must already exist — a missing one fails fast at
     // migration time rather than silently falling back to public. SQLite ignores this.
     schema: process.env.POSTGRES_SCHEMA || 'public',
@@ -181,6 +182,8 @@ export default () => ({
     // SSL configuration
     ssl: process.env.DATABASE_SSL === 'true',
     sslRejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+    // CA to check the server's certificate against (SEC-08): a PEM or a path, see database-tls.ts.
+    sslCa: databaseCa(),
   },
 
   // WhatsApp engine configuration
@@ -274,13 +277,13 @@ export default () => ({
     rateLimit: {
       // Short burst protection: 10 requests per second
       shortTtl: parseInt(process.env.RATE_LIMIT_SHORT_TTL || '1000', 10),
-      shortLimit: parseInt(process.env.RATE_LIMIT_SHORT_LIMIT || '10', 10),
+      shortLimit: parseInt(process.env.RATE_LIMIT_SHORT_LIMIT || '50', 10),
       // Medium protection: 100 requests per minute
       mediumTtl: parseInt(process.env.RATE_LIMIT_MEDIUM_TTL || '60000', 10),
-      mediumLimit: parseInt(process.env.RATE_LIMIT_MEDIUM_LIMIT || '100', 10),
+      mediumLimit: parseInt(process.env.RATE_LIMIT_MEDIUM_LIMIT || '1200', 10),
       // Long protection: 1000 requests per hour
       longTtl: parseInt(process.env.RATE_LIMIT_LONG_TTL || '3600000', 10),
-      longLimit: parseInt(process.env.RATE_LIMIT_LONG_LIMIT || '1000', 10),
+      longLimit: parseInt(process.env.RATE_LIMIT_LONG_LIMIT || '30000', 10),
     },
   },
 
@@ -319,10 +322,10 @@ export default () => ({
     // there keeps loading them. Null once PLUGINS_DIR is set — an operator who named the directory
     // has said where plugins live, and nothing may second-guess that.
     legacyDir: process.env.PLUGINS_DIR ? null : LEGACY_PLUGINS_DIR,
-    // Remote catalog of installable plugins (JSON array; the OpenWA-plugins repo's plugins.json).
+    // Remote catalog of installable plugins (JSON array; the Artha-plugins repo's plugins.json).
     // Fetched through the SSRF guard — add its host to SSRF_ALLOWED_HOSTS if it is not publicly resolvable.
     catalogUrl:
-      process.env.PLUGIN_CATALOG_URL || 'https://raw.githubusercontent.com/rmyndharis/OpenWA-plugins/main/plugins.json',
+      process.env.PLUGIN_CATALOG_URL || 'https://raw.githubusercontent.com/rmyndharis/Artha-plugins/main/plugins.json',
     // Cap on a plugin .zip downloaded by install-from-URL (matches the 5 MB upload limit). Fail-safe:
     // a non-numeric or non-positive value (parseInt → NaN/0/-n) falls back to the default rather than
     // silently disabling the cap (a downstream `??` would not catch NaN).

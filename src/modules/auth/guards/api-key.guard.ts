@@ -7,8 +7,15 @@ import { Request } from 'express';
 import { AuthService } from '../auth.service';
 import { ApiKeyRole } from '../entities/api-key.entity';
 import { Session } from '../../session/entities/session.entity';
-import { REQUIRED_ROLE_KEY, PUBLIC_KEY, SESSION_SCOPED_KEY, UNSCOPED_KEY } from '../decorators/auth.decorators';
+import {
+  REQUIRED_ROLE_KEY,
+  PUBLIC_KEY,
+  SESSION_SCOPED_KEY,
+  UNSCOPED_KEY,
+  OWN_BUSINESS_KEY,
+} from '../decorators/auth.decorators';
 import { resolveClientIp } from '../../../common/utils/ip';
+import { canUseFeature, featureOfController, isCustomerKey, pagesOf, pagesReachRoute } from '../features';
 import { setRequestActor } from '../../../common/services/request-context';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/entities/audit-log.entity';
@@ -79,10 +86,37 @@ export class ApiKeyGuard implements CanActivate {
     const clientIp = this.getClientIp(request);
 
     // Validate API key
-    const apiKey = await this.authService.validateApiKey(apiKeyHeader, clientIp, sessionId);
+    let apiKey = await this.authService.validateApiKey(apiKeyHeader, clientIp, sessionId);
 
-    if (requiredRole && !this.authService.hasPermission(apiKey, requiredRole)) {
+    // A customer's agent key may run the admin routes that only change its own business.
+    const configuresOwnBusiness =
+      requiredRole === ApiKeyRole.ADMIN &&
+      isCustomerKey(apiKey) &&
+      this.authService.hasPermission(apiKey, ApiKeyRole.OPERATOR) &&
+      !!this.reflector.getAllAndOverride<boolean>(OWN_BUSINESS_KEY, [context.getHandler(), context.getClass()]);
+
+    if (requiredRole && !configuresOwnBusiness && !this.authService.hasPermission(apiKey, requiredRole)) {
       throw new ForbiddenException(`Insufficient permissions. Required: ${requiredRole}`);
+    }
+
+    // Admin routes are server-wide (key management, infra, settings…), so a customer key never uses
+    // them, even if its stored role says admin (creation already refuses that).
+    if (requiredRole === ApiKeyRole.ADMIN && isCustomerKey(apiKey) && !configuresOwnBusiness) {
+      throw new ForbiddenException('Super admin API key required');
+    }
+
+    const pages = pagesOf(apiKey.allowedFeatures);
+    const matched = (request.route as { path?: string } | undefined)?.path;
+    // Pages are given to one person, who must have a workspace of their own: without one, reads are not confined.
+    if (pages && !apiKey.businessId) {
+      throw new ForbiddenException('This API key has no workspace of its own. Create a new key for this person');
+    }
+    if (pages && !pagesReachRoute(pages, request.method, matched)) {
+      throw new ForbiddenException('This page is not included in this API key');
+    }
+    const feature = featureOfController(context.getClass());
+    if (!pages && !canUseFeature(apiKey.allowedFeatures ?? null, feature)) {
+      throw new ForbiddenException(`Feature not enabled for this API key: ${feature ?? 'unclassified'}`);
     }
 
     // Routes marked @RequireUnscopedKey carry no session dimension, so the allowedSessions check
@@ -102,9 +136,25 @@ export class ApiKeyGuard implements CanActivate {
         where: { id: sessionId },
         select: { id: true, businessId: true },
       });
-      if (session && session.businessId && session.businessId !== apiKey.businessId) {
+      // A customer key only reaches its own business's sessions — not other tenants', and not the
+      // super admin's unassigned (businessId null) ones. Older business keys keep legacy access to
+      // unassigned sessions.
+      const foreign = isCustomerKey(apiKey)
+        ? session && session.businessId !== apiKey.businessId
+        : session && session.businessId && session.businessId !== apiKey.businessId;
+      if (foreign) {
         throw new ForbiddenException('API key not authorized for this business session');
       }
+    }
+
+    // Confine a customer key's list/search/stats reads to its own sessions (after the unscoped-key
+    // check above, which is about the key's stored scope). A copy, so the stored key is untouched.
+    if (isCustomerKey(apiKey)) {
+      apiKey = {
+        ...apiKey,
+        numberLimit: apiKey.allowedSessions,
+        allowedSessions: await this.authService.effectiveSessionScope(apiKey),
+      };
     }
 
     // Attach API key to request for use in controllers

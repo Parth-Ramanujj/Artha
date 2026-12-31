@@ -221,6 +221,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
         >
           <label>{t('plugins.instances.form.instanceId')}</label>
           <input
+            aria-label={t('plugins.instances.form.instanceId')}
             type="text"
             value={form.instanceId}
             placeholder={t('plugins.instances.form.instanceIdPlaceholder')}
@@ -229,6 +230,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
           <p className="pi-hint">{t('plugins.instances.form.instanceIdHint')}</p>
           <label>{t('plugins.instances.form.sessionScope')}</label>
           <input
+            aria-label={t('plugins.instances.form.sessionScope')}
             type="text"
             value={form.sessionScope}
             placeholder={t('plugins.instances.form.sessionScopePlaceholder')}
@@ -236,6 +238,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
           />
           <label>{t('plugins.instances.form.verifyToken')}</label>
           <input
+            aria-label={t('plugins.instances.form.verifyToken')}
             type="text"
             value={form.verifyToken}
             placeholder={t('plugins.instances.form.verifyTokenPlaceholder')}
@@ -243,6 +246,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
           />
           <label>{t('plugins.instances.form.secret')}</label>
           <input
+            aria-label={t('plugins.instances.form.secret')}
             type="text"
             value={form.secret}
             placeholder={t('plugins.instances.form.secretPlaceholder')}
@@ -251,6 +255,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
           <p className="pi-hint">{t('plugins.instances.form.secretHint')}</p>
           <label>{t('plugins.instances.form.config')}</label>
           <textarea
+            aria-label={t('plugins.instances.form.config')}
             value={form.config}
             placeholder={t('plugins.instances.form.configPlaceholder')}
             onChange={e => setForm({ ...form, config: e.target.value })}
@@ -312,6 +317,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
         >
           <label>{t('plugins.instances.form.sessionScope')}</label>
           <input
+            aria-label={t('plugins.instances.form.sessionScope')}
             type="text"
             value={editForm.sessionScope}
             placeholder={t('plugins.instances.form.sessionScopePlaceholder')}
@@ -319,6 +325,7 @@ export function PluginInstances({ pluginId }: { pluginId: string }) {
           />
           <label>{t('plugins.instances.form.config')}</label>
           <textarea
+            aria-label={t('plugins.instances.form.config')}
             value={editForm.config}
             placeholder={t('plugins.instances.form.configPlaceholder')}
             onChange={e => setEditForm({ ...editForm, config: e.target.value })}

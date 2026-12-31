@@ -62,17 +62,18 @@ describe('parseBodyLimitBytes', () => {
 });
 
 describe('resolveInflightBodyBudgetBytes', () => {
-  it('defaults to 4 × the default per-request cap (25 MiB → 100 MiB)', () => {
-    expect(resolveInflightBodyBudgetBytes(undefined, undefined)).toBe(100 * MB);
-    expect(resolveInflightBodyBudgetBytes('', '')).toBe(100 * MB);
+  it('defaults to room for two 100 MiB file uploads (more than 4 × the 25 MiB cap)', () => {
+    expect(resolveInflightBodyBudgetBytes(undefined, undefined)).toBe(202 * MB);
+    expect(resolveInflightBodyBudgetBytes('', '')).toBe(202 * MB);
   });
 
   it('scales with BODY_SIZE_LIMIT so tuning the per-request cap tunes the aggregate', () => {
-    expect(resolveInflightBodyBudgetBytes(undefined, '5mb')).toBe(20 * MB);
+    expect(resolveInflightBodyBudgetBytes(undefined, '5mb')).toBe(202 * MB);
+    expect(resolveInflightBodyBudgetBytes(undefined, '100mb')).toBe(400 * MB);
   });
 
   it('uses the default per-request cap when BODY_SIZE_LIMIT is unparseable (matches the parser)', () => {
-    expect(resolveInflightBodyBudgetBytes(undefined, 'unlimited')).toBe(100 * MB);
+    expect(resolveInflightBodyBudgetBytes(undefined, 'unlimited')).toBe(202 * MB);
   });
 
   it('lets an explicit INFLIGHT_BODY_BUDGET_BYTES win over the derived default', () => {
@@ -82,7 +83,7 @@ describe('resolveInflightBodyBudgetBytes', () => {
 
   it('ignores an invalid explicit value (env.validation rejects it at boot anyway)', () => {
     for (const bad of ['0', '-10', 'abc', '10.5']) {
-      expect(resolveInflightBodyBudgetBytes(bad, undefined)).toBe(100 * MB);
+      expect(resolveInflightBodyBudgetBytes(bad, undefined)).toBe(202 * MB);
     }
   });
 });

@@ -29,6 +29,19 @@ import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { syncApi } from '../services/api';
+import { APPS_SCRIPT_UPSERT_TEMPLATE, buildSyncPayload } from '../utils/integrationsHelpers';
+
+interface PreviewRecord {
+  customerName?: string;
+  chatId?: string;
+  status?: string;
+  lastMessage?: string;
+  unreadCount?: number;
+  name?: string;
+  phone?: string;
+  tags?: string;
+  notes?: string;
+}
 
 interface SyncConfig {
   id: string;
@@ -91,7 +104,8 @@ export function SyncManager() {
   // Data Preview Modal State
   const [previewConfig, setPreviewConfig] = useState<SyncConfig | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewRecords, setPreviewRecords] = useState<any[]>([]);
+  const [previewRecords, setPreviewRecords] = useState<PreviewRecord[]>([]);
+  const [previewTotal, setPreviewTotal] = useState<number>(0);
   const [previewMode, setPreviewMode] = useState<'table' | 'json'>('table');
 
   const load = async () => {
@@ -130,8 +144,9 @@ export function SyncManager() {
     setForm({
       provider: config.provider,
       name: config.name,
-      direction: config.direction,
-      dataType: config.dataType,
+      direction: 'push',
+      // Older syncs can hold a type that cannot be sent (leads, deals); saving the form repairs them.
+      dataType: config.dataType === 'conversations' ? 'conversations' : 'contacts',
       webhookUrl: config.config?.webhookUrl || config.config?.sheetUrl || config.config?.url || '',
       apiKey: config.config?.apiKey || '',
     });
@@ -144,17 +159,7 @@ export function SyncManager() {
       return;
     }
 
-    const payload = {
-      provider: form.provider,
-      name: form.name.trim(),
-      direction: form.direction,
-      dataType: form.dataType,
-      config: {
-        webhookUrl: form.webhookUrl.trim() || undefined,
-        sheetUrl: form.webhookUrl.trim() || undefined,
-        apiKey: form.apiKey.trim() || undefined,
-      },
-    };
+    const payload = buildSyncPayload(form);
 
     try {
       if (editingId) {
@@ -175,10 +180,14 @@ export function SyncManager() {
     setSyncingId(id);
     try {
       const res = await syncApi.trigger(id);
-      toast.success(
-        'Sync Successful',
-        `Successfully synced ${res.recordsSynced} records to ${res.destination || 'destination'}`
-      );
+      if (res.success) {
+        toast.success(
+          'Sync Successful',
+          `Successfully synced ${res.recordsSynced} records to ${res.destination || 'destination'}`
+        );
+      } else {
+        toast.warning('Nothing Sent', 'Edit this sync and add the address the records should be sent to');
+      }
       await load();
     } catch (e: unknown) {
       toast.error('Sync Error', `Sync for "${name}" failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
@@ -215,15 +224,18 @@ export function SyncManager() {
     setPreviewConfig(c);
     setPreviewLoading(true);
     try {
-      const res = await syncApi.exportData(c.id, 'json');
+      const res = (await syncApi.exportData(c.id, 'json', 50)) as { data: unknown; total?: number };
       if (Array.isArray(res.data)) {
-        setPreviewRecords(res.data);
+        setPreviewRecords(res.data as PreviewRecord[]);
+        setPreviewTotal(typeof res.total === 'number' ? res.total : res.data.length);
       } else {
         setPreviewRecords([]);
+        setPreviewTotal(0);
       }
     } catch {
       toast.error('Preview Failed', 'Could not load records preview');
       setPreviewRecords([]);
+      setPreviewTotal(0);
     } finally {
       setPreviewLoading(false);
     }
@@ -248,41 +260,7 @@ export function SyncManager() {
   };
 
   const copyAppsScript = () => {
-    const code = `// Google Apps Script for OpenWA WhatsApp Webhook Sync
-function doPost(e) {
-  try {
-    var payload = JSON.parse(e.postData.contents);
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    
-    // Auto-create header row on empty sheet
-    if (sheet.getLastRow() === 0) {
-      if (payload.dataType === "conversations") {
-        sheet.appendRow(["Customer Name", "Chat ID", "Status", "Assigned Agent", "Last Message", "Unread Count", "Last Message At", "Synced At"]);
-      } else {
-        sheet.appendRow(["Customer Name", "Phone Number", "Email", "Notes", "Tags", "City", "Synced At"]);
-      }
-      sheet.getRange(1, 1, 1, 8).setFontWeight("bold").setBackground("#e2e8f0");
-    }
-    
-    // Append rows
-    if (payload.records && payload.records.length > 0) {
-      payload.records.forEach(function(r) {
-        if (payload.dataType === "conversations") {
-          sheet.appendRow([r.customerName, r.chatId, r.status, r.assignedAgent, r.lastMessage, r.unreadCount, r.lastMessageAt, r.syncedAt]);
-        } else {
-          sheet.appendRow([r.name, r.phone, r.email, r.notes, r.tags, r.city, r.syncedAt]);
-        }
-      });
-    }
-    
-    return ContentService.createTextOutput(JSON.stringify({ status: "success", count: payload.records.length }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch(err) {
-    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-}`;
-    navigator.clipboard.writeText(code);
+    navigator.clipboard.writeText(APPS_SCRIPT_UPSERT_TEMPLATE);
     setScriptCopied(true);
     setTimeout(() => setScriptCopied(false), 2500);
     toast.success('Script Copied', 'Google Apps Script snippet copied to clipboard!');
@@ -403,8 +381,8 @@ function doPost(e) {
     <div style={{ padding: '24px 32px', maxWidth: 1140, margin: '0 auto' }}>
       <PageHeader
         title={t('nav.sync', 'Data Sync & Webhooks')}
-        subtitle="Live two-way synchronization with Google Sheets, CRMs & external Webhooks"
-        action={{ label: 'New Sync Job', onClick: () => openCreateModal() }}
+        subtitle={t('sync.subtitle', 'Send contacts and conversations to a URL or Google Sheet')}
+        action={{ label: t('sync.newJob', 'New Sync Job'), onClick: () => openCreateModal() }}
       />
 
       {/* Top Metric Cards */}
@@ -572,7 +550,7 @@ function doPost(e) {
               <pre
                 style={{
                   background: 'var(--bg-tertiary, #0f172a)',
-                  color: '#f8fafc',
+                  color: 'var(--text-primary)',
                   padding: 14,
                   borderRadius: 8,
                   fontSize: 12,
@@ -697,7 +675,8 @@ function doPost(e) {
           <input
             className="input"
             style={{ width: '100%', paddingLeft: 32, fontSize: 13, height: 36 }}
-            placeholder="Search sync jobs..."
+            aria-label={t('sync.searchPlaceholder', 'Search sync jobs')}
+            placeholder={t('sync.searchPlaceholder', 'Search sync jobs...')}
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
@@ -920,7 +899,7 @@ function doPost(e) {
       {/* Modal: Data Inspector Preview */}
       {previewConfig && (
         <Modal
-          title={`Data Preview: ${previewConfig.name} (${previewRecords.length} records)`}
+          title={`Data Preview: ${previewConfig.name} (${previewRecords.length}${previewTotal > previewRecords.length ? ` of ${previewTotal}` : ''} records)`}
           onClose={() => setPreviewConfig(null)}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1019,7 +998,7 @@ function doPost(e) {
               <pre
                 style={{
                   background: 'var(--bg-tertiary, #0f172a)',
-                  color: '#f8fafc',
+                  color: 'var(--text-primary)',
                   padding: 14,
                   borderRadius: 8,
                   fontSize: 12,
@@ -1092,7 +1071,7 @@ function doPost(e) {
                   value={form.dataType}
                   onChange={e => setForm(f => ({ ...f, dataType: e.target.value }))}
                 >
-                  <option value="contacts">Contacts & Leads</option>
+                  <option value="contacts">Contacts</option>
                   <option value="conversations">Conversations & Chats</option>
                 </select>
               </label>
@@ -1105,9 +1084,7 @@ function doPost(e) {
                   value={form.direction}
                   onChange={e => setForm(f => ({ ...f, direction: e.target.value }))}
                 >
-                  <option value="push">Push (WhatsApp &rarr; External)</option>
-                  <option value="pull">Pull (External &rarr; WhatsApp)</option>
-                  <option value="bidirectional">Bidirectional (&harr;)</option>
+                  <option value="push">Send contacts to a URL (Push)</option>
                 </select>
               </label>
             </div>
@@ -1122,7 +1099,7 @@ function doPost(e) {
                 placeholder="https://script.google.com/macros/s/... or https://hooks.zapier.com/..."
               />
               <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, display: 'block' }}>
-                When triggered, OpenWA will HTTP POST real JSON batches directly to this endpoint. Leave blank to maintain a downloadable database snapshot.
+                When triggered, Artha will HTTP POST real JSON batches directly to this endpoint. Leave blank to maintain a downloadable database snapshot.
               </span>
             </label>
 

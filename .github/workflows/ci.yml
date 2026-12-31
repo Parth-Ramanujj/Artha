@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Every pushed branch, so the branch Render deploys from is checked too (OPS-01).
   push:
-    branches: [main, develop]
+    branches: ['**']
   pull_request:
     branches: [main, develop]
 
@@ -31,6 +32,10 @@ jobs:
 
       - name: Run ESLint
         run: npm run lint
+
+      # A real admin key was once pasted into helper scripts. The docs hold made-up examples only.
+      - name: No API keys in the code
+        run: '! git grep -nE "owa_k1_[0-9a-f]{64}" -- ":!docs"'
 
       # `nest build` uses tsconfig.build.json which excludes **/*spec.ts, and ts-jest/eslint don't
       # full-program type-check specs — so without this gate, type errors in spec files are invisible
@@ -142,13 +147,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: openwa
-          POSTGRES_PASSWORD: openwa
-          POSTGRES_DB: openwa
+          POSTGRES_USER: artha
+          POSTGRES_PASSWORD: artha
+          POSTGRES_DB: artha
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U openwa"
+          --health-cmd "pg_isready -U artha"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -175,22 +180,22 @@ jobs:
           DATABASE_TYPE: postgres
           DATABASE_HOST: localhost
           DATABASE_PORT: '5432'
-          DATABASE_USERNAME: openwa
-          DATABASE_PASSWORD: openwa
-          DATABASE_NAME: openwa
+          DATABASE_USERNAME: artha
+          DATABASE_PASSWORD: artha
+          DATABASE_NAME: artha
 
       # Runtime-proves BuiltInFtsProvider on Postgres (websearch_to_tsquery + ts_headline against the
       # STORED body_ts tsvector). The spec self-skips unless DATABASE_TYPE=postgres, so it is a no-op
       # in the default test job and only executes here against the postgres:16 service.
       - name: Postgres FTS provider spec
-        run: npx jest src/database/migrations/__tests__/1782400000000-AddMessagesFts.pg.spec.ts
+        run: npx jest src/database/migrations/__tests__/1782400000000-AddMessagesFts.pg.spec.ts src/modules/conversation/followup.postgres.spec.ts src/modules/ai-calling/ai-call-open-unique.spec.ts
         env:
           DATABASE_TYPE: postgres
           DATABASE_HOST: localhost
           DATABASE_PORT: '5432'
-          DATABASE_USERNAME: openwa
-          DATABASE_PASSWORD: openwa
-          DATABASE_NAME: openwa
+          DATABASE_USERNAME: artha
+          DATABASE_PASSWORD: artha
+          DATABASE_NAME: artha
 
   dashboard:
     name: Dashboard
@@ -222,6 +227,9 @@ jobs:
 
       - name: Run dashboard unit tests
         run: cd dashboard && npm run test:unit
+
+      - name: Run dashboard component tests
+        run: cd dashboard && npm run test:components
 
   # The repo ships several host-level shell smoke scripts (scripts/smoke-test-*.sh, plus
   # scripts/backup.sh / scripts/restore.sh exercised by smoke-test-backup-restore.sh). None of them

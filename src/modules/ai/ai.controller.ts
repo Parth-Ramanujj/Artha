@@ -1,5 +1,20 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  Query,
+  HttpCode,
+  HttpStatus,
+  BadRequestException,
+  ForbiddenException,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import { AiDailyLimit } from '../../common/utils/ai-daily-limit';
 import { AiService } from './ai.service';
 import {
   UpdateAiConfigDto,
@@ -7,7 +22,7 @@ import {
   UpdateKnowledgeDocumentDto,
   AiChatRequestDto,
 } from './dto/ai.dto';
-import { RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentApiKey, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole, ApiKey } from '../auth/entities/api-key.entity';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
 
@@ -29,6 +44,7 @@ export class AiController {
 
   @Post('chat')
   @RequireRole(ApiKeyRole.VIEWER)
+  @AiDailyLimit('test')
   @ApiOperation({ summary: 'Send a prompt or test query to the AI Assistant' })
   async chat(@Body() dto: AiChatRequestDto, @CurrentApiKey() apiKey: ApiKey) {
     return this.aiService.chat({
@@ -48,25 +64,40 @@ export class AiController {
 
   @Put('config')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update AI configuration' })
   async updateConfig(@Body() dto: UpdateAiConfigDto, @CurrentApiKey() apiKey: ApiKey) {
+    if (apiKey?.businessId) {
+      // The custom address receives the server's own AI key, so only the server owner chooses where it goes.
+      const now = await this.aiService.getConfig(apiKey.businessId);
+      if (
+        (dto.provider !== undefined && dto.provider !== now.provider) ||
+        (dto.apiEndpoint !== undefined && (dto.apiEndpoint || null) !== (now.apiEndpoint || null))
+      ) {
+        throw new ForbiddenException('Only the owner of this server can change the AI provider or its address');
+      }
+    }
     return this.aiService.updateConfig(this.getBusinessId(apiKey), dto, apiKey?.id);
   }
-
 
   @Get(['knowledge', 'documents'])
   @ApiOperation({ summary: 'List knowledge documents' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiQuery({ name: 'summary', required: false, type: Boolean, description: 'Leave out the full texts' })
+  @ApiQuery({ name: 'search', required: false, description: 'Only with summary: text in the title or content' })
   async findAllDocuments(
     @CurrentApiKey() apiKey: ApiKey,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
+    @Query('summary') summary?: string,
+    @Query('search') search?: string,
   ) {
-    return this.aiService.findAllDocuments(this.getBusinessId(apiKey), {
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
+    if ((limit ?? 1) < 1 || (offset ?? 0) < 0) throw new BadRequestException('limit starts at 1 and offset at 0');
+    if (summary === 'true') {
+      return this.aiService.listDocumentSummaries(this.getBusinessId(apiKey), { limit, offset, search });
+    }
+    return this.aiService.findAllDocuments(this.getBusinessId(apiKey), { limit, offset });
   }
 
   @Get(['knowledge/:id', 'documents/:id'])
@@ -98,6 +129,7 @@ export class AiController {
 
   @Delete(['knowledge/:id', 'documents/:id'])
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Delete a knowledge document' })
   @ApiParam({ name: 'id' })
   @HttpCode(HttpStatus.NO_CONTENT)

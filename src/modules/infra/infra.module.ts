@@ -1,5 +1,9 @@
 import { Module, DynamicModule, Type } from '@nestjs/common';
 import { InfraController } from './infra.controller';
+import { DbSwitchController } from './db-switch.controller';
+import { DbSwitchService } from './db-switch.service';
+import { DbSwitchWriteGuard } from './db-switch-write.guard';
+import { APP_GUARD } from '@nestjs/core';
 import { EngineModule } from '../../engine/engine.module';
 import { DockerModule } from '../docker';
 import { SessionModule } from '../session/session.module';
@@ -17,6 +21,7 @@ if (process.env.QUEUE_ENABLED === 'true') {
   // SessionModule gives the controller the live-engine registry for the import pre-flight orphan
   // check. Its own imports (WebhookModule, StatusStoreModule) never point back here — no cycle.
   imports: [EngineModule, DockerModule, SessionModule, ...queueModules],
-  controllers: [InfraController],
+  controllers: [InfraController, DbSwitchController],
+  providers: [DbSwitchService, { provide: APP_GUARD, useClass: DbSwitchWriteGuard }],
 })
 export class InfraModule {}

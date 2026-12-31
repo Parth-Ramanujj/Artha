@@ -1,3 +1,4 @@
+import type { LineName } from '../telephony-types';
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { DateTransformer } from '../../../common/transformers/date.transformer';
 import { jsonColumnType, dateColumnType } from '../../../common/utils/column-types';
@@ -27,6 +28,9 @@ export enum AiCallOutcome {
   NO_CONVERSATION = 'no_conversation',
 }
 
+/** The person wants to go on: said yes, or asked to be called again. */
+export const POSITIVE_OUTCOMES = [AiCallOutcome.INTERESTED, AiCallOutcome.CALLBACK];
+
 export type AiCallSentiment = 'positive' | 'neutral' | 'negative';
 
 export interface TranscriptTurn {
@@ -35,6 +39,8 @@ export interface TranscriptTurn {
   at: string;
   language?: string;
   interrupted?: boolean;
+  /** Agent turns: the voice tone the model chose (see VOICE_TONES). */
+  tone?: string;
 }
 
 export interface CallExtraction {
@@ -45,12 +51,24 @@ export interface CallExtraction {
   city?: string | null;
   callbackTime?: string | null;
   notes?: string | null;
+  /** 0-100: how likely the person is to go ahead. */
+  score?: number | null;
+  /** What to say or ask on the next call or message, in the language of the call. */
+  nextStep?: string | null;
 }
+
+/** A call whose personal data was deleted. The row stays, because its minutes count for the plan. */
+export const DELETED_CHANNEL = 'deleted';
 
 /** One AI phone call: queue entry, live state and, once over, the call log. */
 @Entity('ai_calls')
 @Index(['businessId', 'createdAt'])
 @Index(['businessId', 'status'])
+// One open phone call per number, also when two requests arrive at the same moment.
+@Index('UQ_ai_calls_open', ['businessId', 'phone'], {
+  unique: true,
+  where: `"channel" = 'phone' AND "status" IN ('queued', 'dialing', 'ringing', 'in_progress')`,
+})
 export class AiCall {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -76,9 +94,17 @@ export class AiCall {
   @Column({ type: 'varchar', length: 120, nullable: true })
   contactName: string | null;
 
-  /** 'phone' (Twilio) or 'browser' (dashboard test call). */
+  /** 'phone' (Twilio), 'browser' (dashboard test call) or DELETED_CHANNEL. */
   @Column({ type: 'varchar', length: 10, default: 'phone' })
   channel: string;
+
+  /** Optional opening line for this call only; the agent's greeting otherwise. */
+  @Column({ type: 'text', nullable: true })
+  greeting: string | null;
+
+  /** Optional background for this call only (why we are calling), added to the agent's prompt. */
+  @Column({ type: 'text', nullable: true })
+  briefing: string | null;
 
   @Column({ type: 'varchar', length: 20, default: AiCallStatus.QUEUED })
   status: AiCallStatus;
@@ -89,8 +115,13 @@ export class AiCall {
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   nextAttemptAt: Date | null;
 
-  @Column({ type: 'varchar', length: 64, nullable: true })
-  twilioCallSid: string | null;
+  /** The phone company's id for the call (Twilio CallSid, Plivo CallUUID, Exotel CallSid). */
+  @Column({ name: 'twilioCallSid', type: 'varchar', length: 64, nullable: true })
+  providerCallSid: string | null;
+
+  /** Which phone company placed the call; null on calls from before Plivo and Exotel (all Twilio). */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  telephonyProvider: LineName | null;
 
   @Column({ type: dateColumnType(), nullable: true, transformer: DateTransformer })
   startedAt: Date | null;
@@ -103,6 +134,10 @@ export class AiCall {
 
   @Column({ type: 'integer', default: 0 })
   durationSeconds: number;
+
+  /** Calls that play a recorded voice: how many seconds of it were played. */
+  @Column({ type: 'integer', nullable: true })
+  heardSeconds: number | null;
 
   @Column({ type: 'varchar', length: 10, nullable: true })
   language: string | null;

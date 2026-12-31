@@ -1,7 +1,33 @@
-# OpenWA - Dockerfile
+# Artha - Dockerfile
 # Multi-stage build for production-ready image
 
-# ===== Stage 1: Builder =====
+# The dashboard and the API are built in separate stages. BuildKit runs independent stages at the
+# same time, and a stage is rebuilt only when its own input files change: a dashboard commit does
+# not recompile the API, an API commit does not rebuild the dashboard, and a commit that touches
+# neither (docs, scripts, tests config) rebuilds nothing. Within a stage the slow, rarely-changing
+# steps (dependency installs) come first, so they come from the build cache (Render keeps
+# intermediate layers between builds).
+
+# ===== Stage 1a: Dashboard builder =====
+# Same build-host pin as the API builder below (see its note).
+FROM --platform=$BUILDPLATFORM docker.io/node:22-slim AS dashboard
+
+WORKDIR /app/dashboard
+
+# Dashboard dependencies, from its own lockfile only. `--include=dev`: the build needs
+# vite/typescript (devDependencies), which a NODE_ENV=production build env would omit.
+COPY dashboard/package*.json ./
+RUN npm ci --include=dev
+
+# vite.config reads the version from the ROOT package.json. Copied after the install, so a root
+# dependency change does not reinstall the dashboard's dependencies.
+COPY package.json /app/package.json
+
+# The dashboard SPA (dashboard/dist/). .dockerignore keeps node_modules and dist/ out of this copy.
+COPY dashboard ./
+RUN npm run build
+
+# ===== Stage 1b: API builder =====
 # Pin the builder to the BUILD host's platform (not the target's). It only produces arch-INDEPENDENT
 # artifacts (the NestJS dist/ JS and the static dashboard SPA), so it never needs to run emulated for
 # the non-native target. On a multi-arch buildx build this avoids QEMU emulating the whole npm ci +
@@ -25,12 +51,12 @@ COPY package*.json ./
 
 # The postinstall hook is a real file (scripts/postinstall.js), and `npm ci` fails outright when
 # a lifecycle script is missing — copy it BEFORE the install. dashboard/ and the backport patcher
-# are deliberately still absent at this point, so the hook cleanly no-ops here (dashboard deps are
-# installed explicitly below; the patcher only matters for the production stage).
+# are deliberately absent from this stage, so the hook cleanly no-ops here (dashboard deps are
+# installed in the dashboard stage; the patcher only matters for the production stage).
 COPY scripts/postinstall.js ./scripts/
 
 # Install all dependencies INCLUDING devDependencies — the build needs them (`nest` from
-# @nestjs/cli, plus `vite`/`typescript` for the dashboard). `--include=dev` is REQUIRED, not
+# @nestjs/cli, plus `typescript`). `--include=dev` is REQUIRED, not
 # cosmetic: npm omits devDependencies whenever NODE_ENV=production is present in the build env.
 # Coolify (and similar PaaS) promote every ${VAR} referenced in the compose file to a build-time
 # variable, so docker-compose.yml's `NODE_ENV=${NODE_ENV:-production}` leaks NODE_ENV=production
@@ -38,18 +64,14 @@ COPY scripts/postinstall.js ./scripts/
 # (docker-compose.dev.yml hardcodes NODE_ENV=development, which is why the dev build never hit this.)
 RUN npm ci --include=dev
 
-# Copy source code
-COPY . .
-
-# Build the API (dist/) and the dashboard SPA (dashboard/dist/). The root `npm ci` above
-# ran before the dashboard source was copied, so its postinstall hook skipped the dashboard
-# deps - install them explicitly here (npm ci, reproducible from dashboard/package-lock.json).
-# `--include=dev` for the same reason as above: the dashboard build needs vite/typescript
-# (devDependencies), which a NODE_ENV=production build env would otherwise omit.
+# The API (dist/), from exactly what `nest build` reads: its configs and src/. Not `COPY . .`:
+# that re-ran this compile for any changed file in the repo, dashboard included.
 # Drop the incremental-build cache afterwards: it is pinned inside dist/ (so nest's deleteOutDir
 # wipes it with the output), and the production stage copies dist/ wholesale — it would otherwise
 # ship dead compiler metadata in every image.
-RUN npm run build && npm run dashboard:ci -- --include=dev && npm run dashboard:build && rm -f dist/*.tsbuildinfo
+COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npm run build && rm -f dist/*.tsbuildinfo
 
 # ===== Stage 2: Production =====
 FROM docker.io/node:22-slim AS production
@@ -66,11 +88,14 @@ FROM docker.io/node:22-slim AS production
 # --no-sandbox would otherwise get a chromium that can't launch. Verified on real arm64 hardware:
 # with --no-install-recommends the package is dropped, and chromium launches fine under --no-sandbox.
 ARG TARGETARCH
+# fonts-lohit-* draw Gujarati and Hindi names on invoice PDFs.
 # sqlite3 ships the CLI so an in-container scripts/backup.sh run takes online-consistent SQLite
 # snapshots (.backup) instead of plain-copying a live database (which can archive a torn file).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     $([ "$TARGETARCH" = arm64 ] && echo "chromium chromium-sandbox") \
     fonts-liberation \
+    fonts-lohit-deva \
+    fonts-lohit-gujr \
     libappindicator3-1 \
     libasound2 \
     libatk-bridge2.0-0 \
@@ -93,6 +118,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     procps \
     sqlite3 \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Set Puppeteer to skip automatic download during npm install (we download it explicitly below)
@@ -144,16 +170,43 @@ RUN if [ "$TARGETARCH" = arm64 ]; then \
     fi
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/puppeteer-chrome
 
-# Copy built application from builder stage
-COPY --from=builder /app/dist ./dist
+# Web Scraping opens websites strangers wrote, so it gets today's stable Chrome, not the version pinned above for
+# WhatsApp Web, in the build without a window (chrome-headless-shell), which needs about half the memory. The layer is cached: rebuild without cache about once a month to pick up Chrome's security fixes.
+RUN if [ "$TARGETARCH" = arm64 ]; then \
+        ln -s /usr/bin/chromium /usr/local/bin/scraper-chrome; \
+    else \
+        PUPPETEER_CACHE_DIR=/opt/scraper ./node_modules/.bin/puppeteer browsers install 'chrome-headless-shell@stable' && \
+        chrome_path=$(find /opt/scraper/chrome-headless-shell/linux*/chrome-headless-shell-linux64/chrome-headless-shell | head -n 1) && \
+        test -n "$chrome_path" && \
+        ln -s "$chrome_path" /usr/local/bin/scraper-chrome; \
+    fi
+ENV SCRAPER_EXECUTABLE_PATH=/usr/local/bin/scraper-chrome
 
-# Copy the bundled dashboard SPA; ServeStaticModule serves it from this same process/port
-# (app.module.ts resolves dashboard/dist relative to dist/). Single container, single port.
-COPY --from=builder /app/dashboard/dist ./dashboard/dist
+# Username lookup (dashboard "Research" section) runs the bundled Sherlock CLI (tools/sherlock)
+# in its own venv; UsernameLookupService finds it through SHERLOCK_PYTHON.
+COPY tools/sherlock ./tools/sherlock
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/sherlock \
+    && /opt/sherlock/bin/pip install --no-cache-dir ./tools/sherlock
+ENV SHERLOCK_PYTHON=/opt/sherlock/bin/python
 
-# Create data directories with correct ownership
+# Web Scraping's Instagram tab: the API starts this Python service when the tab is first used
+# (scripts/instagram-scraper.mjs, which finds its venv through INSTAGRAM_PYTHON).
+COPY instagram-scraper/requirements.txt ./instagram-scraper/
+RUN python3 -m venv /opt/instagram \
+    && /opt/instagram/bin/pip install --no-cache-dir -r ./instagram-scraper/requirements.txt
+ENV INSTAGRAM_PYTHON=/opt/instagram/bin/python
+COPY instagram-scraper ./instagram-scraper
+COPY scripts/instagram-scraper.mjs ./scripts/
+
+# Data directories with correct ownership. Only data/ (and /app itself) is the app's to write: every
+# runtime write lands under data/. Not `chown -R /app`: that rewrote all of node_modules into a new
+# image layer on every deploy (hundreds of MB to build, push and pull for a few MB of changed code).
+# Kept above the per-commit COPY steps below so it comes from the build cache.
 RUN mkdir -p ./data/sessions ./data/media && \
-    chown -R openwa:openwa /app
+    chown openwa:openwa /app && \
+    chown -R openwa:openwa ./data
 
 # The non-root openwa user has no home of its own (`useradd -r`, no -m). Chromium resolves the home
 # dir from the passwd entry via glib's getpwuid() — it IGNORES $HOME — so it tries to read/write
@@ -169,6 +222,13 @@ ENV XDG_CACHE_HOME=/tmp/.cache
 # Copy entrypoint: runs as root to fix named-volume ownership, then drops to openwa via gosu
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# The built application: the only layers that change on an ordinary commit, so they come last.
+COPY --from=builder /app/dist ./dist
+
+# The bundled dashboard SPA; ServeStaticModule serves it from this same process/port
+# (app.module.ts resolves dashboard/dist relative to dist/). Single container, single port.
+COPY --from=dashboard /app/dashboard/dist ./dashboard/dist
 
 # Expose port
 EXPOSE 2785

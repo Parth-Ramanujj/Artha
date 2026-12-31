@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, RequireRole, OwnBusinessAdmin } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { AssignmentRuleService } from './assignment-rule.service';
 import { CreateAssignmentRuleDto, UpdateAssignmentRuleDto } from './dto/assignment-rule.dto';
@@ -31,6 +31,7 @@ export class AssignmentRuleController {
 
   @Post()
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Create assignment rule' })
   @ApiResponse({ status: 201, description: 'Created' })
   create(@CurrentApiKey() apiKey: { businessId?: string }, @Body() dto: CreateAssignmentRuleDto) {
@@ -39,6 +40,7 @@ export class AssignmentRuleController {
 
   @Put(':id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @ApiOperation({ summary: 'Update assignment rule' })
   update(
     @CurrentApiKey() apiKey: { businessId?: string },
@@ -50,6 +52,7 @@ export class AssignmentRuleController {
 
   @Delete(':id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete assignment rule' })
   async remove(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string) {

@@ -29,9 +29,12 @@ describe('WebhookService session-scoped access', () => {
     service = new WebhookService(repo, {} as never, cfg as never, {} as never, undefined);
 
     const sessions = ds.getRepository(Session);
-    for (const id of ['sessA', 'sessB']) {
-      await sessions.save(sessions.create({ id, name: id, status: SessionStatus.READY, config: {} }));
-    }
+    await sessions.save(
+      sessions.create({ id: 'sessA', name: 'sessA', businessId: 'bizA', status: SessionStatus.READY, config: {} }),
+    );
+    await sessions.save(
+      sessions.create({ id: 'sessB', name: 'sessB', businessId: 'bizB', status: SessionStatus.READY, config: {} }),
+    );
     whA = await repo.save(
       repo.create({
         sessionId: 'sessA',
@@ -79,5 +82,11 @@ describe('WebhookService session-scoped access', () => {
     expect((await service.findAll(['sessA'])).map(w => w.id)).toEqual([whA.id]);
     expect((await service.findAll(null)).map(w => w.id).sort()).toEqual([whA.id, whB.id].sort());
     expect((await service.findAll([])).length).toBe(2); // empty allowlist = unrestricted (matches the guard)
+  });
+
+  it('findAll scopes to businessId even when allowedSessions is null (legacy business key without allowedFeatures)', async () => {
+    expect((await service.findAll(null, {}, 'bizA')).map(w => w.id)).toEqual([whA.id]);
+    expect((await service.findAll(null, {}, 'bizB')).map(w => w.id)).toEqual([whB.id]);
+    expect(await service.findAll(null, {}, 'biz-no-sessions')).toEqual([]);
   });
 });

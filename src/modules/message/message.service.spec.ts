@@ -130,6 +130,26 @@ describe('MessageService', () => {
     });
   });
 
+  describe('sendInteractive', () => {
+    const interactive = { type: 'button', body: { text: 'Pick one' }, action: { buttons: [] } };
+
+    it('passes the interactive object to engines that support it', async () => {
+      const send = jest.fn().mockResolvedValue({ id: 'wa-int-1', timestamp: 1706868000 });
+      (mockEngine as unknown as Record<string, unknown>).sendInteractiveMessage = send;
+      const result = await service.sendInteractive('sess-1', { chatId: '628123456789@c.us', interactive });
+      expect(send).toHaveBeenCalledWith('628123456789@c.us', interactive);
+      expect(result.messageId).toBe('wa-int-1');
+      expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ body: 'Pick one' }));
+    });
+
+    it('rejects engines without interactive messages so the caller can send text', async () => {
+      delete (mockEngine as unknown as Record<string, unknown>).sendInteractiveMessage;
+      await expect(service.sendInteractive('sess-1', { chatId: '628123456789@c.us', interactive })).rejects.toThrow(
+        'official Cloud API only',
+      );
+    });
+  });
+
   describe('sendText', () => {
     it('should send text message and return messageId + timestamp', async () => {
       const result = await service.sendText('sess-1', {
@@ -334,7 +354,7 @@ describe('MessageService', () => {
 
     it('should flatten header and footer around the body with blank lines', async () => {
       (templateService.resolve as jest.Mock).mockResolvedValue(
-        mockTemplate({ header: 'OpenWA Store', body: 'Hello {{customer}}', footer: 'Reply STOP to opt out' }),
+        mockTemplate({ header: 'Artha Store', body: 'Hello {{customer}}', footer: 'Reply STOP to opt out' }),
       );
 
       await service.sendTemplate('sess-1', {
@@ -345,7 +365,7 @@ describe('MessageService', () => {
 
       expect(mockEngine.sendTextMessage).toHaveBeenCalledWith(
         'test@c.us',
-        'OpenWA Store\n\nHello Bob\n\nReply STOP to opt out',
+        'Artha Store\n\nHello Bob\n\nReply STOP to opt out',
       );
     });
 
@@ -359,6 +379,119 @@ describe('MessageService', () => {
       });
 
       expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('test@c.us', 'Hi Alice {{unknown}}');
+    });
+
+    describe('on an engine with native Meta templates', () => {
+      const sendTemplateMessage = jest.fn();
+      beforeEach(() => {
+        sendTemplateMessage.mockReset().mockResolvedValue({ id: 'wamid.t', timestamp: 1 });
+        Object.assign(mockEngine, { sendTemplateMessage });
+      });
+      afterEach(() => {
+        delete (mockEngine as { sendTemplateMessage?: unknown }).sendTemplateMessage;
+      });
+
+      it('sends a saved message as its own text', async () => {
+        (templateService.resolve as jest.Mock).mockResolvedValue(mockTemplate());
+        await service.sendTemplate('sess-1', {
+          chatId: 'test@c.us',
+          templateId: 'tpl-1',
+          vars: { orderId: '42', customer: 'Ravi' },
+        });
+        expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('test@c.us', 'Hi Ravi, your order 42 shipped.');
+        expect(sendTemplateMessage).not.toHaveBeenCalled();
+      });
+
+      it('sends the Meta template when the caller gives a language, even if a saved message has that name', async () => {
+        (templateService.resolve as jest.Mock).mockResolvedValue(mockTemplate());
+        await service.sendTemplate('sess-1', {
+          chatId: 'test@c.us',
+          templateName: 'order-confirmation',
+          language: 'en',
+        });
+        expect(sendTemplateMessage).toHaveBeenCalledWith('test@c.us', 'order-confirmation', 'en', undefined);
+      });
+
+      it('sends the Meta template when no saved message has that name', async () => {
+        (templateService.resolve as jest.Mock).mockRejectedValue(new NotFoundException('Template not found'));
+        await service.sendTemplate('sess-1', { chatId: 'test@c.us', templateName: 'promo' });
+        expect(sendTemplateMessage).toHaveBeenCalledWith('test@c.us', 'promo', 'en_US', undefined);
+      });
+
+      describe('with the template list from Meta', () => {
+        const tpl = (name: string, language: string, text: string, parameterFormat = 'POSITIONAL') => ({
+          name,
+          language,
+          status: 'APPROVED',
+          category: 'UTILITY',
+          parameterFormat,
+          components: [{ type: 'BODY', text }],
+        });
+        beforeEach(() => {
+          (templateService.resolve as jest.Mock).mockRejectedValue(new NotFoundException('Template not found'));
+          Object.assign(mockEngine, {
+            listMessageTemplates: jest
+              .fn()
+              .mockResolvedValue([
+                tpl('order', 'gu', 'Order {{2}} for {{1}}'),
+                tpl('visit', 'en', 'Hi {{customer}}, see you {{day}}', 'NAMED'),
+              ]),
+          });
+        });
+        afterEach(() => {
+          delete (mockEngine as { listMessageTemplates?: unknown }).listMessageTemplates;
+        });
+        const send = (templateName: string, vars: Record<string, string>) =>
+          service.sendTemplate('sess-1', { chatId: 'test@c.us', templateName, vars });
+        const body = (...parameters: object[]) => [
+          { type: 'body', parameters: parameters.map(p => ({ type: 'text', ...p })) },
+        ];
+
+        it('uses the language and blank names the template was approved with, and saves what the customer reads', async () => {
+          await send('order', { '2': 'A-42', '1': 'Ravi' });
+          expect(sendTemplateMessage).toHaveBeenLastCalledWith(
+            'test@c.us',
+            'order',
+            'gu',
+            body({ text: 'Ravi' }, { text: 'A-42' }),
+          );
+          expect(repository.create).toHaveBeenLastCalledWith(
+            expect.objectContaining({ chatId: 'test@c.us', body: 'Order A-42 for Ravi', direction: 'outgoing' }),
+          );
+          await send('visit', { day: 'Monday', customer: 'Ravi' });
+          expect(sendTemplateMessage).toHaveBeenLastCalledWith(
+            'test@c.us',
+            'visit',
+            'en',
+            body({ text: 'Ravi', parameter_name: 'customer' }, { text: 'Monday', parameter_name: 'day' }),
+          );
+        });
+
+        it('keeps the given order when the caller names the blanks of a numbered template itself', async () => {
+          await send('order', { who: 'Ravi', id: 'A-42' });
+          expect(sendTemplateMessage).toHaveBeenLastCalledWith(
+            'test@c.us',
+            'order',
+            'gu',
+            body({ text: 'Ravi' }, { text: 'A-42' }),
+          );
+        });
+
+        it('names the missing value and sends nothing', async () => {
+          await expect(send('visit', { customer: 'Ravi' })).rejects.toThrow('needs a value for: day');
+          expect(sendTemplateMessage).not.toHaveBeenCalled();
+        });
+
+        it('asks the plugin gate first, and records a refusal by Meta as failed', async () => {
+          (hookManager.execute as jest.Mock).mockResolvedValueOnce({ continue: false, data: {} });
+          await expect(send('order', { '1': 'a', '2': 'b' })).rejects.toThrow('Message sending blocked by plugin');
+          expect(sendTemplateMessage).not.toHaveBeenCalled();
+
+          sendTemplateMessage.mockRejectedValueOnce(new Error('refused'));
+          await expect(send('order', { '1': 'a', '2': 'b' })).rejects.toThrow('refused');
+          expect(repository.save).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'failed' }));
+        });
+      });
     });
 
     it('should propagate NotFoundException when the template cannot be resolved', async () => {
@@ -591,6 +724,30 @@ describe('MessageService', () => {
   });
 
   // ── getMessages pagination guard ──────────────────────────────────
+
+  describe('getMessageMedia', () => {
+    const ID = '11111111-1111-1111-1111-111111111111';
+
+    it('looks the row up by id AND session, and decodes its inline attachment', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue({
+        id: ID,
+        metadata: { media: { mimetype: 'image/png', data: Buffer.from('png!').toString('base64') } },
+      });
+
+      const out = await service.getMessageMedia('sess-1', ID);
+
+      expect(repository.findOne).toHaveBeenCalledWith({ where: { id: ID, sessionId: 'sess-1' } });
+      expect(out).toEqual({ buffer: Buffer.from('png!'), mimetype: 'image/png' });
+    });
+
+    it('404s for a row in another session (not found) or without a stored payload', async () => {
+      (repository.findOne as jest.Mock).mockResolvedValue(null);
+      await expect(service.getMessageMedia('sess-2', ID)).rejects.toBeInstanceOf(NotFoundException);
+
+      (repository.findOne as jest.Mock).mockResolvedValue({ id: ID, metadata: { media: { omitted: true } } });
+      await expect(service.getMessageMedia('sess-1', ID)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
 
   describe('getMessages pagination guard', () => {
     interface QbMock {

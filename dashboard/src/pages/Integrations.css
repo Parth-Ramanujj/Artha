@@ -155,7 +155,7 @@
 .int-container /* Active Integrations Grid */
 .int-active-grid{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   gap: 16px;
   margin-bottom: 36px;
 }
@@ -394,8 +394,17 @@
 
 .int-container .int-catalog-grid{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 14px;
+}
+
+@media (max-width: 640px) {
+  .int-container {
+    padding: 16px;
+  }
+  .int-container .int-search-box {
+    width: 100%;
+  }
 }
 
 .int-container .int-catalog-card{

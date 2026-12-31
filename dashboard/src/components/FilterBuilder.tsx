@@ -106,6 +106,7 @@ function ContactChipsInput({ value, onChange, chats }: ContactChipsInputProps) {
           </span>
         ))}
         <input
+          aria-label={t('webhooks.filters.contactPlaceholder')}
           className="chips-text"
           value={text}
           placeholder={t('webhooks.filters.contactPlaceholder')}
@@ -188,7 +189,12 @@ export function FilterBuilder({ filters, onChange, chats }: FilterBuilderProps) 
         const def = descriptorFor(condition.field);
         return (
           <div key={index} className="filter-row">
-            <select className="filter-field" value={condition.field} onChange={e => changeField(index, e.target.value)}>
+            <select
+              aria-label={`Condition ${index + 1} field`}
+              className="filter-field"
+              value={condition.field}
+              onChange={e => changeField(index, e.target.value)}
+            >
               {MESSAGE_FIELDS.map(f => (
                 <option key={f.field} value={f.field}>
                   {t(`webhooks.filters.fields.${f.field}`)}
@@ -197,6 +203,7 @@ export function FilterBuilder({ filters, onChange, chats }: FilterBuilderProps) 
             </select>
 
             <select
+              aria-label={`Condition ${index + 1} operator`}
               className="filter-operator"
               value={condition.operator}
               onChange={e => updateAt(index, { operator: e.target.value as WebhookFilterOperator })}
@@ -243,6 +250,7 @@ export function FilterBuilder({ filters, onChange, chats }: FilterBuilderProps) 
               {def.kind === 'text' && (
                 <div className="filter-text">
                   <input
+                    aria-label={t('webhooks.filters.textPlaceholder')}
                     type="text"
                     value={typeof condition.value === 'string' ? condition.value : ''}
                     placeholder={t('webhooks.filters.textPlaceholder')}
@@ -261,6 +269,7 @@ export function FilterBuilder({ filters, onChange, chats }: FilterBuilderProps) 
 
               {def.kind === 'boolean' && (
                 <select
+                  aria-label={t(`webhooks.filters.fields.${condition.field}`)}
                   className="filter-bool"
                   value={condition.value === true ? 'true' : 'false'}
                   onChange={e => updateAt(index, { value: e.target.value === 'true' })}

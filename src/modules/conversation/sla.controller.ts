@@ -1,9 +1,10 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequireActiveBusiness } from '../auth/guards/business-scope.guard';
-import { CurrentApiKey, RequireRole } from '../auth/decorators/auth.decorators';
+import { CurrentApiKey, OwnBusinessAdmin, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
 import { SlaService } from './sla.service';
+import { numberLimit } from '../../common/security/session-scope';
 import { CreateSlaPolicyDto, UpdateSlaPolicyDto } from './dto/sla-policy.dto';
 
 @ApiTags('sla')
@@ -30,6 +31,8 @@ export class SlaController {
 
   @Post('policies')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Create SLA policy' })
   @ApiResponse({ status: 201 })
   createPolicy(@CurrentApiKey() apiKey: { businessId?: string }, @Body() dto: CreateSlaPolicyDto) {
@@ -38,6 +41,8 @@ export class SlaController {
 
   @Put('policies/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @RequireUnscopedKey()
   @ApiOperation({ summary: 'Update SLA policy' })
   updatePolicy(
     @CurrentApiKey() apiKey: { businessId?: string },
@@ -49,6 +54,8 @@ export class SlaController {
 
   @Delete('policies/:id')
   @RequireRole(ApiKeyRole.ADMIN)
+  @OwnBusinessAdmin()
+  @RequireUnscopedKey()
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete SLA policy' })
   async removePolicy(@CurrentApiKey() apiKey: { businessId?: string }, @Param('id') id: string) {
@@ -58,23 +65,27 @@ export class SlaController {
   @Get('events')
   @ApiOperation({ summary: 'List SLA events' })
   getEvents(
-    @CurrentApiKey() apiKey: { businessId?: string },
+    @CurrentApiKey() apiKey: { businessId?: string; allowedSessions?: string[] | null },
     @Query('conversationId') conversationId?: string,
     @Query('type') type?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    return this.slaService.getEvents(this.getBusinessId(apiKey), {
-      conversationId,
-      type,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
+    return this.slaService.getEvents(
+      this.getBusinessId(apiKey),
+      {
+        conversationId,
+        type,
+        limit: limit ? parseInt(limit, 10) : undefined,
+        offset: offset ? parseInt(offset, 10) : undefined,
+      },
+      numberLimit(apiKey),
+    );
   }
 
   @Get('stats')
   @ApiOperation({ summary: 'Get SLA breach statistics' })
-  getStats(@CurrentApiKey() apiKey: { businessId?: string }) {
-    return this.slaService.getBreachStats(this.getBusinessId(apiKey));
+  getStats(@CurrentApiKey() apiKey: { businessId?: string; allowedSessions?: string[] | null }) {
+    return this.slaService.getBreachStats(this.getBusinessId(apiKey), numberLimit(apiKey));
   }
 }

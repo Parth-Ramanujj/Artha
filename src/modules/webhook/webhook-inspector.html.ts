@@ -10,15 +10,30 @@ export function renderWebhookInspectorHtml(
   nonce: string = '',
 ): string {
   const safeHistory = JSON.stringify(history).replace(/</g, '\\u003c');
-  const safeSelected = JSON.stringify(selectedRequest || (history.length > 0 ? history[history.length - 1] : null)).replace(/</g, '\\u003c');
+  const safeSelected = JSON.stringify(
+    selectedRequest || (history.length > 0 ? history[history.length - 1] : null),
+  ).replace(/</g, '\\u003c');
   const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
+
+  const sampleNames = [
+    'Rahul Sharma',
+    'Priya Patel',
+    'Alex Morgan',
+    'Sarah Chen',
+    'David Miller',
+    'Ananya Gupta',
+    'Vikram Singh',
+  ];
+  const initialName = sampleNames[Math.floor(Math.random() * sampleNames.length)];
+  const initialPhone = `9198${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const initialOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OpenWA Webhook Echo & Live Inspector</title>
+  <title>Artha Webhook Echo & Live Inspector</title>
   <style>
     :root {
       --bg-dark: #090d16;
@@ -721,7 +736,7 @@ export function renderWebhookInspectorHtml(
     <div class="brand-group">
       <div class="brand-logo">⚡</div>
       <div class="brand-title">
-        OpenWA Webhook Tester & Echo
+        Artha Webhook Tester & Echo
         <span class="brand-badge">Live UI</span>
       </div>
     </div>
@@ -837,7 +852,7 @@ export function renderWebhookInspectorHtml(
           <div class="test-sender-box">
             <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Send a Live Test Request to this Endpoint</h3>
             <p style="font-size: 0.78rem; color: var(--text-muted);">
-              Use this interactive test tool to trigger incoming webhooks and see how OpenWA captures headers, query parameters, and JSON payloads.
+              Use this interactive test tool to trigger incoming webhooks and see how Artha captures headers, query parameters, and JSON payloads.
             </p>
 
             <div class="form-group">
@@ -864,9 +879,9 @@ export function renderWebhookInspectorHtml(
                 </div>
               </div>
               <textarea id="test-body" class="form-textarea" placeholder='{ "phone": "919876543210", "message": "Order tracking" }'>{
-  "phone": "919876543210",
-  "name": "Parth Ramanuj",
-  "orderId": "ORD-9821",
+  "phone": "${initialPhone}",
+  "name": "${initialName}",
+  "orderId": "${initialOrderId}",
   "amount": 1499,
   "status": "shipped",
   "courier": "BlueDart"
@@ -882,11 +897,11 @@ export function renderWebhookInspectorHtml(
         <!-- Tab 5: Workflow Integration Guide -->
         <div id="guide-tab" class="tab-panel" style="display: none;">
           <div class="guide-card">
-            <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Using this Webhook in OpenWA Workflows</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Using this Webhook in Artha Workflows</h3>
             <div class="guide-step">
               <div class="guide-num">1</div>
               <div class="guide-text">
-                In the OpenWA Visual Workflow Builder (<a href="http://localhost:2886/workflows" target="_blank" style="color: #38bdf8;">http://localhost:2886/workflows</a>), add a <strong>Webhook / API Call</strong> node.
+                In the Artha Visual Workflow Builder (<a href="http://localhost:2886/workflows" target="_blank" style="color: #38bdf8;">http://localhost:2886/workflows</a>), add a <strong>Webhook / API Call</strong> node.
               </div>
             </div>
             <div class="guide-step">
@@ -1023,8 +1038,9 @@ export function renderWebhookInspectorHtml(
 
       container.innerHTML = filtered.map(req => {
         const isActive = activeRequest && activeRequest.id === req.id;
-        const method = req.method.toUpperCase();
-        const methodClass = 'method-' + method.toLowerCase();
+        // Everything a sender controls is escaped: this list is built with innerHTML (SEC-01).
+        const method = String(req.method || '').toUpperCase();
+        const methodClass = 'method-' + method.toLowerCase().replace(/[^a-z]/g, '');
         const timeStr = new Date(req.receivedAt).toLocaleTimeString();
         let preview = '';
         if (req.body) {
@@ -1034,13 +1050,13 @@ export function renderWebhookInspectorHtml(
         }
 
         return \`
-          <div class="request-item \${isActive ? 'active' : ''}" data-req-id="\${req.id}">
+          <div class="request-item \${isActive ? 'active' : ''}" data-req-id="\${escapeHtml(String(req.id))}">
             <div class="request-item-top">
-              <span class="method-badge \${methodClass}">\${method}</span>
-              <span class="request-path">\${req.path || req.url}</span>
-              <span class="request-time">\${timeStr}</span>
+              <span class="method-badge \${methodClass}">\${escapeHtml(method)}</span>
+              <span class="request-path">\${escapeHtml(String(req.path || req.url || ''))}</span>
+              <span class="request-time">\${escapeHtml(timeStr)}</span>
             </div>
-            \${preview ? \`<div class="request-item-preview">\${preview}</div>\` : ''}
+            \${preview ? \`<div class="request-item-preview">\${escapeHtml(preview)}</div>\` : ''}
           </div>
         \`;
       }).join('');
@@ -1125,31 +1141,44 @@ export function renderWebhookInspectorHtml(
       }
     }
 
+    const SAMPLE_NAMES = [
+      'Rahul Sharma', 'Priya Patel', 'Alex Morgan', 'Sarah Chen',
+      'David Miller', 'Ananya Gupta', 'Vikram Singh', 'Neha Verma', 'Amit Patel'
+    ];
+
+    function getRandomSampleUser() {
+      const name = SAMPLE_NAMES[Math.floor(Math.random() * SAMPLE_NAMES.length)];
+      const phone = '9198' + Math.floor(10000000 + Math.random() * 90000000);
+      return { name, phone };
+    }
+
     function loadSampleBody(type) {
       const textarea = document.getElementById('test-body');
+      const sampleUser = getRandomSampleUser();
       if (type === 'order') {
         textarea.value = JSON.stringify({
           orderId: "ORD-" + Math.floor(1000 + Math.random() * 9000),
           status: "shipped",
-          total: 2499,
-          customer: { name: "Parth Ramanuj", phone: "919876543210" },
-          trackingUrl: "https://track.courier.in/102938"
+          total: Math.floor(999 + Math.random() * 4000),
+          customer: { name: sampleUser.name, phone: sampleUser.phone },
+          trackingUrl: "https://track.courier.in/" + Math.floor(100000 + Math.random() * 900000)
         }, null, 2);
       } else if (type === 'lead') {
         textarea.value = JSON.stringify({
           leadId: "lead_" + Date.now(),
-          name: "Amit Patel",
-          phone: "919825000000",
+          name: sampleUser.name,
+          phone: sampleUser.phone,
           interest: "WhatsApp Enterprise Automation",
-          budget: "₹25,000",
+          budget: "₹" + (Math.floor(15 + Math.random() * 35) * 1000).toLocaleString('en-IN'),
           source: "Website Chatbot"
         }, null, 2);
       } else if (type === 'payment') {
         textarea.value = JSON.stringify({
           paymentId: "pay_" + Math.random().toString(36).substring(2, 9),
-          orderId: "ORD-5541",
+          orderId: "ORD-" + Math.floor(1000 + Math.random() * 9000),
           status: "captured",
-          amount: 49900,
+          customer: { name: sampleUser.name, phone: sampleUser.phone },
+          amount: Math.floor(499 + Math.random() * 2500) * 100,
           currency: "INR",
           method: "upi"
         }, null, 2);
@@ -1166,7 +1195,7 @@ export function renderWebhookInspectorHtml(
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-OpenWA-Source': 'Interactive_Tester_UI',
+          'X-Artha-Source': 'Interactive_Tester_UI',
         },
       };
 

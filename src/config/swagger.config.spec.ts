@@ -81,11 +81,23 @@ describe('exemptPublicOperations', () => {
 // requirement) rather than a PUBLIC_PATHS security: [] exemption.
 describe('PUBLIC_PATHS drift guard', () => {
   const EXPECTED_PUBLIC_CONTROLLERS = [
+    'src/modules/ai-calling/ai-calling.controller.ts',
+    'src/modules/ai-workforce/ai-workforce.controller.ts',
+    'src/modules/auth/accounts/accounts.controller.ts',
     'src/modules/cloud-api-webhook/cloud-api-webhook.controller.ts',
+    'src/modules/commerce/shopify.controller.ts',
+    'src/modules/customer-care/customer-care.controller.ts',
+    'src/modules/growth/growth-public.controller.ts',
     'src/modules/health/health.controller.ts',
     'src/modules/infra/infra.controller.ts',
     'src/modules/integration/ingress.controller.ts',
+    'src/modules/integrations/google/google.controller.ts',
     'src/modules/metrics/metrics.controller.ts',
+    'src/modules/sales-agent/unsubscribe.controller.ts',
+    'src/modules/scraper/threads-login.controller.ts',
+    'src/modules/sim-phone/sim-phone.controller.ts',
+    'src/modules/social-automation/controllers/social-webhook.controller.ts',
+    'src/modules/wallet/wallet.controller.ts',
     'src/modules/webhook/webhook-test.controller.ts',
   ];
 

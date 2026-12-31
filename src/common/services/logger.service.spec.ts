@@ -63,6 +63,23 @@ describe('LoggerService', () => {
     });
   });
 
+  describe('phone masking', () => {
+    it('cuts phone numbers and chat ids in the message to the last four digits', () => {
+      logger.log('AI Assistant sent auto-reply to chat=919812345678@c.us, call +919812345678');
+
+      const output = getLogOutput(consoleSpy);
+      expect(output.message).toBe('AI Assistant sent auto-reply to chat=******5678@c.us, call +91******5678');
+    });
+
+    it('leaves ids, migration names and short numbers alone', () => {
+      logger.log('Ran 1793400000000-AddSlaTickets for 3d9f2c1e-1234-4abc-9def-123456789012 in 1500 ms');
+
+      expect(getLogOutput(consoleSpy).message).toBe(
+        'Ran 1793400000000-AddSlaTickets for 3d9f2c1e-1234-4abc-9def-123456789012 in 1500 ms',
+      );
+    });
+  });
+
   describe('secret redaction', () => {
     it('redacts the values of secret-named keys in the metadata', () => {
       logger.log('auth', { password: 'hunter2', apiKey: 'abc123', userId: 'u1' });
@@ -137,7 +154,7 @@ describe('LoggerService', () => {
         JSON.parse(output);
       }).toThrow();
       // NestJS-style prefix, level label, context and message all present.
-      expect(output).toContain('[OpenWA]');
+      expect(output).toContain('[Artha]');
       expect(output).toContain('LOG');
       expect(output).toContain('[TestContext]');
       expect(output).toContain('Test message');

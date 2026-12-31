@@ -52,6 +52,20 @@ jest.mock('qrcode', () => ({
 // jest.spyOn cannot redefine execFile on it. The adapter reads execFile live off this same object.
 const childProcess = jest.requireActual<typeof import('child_process')>('child_process');
 
+// forceDestroy() and initialize() sweep for orphaned Chromium. On Windows that runs real powershell and taskkill,
+// seconds each, which passes the 5 s test timeout on a busy machine. Answer every execFile with empty output
+// instead; the orphan-sweep block below sets its own process table.
+let processScanStub: jest.SpyInstance;
+beforeEach(() => {
+  processScanStub = jest
+    .spyOn(childProcess as unknown as { execFile: (...args: unknown[]) => void }, 'execFile')
+    .mockImplementation((...args: unknown[]) => {
+      const callback = args[args.length - 1];
+      if (typeof callback === 'function') (callback as (e: null, out: string, err: string) => void)(null, '', '');
+    });
+});
+afterEach(() => processScanStub.mockRestore());
+
 describe('wwebjsAckToDeliveryStatus (engine ack-int -> neutral DeliveryStatus boundary, #265)', () => {
   // Regression-locks the integer boundary the decoupling moved behaviour into, incl. the
   // PLAYED(4) -> 'read' collapse that the old ackToMessageStatus(4) -> READ test used to cover.
@@ -1628,7 +1642,7 @@ describe('WhatsAppWebJsAdapter ready reconciliation (#251/#273)', () => {
   // #981: clearing the auth dir destroys the ONLY copy of the session's WhatsApp credentials, and the
   // loss is permanent — every later start finds an empty profile and can only show a QR. Until now the
   // adapter logged only the FAILURE to delete, so a successful wipe left no trace at all and triage
-  // could not tell an OpenWA self-heal apart from a WhatsApp-side logout or an untouched profile.
+  // could not tell an Artha self-heal apart from a WhatsApp-side logout or an untouched profile.
   it('records the credential deletion, naming the session and the directory removed', async () => {
     const rmSpy = jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
     const adapter = newAdapter();
@@ -2927,7 +2941,7 @@ describe('WhatsAppWebJsAdapter call event + rejectCall', () => {
     async malformed => {
       const { adapter, onCall, client } = wireCallHandler();
 
-      client.emit('call', malformed === null ? null : liveCall(malformed as Record<string, unknown>));
+      client.emit('call', malformed === null ? null : liveCall(malformed));
 
       expect(onCall).not.toHaveBeenCalled();
       await expect(adapter.rejectCall('CALL1')).rejects.toBeInstanceOf(CallNotFoundError);
@@ -4302,11 +4316,7 @@ describe('WhatsAppWebJsAdapter orphaned Chromium sweep (pre-launch)', () => {
       expect.any(Object),
       expect.any(Function),
     );
-    expect(execFileSpy).toHaveBeenCalledWith(
-      'taskkill',
-      ['/pid', '1901', '/T', '/F'],
-      expect.any(Function),
-    );
+    expect(execFileSpy).toHaveBeenCalledWith('taskkill', ['/pid', '1901', '/T', '/F'], expect.any(Function));
   });
 
   it('still initializes when ps fails (best-effort, never fails the start)', async () => {

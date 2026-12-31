@@ -1,0 +1,43 @@
+{
+  "delay_seconds": 1.0,
+  "platforms": [
+    {
+      "key": "Instagram",
+      "display": "Instagram",
+      "unreliableMsg": [
+        "<title>Login • Instagram</title>",
+        "Please wait a few minutes before you try again"
+      ]
+    },
+    {
+      "key": "Facebook",
+      "display": "Facebook",
+      "unreliableMsg": ["id=\"login_form\"", "<title>Error</title>"]
+    },
+    {
+      "key": "WhatsApp",
+      "display": "WhatsApp",
+      "check": "manual",
+      "note": "WhatsApp is phone-number based; cannot be checked by username"
+    },
+    {
+      "key": "Telegram",
+      "display": "Telegram"
+    },
+    {
+      "key": "LinkedIn",
+      "display": "LinkedIn",
+      "unreliableCode": [999]
+    },
+    {
+      "key": "YouTube",
+      "display": "YouTube"
+    },
+    {
+      "key": "Twitter",
+      "display": "X (Twitter)",
+      "unreliableMsg": ["<title>429 Too Many Requests</title>"],
+      "downNote": "the third-party Nitter probe (nitter.privacydev.net) is unreachable, so X (Twitter) cannot be checked right now"
+    }
+  ]
+}

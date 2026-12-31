@@ -20,6 +20,7 @@ import { MessageBatch } from '../message/entities/message-batch.entity';
 import { Webhook } from '../webhook/entities/webhook.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
+import { MessageCharge } from '../message-costs/entities/message-charge.entity';
 import { CreateSessionDto } from './dto';
 import { EngineFactory } from '../../engine/engine.factory';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -51,6 +52,19 @@ import {
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { HookManager } from '../../core/hooks';
+import { WhatsAppLogsService } from '../whatsapp-logs/whatsapp-logs.service';
+import { ConversationService } from '../conversation/conversation.service';
+import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
+import { LidMapping } from '../../engine/identity/lid-mapping.entity';
+import { StatusUpdate } from '../status-store/entities/status-update.entity';
+import { AdReferral } from '../wa-business/entities/ad-referral.entity';
+import { WaCall } from '../wa-business/entities/wa-call.entity';
+import { WhatsAppEvent } from '../whatsapp-logs/entities/whatsapp-event.entity';
+import { WebhookDeliveryFailure } from '../webhook/entities/webhook-delivery-failure.entity';
+import { ConversationMapping } from '../integration/entities/conversation-mapping.entity';
+import { IngressEvent } from '../integration/entities/ingress-event.entity';
+import { IntegrationDeliveryFailure } from '../integration/entities/integration-delivery-failure.entity';
+import { assertNumberLimit } from '../business/number-limit';
 
 // Message types that carry downloadable media. Any persisted row of these types must have a media
 // marker in metadata — never NULL — or the dashboard renders an empty bubble (no placeholder) and the
@@ -158,6 +172,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
 
   // Reconnection state per session
   private reconnectStates: Map<string, ReconnectState> = new Map();
+  /** Official Cloud API numbers that were live when the server went down; they come back on boot. */
+  private cloudToResume: string[] = [];
 
   // Last session.status value broadcast per session. Some engines signal one transition via BOTH
   // onStateChanged and a dedicated callback (onQRCode/onDisconnected), so this guards both the WS emit
@@ -238,6 +254,10 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     // service degrades to today's behaviour if it is ever constructed without the (global) LoggerModule.
     @Optional()
     private readonly shutdownService?: ShutdownService,
+    @Optional()
+    private readonly whatsappLogs?: WhatsAppLogsService,
+    @Optional()
+    private readonly conversations?: ConversationService,
   ) {}
 
   /**
@@ -252,6 +272,13 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       SessionStatus.AUTHENTICATING,
       SessionStatus.ACTION_REQUIRED,
     ];
+
+    // A Cloud API number needs no browser or QR, so a restart or deploy must never leave it down.
+    const liveCloud = await this.sessionRepository.find({
+      select: { id: true },
+      where: { engineType: EngineType.CLOUD_API, status: In(activeStatuses) },
+    });
+    this.cloudToResume = liveCloud.map(s => s.id);
 
     const result = await this.sessionRepository.update(
       { status: In(activeStatuses) },
@@ -273,11 +300,25 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     // back through the same disconnect path an engine-reported drop uses.
     this.watchdog.start((id, engine, reason) => this.handleEngineDisconnected(id, engine, reason));
 
+    // Resumed whatever the auto-start flag says: that flag exists to spare Chromium launches.
+    const resumed = this.cloudToResume;
+    this.cloudToResume = [];
+    for (const id of resumed) {
+      await this.start(id).catch((error: unknown) =>
+        this.logger.error('Could not resume a Cloud API number after restart', String(error), {
+          sessionId: id,
+          action: 'cloud_resume_failed',
+        }),
+      );
+    }
+
     if (!resolveFeatureFlags(this.configService).autoStartSessions) return;
 
-    const sessions = await this.sessionRepository.find({
-      where: { phone: Not(IsNull()), status: SessionStatus.DISCONNECTED },
-    });
+    const sessions = (
+      await this.sessionRepository.find({
+        where: { phone: Not(IsNull()), status: SessionStatus.DISCONNECTED },
+      })
+    ).filter(s => !resumed.includes(s.id));
 
     if (sessions.length === 0) return;
 
@@ -501,6 +542,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
   }
 
   async create(dto: CreateSessionDto, businessId?: string): Promise<Session> {
+    // A business's plan caps its WhatsApp numbers (FUNC-05).
+    if (businessId) await assertNumberLimit(this.dataSource, businessId);
     // Check if session with same name exists
     const existing = await this.sessionRepository.findOne({
       where: { name: dto.name },
@@ -697,6 +740,22 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
         await manager.delete(Webhook, { sessionId: id });
         await manager.delete(Template, { sessionId: id });
         await manager.delete(BaileysStoredMessage, { sessionId: id });
+        // The number's chats, contacts and traffic in other modules go with it (FUNC-02).
+        for (const entity of [
+          LidMapping,
+          StatusUpdate,
+          AdReferral,
+          WaCall,
+          WhatsAppEvent,
+          WebhookDeliveryFailure,
+          ConversationMapping,
+          IngressEvent,
+          IntegrationDeliveryFailure,
+        ]) {
+          await manager.delete(entity, { sessionId: id });
+        }
+        // Keep what the number's messages cost (Message Costs, budget), but not who they went to.
+        await manager.update(MessageCharge, { sessionId: id }, { chatId: null });
         await manager.remove(session);
       });
       parentDeleted = true;
@@ -953,7 +1012,7 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       proxyEnabled: !!session.proxyUrl,
     });
 
-    const cloudApiConfig = (session.config as Record<string, unknown>)?.cloudApi as Record<string, string> | undefined;
+    const cloudApiConfig = session.config?.cloudApi as Record<string, string> | undefined;
     const engine = this.engineFactory.create({
       sessionId: session.name,
       dbSessionId: id,
@@ -1042,7 +1101,9 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
           .catch(err => this.logger.error(`Failed to persist history messages for ${id}`, String(err)));
       },
       onMessageCreate: (message): void => this.messages.handleOwnSendEcho(id, engine, message),
-      onMessageAck: (messageId, status): void => this.messages.handleMessageAck(id, engine, messageId, status),
+      onApiEvent: (event): void => this.whatsappLogs?.record({ ...event, sessionId: id }),
+      onMessageAck: (messageId, status, details): void =>
+        this.messages.handleMessageAck(id, engine, messageId, status, details),
       onMessageRevoked: (message): void => this.messages.handleMessageRevoked(id, engine, message),
       onMessageReaction: (event): void => {
         if (!this.isLiveEngine(id, engine)) return;
@@ -1928,8 +1989,46 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
 
     // Most-recent first, then bound the response window. Sorting before the cap means a capped
     // response is the N newest chats (what clients show first) rather than an arbitrary slice.
-    const chats = [...(await engine.getChats())].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    let engineChats: ChatSummary[];
+    try {
+      engineChats = await engine.getChats();
+    } catch (error) {
+      // Cloud API has no chat-list endpoint: derive the inbox from the messages we persisted.
+      if (!(error instanceof EngineNotSupportedError)) throw error;
+      engineChats = await this.getChatsFromStoredMessages(id);
+    }
+    const chats = [...engineChats].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     return paginate(chats, opts.limit, opts.offset);
+  }
+
+  // shortcut: scans the newest 5000 rows, so a chat silent for longer drops off; upgrade to a
+  // GROUP BY chatId query if Cloud API sessions grow past that.
+  private async getChatsFromStoredMessages(sessionId: string): Promise<ChatSummary[]> {
+    const rows = await this.messageRepository.find({
+      where: { sessionId },
+      order: { createdAt: 'DESC' },
+      take: 5000,
+      select: { chatId: true, chatName: true, body: true, type: true, timestamp: true, createdAt: true },
+    });
+    // Only incoming messages carry the customer's name, so take the newest one that has it.
+    const names = new Map<string, string>();
+    for (const m of rows) if (m.chatName && !names.has(m.chatId)) names.set(m.chatId, m.chatName);
+    const unread = await this.conversations?.unreadByChat(sessionId);
+    const byChat = new Map<string, ChatSummary>();
+    for (const m of rows) {
+      if (byChat.has(m.chatId)) continue;
+      const isGroup = m.chatId.endsWith('@g.us');
+      byChat.set(m.chatId, {
+        id: m.chatId,
+        name: names.get(m.chatId) ?? m.chatId.replace(/@.*$/, ''),
+        isGroup,
+        kind: isGroup ? 'group' : 'individual',
+        unreadCount: unread?.get(m.chatId) ?? 0,
+        timestamp: m.timestamp || Math.floor(new Date(m.createdAt).getTime() / 1000),
+        lastMessage: m.body || (m.type !== 'text' ? `[${m.type}]` : undefined),
+      });
+    }
+    return [...byChat.values()];
   }
 
   async sendSeen(id: string, chatId: string): Promise<boolean> {
@@ -1940,6 +2039,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       throw new BadRequestException('Session is not started');
     }
 
+    // Our own count first: the chat was opened here even if WhatsApp does not take the read receipt.
+    await this.conversations?.setUnread(id, chatId, 0);
     return engine.sendSeen(chatId);
   }
 
@@ -1951,7 +2052,9 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       throw new BadRequestException('Session is not started');
     }
 
-    return engine.markUnread(chatId);
+    const marked = await engine.markUnread(chatId);
+    await this.conversations?.setUnread(id, chatId, 1);
+    return marked;
   }
 
   async deleteChat(id: string, chatId: string): Promise<boolean> {

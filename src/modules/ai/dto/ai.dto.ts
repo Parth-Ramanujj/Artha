@@ -1,13 +1,28 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsArray, MaxLength, Min, Max } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsIn,
+  IsNumber,
+  IsInt,
+  IsBoolean,
+  IsArray,
+  Matches,
+  MaxLength,
+  Min,
+  Max,
+} from 'class-validator';
 import { AiProvider } from '../entities/ai-config.entity';
+import { OptionalNotNull } from '../../../common/utils/optional-not-null';
+import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
 
 export class UpdateAiConfigDto {
-  @IsOptional()
+  @OptionalNotNull()
+  @ToStrictBoolean()
   @IsBoolean()
   enabled?: boolean;
 
-  @IsOptional()
-  @IsEnum(AiProvider)
+  @OptionalNotNull()
+  @IsIn([AiProvider.GROQ, AiProvider.CUSTOM])
   provider?: AiProvider;
 
   @IsOptional()
@@ -26,22 +41,31 @@ export class UpdateAiConfigDto {
   systemPrompt?: string;
 
   @IsOptional()
+  @ToStrictNumber()
+  @IsNumber()
+  @Min(0)
+  @Max(1.5)
+  temperature?: number;
+
+  @OptionalNotNull()
   @IsInt()
   @Min(100)
   @Max(16000)
   maxTokens?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt()
   @Min(1)
   @Max(50)
   maxContextMessages?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
+  @ToStrictBoolean()
   @IsBoolean()
   useKnowledgeBase?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
+  @ToStrictBoolean()
   @IsBoolean()
   autoHandoff?: boolean;
 
@@ -63,6 +87,7 @@ export class UpdateAiConfigDto {
 
 export class CreateKnowledgeDocumentDto {
   @IsString()
+  @Matches(/\S/, { message: 'title must not be blank' })
   @MaxLength(200)
   title: string;
 
@@ -77,12 +102,14 @@ export class CreateKnowledgeDocumentDto {
   type?: string;
 
   @IsString()
+  @Matches(/\S/, { message: 'content must not be blank' })
   content: string;
 }
 
 export class UpdateKnowledgeDocumentDto {
-  @IsOptional()
+  @OptionalNotNull()
   @IsString()
+  @Matches(/\S/, { message: 'title must not be blank' })
   @MaxLength(200)
   title?: string;
 
@@ -96,8 +123,9 @@ export class UpdateKnowledgeDocumentDto {
   @MaxLength(50)
   type?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsString()
+  @Matches(/\S/, { message: 'content must not be blank' })
   content?: string;
 }
 
@@ -118,4 +146,3 @@ export class AiChatRequestDto {
   @IsArray()
   conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
-

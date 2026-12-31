@@ -68,7 +68,7 @@ export class AbTestService {
     test.completedAt = new Date();
     if (test.results) {
       let bestId: string | null = null;
-      let bestRate = -1;
+      let bestRate = 0; // no replies, no winner
       for (const [vid, stats] of Object.entries(test.results)) {
         const rate = stats.sent > 0 ? stats.replied / stats.sent : 0;
         if (rate > bestRate) {

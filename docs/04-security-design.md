@@ -165,7 +165,7 @@ IPv4 address first.
 
 ### In Transit
 
-OpenWA serves plain HTTP on its port; terminate **TLS at your reverse proxy / load balancer** (nginx, Traefik, Caddy) and expose the gateway only over HTTPS in production. The API key is bearer-equivalent and is sent on every request, so it must never traverse plaintext `http://` outside local development.
+Artha serves plain HTTP on its port; terminate **TLS at your reverse proxy / load balancer** (nginx, Traefik, Caddy) and expose the gateway only over HTTPS in production. The API key is bearer-equivalent and is sent on every request, so it must never traverse plaintext `http://` outside local development.
 
 ### At Rest
 
@@ -251,9 +251,9 @@ flowchart LR
     RL -->|Over Limit| ERR[429 Too Many Requests]
 
     subgraph Limits["Global windows (per client IP)"]
-        T1[short: 10 / 1s]
-        T2[medium: 100 / 60s]
-        T3[long: 1000 / 1h]
+        T1[short: 50 / 1s]
+        T2[medium: 1200 / 60s]
+        T3[long: 30000 / 1h]
     end
 ```
 
@@ -261,11 +261,11 @@ flowchart LR
 
 All limits are **global and per client IP** (resolved through `TRUSTED_PROXIES`), applied by a global `ThrottlerGuard`. There is **no per-endpoint limit table** — these three windows apply to every non-exempt route, and exceeding any one returns `429 Too Many Requests`:
 
-| Window   | Default limit | Window length | Env overrides                                       |
-| -------- | ------------- | ------------- | --------------------------------------------------- |
-| `short`  | 10 requests   | 1 s           | `RATE_LIMIT_SHORT_TTL` / `RATE_LIMIT_SHORT_LIMIT`   |
-| `medium` | 100 requests  | 60 s          | `RATE_LIMIT_MEDIUM_TTL` / `RATE_LIMIT_MEDIUM_LIMIT` |
-| `long`   | 1000 requests | 3600 s        | `RATE_LIMIT_LONG_TTL` / `RATE_LIMIT_LONG_LIMIT`     |
+| Window   | Default limit  | Window length | Env overrides                                       |
+| -------- | -------------- | ------------- | --------------------------------------------------- |
+| `short`  | 50 requests    | 1 s           | `RATE_LIMIT_SHORT_TTL` / `RATE_LIMIT_SHORT_LIMIT`   |
+| `medium` | 1200 requests  | 60 s          | `RATE_LIMIT_MEDIUM_TTL` / `RATE_LIMIT_MEDIUM_LIMIT` |
+| `long`   | 30000 requests | 3600 s        | `RATE_LIMIT_LONG_TTL` / `RATE_LIMIT_LONG_LIMIT`     |
 
 TTL values are in milliseconds. The `/api/metrics` and `/api/health*` routes are exempt (`@SkipThrottle`). To enforce tighter per-route limits, lower the global windows or add a limiter at your reverse proxy.
 
@@ -333,12 +333,12 @@ app.enableCors({
 
 ```mermaid
 sequenceDiagram
-    participant OW as OpenWA
+    participant OW as Artha
     participant WH as Webhook Endpoint
 
     OW->>OW: Create payload
     OW->>OW: Sign with HMAC-SHA256
-    OW->>WH: POST + X-OpenWA-Signature
+    OW->>WH: POST + X-Artha-Signature
     WH->>WH: Verify signature
     WH->>WH: Process if valid
     WH-->>OW: 200 OK
@@ -347,7 +347,7 @@ sequenceDiagram
 ### Signature Verification
 
 ```typescript
-// OpenWA: Generate signature
+// Artha: Generate signature
 function signPayload(payload: object, secret: string): string {
   const hmac = crypto.createHmac('sha256', secret);
   hmac.update(JSON.stringify(payload));
@@ -524,7 +524,7 @@ flowchart TB
 | Webhook secrets                   | Database — **plaintext**; never returned by the API | Per webhook                                     |
 | Session auth state                | File system (data volume) — **not encrypted**       | Never (tied to the WA session)                  |
 
-> There is no application `ENCRYPTION_KEY` — OpenWA does not encrypt data at rest (see §4.4). The rotation cadences above are operational recommendations, not enforced by the app.
+> There is no application `ENCRYPTION_KEY` — Artha does not encrypt data at rest (see §4.4). The rotation cadences above are operational recommendations, not enforced by the app.
 
 ### Environment Variables Security
 
@@ -541,13 +541,13 @@ docker secret create db_password ./secret.txt
 
 ### Docker Secrets
 
-> **Caveat:** the `*_FILE` convention shown below requires a secret-file reader in the app (see "Reading Secrets" below), which is **not currently implemented** — OpenWA reads secrets straight from environment variables. Until that helper exists, pass secrets as plain env vars (e.g. an `.env` file with restricted permissions) rather than `_FILE` paths.
+> **Caveat:** the `*_FILE` convention shown below requires a secret-file reader in the app (see "Reading Secrets" below), which is **not currently implemented** — Artha reads secrets straight from environment variables. Until that helper exists, pass secrets as plain env vars (e.g. an `.env` file with restricted permissions) rather than `_FILE` paths.
 
 ```yaml
 # Illustrative overlay — not the docker-compose.yml shipped in this repo
 services:
   app:
-    image: openwa:latest
+    image: artha:latest
     secrets:
       - db_password
       - api_master_key
@@ -563,7 +563,7 @@ secrets:
 
 ### Reading Secrets in Application
 
-> **Not implemented as shown.** OpenWA does **not** read `<NAME>_FILE` Docker-secret files — there is no `getSecret()` helper today. Secrets come straight from `process.env`, layered at boot as `process.env` → `.env` → `data/.env.generated` (`override:false`, so a real environment value wins). The function below is a suggested pattern to add if you want Docker-secret `_FILE` support; as-is, `DATABASE_PASSWORD_FILE` is not consulted.
+> **Not implemented as shown.** Artha does **not** read `<NAME>_FILE` Docker-secret files — there is no `getSecret()` helper today. Secrets come straight from `process.env`, layered at boot as `process.env` → `.env` → `data/.env.generated` (`override:false`, so a real environment value wins). The function below is a suggested pattern to add if you want Docker-secret `_FILE` support; as-is, `DATABASE_PASSWORD_FILE` is not consulted.
 
 ```typescript
 // config/secrets.ts
@@ -592,7 +592,7 @@ const masterKey = getSecret('API_MASTER_KEY');
 
 ### Key Rotation Procedure
 
-> **Not applicable today.** OpenWA stores no encrypted-at-rest data (see §4.4), so there is no data-encryption key to rotate and no `rotateEncryptionKey()` in the codebase. The flow below is illustrative for if/when field-level encryption is added. To rotate the `API_MASTER_KEY` or `API_KEY_PEPPER`, use the API-key endpoints (§4.2) — rotating the pepper invalidates existing key hashes.
+> **Not applicable today.** Artha stores no encrypted-at-rest data (see §4.4), so there is no data-encryption key to rotate and no `rotateEncryptionKey()` in the codebase. The flow below is illustrative for if/when field-level encryption is added. To rotate the `API_MASTER_KEY` or `API_KEY_PEPPER`, use the API-key endpoints (§4.2) — rotating the pepper invalidates existing key hashes.
 
 ```mermaid
 flowchart TB
@@ -807,7 +807,7 @@ flowchart TB
 
 ### Emergency Contacts
 
-A template for an operator to fill in and keep outside the repository — OpenWA ships no
+A template for an operator to fill in and keep outside the repository — Artha ships no
 `config/incident-response.yml` and reads no such file. The only contact the project itself
 publishes is the vulnerability-reporting channel in [SECURITY.md](../SECURITY.md); the on-call,
 channel and status-page entries below are placeholders with no upstream default.
@@ -858,7 +858,7 @@ communication:
 
 ### Evidence Collection
 
-- Capture the audit log (the `audit_logs` table / audit query API) and the application logs (`docker compose logs openwa`) — there is no `logs:export` script
+- Capture the audit log (the `audit_logs` table / audit query API) and the application logs (`docker compose logs artha`) — there is no `logs:export` script
 - Database query logs
 - Network traffic captures
 - System metrics at incident time

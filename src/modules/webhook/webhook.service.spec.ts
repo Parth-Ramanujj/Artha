@@ -530,6 +530,106 @@ describe('WebhookService', () => {
       expect(mockFetch).toHaveBeenCalledTimes(5);
     });
 
+    it('caps per-session concurrency so one slow session does not starve another session', async () => {
+      (configService.get as jest.Mock).mockImplementation(<T>(key: string, def?: T): T | boolean | number => {
+        if (key === 'queue.enabled') return false;
+        if (key === 'webhook.dispatchConcurrency') return 6;
+        if (key === 'webhook.perSessionDispatchConcurrency') return 2;
+        return def as T;
+      });
+      (service as unknown as { dispatchLimiter: ConcurrencyLimiter }).dispatchLimiter = new ConcurrencyLimiter(6, 100);
+      const hooksA = Array.from({ length: 4 }, (_, i) =>
+        createMockWebhook({
+          id: `wh-a-${i}`,
+          sessionId: 'sess-A',
+          url: `https://a${i}.example/hook`,
+          events: ['message.received'],
+        }),
+      );
+      const hookB = createMockWebhook({
+        id: 'wh-b',
+        sessionId: 'sess-B',
+        url: 'https://b.example/hook',
+        events: ['message.received'],
+      });
+      (repository.find as jest.Mock).mockImplementation(({ where }: { where: { sessionId: string } }) =>
+        Promise.resolve(where.sessionId === 'sess-A' ? hooksA : [hookB]),
+      );
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      (hookManager.execute as jest.Mock).mockResolvedValue({ continue: true, data: {} });
+
+      const releaseSlow: Array<() => void> = [];
+      let bDelivered = false;
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes('b.example')) {
+          bDelivered = true;
+          return Promise.resolve({ ok: true, status: 200 });
+        }
+        return new Promise(resolve => releaseSlow.push(() => resolve({ ok: true, status: 200 })));
+      });
+
+      const dispatchA = service.dispatch('sess-A', 'message.received', { from: 'a@c.us' });
+      for (let i = 0; i < 20 && releaseSlow.length < 2; i++) {
+        await new Promise(r => setImmediate(r));
+      }
+      expect(releaseSlow).toHaveLength(2); // sess-A capped at 2, leaving global slots free
+
+      await service.dispatch('sess-B', 'message.received', { from: 'b@c.us' });
+      expect(bDelivered).toBe(true);
+
+      for (let i = 0; i < 20 && releaseSlow.length < 4; i++) {
+        while (releaseSlow.length) (releaseSlow.shift() as () => void)();
+        await new Promise(r => setImmediate(r));
+      }
+      await dispatchA;
+    });
+
+    it('releases its concurrency slot while sleeping between retry attempts', async () => {
+      (configService.get as jest.Mock).mockImplementation(<T>(key: string, def?: T): T | boolean | number => {
+        if (key === 'queue.enabled') return false;
+        if (key === 'webhook.retryDelay') return 150;
+        return def as T;
+      });
+      (service as unknown as { dispatchLimiter: ConcurrencyLimiter }).dispatchLimiter = new ConcurrencyLimiter(1, 100);
+      const hookA = createMockWebhook({
+        id: 'wh-a',
+        sessionId: 'sess-A',
+        url: 'https://a.example/hook',
+        retryCount: 2,
+      });
+      const hookB = createMockWebhook({
+        id: 'wh-b',
+        sessionId: 'sess-B',
+        url: 'https://b.example/hook',
+        retryCount: 1,
+      });
+      (repository.find as jest.Mock).mockImplementation(({ where }: { where: { sessionId: string } }) =>
+        Promise.resolve(where.sessionId === 'sess-A' ? [hookA] : [hookB]),
+      );
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      (hookManager.execute as jest.Mock).mockResolvedValue({ continue: true, data: {} });
+
+      let aAttempts = 0;
+      let bDeliveredWhileASlept = false;
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes('a.example')) {
+          aAttempts += 1;
+          return Promise.resolve({ ok: aAttempts > 1, status: aAttempts > 1 ? 200 : 500, statusText: 'Err' });
+        }
+        bDeliveredWhileASlept = aAttempts === 1;
+        return Promise.resolve({ ok: true, status: 200 });
+      });
+
+      const dispatchA = service.dispatch('sess-A', 'message.received', { from: 'a@c.us' });
+      for (let i = 0; i < 20 && aAttempts === 0; i++) {
+        await new Promise(r => setImmediate(r));
+      }
+      await service.dispatch('sess-B', 'message.received', { from: 'b@c.us' });
+      expect(bDeliveredWhileASlept).toBe(true);
+      await dispatchA;
+      expect(aAttempts).toBe(2);
+    });
+
     it('records a durable failure when the bounded dispatch queue is full', async () => {
       const wA = createMockWebhook({ id: 'wh-a', url: 'https://a.example/hook', events: ['message.received'] });
       const wB = createMockWebhook({ id: 'wh-b', url: 'https://b.example/hook', events: ['message.received'] });
@@ -570,7 +670,7 @@ describe('WebhookService', () => {
 
       const keyByUrl = new Map<string, string>();
       for (const call of mockFetch.mock.calls as [string, { headers: Record<string, string> }][]) {
-        keyByUrl.set(call[0], call[1].headers['X-OpenWA-Idempotency-Key']);
+        keyByUrl.set(call[0], call[1].headers['X-Artha-Idempotency-Key']);
       }
       const keyA = keyByUrl.get('https://a.example/hook');
       const keyB = keyByUrl.get('https://b.example/hook');
@@ -637,8 +737,8 @@ describe('WebhookService', () => {
       const body = JSON.parse(call[1].body) as WebhookPayload;
       // Receivers dedupe on the header, so the signed body field must equal the header — and both must
       // be the server's value, not the plugin's forgery.
-      expect(body.idempotencyKey).toBe(headers['X-OpenWA-Idempotency-Key']);
-      expect(body.deliveryId).toBe(headers['X-OpenWA-Delivery-Id']);
+      expect(body.idempotencyKey).toBe(headers['X-Artha-Idempotency-Key']);
+      expect(body.deliveryId).toBe(headers['X-Artha-Delivery-Id']);
       expect(body.idempotencyKey).not.toBe('PLUGIN-FORGED');
       expect(body.deliveryId).not.toBe('PLUGIN-FORGED');
     });
@@ -679,9 +779,9 @@ describe('WebhookService', () => {
       expect(body.timestamp).toBe(canonicalTimestamp);
       // Body and headers tell the same story, and the signature covers the exact bytes sent — a
       // forged identity field would have diverged body from header/signature.
-      expect(headers['X-OpenWA-Event']).toBe(body.event);
+      expect(headers['X-Artha-Event']).toBe(body.event);
       const expected = `sha256=${crypto.createHmac('sha256', 'sek').update(call[1].body).digest('hex')}`;
-      expect(headers['X-OpenWA-Signature']).toBe(expected);
+      expect(headers['X-Artha-Signature']).toBe(expected);
     });
 
     it('records (never sends) a hook-mutated payload that exceeds the payload size cap', async () => {
@@ -1233,7 +1333,7 @@ describe('WebhookService', () => {
     it('drops reserved custom headers so the system headers always win', async () => {
       const webhook = createMockWebhook({
         events: ['message.received'],
-        headers: { 'X-OpenWA-Event': 'forged', 'Content-Type': 'text/plain', 'X-Custom': 'ok' },
+        headers: { 'X-Artha-Event': 'forged', 'Content-Type': 'text/plain', 'X-Custom': 'ok' },
       });
       (repository.find as jest.Mock).mockResolvedValue([webhook]);
       (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
@@ -1260,7 +1360,7 @@ describe('WebhookService', () => {
 
       await service.dispatch('sess-1', 'message.received', {});
 
-      expect(captured['X-OpenWA-Event']).toBe('message.received'); // system value, not 'forged'
+      expect(captured['X-Artha-Event']).toBe('message.received'); // system value, not 'forged'
       expect(captured['Content-Type']).toBe('application/json');
       expect(captured['X-Custom']).toBe('ok'); // legitimate custom header preserved
       mockFetch.mockReset();
@@ -1357,14 +1457,14 @@ describe('WebhookService', () => {
       await service.dispatch('sess-1', 'message.received', {});
 
       // Verify signature format
-      expect(capturedHeaders['X-OpenWA-Signature']).toMatch(/^sha256=[a-f0-9]{64}$/);
+      expect(capturedHeaders['X-Artha-Signature']).toMatch(/^sha256=[a-f0-9]{64}$/);
 
       // Verify signature correctness against the ACTUAL delivered body. The body now carries the
       // server-canonical idempotency/delivery ids (re-asserted over the plugin's 'k'/'d'), so the
       // signature is checked against what the receiver actually gets — the real verification contract.
       const sentBody = (mockFetch.mock.calls[0] as [unknown, { body: string }])[1].body;
       const expected = `sha256=${crypto.createHmac('sha256', 'test-secret-123').update(sentBody).digest('hex')}`;
-      expect(capturedHeaders['X-OpenWA-Signature']).toBe(expected);
+      expect(capturedHeaders['X-Artha-Signature']).toBe(expected);
 
       mockFetch.mockReset();
     });
