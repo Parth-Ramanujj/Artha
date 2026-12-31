@@ -1082,6 +1082,17 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     if (!(await this.agentsOf(phone)).some(a => a.id === msg.agentId)) {
       return reply({ ok: false, error: 'This agent does not use this phone' });
     }
+    // Not queued when the phone itself cannot carry it: the call would only wait, with the reason hidden on the dashboard.
+    const hello = this.gateway.hello(phone.id);
+    if (!hello?.canControlCalls) {
+      return reply({ ok: false, error: 'Make Artha SIM the phone app on this phone first' });
+    }
+    if (!hello.canCarrySound) {
+      return reply({
+        ok: false,
+        error: 'The call sound helper is not running on this phone. Start it first (Link tab)',
+      });
+    }
     try {
       await this.assertPaid(phone);
     } catch (err) {
