@@ -7,6 +7,12 @@ import { validateAnswer } from '../workflow/workflow-executor.service';
 export interface CallContact {
   phone: string;
   name: string | null;
+  /** The person's own business, from a call list. */
+  company?: string | null;
+  /** What their business does, from a call list. */
+  about?: string | null;
+  /** Notes for this one call, on top of the agent's script. */
+  briefing?: string | null;
 }
 
 export interface ParsedContacts {
@@ -24,6 +30,11 @@ const MAX_UNPACKED_BYTES = 25 * 1024 * 1024;
 const oneWorkbook = limiter(1, 10);
 const PHONE_HEADERS =
   /^(phone|mobile|number|contact|whatsapp|cell|tel|phone ?no|mobile ?no|મોબાઇલ|મોબાઈલ|ફોન|નંબર|मोबाइल|फोन|फ़ोन|नंबर)/i;
+// Tested before the name: "Business Name" is the business, not the person.
+const COMPANY_HEADERS =
+  /^(business|company|shop|firm|store|business ?name|company ?name|shop ?name|firm ?name|dukan|dhandho|વ્યવસાય|ધંધો|દુકાન|दुकान|व्यवसाय|कंपनी)$/i;
+const ABOUT_HEADERS =
+  /^(description|about|details?|notes?|business ?description|about ?business|વિગત|વર્ણન|विवरण|जानकारी)$/i;
 const NAME_HEADERS = /\bname\b|^(name|full ?name|customer|client|first ?name|નામ|नाम)/i;
 
 /** E.164 for a number written any common way: 98765 43210, 098765-43210, +91 98765 43210, 919876543210. */
@@ -55,8 +66,10 @@ export function contactsFromRows(rows: string[][]): ParsedContacts {
     .filter(({ title }) => PHONE_HEADERS.test(title) && !NAME_HEADERS.test(title))
     .map(({ col }) => ({ col, valid: validIn(rows.slice(1, 51), col) }))
     .reduce((best, c) => (c.valid > best.valid ? c : best), { col: -1, valid: -1 }).col;
-  let nameCol = header.findIndex(h => NAME_HEADERS.test(h.trim()));
   const hasHeader = phoneCol >= 0;
+  const companyCol = hasHeader ? header.findIndex(h => COMPANY_HEADERS.test(h.trim())) : -1;
+  const aboutCol = hasHeader ? header.findIndex(h => ABOUT_HEADERS.test(h.trim())) : -1;
+  let nameCol = header.findIndex((h, col) => col !== companyCol && NAME_HEADERS.test(h.trim()));
   const body = hasHeader ? rows.slice(1) : rows;
   if (!hasHeader) {
     const width = Math.max(0, ...body.slice(0, 20).map(r => r.length));
@@ -88,8 +101,12 @@ export function contactsFromRows(rows: string[][]): ParsedContacts {
       continue;
     }
     seen.add(phone);
-    const name = nameCol >= 0 ? (row[nameCol] ?? '').trim().slice(0, 120) : '';
-    contacts.push({ phone, name: name || null });
+    const cell = (col: number, max: number) => (col >= 0 ? (row[col] ?? '').trim().slice(0, max) : '') || null;
+    const contact: CallContact = { phone, name: cell(nameCol, 120) };
+    // Only when the file has the column, so plain lists keep their old shape.
+    if (companyCol >= 0) contact.company = cell(companyCol, 120);
+    if (aboutCol >= 0) contact.about = cell(aboutCol, 500);
+    contacts.push(contact);
   }
   return { contacts, invalid, duplicates, notRead: Math.max(0, body.length - MAX_ROWS) };
 }
@@ -126,4 +143,14 @@ export async function parseContactsFile(fileName: string, buffer: Buffer): Promi
     return contactsFromRows(parseCsv(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
   }
   throw new Error('Upload an .xlsx or .csv file');
+}
+
+/** What the agent is told about one person of a call list; null when the list says nothing of their business. */
+export function listBriefing(company: string | null | undefined, about: string | null | undefined): string | null {
+  const parts = [
+    company?.trim() ? `This person runs: ${company.trim()}.` : null,
+    about?.trim() ? `About their business: ${about.trim()}.` : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return [...parts, 'Talk about how we can help this kind of business, in words that fit it.'].join(' ');
 }

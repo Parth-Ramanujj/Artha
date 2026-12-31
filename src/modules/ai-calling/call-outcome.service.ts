@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import { AiCall, AiCallOutcome, POSITIVE_OUTCOMES } from './entities/ai-call.entity';
@@ -9,11 +16,21 @@ import { Conversation } from '../conversation/entities/conversation.entity';
 import { ConversationService } from '../conversation/conversation.service';
 import { DND_TAG } from '../conversation/dnd';
 import { AiService } from '../ai/ai.service';
+import { CallListsService, listStatusOf } from './call-lists.service';
 import { LeadService } from '../workflow/lead.service';
 import { LeadClassifiedBy, LeadInterest, LeadTemperature } from '../workflow/entities/lead.entity';
 import { MessageService } from '../message/message.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
-import { analysisPrompt, CallAnalysis, fillTemplate, parseAnalysis } from './call-brain';
+import {
+  analysisPrompt,
+  CallAnalysis,
+  fillTemplate,
+  parseAnalysis,
+  parseScriptDraft,
+  scriptDraftPrompt,
+  type ScriptDraft,
+  type ScriptDraftInput,
+} from './call-brain';
 import { asksNotToBeCalled } from './opt-out';
 import type { ChatMessage } from './call-session';
 import { chatIdFor } from './contacts';
@@ -62,6 +79,7 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly conversations?: ConversationService,
     @Optional() private readonly engines?: EngineRegistry,
     @Optional() private readonly providers?: ProviderSettingsService,
+    @Optional() private readonly lists?: CallListsService,
   ) {}
 
   onModuleInit(): void {
@@ -125,6 +143,40 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** The AI writes an agent's script from a few words of the owner (plan 031); nothing is saved. */
+  async draftScript(model: string, input: ScriptDraftInput): Promise<ScriptDraft> {
+    const failed = () => new BadGatewayException('The AI did not answer, try again');
+    if (!this.ai) throw failed();
+    const messages: ChatMessage[] = [
+      {
+        role: 'system',
+        content: 'You write sales call scripts for small businesses and answer with strict JSON only.',
+      },
+      { role: 'user', content: scriptDraftPrompt(input) },
+    ];
+    let content = '';
+    try {
+      const endpoint = llmEndpointOf((await this.providers?.resolve()) ?? null, model);
+      if (endpoint) {
+        const options = { maxTokens: 1500, temperature: 0.4, signal: AbortSignal.timeout(30_000) };
+        for await (const piece of openAiCompatibleStream(endpoint, messages, options)) content += piece;
+      } else {
+        ({ content } = await this.ai.complete(messages, {
+          model,
+          maxTokens: 1500,
+          temperature: 0.4,
+          reasoningEffort: 'low' as const,
+        }));
+      }
+    } catch (err) {
+      this.logger.warn(`Script draft failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw failed();
+    }
+    const draft = parseScriptDraft(content);
+    if (!draft) throw failed();
+    return draft;
+  }
+
   /** Runs once per finished call. Test calls are analysed but never become leads or get messages. */
   async process(callId: string, customerSpoke: boolean): Promise<void> {
     const call = await this.callRepo.findOne({ where: { id: callId } });
@@ -167,6 +219,16 @@ export class CallOutcomeService implements OnModuleInit, OnModuleDestroy {
     // From an own SIM every positive reply is a lead, not only one that meets the agent's rule.
     const positive = call.telephonyProvider === 'sim' && POSITIVE_OUTCOMES.includes(analysis.outcome);
     if (analysis.isVerifiedLead || positive) await this.saveLead(call, agent, analysis);
+    await this.lists
+      ?.recordCall(call.businessId, call.phone, {
+        status: listStatusOf(analysis.outcome),
+        summary: analysis.summary,
+        nextStep: analysis.extracted.nextStep ?? null,
+        score: analysis.extracted.score ?? null,
+        temperature: analysis.temperature,
+        leadId: call.leadId,
+      })
+      .catch(err => this.logger.warn(`Call list update for call ${call.id} failed: ${String(err)}`));
     if (analysis.isVerifiedLead) {
       const batch = call.batchId ? await this.batchRepo.findOne({ where: { id: call.batchId } }) : null;
       if (batch?.sendWhatsapp || agent.whatsappFollowup) {

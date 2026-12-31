@@ -1,4 +1,5 @@
 import { ProviderSettingsService } from './provider-settings.service';
+import { CallListContact } from './entities/call-list-contact.entity';
 import { createServer, Server } from 'http';
 import { AddressInfo } from 'net';
 import { EventEmitter } from 'events';
@@ -81,6 +82,7 @@ describe('AI calling flow (SQLite)', () => {
         Session,
         Lead,
         Agent,
+        CallListContact,
       ],
       synchronize: true,
     });

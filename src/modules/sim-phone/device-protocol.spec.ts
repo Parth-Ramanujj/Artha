@@ -25,6 +25,29 @@ describe('parseDeviceMessage', () => {
     expect(parseDeviceMessage(text)).toEqual({ ok: null, eventId: undefined });
   });
 
+  it('reads the call list messages, and refuses a list call without the consent', () => {
+    const listId = '11111111-1111-4111-8111-111111111111';
+    const listCall = {
+      type: 'listCall',
+      requestId: 'r1',
+      listId,
+      agentId: listId,
+      consentConfirmed: true,
+      only: 'new',
+    };
+    expect(parse(listCall).ok).toMatchObject({ type: 'listCall' });
+    expect(parse({ ...listCall, consentConfirmed: false }).ok).toBeNull();
+    expect(parse({ type: 'listContacts', listId, page: 1, status: 'interested' }).ok).toMatchObject({ page: 1 });
+    expect(parse({ type: 'listContacts', listId, page: 0 }).ok).toBeNull();
+    expect(parse({ type: 'contactUpdate', eventId: 'e1', listId, contactId: listId, status: 'maybe' }).ok).toBeNull();
+    expect(
+      parse({ type: 'callNote', eventId: 'e2', deviceCallId: 'c1', reply: 'callback', note: 'x' }).ok,
+    ).toMatchObject({
+      type: 'callNote',
+    });
+    expect(parse({ type: 'brief', number: '' }).ok).toBeNull();
+  });
+
   it('names the event it refused, so the phone can drop it', () => {
     expect(parse({ ...call, state: 'flying' })).toEqual({ ok: null, eventId: 'e1' });
     expect(parse({ ...call, eventId: 'x'.repeat(65) })).toEqual({ ok: null, eventId: undefined });

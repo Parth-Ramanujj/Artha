@@ -112,6 +112,41 @@ const callNote = z.object({
   note: z.string().max(1000).optional(),
 });
 
+/** Call lists (plan 030): the phone asks for its lists, a page of one list, changes a person, or AI-calls a list. */
+const LIST_STATUS = z.enum([
+  'new',
+  'calling',
+  'no_answer',
+  'interested',
+  'callback',
+  'not_interested',
+  'wrong_number',
+  'do_not_call',
+]);
+const lists = z.object({ type: z.literal('lists') });
+const listContacts = z.object({
+  type: z.literal('listContacts'),
+  listId: z.uuid(),
+  status: LIST_STATUS.optional(),
+  page: z.number().int().min(1).max(1000),
+});
+const contactUpdate = z.object({
+  type: z.literal('contactUpdate'),
+  eventId,
+  listId: z.uuid(),
+  contactId: z.uuid(),
+  status: LIST_STATUS.optional(),
+  notes: z.string().max(1000).optional(),
+});
+const listCall = z.object({
+  type: z.literal('listCall'),
+  requestId: eventId,
+  listId: z.uuid(),
+  agentId: z.uuid(),
+  consentConfirmed: z.literal(true),
+  only: z.enum(['new', 'not_done']),
+});
+
 const deviceMessage = z.discriminatedUnion('type', [
   hello,
   call,
@@ -123,6 +158,10 @@ const deviceMessage = z.discriminatedUnion('type', [
   aiCallDetail,
   brief,
   callNote,
+  lists,
+  listContacts,
+  contactUpdate,
+  listCall,
 ]);
 export type DeviceMessage = z.infer<typeof deviceMessage>;
 export type DeviceHello = z.infer<typeof hello>;
@@ -132,6 +171,9 @@ export type DeviceRefusal = z.infer<typeof refused>;
 export type DeviceAiCall = z.infer<typeof aiCall>;
 export type DeviceHistory = z.infer<typeof history>;
 export type DeviceCallNote = z.infer<typeof callNote>;
+export type DeviceListContacts = z.infer<typeof listContacts>;
+export type DeviceContactUpdate = z.infer<typeof contactUpdate>;
+export type DeviceListCall = z.infer<typeof listCall>;
 /** One AI call on this phone, as its list shows it. */
 export type PhoneAiCall = {
   id: string;
@@ -164,6 +206,24 @@ export type PhoneBrief = {
   /** What to talk about now; only when the last talk was an AI call. */
   nextStep: string | null;
   callbackTime: string | null;
+  /** From a call list: the person's business and what it does. */
+  company?: string | null;
+  about?: string | null;
+};
+export type PhoneList = { id: string; name: string; total: number; counts: Record<string, number> };
+export type PhoneListContact = {
+  id: string;
+  phone: string;
+  name: string | null;
+  company: string | null;
+  about: string | null;
+  status: string;
+  score: number | null;
+  temperature: string | null;
+  lastSummary: string | null;
+  nextStep: string | null;
+  notes: string | null;
+  lastCallAt: number | null;
 };
 export type PhoneAiTurn = { who: 'ai' | 'person'; text: string };
 export type PhoneAgent = { id: string; name: string; language: string; greeting: string };
@@ -188,6 +248,9 @@ export type ServerMessage =
   | { type: 'aiCalls'; calls: PhoneAiCall[] }
   | { type: 'aiCallDetail'; call: (PhoneAiCall & { turns: PhoneAiTurn[] }) | null; id: string }
   | { type: 'brief'; number: string; brief: PhoneBrief | null }
+  | { type: 'lists'; lists: PhoneList[] }
+  | { type: 'listContacts'; listId: string; page: number; total: number; contacts: PhoneListContact[] }
+  | { type: 'listCallReply'; requestId: string; ok: boolean; queued?: number; skipped?: number; error?: string }
   | { type: 'invalid'; eventId?: string };
 
 /** A checked message from a phone, or why it was refused: `eventId` when at least that could be read. */

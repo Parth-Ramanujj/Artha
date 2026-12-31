@@ -4,6 +4,7 @@ import { EntityManager, In, LessThan, MoreThan, MoreThanOrEqual, Not, Repository
 import { dashboardStart, summarizeCalls, type CallDashboard, type DashboardDays } from './call-dashboard';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall, AiCallOutcome, AiCallStatus, ACTIVE_CALL_STATUSES, DELETED_CHANNEL } from './entities/ai-call.entity';
+import { CallListContact } from './entities/call-list-contact.entity';
 import { AiCallBatch, AiCallBatchStatus } from './entities/ai-call-batch.entity';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
@@ -485,7 +486,11 @@ export class AiCallingService {
       const phone = toE164(c.phone);
       if (phone && !seen.has(phone)) {
         seen.add(phone);
-        contacts.push({ phone, name: c.name?.trim().slice(0, 120) || null });
+        contacts.push({
+          phone,
+          name: c.name?.trim().slice(0, 120) || null,
+          briefing: c.briefing?.trim().slice(0, 1000) || null,
+        });
       }
     }
     if (contacts.length === 0) throw new BadRequestException('No valid phone numbers in this list');
@@ -527,6 +532,7 @@ export class AiCallingService {
           phone: c.phone,
           contactName: c.name,
           channel: 'phone',
+          briefing: c.briefing ?? null,
           status: blocked ? AiCallStatus.SKIPPED : AiCallStatus.QUEUED,
           error: blocked,
           nextAttemptAt: blocked ? null : new Date(),
@@ -633,7 +639,10 @@ export class AiCallingService {
   async deleteCallsOfNumber(businessId: string, number: string): Promise<number> {
     const phone = toE164(number);
     if (!phone) throw new BadRequestException('Enter a valid mobile number, e.g. 98765 43210');
-    return this.eraseCalls(await this.callRepo.find({ where: { businessId, phone } }));
+    const deleted = await this.eraseCalls(await this.callRepo.find({ where: { businessId, phone } }));
+    // The person also leaves every call list; an opt-out stays in the DND list.
+    await this.callRepo.manager.getRepository(CallListContact).delete({ businessId, phone });
+    return deleted;
   }
 
   /** Deletes calls older than AI_CALLING_RETENTION_DAYS; without that setting calls are kept. */

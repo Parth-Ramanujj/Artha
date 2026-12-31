@@ -2244,6 +2244,52 @@ export interface VoiceAgent {
   isDefault: boolean;
 }
 
+/** What "Write with AI" gives back for an agent (plan 031). */
+export interface ScriptDraft {
+  script: string;
+  greeting: string;
+  verifiedLeadCriteria: string;
+}
+
+export const CALL_LIST_STATUSES = [
+  'new',
+  'calling',
+  'no_answer',
+  'interested',
+  'callback',
+  'not_interested',
+  'wrong_number',
+  'do_not_call',
+] as const;
+export type CallListStatus = (typeof CALL_LIST_STATUSES)[number];
+
+/** A saved call list (plan 029), with how many people are in each status. */
+export interface CallListSummary {
+  id: string;
+  name: string;
+  source: 'dashboard' | 'phone';
+  createdAt: string;
+  total: number;
+  counts: Partial<Record<CallListStatus, number>>;
+}
+
+/** One person on a call list, with what came of the calls to them. */
+export interface CallListPerson {
+  id: string;
+  phone: string;
+  name: string | null;
+  company: string | null;
+  about: string | null;
+  status: CallListStatus;
+  score: number | null;
+  temperature: string | null;
+  lastSummary: string | null;
+  nextStep: string | null;
+  notes: string | null;
+  calls: number;
+  lastCallAt: string | null;
+}
+
 export interface AiCallBatch {
   id: string;
   agentId: string;
@@ -2558,6 +2604,44 @@ export const aiCallingApi = {
       body: JSON.stringify(input),
     }),
   batches: () => request<AiCallBatch[]>('/ai-calling/batches'),
+  draftScript: (input: {
+    companyName: string;
+    sells: string;
+    audience?: string;
+    goal?: string;
+    language: 'gu-IN' | 'hi-IN';
+    agentId?: string;
+  }) => request<ScriptDraft>('/ai-calling/agents/draft-script', { method: 'POST', body: JSON.stringify(input) }),
+  callLists: (page = 1) =>
+    request<{ items: CallListSummary[]; total: number }>(`/ai-calling/lists?page=${page}&limit=20`),
+  uploadCallList: (file: File, name: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('name', name);
+    return request<{ list: CallListSummary; added: number; invalid: number; duplicates: number; notRead: number }>(
+      '/ai-calling/lists',
+      { method: 'POST', body: form },
+    );
+  },
+  callListContacts: (id: string, q: { status?: string; q?: string; page?: number }) => {
+    const params = new URLSearchParams({ page: String(q.page ?? 1), limit: '50' });
+    if (q.status) params.set('status', q.status);
+    if (q.q) params.set('q', q.q);
+    return request<{ items: CallListPerson[]; total: number }>(
+      `/ai-calling/lists/${encodeURIComponent(id)}/contacts?${params.toString()}`,
+    );
+  },
+  updateListPerson: (id: string, personId: string, change: { status?: CallListStatus; notes?: string }) =>
+    request<CallListPerson>(`/ai-calling/lists/${encodeURIComponent(id)}/contacts/${encodeURIComponent(personId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(change),
+    }),
+  callTheList: (id: string, input: { agentId?: string; only: 'new' | 'not_done'; consentConfirmed: boolean }) =>
+    request<AiCallBatch & { queued: number; skipped: number }>(`/ai-calling/lists/${encodeURIComponent(id)}/call`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  deleteCallList: (id: string) => request<void>(`/ai-calling/lists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   batchAction: (id: string, action: 'pause' | 'resume' | 'cancel' | 'stop') =>
     request<AiCallBatch>(`/ai-calling/batches/${encodeURIComponent(id)}/action`, {
       method: 'POST',
@@ -3383,7 +3467,10 @@ export const walletApi = {
       body: JSON.stringify({ amountInr, note }),
     }),
   adminSetSimPhoneFee: (monthPaise: number) =>
-    request<{ monthPaise: number }>('/wallet/admin/sim-phone-fee', { method: 'PUT', body: JSON.stringify({ monthPaise }) }),
+    request<{ monthPaise: number }>('/wallet/admin/sim-phone-fee', {
+      method: 'PUT',
+      body: JSON.stringify({ monthPaise }),
+    }),
   adminSetRates: (rates: WalletRates) =>
     request<WalletRates>('/wallet/admin/rates', { method: 'PUT', body: JSON.stringify(rates) }),
   adminSetVolumeTiers: (tiers: VolumeTier[]) =>

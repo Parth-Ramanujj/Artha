@@ -14,6 +14,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Length,
   Matches,
   Max,
   MaxLength,
@@ -21,6 +22,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ToStrictBoolean, ToStrictNumber } from '../../../common/utils/strict-boolean';
+import { LIST_STATUSES, type ListStatus } from '../entities/call-list-contact.entity';
 import { INCOMING_HOURS, INCOMING_MODES, type IncomingHours, type IncomingMode } from '../entities/voice-agent.entity';
 
 export class VoiceAgentDto {
@@ -133,4 +135,69 @@ export class SaveProviderSecretDto {
   @IsString()
   @MaxLength(4096)
   value?: string | null;
+}
+
+// ── call lists (plan 029) ──
+
+export class UploadCallListDto {
+  @ApiPropertyOptional({ description: 'Name of the list; the file name when empty' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  name?: string;
+}
+
+export class ListPageDto {
+  @ApiPropertyOptional() @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(1000) page?: number;
+  @ApiPropertyOptional() @IsOptional() @ToStrictNumber() @IsInt() @Min(1) @Max(100) limit?: number;
+}
+
+export class ListContactsQueryDto extends ListPageDto {
+  @ApiPropertyOptional({ enum: LIST_STATUSES }) @IsOptional() @IsIn(LIST_STATUSES) status?: ListStatus;
+  @ApiPropertyOptional({ description: 'Part of a name, business or number' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  q?: string;
+}
+
+export class UpdateListContactDto {
+  @ApiPropertyOptional({ enum: LIST_STATUSES }) @IsOptional() @IsIn(LIST_STATUSES) status?: ListStatus;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) notes?: string;
+}
+
+export class CallListDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() agentId?: string;
+  @ApiPropertyOptional({ enum: ['new', 'not_done'], description: "'not_done': new, not answered and call back" })
+  @IsOptional()
+  @IsIn(['new', 'not_done'])
+  only?: 'new' | 'not_done';
+  @ApiProperty({
+    enum: [true],
+    description: 'Confirms that these people agreed to be called and are not on the national DND list',
+  })
+  @ToStrictBoolean()
+  @Equals(true, { message: 'Confirm that these people agreed to be called and are not on the national DND list' })
+  consentConfirmed: boolean;
+}
+
+// ── "Write with AI" (plan 031) ──
+
+export class DraftScriptDto {
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(120) companyName: string;
+  @ApiProperty({ description: 'What the business sells, in a few words' })
+  @IsString()
+  @Length(10, 1000)
+  sells: string;
+  @ApiPropertyOptional({ description: 'Who the agent calls' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  audience?: string;
+  @ApiPropertyOptional({ description: 'Goal of the call' }) @IsOptional() @IsString() @MaxLength(300) goal?: string;
+  @ApiProperty({ enum: ['gu-IN', 'hi-IN'] }) @IsIn(['gu-IN', 'hi-IN']) language: 'gu-IN' | 'hi-IN';
+  @ApiPropertyOptional({ description: 'Agent whose AI model writes it; the default agent otherwise' })
+  @IsOptional()
+  @IsUUID()
+  agentId?: string;
 }

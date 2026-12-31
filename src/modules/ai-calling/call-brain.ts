@@ -414,3 +414,60 @@ export function parseAnalysis(raw: string, customerSpoke: boolean): CallAnalysis
     },
   };
 }
+
+// ── "Write with AI" for an agent's script (plan 031) ──
+
+export interface ScriptDraftInput {
+  companyName: string;
+  sells: string;
+  audience?: string | null;
+  goal?: string | null;
+  language: 'gu-IN' | 'hi-IN';
+}
+
+export interface ScriptDraft {
+  script: string;
+  greeting: string;
+  verifiedLeadCriteria: string;
+}
+
+export function scriptDraftPrompt(input: ScriptDraftInput): string {
+  const language = input.language === 'hi-IN' ? 'Hindi in Devanagari script' : 'Gujarati in Gujarati script';
+  return `Write the call script for an AI phone agent of ${input.companyName}.
+
+What the business sells, in the owner's words:
+${input.sells}
+${input.audience ? `\nWho the agent calls: ${input.audience}` : ''}${input.goal ? `\nGoal of the call: ${input.goal}` : ''}
+
+Rules:
+- Use only facts the owner wrote. Never invent prices, discounts, offers, guarantees or returns.
+- The agent is an AI assistant and says so; it never claims to be a human.
+- Short spoken sentences; ask one question at a time.
+
+Reply with ONLY a JSON object, no other text:
+{
+  "script": "plain text in English, at most 3500 characters, with short sections: Who we are, What we offer, Questions to ask, Answers to common objections (price, not interested, call later, send details), How to close",
+  "greeting": "the opening line in ${language}, under 30 words, says it is an AI assistant of ${input.companyName} and asks if it is a good time",
+  "verifiedLeadCriteria": "one or two English sentences: when this call counts as a real lead"
+}`;
+}
+
+/** Reads the model's JSON; null when it has no script. */
+export function parseScriptDraft(raw: string): ScriptDraft | null {
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const script = str(data.script, 4000);
+  if (!script) return null;
+  return {
+    script,
+    greeting: str(data.greeting, 300) ?? '',
+    verifiedLeadCriteria: str(data.verifiedLeadCriteria, 500) ?? '',
+  };
+}

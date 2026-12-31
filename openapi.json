@@ -13437,6 +13437,228 @@
         "security": []
       }
     },
+    "/api/ai-calling/lists": {
+      "post": {
+        "operationId": "CallListsController_upload",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadCallListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Save an .xlsx or .csv as a call list: mobile, name, business and description columns",
+        "tags": [
+          "ai-calling"
+        ]
+      },
+      "get": {
+        "operationId": "CallListsController_listLists",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Call lists, newest first, with how many people are in each status",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/lists/{id}/contacts": {
+      "get": {
+        "operationId": "CallListsController_listContacts",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "new",
+                "calling",
+                "no_answer",
+                "interested",
+                "callback",
+                "not_interested",
+                "wrong_number",
+                "do_not_call"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Part of a name, business or number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "People on one list, with what came of their calls",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/lists/{id}/contacts/{contactId}": {
+      "patch": {
+        "operationId": "CallListsController_updateContact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contactId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateListContactDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change a person's status or note by hand",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/lists/{id}/call": {
+      "post": {
+        "operationId": "CallListsController_call",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "AI-call the people of this list who wait for a call",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/lists/{id}": {
+      "delete": {
+        "operationId": "CallListsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a list and its people (their calls stay in AI Calling)",
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
     "/api/ai-calling/setup": {
       "get": {
         "operationId": "AiCallingController_setup",
@@ -13668,6 +13890,31 @@
             "description": ""
           }
         },
+        "tags": [
+          "ai-calling"
+        ]
+      }
+    },
+    "/api/ai-calling/agents/draft-script": {
+      "post": {
+        "operationId": "AiCallingController_draftScript",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftScriptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The AI writes an agent's script, opening line and lead rule; nothing is saved",
         "tags": [
           "ai-calling"
         ]
@@ -16882,6 +17129,21 @@
           }
         },
         "summary": "A code to pair one Android phone with; works once, for 10 minutes",
+        "tags": [
+          "sim-phone"
+        ]
+      }
+    },
+    "/api/sim-phone/device/lists": {
+      "post": {
+        "operationId": "SimPhoneController_uploadList",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Called by the Android app with its token: saves an .xlsx or .csv as a call list",
         "tags": [
           "sim-phone"
         ]
@@ -29460,6 +29722,62 @@
         "type": "object",
         "properties": {}
       },
+      "UploadCallListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the list; the file name when empty"
+          }
+        }
+      },
+      "UpdateListContactDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "calling",
+              "no_answer",
+              "interested",
+              "callback",
+              "not_interested",
+              "wrong_number",
+              "do_not_call"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      },
+      "CallListDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "only": {
+            "type": "string",
+            "enum": [
+              "new",
+              "not_done"
+            ],
+            "description": "'not_done': new, not answered and call back"
+          },
+          "consentConfirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Confirms that these people agreed to be called and are not on the national DND list"
+          }
+        },
+        "required": [
+          "consentConfirmed"
+        ]
+      },
       "PublicUrlDto": {
         "type": "object",
         "properties": {
@@ -29479,6 +29797,42 @@
       "VoiceAgentDto": {
         "type": "object",
         "properties": {}
+      },
+      "DraftScriptDto": {
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "sells": {
+            "type": "string",
+            "description": "What the business sells, in a few words"
+          },
+          "audience": {
+            "type": "string",
+            "description": "Who the agent calls"
+          },
+          "goal": {
+            "type": "string",
+            "description": "Goal of the call"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "gu-IN",
+              "hi-IN"
+            ]
+          },
+          "agentId": {
+            "type": "string",
+            "description": "Agent whose AI model writes it; the default agent otherwise"
+          }
+        },
+        "required": [
+          "companyName",
+          "sells",
+          "language"
+        ]
       },
       "RecordingDto": {
         "type": "object",

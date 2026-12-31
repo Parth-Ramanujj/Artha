@@ -14,6 +14,7 @@ import { useToast } from '../Toast';
 import { AgentPicker } from './AgentPicker';
 import { errorText, label, panel, simLabel } from './callMeta';
 import { RecordedVoice } from './RecordedVoice';
+import { ScriptWriter } from './ScriptWriter';
 
 // Voice labels live in the locale files under aiCalling.agent.voices.<id>.
 const GUJARATI_VOICES = ['pooja_gu_customer', 'pooja_gu_conversational', 'bhavik_gu_conversation'];
@@ -369,6 +370,17 @@ export function AgentTab({
 
       <div style={panel}>
         <div style={{ fontWeight: 700, marginBottom: 12 }}>{t('aiCalling.agent.what')}</div>
+        <ScriptWriter
+          agent={form}
+          onDraft={draft =>
+            setForm(prev => ({
+              ...prev,
+              script: draft.script,
+              greeting: draft.greeting || prev.greeting,
+              verifiedLeadCriteria: draft.verifiedLeadCriteria || prev.verifiedLeadCriteria,
+            }))
+          }
+        />
         <Field title={t('aiCalling.agent.script')} hint={t('aiCalling.agent.scriptHint')}>
           <textarea
             className="input"

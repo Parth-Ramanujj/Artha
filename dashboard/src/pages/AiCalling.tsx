@@ -19,6 +19,7 @@ import { canCall, errorText } from '../components/ai-calling/callMeta';
 import { SetupPanel } from '../components/ai-calling/SetupPanel';
 import { CallsTab } from '../components/ai-calling/CallsTab';
 import { BatchesTab } from '../components/ai-calling/BatchesTab';
+import { CallListsPanel } from '../components/ai-calling/CallListsPanel';
 import { AgentTab } from '../components/ai-calling/AgentTab';
 import { TestCallTab } from '../components/ai-calling/TestCallTab';
 import { LogsTab } from '../components/ai-calling/LogsTab';
@@ -225,7 +226,10 @@ export function AiCalling() {
         {tab === 'calls' && <CallsTab setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
         {tab === 'verified' && <CallsTab verifiedOnly setup={setup} refreshKey={refreshKey} onActivity={loadStats} />}
         {tab === 'lists' && (
-          <BatchesTab agent={caller} phones={phones} setup={setup} refreshKey={refreshKey} onActivity={loadStats} />
+          <>
+            <CallListsPanel agent={caller} onActivity={loadStats} />
+            <BatchesTab agent={caller} phones={phones} setup={setup} refreshKey={refreshKey} onActivity={loadStats} />
+          </>
         )}
         {tab === 'agent' &&
           (agent ? (

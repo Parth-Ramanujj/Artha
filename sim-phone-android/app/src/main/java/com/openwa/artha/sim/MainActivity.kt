@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import kotlin.concurrent.thread
 
 /**
  * The app's one screen: a dark header with the connection, the chosen tab, and the tabs at the bottom.
@@ -166,7 +167,9 @@ class MainActivity : Activity() {
         pill.contentDescription = label
     }
 
-    private fun visibleTabs() = Tab.entries.filter { it != Tab.AI || !Link.store.isPaired || Link.store.aiAllowed }
+    private fun visibleTabs() = Tab.entries.filter {
+        (it != Tab.AI || !Link.store.isPaired || Link.store.aiAllowed) && (it != Tab.CUSTOMERS || Link.store.isPaired)
+    }
 
     private fun drawNav() {
         nav.removeAllViews()
@@ -205,8 +208,10 @@ class MainActivity : Activity() {
         tab = to
         shown = null
         if (typed.aiOpen != null) openAiCall(null, redraw = false)
+        if (typed.listOpen != null) openList(null, redraw = false)
         if (to == Tab.CALLS) loadCalls()
         if (to == Tab.AI) Link.askAiCalls()
+        if (to == Tab.CUSTOMERS) Link.askLists()
         show()
         scroll.scrollTo(0, 0)
     }
@@ -217,21 +222,83 @@ class MainActivity : Activity() {
     fun openAiCall(id: String?, redraw: Boolean = true) {
         typed.aiOpen = id
         if (id != null) Link.askAiCallDetail(id)
+        redrawPage(redraw)
+    }
+
+    /** Opens a call list (or with null the lists), and in it a person (or with null the list). */
+    fun openList(listId: String?, personId: String? = null, redraw: Boolean = true) {
+        if (listId != typed.listOpen) {
+            typed.listPageNo = 1
+            typed.listFilter = null
+            typed.listResult = null
+            if (listId != null) Link.askListPage(listId, null, 1)
+        }
+        if (personId != typed.personOpen) typed.personNotes = null
+        typed.listOpen = listId
+        typed.personOpen = personId
+        if (listId == null) Link.askLists()
+        redrawPage(redraw)
+    }
+
+    private fun redrawPage(redraw: Boolean) {
         if (Build.VERSION.SDK_INT >= 33) {
-            val back = backCallback as? OnBackInvokedCallback ?: OnBackInvokedCallback { openAiCall(null) }.also { backCallback = it }
+            val back = backCallback as? OnBackInvokedCallback ?: OnBackInvokedCallback { goBack() }.also { backCallback = it }
             onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-            if (id != null) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
+            if (canGoBack()) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
         }
         if (!redraw) return
         show()
         scroll.scrollTo(0, 0)
     }
 
-    // Android 10-12 only: from 13 on, the callback registered in openAiCall handles back.
+    private fun canGoBack() = typed.aiOpen != null || typed.listOpen != null
+
+    /** One page back inside a tab: a person to their list, a list to the lists, an AI call to the AI calls. */
+    private fun goBack() = when {
+        typed.personOpen != null -> openList(typed.listOpen, null)
+        typed.listOpen != null -> openList(null)
+        typed.aiOpen != null -> openAiCall(null)
+        else -> Unit
+    }
+
+    // Android 10-12 only: from 13 on, the callback registered in redrawPage handles back.
     @SuppressLint("GestureBackNavigation")
-    @Deprecated("Android 13+ uses the callback in openAiCall")
+    @Deprecated("Android 13+ uses the callback in redrawPage")
     override fun onBackPressed() {
-        if (typed.aiOpen != null) openAiCall(null) else @Suppress("DEPRECATION") super.onBackPressed()
+        if (canGoBack()) goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /** Picks an .xlsx or .csv on the phone, for a new call list. */
+    fun pickListFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, LIST_TYPES)
+        runCatching { startActivityForResult(intent, PICK_LIST) }.onFailure { toast(getString(R.string.list_no_picker)) }
+    }
+
+    @Deprecated("Activity results without AndroidX")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != PICK_LIST || resultCode != RESULT_OK || uri == null) return
+        typed.uploading = true
+        show(force = true)
+        thread {
+            val file = ListFile.read(this, uri)
+            runOnUiThread {
+                if (file == null) {
+                    typed.uploading = false
+                    show(force = true)
+                    return@runOnUiThread toast(getString(R.string.list_too_big))
+                }
+                Link.uploadList(file.bytes, file.name, file.mime, typed.uploadName.ifBlank { ListFile.listName(file.name) }) { error, added ->
+                    typed.uploading = false
+                    typed.uploadName = ""
+                    toast(error ?: getString(R.string.list_uploaded, added))
+                    if (error == null) Link.askLists()
+                    show(force = true)
+                }
+            }
+        }
     }
 
     /** Draws the page again when what it shows has changed. */
@@ -242,6 +309,7 @@ class MainActivity : Activity() {
         val state = "$tab " + when (tab) {
             Tab.PHONE -> phoneState()
             Tab.CALLS -> callsState()
+            Tab.CUSTOMERS -> customersState()
             Tab.SMS -> smsState()
             Tab.AI -> aiState()
             Tab.LINK -> linkState()
@@ -252,6 +320,7 @@ class MainActivity : Activity() {
         when (tab) {
             Tab.PHONE -> page.phoneTab(this)
             Tab.CALLS -> page.callsTab(this)
+            Tab.CUSTOMERS -> page.customersTab(this)
             Tab.SMS -> page.smsTab(this)
             Tab.AI -> page.aiTab(this)
             Tab.LINK -> page.linkTab(this)
@@ -334,6 +403,15 @@ class MainActivity : Activity() {
     companion object {
         const val EXTRA_TAB = "tab"
         const val EXTRA_NUMBER = "number"
+        private const val PICK_LIST = 7
+        private val LIST_TYPES = arrayOf(
+            "text/csv",
+            "text/comma-separated-values",
+            "text/plain",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel",
+            "application/octet-stream",
+        )
     }
 }
 
@@ -357,6 +435,19 @@ class Typed {
     var aiView = 0
     /** The AI call whose page is open. */
     var aiOpen: String? = null
+    var listOpen: String? = null
+    var personOpen: String? = null
+    var listFilter: String? = null
+    var listPageNo = 1
+    var listAgent: String? = null
+    var listOnlyNew = true
+    var listConsent = false
+    var listBusy = false
+    var listResult: String? = null
+    /** What is typed in a person's note box; null until it is touched. */
+    var personNotes: String? = null
+    var uploadName = ""
+    var uploading = false
     var pairWithKey = true
     var server = ""
     var code = ""

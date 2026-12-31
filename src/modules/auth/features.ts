@@ -27,7 +27,7 @@ export const FEATURE_CONTROLLER_PATHS = {
   workflows: ['workflows', 'workflows/analytics', 'ab-tests'],
   campaigns: ['campaigns', 'campaigns/analytics', 'scheduled-messages', 'consent', 'message-costs'],
   ai: ['ai'],
-  aiCalling: ['ai-calling', 'ai-calling/twilio', 'ai-calling/voice'],
+  aiCalling: ['ai-calling', 'ai-calling/twilio', 'ai-calling/voice', 'ai-calling/lists'],
   simPhone: ['sim-phone'],
   customerCare: ['customer-care', 'assistant'],
   salesAgent: ['sales-agent', 'sales-agent/unsubscribe'],

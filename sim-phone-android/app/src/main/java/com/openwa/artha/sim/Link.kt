@@ -146,6 +146,9 @@ object Link {
         aiCalls = null
         aiTalk.clear()
         briefs.clear()
+        lists = null
+        listPage = null
+        listReplies.clear()
         aiReplies.clear()
         store.outbox.clear()
         store.unpair()
@@ -279,6 +282,43 @@ object Link {
                     )
                 }
                 notifyChanged()
+            }
+            "lists" -> {
+                val list = msg.optJSONArray("lists") ?: JSONArray()
+                lists = (0 until list.length()).map { list.getJSONObject(it) }.map { o ->
+                    val counts = o.optJSONObject("counts") ?: JSONObject()
+                    CallList(o.getString("id"), o.optString("name"), o.optInt("total"), counts.keys().asSequence().associateWith { counts.optInt(it) })
+                }
+                notifyChanged()
+            }
+            "listContacts" -> {
+                val rows = msg.optJSONArray("contacts") ?: JSONArray()
+                listPage = ListPage(
+                    listId = msg.optString("listId"),
+                    page = msg.optInt("page", 1),
+                    total = msg.optInt("total"),
+                    people = (0 until rows.length()).map { rows.getJSONObject(it) }.map { o ->
+                        ListPerson(
+                            id = o.getString("id"),
+                            phone = o.optString("phone"),
+                            name = o.text("name"),
+                            company = o.text("company"),
+                            about = o.text("about"),
+                            status = o.optString("status", "new"),
+                            score = if (o.isNull("score")) null else o.optInt("score"),
+                            temperature = o.text("temperature"),
+                            lastSummary = o.text("lastSummary"),
+                            nextStep = o.text("nextStep"),
+                            notes = o.text("notes"),
+                            lastCallAt = if (o.isNull("lastCallAt")) null else o.optLong("lastCallAt"),
+                        )
+                    },
+                )
+                notifyChanged()
+            }
+            "listCallReply" -> {
+                val error = if (msg.optBoolean("ok")) null else msg.optString("error").ifEmpty { "?" }
+                listReplies.remove(msg.optString("requestId"))?.invoke(error, msg.optInt("queued"))
             }
             "aiCallReply" -> {
                 val id = msg.optString("requestId")
@@ -508,6 +548,94 @@ object Link {
 
     fun askAiCallDetail(id: String) {
         if (isOnline) write(JSONObject().put("type", "aiCallDetail").put("id", id))
+    }
+
+    // ── call lists (plan 030) ──
+
+    data class CallList(val id: String, val name: String, val total: Int, val counts: Map<String, Int>)
+
+    data class ListPerson(
+        val id: String,
+        val phone: String,
+        val name: String?,
+        val company: String?,
+        val about: String?,
+        val status: String,
+        val score: Int?,
+        val temperature: String?,
+        val lastSummary: String?,
+        val nextStep: String?,
+        val notes: String?,
+        val lastCallAt: Long?,
+    )
+
+    data class ListPage(val listId: String, val page: Int, val total: Int, val people: List<ListPerson>)
+
+    /** The newest lists, or null until Artha sent them. */
+    var lists: List<CallList>? = null
+        private set
+
+    /** The page of the list last asked for. */
+    var listPage: ListPage? = null
+        private set
+
+    private val listReplies = HashMap<String, (String?, Int) -> Unit>()
+
+    fun askLists() {
+        if (isOnline) write(JSONObject().put("type", "lists"))
+    }
+
+    fun askListPage(listId: String, status: String?, page: Int) {
+        if (!isOnline) return
+        val msg = JSONObject().put("type", "listContacts").put("listId", listId).put("page", page)
+        status?.let { msg.put("status", it) }
+        write(msg)
+    }
+
+    /** A change to a person, kept until Artha has it. */
+    fun updatePerson(listId: String, personId: String, status: String?, notes: String?) {
+        val event = JSONObject().put("type", "contactUpdate").put("listId", listId).put("contactId", personId)
+        status?.let { event.put("status", it) }
+        notes?.let { event.put("notes", it.take(1000)) }
+        report(event)
+    }
+
+    /** AI-calls a list; `done` gets null and how many were queued, or why not. */
+    fun callList(listId: String, agentId: String, onlyNew: Boolean, done: (String?, Int) -> Unit) {
+        if (!isOnline) return done(app.getString(R.string.not_connected), 0)
+        val id = UUID.randomUUID().toString()
+        listReplies[id] = done
+        write(
+            JSONObject().put("type", "listCall").put("requestId", id).put("listId", listId).put("agentId", agentId)
+                .put("consentConfirmed", true).put("only", if (onlyNew) "new" else "not_done"),
+        )
+        main.postDelayed({ listReplies.remove(id)?.invoke(app.getString(R.string.ai_no_reply), 0) }, 20_000)
+    }
+
+    /** Sends a file picked on the phone to Artha as a new list; `done` gets null and how many people, or why not. */
+    fun uploadList(bytes: ByteArray, fileName: String, mime: String?, name: String, done: (String?, Int) -> Unit) {
+        val server = store.server
+        val token = store.token
+        if (server == null || token == null) return done(app.getString(R.string.pair_first), 0)
+        val type = (mime ?: "application/octet-stream").toMediaType()
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("name", name.take(150))
+            .addFormDataPart("file", fileName, bytes.toRequestBody(type))
+            .build()
+        val request = Request.Builder().url("$server/api/sim-phone/device/lists").header("Authorization", "Bearer $token").post(body).build()
+        http.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                main.post { done(app.getString(R.string.no_server), 0) }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val answer = runCatching { JSONObject(response.use { it.body.string() }) }.getOrDefault(JSONObject())
+                main.post {
+                    if (response.isSuccessful) done(null, answer.optInt("added"))
+                    else done(answer.optString("message").ifEmpty { app.getString(R.string.no_server) }, 0)
+                }
+            }
+        })
     }
 
     // ── the call history, to Artha ──

@@ -6,6 +6,8 @@ import {
   isBackchannel,
   parseAnalysis,
   pastCallNote,
+  parseScriptDraft,
+  scriptDraftPrompt,
   SentenceSplitter,
   speakable,
   systemPrompt,
@@ -17,7 +19,7 @@ import {
 import { AiCallOutcome } from './entities/ai-call.entity';
 import { isValidTwilioSignature, streamTwiml, twilioSignature } from './twilio.client';
 import { parseCsv } from '../../common/utils/csv';
-import { contactsFromRows, parseContactsFile, toE164 } from './contacts';
+import { contactsFromRows, listBriefing, parseContactsFile, toE164 } from './contacts';
 import { CallTokens } from './transports';
 import { permittedCallTime, withinCallingHours } from './dialer.service';
 
@@ -100,6 +102,26 @@ describe('call brain', () => {
     expect(parseAnalysis('{"outcome":"callback","temperature":"warm"}', true).extracted.score).toBe(50);
     const dnc = parseAnalysis('{"outcome":"do_not_call","extracted":{"score":60,"nextStep":"Call again"}}', true);
     expect(dnc.extracted).toMatchObject({ score: 0, nextStep: null });
+  });
+
+  it('writes a script prompt that forbids invented prices, and reads the draft defensively', () => {
+    const prompt = scriptDraftPrompt({
+      companyName: 'Artha',
+      sells: 'WhatsApp auto-reply for shops',
+      language: 'gu-IN',
+    });
+    expect(prompt).toContain('Never invent prices');
+    expect(prompt).toContain('Gujarati script');
+    expect(
+      parseScriptDraft('Sure: {"script":"Who we are...","greeting":"નમસ્તે","verifiedLeadCriteria":"Books a demo"} ok'),
+    ).toEqual({
+      script: 'Who we are...',
+      greeting: 'નમસ્તે',
+      verifiedLeadCriteria: 'Books a demo',
+    });
+    expect(parseScriptDraft('{"greeting":"Hi"}')).toBeNull();
+    expect(parseScriptDraft('no json')).toBeNull();
+    expect(parseScriptDraft(`{"script":"${'x'.repeat(5000)}"}`)?.script).toHaveLength(4000);
   });
 
   it('tells the agent about the last call with the same number', () => {
@@ -274,6 +296,27 @@ describe('contact lists', () => {
     'Number,Name,Contact\n1,Ramesh,9876543210',
   ])('finds the phone and name columns in %j', csv => {
     expect(contactsFromRows(parseCsv(csv)).contacts).toEqual([{ phone: '+919876543210', name: 'Ramesh' }]);
+  });
+
+  it.each([
+    ['Mobile,Name,Business,Description\n9876543210,Ramesh,Hardware shop,Sells tools in Bhavnagar', 'Ramesh'],
+    ['Business Name,Owner Name,Phone,About\nHardware shop,Ramesh,9876543210,Sells tools in Bhavnagar', 'Ramesh'],
+    ['નામ,મોબાઇલ,ધંધો,વિગત\nRamesh,9876543210,Hardware shop,Sells tools in Bhavnagar', 'Ramesh'],
+  ])('reads the business and its description in %j', (csv, name) => {
+    expect(contactsFromRows(parseCsv(csv)).contacts).toEqual([
+      { phone: '+919876543210', name, company: 'Hardware shop', about: 'Sells tools in Bhavnagar' },
+    ]);
+  });
+
+  it('keeps a business column without a description, and tells the agent only what it has', () => {
+    expect(contactsFromRows(parseCsv('Phone,Shop\n9876543210,')).contacts).toEqual([
+      { phone: '+919876543210', name: null, company: null },
+    ]);
+    expect(listBriefing(null, ' ')).toBeNull();
+    expect(listBriefing('Hardware shop', null)).toBe(
+      'This person runs: Hardware shop. Talk about how we can help this kind of business, in words that fit it.',
+    );
+    expect(listBriefing(null, 'Sells tools')).toContain('About their business: Sells tools.');
   });
 
   it('reads a number Excel wrote as 9.1987654321E+11, but not one that lost digits', () => {
