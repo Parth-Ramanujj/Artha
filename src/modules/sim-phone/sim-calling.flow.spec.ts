@@ -384,6 +384,20 @@ describe('AI Calling through a SIM', () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it('answers a call that rings on the phone, and the agent talks on it', async () => {
+    await calling.updateAgent(BIZ, agentId, { incomingMode: 'all' });
+    const ring = { direction: 'in', number: '+919812345678', deviceCallId: 'in-1', commandId: undefined };
+    report('in-1', 'ringing', ring);
+    await until(() => inbox.some(m => m.type === 'call-action'));
+    const action = inbox.find(m => m.type === 'call-action') as Msg & { sound: string };
+    expect(action).toMatchObject({ action: 'answer', deviceCallId: 'in-1' });
+    expect((await call()).status).toBe(AiCallStatus.RINGING);
+
+    report('in-1', 'active', ring);
+    const { got } = await answer(action.sound);
+    await until(() => got.some(m => m.type === 'audio'));
+  });
+
   it('keeps a recorded voice inside its business', async () => {
     await record(2);
     const other = '99999999-9999-4999-8999-999999999999';
