@@ -3,6 +3,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { VoiceAgent } from './entities/voice-agent.entity';
 import { AiCall } from './entities/ai-call.entity';
 import { AiCallBatch } from './entities/ai-call-batch.entity';
+import { CallList } from './entities/call-list.entity';
+import { CallListContact } from './entities/call-list-contact.entity';
+import { CallListsService } from './call-lists.service';
+import { CallListsController } from './call-lists.controller';
 import { AiCallingSetting } from './entities/ai-calling-setting.entity';
 import { AiCallingBusinessSetting } from './entities/ai-calling-business-setting.entity';
 import { Conversation } from '../conversation/entities/conversation.entity';
@@ -32,6 +36,8 @@ import { AiCallingController, AiCallingTwilioController, AiCallingVoiceControlle
         VoiceAgent,
         AiCall,
         AiCallBatch,
+        CallList,
+        CallListContact,
         AiCallingSetting,
         AiCallingBusinessSetting,
         Conversation,
@@ -46,9 +52,10 @@ import { AiCallingController, AiCallingTwilioController, AiCallingVoiceControlle
     ConversationModule,
     BusinessModule,
   ],
-  controllers: [AiCallingController, AiCallingTwilioController, AiCallingVoiceController],
+  controllers: [CallListsController, AiCallingController, AiCallingTwilioController, AiCallingVoiceController],
   providers: [
     AiCallingService,
+    CallListsService,
     CallOutcomeService,
     CallRunnerService,
     DialerService,
@@ -59,6 +66,6 @@ import { AiCallingController, AiCallingTwilioController, AiCallingVoiceControlle
     // The speech provider. Swap Sarvam for another engine by binding a different SpeechFactory here.
     { provide: SPEECH_FACTORY, useValue: sarvamSpeech },
   ],
-  exports: [AiCallingService, CallRunnerService, DialerService, AiCallingLogService],
+  exports: [AiCallingService, CallListsService, CallRunnerService, DialerService, AiCallingLogService],
 })
 export class AiCallingModule {}

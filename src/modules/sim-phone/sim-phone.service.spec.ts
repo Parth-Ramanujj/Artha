@@ -1,4 +1,7 @@
 import { randomUUID } from 'crypto';
+import { CallListsService } from '../ai-calling/call-lists.service';
+import { CallList } from '../ai-calling/entities/call-list.entity';
+import { CallListContact } from '../ai-calling/entities/call-list-contact.entity';
 import { DataSource } from 'typeorm';
 import type { AiCallingService } from '../ai-calling/ai-calling.service';
 import type { DialerService } from '../ai-calling/dialer.service';
@@ -108,12 +111,15 @@ describe('SimPhoneService', () => {
       ...more,
     });
 
+  let lists: CallListsService;
+  const createBatch = jest.fn();
+
   beforeEach(async () => {
     ds = await new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
       synchronize: true,
-      entities: [SimPhone, SimCall, SimMessage, Contact, AiCall],
+      entities: [SimPhone, SimCall, SimMessage, Contact, AiCall, CallList, CallListContact],
     }).initialize();
     sent = [];
     hello = HELLO;
@@ -136,18 +142,26 @@ describe('SimPhoneService', () => {
       },
       disconnect,
     };
+    createBatch
+      .mockReset()
+      .mockImplementation((_b: string, input: { contacts: unknown[] }) =>
+        Promise.resolve({ id: 'batch-1', queued: input.contacts.length, skipped: 0 }),
+      );
+    const calling = {
+      isDoNotCall: (_b: string, n: string) => Promise.resolve(blocked.includes(n)),
+      markOptedOut,
+      listAgents: () => Promise.resolve(agents),
+      queueCall,
+      createBatch,
+    } as unknown as AiCallingService;
+    lists = new CallListsService(ds.getRepository(CallList), ds.getRepository(CallListContact), calling);
     service = new SimPhoneService(
       ds.getRepository(SimPhone),
       calls(),
       messages(),
       ds.getRepository(Contact),
       gateway as unknown as DeviceGatewayService,
-      {
-        isDoNotCall: (_b: string, n: string) => Promise.resolve(blocked.includes(n)),
-        markOptedOut,
-        listAgents: () => Promise.resolve(agents),
-        queueCall,
-      } as unknown as AiCallingService,
+      calling,
       { onSimStatus: jest.fn(), answerOnSim } as unknown as DialerService,
       {
         createOrUpdateLead,
@@ -157,6 +171,7 @@ describe('SimPhoneService', () => {
       } as unknown as LeadService,
       { findOneBy: ({ id }: { id: string }) => Promise.resolve(keys.get(id) ?? null) } as never,
       wallet as never,
+      lists,
     );
   });
 
@@ -1005,6 +1020,100 @@ describe('SimPhoneService', () => {
         expect(replies().pop()).toMatchObject({ ok: false, error: 'This key may not start AI calls' });
       }
       expect(queueCall).not.toHaveBeenCalled();
+    });
+
+    describe('call lists (plan 030)', () => {
+      const CSV = 'Mobile,Name,Business\n9876543210,Ramesh,Hardware shop\n9876500001,Sita,Saree shop';
+      const upload = (token: string) =>
+        service.uploadListFromPhone(token, 'Shops', { buffer: Buffer.from(CSV), originalname: 'shops.csv' });
+      const last = <T>(type: string) => [...sent].reverse().find(m => m.type === type) as T;
+
+      it('saves a file the app uploads with its token, for its own business only', async () => {
+        const { token } = await pairWithKey();
+        await expect(upload('wrong')).rejects.toThrow('This phone is not paired');
+        await expect(upload('')).rejects.toThrow('This phone is not paired');
+        expect(await upload(token)).toMatchObject({ added: 2, invalid: 0 });
+        expect(last<{ lists: { name: string; total: number }[] }>('lists').lists).toEqual([
+          expect.objectContaining({ name: 'Shops', total: 2, counts: { new: 2 } }),
+        ]);
+        expect(await ds.getRepository(CallList).findOneByOrFail({ name: 'Shops' })).toMatchObject({
+          businessId: 'b1',
+          source: 'phone',
+        });
+      });
+
+      it('sends a page of a list, changes a person, and shows nothing of another business', async () => {
+        const { phoneId, token } = await pairWithKey();
+        await upload(token);
+        const listId = (await ds.getRepository(CallList).findOneByOrFail({ name: 'Shops' })).id;
+        await service.onMessage(phoneId, { type: 'listContacts', listId, page: 1 });
+        const page = last<{ total: number; contacts: { id: string; name: string; company: string }[] }>('listContacts');
+        expect(page.total).toBe(2);
+        const ramesh = page.contacts.find(c => c.name === 'Ramesh')!;
+        expect(ramesh.company).toBe('Hardware shop');
+        await service.onMessage(phoneId, {
+          type: 'contactUpdate',
+          eventId: 'e1',
+          listId,
+          contactId: ramesh.id,
+          status: 'interested',
+          notes: 'Wants photos',
+        });
+        expect(await ds.getRepository(CallListContact).findOneByOrFail({ id: ramesh.id })).toMatchObject({
+          status: 'interested',
+          notes: 'Wants photos',
+        });
+
+        const foreign = await ds.getRepository(CallList).save({ businessId: 'b2', name: 'Theirs' });
+        await ds.getRepository(CallListContact).save({ businessId: 'b2', listId: foreign.id, phone: '+919800000000' });
+        await service.onMessage(phoneId, { type: 'listContacts', listId: foreign.id, page: 1 });
+        expect(last<{ total: number }>('listContacts').total).toBe(0);
+      });
+
+      it("AI-calls a list with one of this phone's agents, at most 5 runs an hour", async () => {
+        const { phoneId, token } = await pairWithKey();
+        await upload(token);
+        const listId = (await ds.getRepository(CallList).findOneByOrFail({ name: 'Shops' })).id;
+        const run = (agentId = AGENT) =>
+          service.onMessage(phoneId, {
+            type: 'listCall',
+            requestId: 'r1',
+            listId,
+            agentId,
+            consentConfirmed: true,
+            only: 'new',
+          });
+        agents = [{ id: AGENT, name: 'Shops', defaultLanguage: 'gu-IN', greeting: 'x', simPhoneId: 'another-phone' }];
+        await run();
+        expect(last('listCallReply')).toMatchObject({ ok: false, error: 'This agent does not use this phone' });
+        agents[0].simPhoneId = phoneId;
+        await run();
+        expect(last('listCallReply')).toEqual({
+          type: 'listCallReply',
+          requestId: 'r1',
+          ok: true,
+          queued: 2,
+          skipped: 0,
+        });
+        const [, input] = createBatch.mock.calls[0] as [string, { contacts: { briefing?: string }[] }];
+        expect(input.contacts[0].briefing).toContain('This person runs:');
+        for (let i = 1; i < 5; i++) await run();
+        await run();
+        expect(last<{ ok: boolean; error: string }>('listCallReply').error).toMatch(/Too many list calls/);
+        expect(createBatch).toHaveBeenCalledTimes(5);
+      });
+
+      it('names the business of a listed number on the call screen, before any call', async () => {
+        const { phoneId, token } = await pairWithKey();
+        await upload(token);
+        await service.onMessage(phoneId, { type: 'brief', number: '98765 43210' });
+        expect(last<{ brief: object }>('brief').brief).toMatchObject({
+          name: 'Ramesh',
+          company: 'Hardware shop',
+          last: null,
+          nextStep: null,
+        });
+      });
     });
 
     describe('call history', () => {

@@ -10,8 +10,13 @@ import {
   Patch,
   Post,
   Query,
+  Headers,
+  UploadedFile,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentApiKey, Public, RequireRole, RequireUnscopedKey } from '../auth/decorators/auth.decorators';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
@@ -49,6 +54,23 @@ export class SimPhoneController {
   @ApiOperation({ summary: 'A code to pair one Android phone with; works once, for 10 minutes' })
   async createPairCode(@Body() dto: CreatePairCodeDto, @CurrentApiKey() apiKey: ApiKey) {
     return this.service.createPairCode(await this.businessId(apiKey), dto.server, apiKey?.id ?? null);
+  }
+
+  @Public()
+  @Post('device/lists')
+  @Throttle({ medium: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Called by the Android app with its token: saves an .xlsx or .csv as a call list' })
+  uploadList(
+    @Headers('authorization') authorization: string | undefined,
+    @Body('name') name: unknown,
+    @UploadedFile() file?: { buffer?: Buffer; originalname?: string },
+  ) {
+    if (!file?.buffer) throw new BadRequestException('Choose an .xlsx or .csv file');
+    const token = /^Bearer (\S+)$/.exec(authorization ?? '')?.[1] ?? '';
+    const listName = typeof name === 'string' ? name.slice(0, 150) : '';
+    return this.service.uploadListFromPhone(token, listName, { buffer: file.buffer, originalname: file.originalname });
   }
 
   @Public()

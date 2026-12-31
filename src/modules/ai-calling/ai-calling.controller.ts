@@ -22,6 +22,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import * as express from 'express';
 import { Public, RequireRole, CurrentApiKey } from '../auth/decorators/auth.decorators';
@@ -44,6 +45,7 @@ import { BROWSER_STREAM_PATH } from './media-gateway.service';
 import {
   BatchActionDto,
   CreateBatchDto,
+  DraftScriptDto,
   DeleteNumberDto,
   PublicUrlDto,
   QueueCallDto,
@@ -182,6 +184,16 @@ export class AiCallingController {
   @RequireRole(ApiKeyRole.OPERATOR)
   async createAgent(@Body() dto: VoiceAgentDto, @CurrentApiKey() apiKey: ApiKey) {
     return this.calling.createAgent(await this.businessId(apiKey), dto);
+  }
+
+  @Post('agents/draft-script')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ medium: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: "The AI writes an agent's script, opening line and lead rule; nothing is saved" })
+  async draftScript(@Body() dto: DraftScriptDto, @CurrentApiKey() apiKey: ApiKey) {
+    const agent = await this.calling.getAgent(await this.businessId(apiKey), dto.agentId);
+    return this.outcome.draftScript(agent.model, dto);
   }
 
   @Put('agents/:id')

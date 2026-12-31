@@ -31,6 +31,8 @@ import { createLogger } from '../../common/services/logger.service';
 import { isUniqueConstraintError } from '../../common/utils/unique-constraint.util';
 import { WalletService } from '../wallet/wallet.service';
 import { AiCallingService } from '../ai-calling/ai-calling.service';
+import { CallListsService, listStatusOf } from '../ai-calling/call-lists.service';
+import { CallListContact } from '../ai-calling/entities/call-list-contact.entity';
 import { dashboardStart, type DashboardDays } from '../ai-calling/call-dashboard';
 import { chatIdFor, toE164 } from '../ai-calling/contacts';
 import { DialerService, INCOMING_BRIEFING, withinCallingHours } from '../ai-calling/dialer.service';
@@ -56,6 +58,9 @@ import {
   type CallAction,
   type DeviceAiCall,
   type DeviceCallNote,
+  type DeviceContactUpdate,
+  type DeviceListCall,
+  type DeviceListContacts,
   type DeviceCallEvent,
   type DeviceHistory,
   type DeviceHello,
@@ -65,6 +70,8 @@ import {
   type PhoneAgent,
   type PhoneAiCall,
   type PhoneBrief,
+  type PhoneList,
+  type PhoneListContact,
 } from './device-protocol';
 import type {
   DialDto,
@@ -100,6 +107,11 @@ const PAUSE_BETWEEN_CALLS_MS = 20_000;
 const IS_POSITIVE = 'COALESCE(r.reply, a.outcome) IN (:...positive)';
 /** AI calls one phone may start itself in an hour: a lost phone cannot run up costs or annoy many people. */
 export const AI_CALLS_FROM_PHONE_PER_HOUR = 20;
+/** "AI call this list" from one phone, an hour. */
+export const LIST_RUNS_FROM_PHONE_PER_HOUR = 5;
+/** Lists and people a phone gets at once. */
+const PHONE_LISTS = 50;
+const PHONE_LIST_PAGE = 50;
 /** How many AI calls the phone's AI tab lists. */
 const PHONE_AI_CALLS = 30;
 // The list never shows conversations, which are long; the detail message has them.
@@ -212,6 +224,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
   private readonly clockAhead = new Map<string, number>();
   /** When each phone started AI calls itself, in the last hour. */
   private readonly aiCallsFromPhone = new Map<string, number[]>();
+  private readonly listRunsFromPhone = new Map<string, number[]>();
   /** When each phone last sent part of its call history. */
   private readonly lastHistory = new Map<string, number>();
   private hourly?: NodeJS.Timeout;
@@ -232,6 +245,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     // Optional only for tests that build the service by hand; Nest always gives it.
     @InjectRepository(ApiKey, 'main') private readonly keys?: Repository<ApiKey>,
     @Optional() private readonly wallet?: WalletService,
+    @Optional() private readonly lists?: CallListsService,
   ) {}
 
   onModuleInit(): void {
@@ -691,6 +705,11 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     if (call.outcome !== 'answered') throw new BadRequestException('Nobody talked on this call');
     await this.calls.update({ id }, { reply, note: note || null });
     if (!call.number) return;
+    await this.lists?.recordCall(businessId, call.number, {
+      status: listStatusOf(reply),
+      summary: note || null,
+      counts: false,
+    });
     if (reply === AiCallOutcome.DO_NOT_CALL) await this.aiCalling.markOptedOut(businessId, call.number);
     if (!POSITIVE_OUTCOMES.includes(reply) || call.leadId || call.ai?.leadId) return;
     const lead = await this.leads.createOrUpdateLead({
@@ -783,6 +802,10 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     else if (msg.type === 'aiCallDetail') await this.sendAiCallDetail(phone, msg.id);
     else if (msg.type === 'brief') await this.sendBrief(phone, msg.number);
     else if (msg.type === 'callNote') await this.onCallNote(phone, msg);
+    else if (msg.type === 'lists') await this.sendLists(phone);
+    else if (msg.type === 'listContacts') await this.sendListContacts(phone, msg);
+    else if (msg.type === 'contactUpdate') await this.onContactUpdate(phone, msg);
+    else if (msg.type === 'listCall') await this.onListCall(phone, msg);
     else await this.onRefused(phone, msg);
     return 'ok';
   }
@@ -854,12 +877,37 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
       where: { businessId, number, reply: Not(IsNull()) },
       order: { createdAt: 'DESC' },
     });
-    if (!ai && !own) return null;
+    const listed = await this.phones.manager
+      .getRepository(CallListContact)
+      .findOne({ where: { businessId, phone: number }, order: { updatedAt: 'DESC' } })
+      .catch(() => null); // a server without call lists
+    if (!ai && !own && !listed) return null;
     const leadId = own?.leadId ?? ai?.leadId;
     const lead = leadId ? await this.leads.getLeadById(leadId).catch(() => null) : null;
-    const name = lead?.customerName || own?.contactName || ai?.contactName || (await this.nameOf(businessId, number));
+    const name =
+      lead?.customerName ||
+      own?.contactName ||
+      ai?.contactName ||
+      listed?.name ||
+      (await this.nameOf(businessId, number));
     const x = ai?.extracted ?? {};
     const byAi = !!ai && (!own || ai.createdAt >= own.createdAt);
+    const list = { company: listed?.company ?? null, about: listed?.about ?? null };
+    if (!ai && !own) {
+      // Only on a list: never called yet, but its business is known.
+      return {
+        name: listed!.name ?? (await this.nameOf(businessId, number)),
+        temperature: null,
+        score: null,
+        lastAt: 0,
+        lastBy: 'you',
+        last: null,
+        reply: null,
+        nextStep: null,
+        callbackTime: null,
+        ...list,
+      };
+    }
     return {
       name: name ?? null,
       temperature: lead?.temperature ?? ai?.leadTemperature ?? null,
@@ -870,6 +918,7 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
       reply: byAi ? ai.outcome : own!.reply,
       nextStep: byAi ? (x.nextStep ?? null) : null,
       callbackTime: byAi ? (x.callbackTime ?? null) : null,
+      ...list,
     };
   }
 
@@ -894,6 +943,109 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
         `Could not save the note of call ${call.id}: ${err instanceof Error ? err.message : String(err)}`,
       ),
     );
+  }
+
+  // ── call lists (plan 030) ──
+
+  /** A file the app uploads with the phone's token; the business is the phone's, never the request's. */
+  async uploadListFromPhone(token: string, name: string, file: { buffer: Buffer; originalname?: string }) {
+    const known = token ? await this.authenticate(token) : null;
+    // 403, not 401: a 401 means a bad API key to the dashboard, which then logs the person out.
+    if (!known) throw new ForbiddenException('This phone is not paired');
+    const phone = await this.phones.findOneByOrFail({ id: known.id });
+    if (!this.lists) throw new BadRequestException('Call lists are not available on this server');
+    const result = await this.lists.upload(phone.businessId, name, file, 'phone');
+    await this.sendLists(phone);
+    return { listId: result.list.id, added: result.added, invalid: result.invalid, notRead: result.notRead };
+  }
+
+  private async sendLists(phone: SimPhone): Promise<void> {
+    if (!this.lists || !(await this.access(phone.apiKeyId)).simPhone) return;
+    const { items } = await this.lists.listLists(phone.businessId, 1, PHONE_LISTS);
+    const lists: PhoneList[] = items.map(l => ({
+      id: l.id,
+      name: l.name,
+      total: l.total,
+      counts: l.counts,
+    }));
+    this.gateway.send(phone.id, { type: 'lists', lists });
+  }
+
+  private async sendListContacts(phone: SimPhone, msg: DeviceListContacts): Promise<void> {
+    if (!this.lists || !(await this.access(phone.apiKeyId)).simPhone) return;
+    const page = await this.lists
+      .listContacts(phone.businessId, msg.listId, { status: msg.status, page: msg.page, limit: PHONE_LIST_PAGE })
+      .catch(() => ({ items: [], total: 0 })); // another business's list: nothing
+    const contacts: PhoneListContact[] = page.items.map(c => ({
+      id: c.id,
+      phone: c.phone,
+      name: c.name,
+      company: c.company,
+      about: c.about,
+      status: c.status,
+      score: c.score,
+      temperature: c.temperature,
+      lastSummary: c.lastSummary,
+      nextStep: c.nextStep,
+      notes: c.notes,
+      lastCallAt: c.lastCallAt?.getTime() ?? null,
+    }));
+    this.gateway.send(phone.id, {
+      type: 'listContacts',
+      listId: msg.listId,
+      page: msg.page,
+      total: page.total,
+      contacts,
+    });
+  }
+
+  private async onContactUpdate(phone: SimPhone, msg: DeviceContactUpdate): Promise<void> {
+    if (!this.lists || !(await this.access(phone.apiKeyId)).simPhone) return;
+    try {
+      await this.lists.updateContact(phone.businessId, msg.listId, msg.contactId, {
+        status: msg.status,
+        notes: msg.notes,
+      });
+    } catch (err) {
+      // Acked anyway: a person deleted meanwhile would otherwise be sent for ever.
+      return this.logger.warn(
+        `List change from phone ${phone.id} refused: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    await this.sendLists(phone);
+  }
+
+  private async onListCall(phone: SimPhone, msg: DeviceListCall): Promise<void> {
+    const reply = (r: { ok: boolean; queued?: number; skipped?: number; error?: string }): void => {
+      this.gateway.send(phone.id, { type: 'listCallReply', requestId: msg.requestId, ...r });
+    };
+    if (!this.lists || !(await this.access(phone.apiKeyId)).aiCalling)
+      return reply({ ok: false, error: 'This key may not start AI calls' });
+    if (!(await this.agentsOf(phone)).some(a => a.id === msg.agentId))
+      return reply({ ok: false, error: 'This agent does not use this phone' });
+    const now = Date.now();
+    const recent = (this.listRunsFromPhone.get(phone.id) ?? []).filter(at => at > now - HOUR_MS);
+    if (recent.length >= LIST_RUNS_FROM_PHONE_PER_HOUR)
+      return reply({ ok: false, error: 'Too many list calls from this phone. Try again later.' });
+    try {
+      await this.assertPaid(phone);
+      const batch = await this.lists.callList(phone.businessId, msg.listId, { agentId: msg.agentId, only: msg.only });
+      this.listRunsFromPhone.set(phone.id, [...recent, now]);
+      // Who said these people may be called, should anyone ask later.
+      this.logger.log(`Call list ${msg.listId}: permission to call confirmed on phone ${phone.id}`);
+      reply({ ok: true, queued: batch.queued, skipped: batch.skipped });
+      await this.sendLists(phone);
+    } catch (err) {
+      reply({ ok: false, error: err instanceof HttpException ? err.message : 'Could not start the calls' });
+    }
+  }
+
+  listsChanged(businessId: string): void {
+    void (async () => {
+      for (const phone of await this.phones.findBy({ businessId })) {
+        if (this.gateway.isOnline(phone.id)) await this.sendLists(phone);
+      }
+    })().catch(err => this.logger.warn(`Could not send lists: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   aiCallsChanged(businessId: string): void {
@@ -1152,6 +1304,12 @@ export class SimPhoneService implements DeviceHandler, SimLine, OnModuleInit, On
     });
     if (call.id) this.sound.delete(call.id);
     await this.tellDialer(ended);
+    // A call a person made from this phone; Artha's own calls reach the lists through their analysis.
+    if (!ended.automatic && ended.direction === 'out' && ended.number) {
+      await this.lists
+        ?.recordCall(ended.businessId, ended.number, { status: outcome === 'answered' ? undefined : 'no_answer' })
+        .catch(err => this.logger.warn(`Call list update failed: ${String(err)}`));
+    }
   }
 
   private async onSms(phone: SimPhone, event: DeviceSmsEvent): Promise<void> {
